@@ -1,5 +1,19 @@
 {
   "_comment": "HarmonyOS wording for iOS strings that name Face ID, Secure Enclave, Safari or iPhone, plus Harmony-specific UI keys across all 5 supported languages (en, zh-Hans, ja, ko, de).",
+  "Scroll to bottom": {
+    "en": "Scroll to bottom",
+    "zh-Hans": "回到底部",
+    "ja": "一番下へ移動",
+    "ko": "맨 아래로 이동",
+    "de": "Nach unten scrollen"
+  },
+  "Session actions": {
+    "en": "Session actions",
+    "zh-Hans": "会话操作",
+    "ja": "セッション操作",
+    "ko": "세션 작업",
+    "de": "Sitzungsaktionen"
+  },
   "Send Request with Face ID": {
     "en": "Verify and Send Request",
     "zh-Hans": "验证身份并发送请求",

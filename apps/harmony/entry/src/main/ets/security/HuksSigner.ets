@@ -1,3 +1,4 @@
+import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // Hardware keystore (HUKS) + UserIAM root signing and EL2 file-key / notice-key envelope encryption:
 //   - AES-256-GCM key `hermesh.file_key` wraps 32-byte EL2 secrets (`file-key.bin`, `notice-key.bin`)
 //   - ECDSA P-256 key `hermesh.root.<profile>` signs OwnerDeviceCert / RootCert / MachineCert / Grant /
@@ -255,7 +256,7 @@ export async function confirmLocalDeviceOwner(
 ): Promise<boolean> {
   const enrolled = isDeviceScreenLockEnrolled();
   if (!enrolled) {
-    if (allowAutomatedE2eWithoutPin) {
+    if (DEBUG && allowAutomatedE2eWithoutPin) {
       return true;
     }
     throw new Error('DEVICE_LOCK_REQUIRED');
@@ -296,7 +297,7 @@ function buildRootKeyGenProps(useUnenrolledE2eKey: boolean): Array<huks.HuksPara
     ),
     makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
   ];
-  if (!useUnenrolledE2eKey) {
+  if (!DEBUG || !useUnenrolledE2eKey) {
     baseProps.push(
       makeParam(
         huks.HuksTag.HUKS_TAG_USER_AUTH_TYPE,
@@ -309,7 +310,7 @@ function buildRootKeyGenProps(useUnenrolledE2eKey: boolean): Array<huks.HuksPara
         huks.HuksAuthAccessType.HUKS_AUTH_ACCESS_INVALID_CLEAR_PASSWORD
       ),
       makeParam(huks.HuksTag.HUKS_TAG_CHALLENGE_TYPE, huks.HuksChallengeType.HUKS_CHALLENGE_TYPE_NORMAL),
-      makeParam(huks.HuksTag.HUKS_TAG_AUTH_TIMEOUT, 10)
+      makeParam(huks.HuksTag.HUKS_TAG_AUTH_TIMEOUT, 5)
     );
   }
   return baseProps;
@@ -362,6 +363,10 @@ async function resolveExistingRootEcdsaKey(
 
   for (let i = 0; i < candidates.length; i++) {
     const alias = candidates[i];
+    // An index restored from a debug install may still reference unprotected keys.
+    if (!useUnenrolledE2eKey && (alias.startsWith(TEST_ROOT_KEY_ALIAS) || alias.startsWith('hermesh.root.e2e.'))) {
+      continue;
+    }
     try {
       const exists = await huks.isKeyItemExist(alias, { properties: [] });
       if (!exists) continue;
@@ -389,8 +394,8 @@ export async function signBatchWithHuks(
   allowAutomatedE2eWithoutPin: boolean = false
 ): Promise<Array<SignedEntryInput>> {
   const enrolled = isDeviceScreenLockEnrolled();
-  const useE2eKey = !enrolled && allowAutomatedE2eWithoutPin;
-  if (!enrolled && !useE2eKey) {
+  const useE2eKey = DEBUG && !enrolled && allowAutomatedE2eWithoutPin;
+  if (!enrolled && !useE2eKey && items.some((item: SigningPayloadItem) => item.deleteRootKey !== true)) {
     throw new Error('DEVICE_LOCK_REQUIRED');
   }
 
@@ -409,6 +414,9 @@ export async function signBatchWithHuks(
     }
 
     if (item.createRootKey) {
+      if (!useE2eKey) {
+        await confirmLocalDeviceOwner(promptTitle);
+      }
       const created = await createFreshRootEcdsaKey(useE2eKey);
       results.push({
         id: item.id,

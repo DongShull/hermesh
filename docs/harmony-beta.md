@@ -12,8 +12,7 @@
    - 调用 SDK 内置 `hap-sign-tool.jar sign-app` 与 `verify-app` 同时产出并校验两份产物：
      - `Hermesh-harmony-arm64.hap`：供已授权测试设备通过 `hdc app install` 或企业内测通道安装。
      - `Hermesh-harmony-arm64.app`：供直接上传华为 AppGallery Connect（公开测试 / 邀请测试 / 应用市场上架）。
-2. **尚未配置华为签名密钥时（自动兼容兜底，不阻塞全平台 `v*` 发版）**：
-   - 自动产出未签名 Release 包 `Hermesh-harmony-arm64-unsigned.hap` 并随 GitHub Release 一起上传：任何开发者可直接装入 HarmonyOS 官方模拟器，或使用自己的华为开发者证书重签后安装至真机。
+2. **未配置签名密钥时**，正式发布和默认本地打包均失败。仅 PR、开发分支、手动测试构建以及显式设置 `REQUIRE_SIGNED=0` 的本地测试允许生成未签名 HAP。正式发布要求签名 HAP 和 APP 齐全，并拒绝残留的未签名 HAP。
 
 ---
 
@@ -52,7 +51,7 @@ gh secret set HARMONY_KEY_ALIAS --body hermesh
 
 ```bash
 # 未签名 Release HAP（输出 Hermesh-harmony-arm64-unsigned.hap）
-apps/harmony/scripts/package-harmony.sh /tmp/harmony-dist 0.7.2-beta.1
+REQUIRE_SIGNED=0 apps/harmony/scripts/package-harmony.sh /tmp/harmony-dist 0.7.2-beta.1
 
 # 已签名 Release HAP + APP（输出 Hermesh-harmony-arm64.hap 与 Hermesh-harmony-arm64.app）
 HERMESH_HARMONY_KEYSTORE=/Users/you/certs/hermesh.p12 \

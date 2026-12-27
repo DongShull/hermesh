@@ -2,6 +2,8 @@
 // Inline Expandable Tool Timeline with ANSI SGR & Unified Diff Rendering,
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
 
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -17,6 +19,7 @@ import {
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
   triggerLightHaptic,
+  triggerHaptic,
 } from '../design/Theme';
 import {
   ArchiveCheckResultDto,
@@ -884,11 +887,29 @@ export struct SessionDetailView {
   private boundSessionId: string = '';
   private catalogLoadedForKey: string = '';
   private runtimeModeUserPicked: boolean = false;
-  private initialScrolledSessionId: string = '';
+  @State followEnd: boolean = true;
+  private followTimer: number = -1;
+  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
+  private readonly closeSessionOverlay = (): boolean => {
+    if (this.actionModalBusy) return true;
+    if (this.attachSheetOpen) this.attachSheetOpen = false;
+    else if (this.deleteModalOpen) this.deleteModalOpen = false;
+    else if (this.archiveModalOpen) this.archiveModalOpen = false;
+    else if (this.removeShareModalOpen) this.removeShareModalOpen = false;
+    else if (this.renameModalOpen) this.renameModalOpen = false;
+    else if (this.modelSheetOpen) this.modelSheetOpen = false;
+    else if (this.gitPopoverOpen) this.gitPopoverOpen = false;
+    else if (this.moreMenuOpen) this.moreMenuOpen = false;
+    else return false;
+    return true;
+  };
   private readonly thumbInFlight: Set<string> = new Set<string>();
   private readonly listScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
+    AppStore.instance.sessionBackHandler = this.closeSessionOverlay;
+    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     this.syncFromAppStore();
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.syncFromAppStore();
@@ -902,6 +923,11 @@ export struct SessionDetailView {
   }
 
   aboutToDisappear(): void {
+    if (AppStore.instance.sessionBackHandler === this.closeSessionOverlay) {
+      AppStore.instance.sessionBackHandler = null;
+      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+    }
+    clearTimeout(this.followTimer);
     if (this.liveClockTimer >= 0) {
       clearInterval(this.liveClockTimer);
       this.liveClockTimer = -1;
@@ -1017,6 +1043,7 @@ export struct SessionDetailView {
     if (this.boundSessionId.length > 0 && eng !== null) {
       eng.stopViewingSession();
     }
+    this.followEnd = true;
     this.boundSessionId = this.sessionId;
     this.detail = null;
     this.loadDraftFromStore(this.sessionId);
@@ -1032,7 +1059,6 @@ export struct SessionDetailView {
       if (this.sessionId !== targetSid) {
         return;
       }
-      const wasNull = this.detail === null;
       this.detail = d;
       this.liveNowSec = Math.floor(Date.now() / 1000);
       this.syncSessionConfigAndCatalog(d);
@@ -1063,13 +1089,16 @@ export struct SessionDetailView {
         this.activeRequestId = '';
         this.inlinePromptFocused = false;
       }
-      if (wasNull && d.steps.length > 0 && this.initialScrolledSessionId !== targetSid) {
-        this.initialScrolledSessionId = targetSid;
-        setTimeout(() => {
-          this.scrollToTranscriptEnd(false);
-        }, 40);
-      }
+      this.scheduleFollowEnd();
     });
+  }
+
+  private scheduleFollowEnd(): void {
+    if (!this.followEnd || this.followTimer >= 0) return;
+    this.followTimer = setTimeout(() => {
+      this.followTimer = -1;
+      if (this.followEnd) this.scrollToTranscriptEnd(false);
+    }, 40);
   }
 
   private scrollToTranscriptEnd(smooth: boolean): void {
@@ -1078,6 +1107,7 @@ export struct SessionDetailView {
     }
     const totalCount = this.transcriptHeaderCount() + this.detail.steps.length + this.transcriptTrailingCount();
     if (totalCount > 0) {
+      this.followEnd = true;
       this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
     }
   }
@@ -1643,7 +1673,7 @@ export struct SessionDetailView {
       AppStore.instance.showToast(L('Archived'), () => {
         const e = AppStore.instance.getEngine();
         if (e !== null) {
-          e.archiveSessionTree(mid, sid, false).catch(() => {});
+          e.archiveSessionTree(mid, sid, false).catch(() => hilog.warn(0, 'Hermesh', 'Undo archive failed'));
         }
       });
     } catch (err) {
@@ -1859,6 +1889,7 @@ export struct SessionDetailView {
     }
     if (foundIdx >= 0) {
       const listIndex = this.transcriptHeaderCount() + foundIdx;
+      this.followEnd = false;
       this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.CENTER);
       this.flashedItemId = matchedKey;
       setTimeout(() => {
@@ -2361,7 +2392,7 @@ export struct SessionDetailView {
       AppStore.instance.showToast(L('Withdrawn'), () => {
         const e = AppStore.instance.getEngine();
         if (e !== null && savedText.trim().length > 0) {
-          e.sendRichMessage(mid, sid, savedText, [], [], iMode, rMode).catch(() => {});
+          e.sendRichMessage(mid, sid, savedText, [], [], iMode, rMode).catch(() => hilog.warn(0, 'Hermesh', 'Restore queued message failed'));
         }
       });
     } catch (err) {
@@ -2948,7 +2979,6 @@ export struct SessionDetailView {
     this.draftQuotes = [];
     this.quotesListExpanded = false;
     AppStore.instance.clearComposerDraft(this.sessionId);
-    triggerLightHaptic();
     this.noteInteraction();
 
     try {
@@ -2961,10 +2991,12 @@ export struct SessionDetailView {
         interaction,
         rMode
       );
+      triggerHaptic('success');
       setTimeout(() => {
         this.scrollToTranscriptEnd(true);
       }, 60);
     } catch (err) {
+      triggerHaptic('warning');
       // Restore draft on failure so user loses zero work
       this.composerText = text;
       this.draftAttachments = atts;
@@ -3258,7 +3290,7 @@ export struct SessionDetailView {
   private handleUnarchiveCurrentSession(): void {
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
-      eng.archiveSessionTree(this.effectiveMachineId(), this.sessionId, false).catch(() => {});
+      eng.archiveSessionTree(this.effectiveMachineId(), this.sessionId, false).catch(() => hilog.warn(0, 'Hermesh', 'Unarchive failed'));
     }
   }
 
@@ -3304,7 +3336,7 @@ export struct SessionDetailView {
           this.sessionId,
           L('Continue the interrupted task.')
         )
-        .catch(() => {});
+        .catch(() => hilog.warn(0, 'Hermesh', 'Retry message failed'));
     }
   }
 
@@ -3511,7 +3543,23 @@ export struct SessionDetailView {
           .justifyContent(FlexAlign.Center)
         } else {
           // Main Scrollable Transcript List (includes inline active spine, git capsule, queue, question & plan review)
-          this.renderTranscriptList()
+          Stack({ alignContent: Alignment.BottomEnd }) {
+            this.renderTranscriptList()
+            if (!this.followEnd) {
+              Button('↓', { type: ButtonType.Circle })
+                .id('session-bottom')
+                .accessibilityText(L('Scroll to bottom'))
+                .width(44).height(44).fontSize(22)
+                .backgroundColor(this.palette.brandAccent)
+                .margin({ right: 16, bottom: 12 })
+                .onClick(() => {
+                  triggerLightHaptic();
+                  this.scrollToTranscriptEnd(true);
+                })
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
 
           // Pinned Bottom Stack: ONLY Collaborator Proposals + ToolApproval / SecretInput
           this.renderBottomPinnedStack()
@@ -3611,6 +3659,8 @@ export struct SessionDetailView {
             offsetX: 0,
             offsetY: 2,
           })
+          .id('session-back')
+          .accessibilityText(L('Back'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.closeSession();
@@ -3649,6 +3699,8 @@ export struct SessionDetailView {
           }
           .width(40)
           .height(40)
+          .id('session-sessions')
+          .accessibilityText(L('Sessions'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.setDrawerOpen(true);
@@ -3685,6 +3737,8 @@ export struct SessionDetailView {
             offsetX: 0,
             offsetY: 2,
           })
+          .id('session-more')
+          .accessibilityText(L('Session actions'))
           .onClick(() => {
             triggerLightHaptic();
             this.moreMenuOpen = !this.moreMenuOpen;
@@ -3869,6 +3923,10 @@ export struct SessionDetailView {
 
       if (this.detail !== null && this.detail.session !== null) {
         Column() {
+          this.renderMoreMenuRow('wifi', L('Network Diagnostics'), '', false, () => {
+            this.moreMenuOpen = false;
+            AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
+          })
           if (this.detail.shareInfo.isSharedWithMe) {
             this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
               this.openSessionChangesSheet(0);
@@ -4183,7 +4241,15 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .layoutWeight(1)
+      .height('100%')
+      .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource) => {
+        if (offset < 0 && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION &&
+          source !== ScrollSource.EDGE_EFFECT) {
+          this.followEnd = false;
+        }
+      })
+      .onReachEnd(() => { this.followEnd = true; })
+      .onSizeChange(() => { this.scheduleFollowEnd(); })
       .padding({ left: 18, right: 18, top: 10, bottom: 16 })
       .onScrollIndex(() => {
         this.noteInteraction();
@@ -8090,6 +8156,8 @@ export struct SessionDetailView {
                 .padding({ left: 14, right: 14 })
                 .borderRadius(18)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
+                .id('session-send')
+                .accessibilityText(L('Send'))
                 .enabled(this.canSendComposer())
                 .onClick(() => {
                   this.sendComposerMessage();

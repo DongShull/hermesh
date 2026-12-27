@@ -642,6 +642,7 @@ export struct AccountSettingsRouteView {
         })
       } else if (this.effectiveKind() === 'NetworkDiagnostics') {
         NetworkDiagnosticsRoutePane({
+          machineId: this.route.machineId,
           world: this.world,
           palette: this.palette,
         })
@@ -3632,6 +3633,7 @@ struct NotificationsRoutePane {
 
 @Component
 struct NetworkDiagnosticsRoutePane {
+  @Prop machineId: string = '';
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
@@ -3692,13 +3694,14 @@ struct NetworkDiagnosticsRoutePane {
   }
 
   private primaryMachine(): MachineDto | null {
-    const herMid = AppStore.instance.herState.machineId;
-    if (herMid.length > 0) {
+    const preferredId = this.machineId || AppStore.instance.herState.machineId;
+    if (preferredId.length > 0) {
       for (let i = 0; i < this.world.machines.length; i++) {
-        if (this.world.machines[i].machineId === herMid) {
+        if (this.world.machines[i].machineId === preferredId) {
           return this.world.machines[i];
         }
       }
+      if (this.machineId.length > 0) return null;
     }
     for (let i = 0; i < this.world.machines.length; i++) {
       if (this.world.machines[i].online) {

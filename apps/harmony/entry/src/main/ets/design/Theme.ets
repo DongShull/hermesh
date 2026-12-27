@@ -129,10 +129,14 @@ export function paletteForMode(darkMode: boolean): HermeshPalette {
 }
 
 export function triggerLightHaptic(): void {
+  triggerHaptic('light');
+}
+
+export function triggerHaptic(kind: 'light' | 'success' | 'warning'): void {
   try {
     const effect: vibrator.VibrateTime = {
       type: 'time',
-      duration: 12,
+      duration: kind === 'light' ? 12 : kind === 'success' ? 24 : 48,
     };
     const attr: vibrator.VibrateAttribute = {
       id: 0,

@@ -1,3 +1,4 @@
+import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // HarmonyOS Stage UIAbility entrypoint for Hermesh (`io.hermesh.harmony`):
 //   - Captures EL1 bundle native libs path BEFORE switching context.area to EL2
 //   - Bootstraps ArkJS globals, 5-language localization tables, and C++ FreeType Latin Modern Math font
@@ -51,17 +52,17 @@ export default class EntryAbility extends UIAbility {
 
   override onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const p = this.extractWantParams(want);
-    if (p.e2eAllowNoPin) {
+    if (DEBUG && p.e2eAllowNoPin) {
       AppStore.instance.e2eAllowNoPin = true;
     }
     if (p.autoDemo) {
       AppStore.instance.enterDemoMode();
-    } else if (p.e2eSetupRelay.length > 0) {
+    } else if (DEBUG && p.e2eSetupRelay.length > 0) {
       const eng = AppStore.instance.getEngine();
       if (eng !== null) {
         eng.setupNewAccount(p.e2eSetupRelay, p.e2eSetupClaim);
       }
-    } else if (p.e2eApproveMachine.length > 0) {
+    } else if (DEBUG && p.e2eApproveMachine.length > 0) {
       const eng = AppStore.instance.getEngine();
       if (eng !== null) {
         eng.approvePairing(p.e2eApproveMachine, 'machine', 'Mac Host Live');
@@ -144,13 +145,13 @@ export default class EntryAbility extends UIAbility {
       return v === true || v === 'true' || v === '1' || v === 1;
     };
     return {
-      autoDemo: boolParam('demo'),
-      e2eSetupRelay: strParam('e2e_setup_relay'),
-      e2eSetupClaim: strParam('e2e_setup_claim'),
-      e2eJoinRelay: strParam('e2e_join_relay'),
-      e2eJoinOwner: strParam('e2e_join_owner'),
-      e2eApproveMachine: strParam('e2e_approve_machine'),
-      e2eAllowNoPin: boolParam('e2e_allow_no_pin'),
+      autoDemo: DEBUG && boolParam('demo'),
+      e2eSetupRelay: DEBUG ? strParam('e2e_setup_relay') : '',
+      e2eSetupClaim: DEBUG ? strParam('e2e_setup_claim') : '',
+      e2eJoinRelay: DEBUG ? strParam('e2e_join_relay') : '',
+      e2eJoinOwner: DEBUG ? strParam('e2e_join_owner') : '',
+      e2eApproveMachine: DEBUG ? strParam('e2e_approve_machine') : '',
+      e2eAllowNoPin: DEBUG && boolParam('e2e_allow_no_pin'),
       deepLinkUri: want.uri ?? '',
       notifySessionId: strParam('hermesh_session'),
       notifyMachineId: strParam('hermesh_machine'),

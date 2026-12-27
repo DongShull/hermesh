@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { runInNewContext } from "node:vm";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -1650,5 +1652,91 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       demoEng.stop();
       useLanguage(["en"]);
     }
+  });
+});
+
+describe("Harmony release safeguards", () => {
+  test("default and release packaging reject missing credentials before building", () => {
+    for (const env of [{}, { REQUIRE_SIGNED: "1" }]) {
+      const result = spawnSync("bash", [path.join(appDir, "scripts/package-harmony.sh"), appDir, "1.0.0"], {
+        env: { PATH: process.env.PATH, ...env },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /signing credentials are not configured/);
+    }
+  });
+
+  test("release ignores automation Wants while preserving normal links and notifications", () => {
+    const source = fs.readFileSync(path.join(etsRootDir, "entryability/EntryAbility.ets"), "utf8");
+    const script = stripTypeScriptTypes(source.replace(/^import .*;$/gm, "").replace("export default ", ""));
+    const want = {
+      uri: "hermesh://example",
+      parameters: {
+        e2e_setup_relay: "relay", e2e_setup_claim: "claim", e2e_join_relay: "join", e2e_join_owner: "owner",
+        e2e_approve_machine: "machine", e2e_allow_no_pin: "1", hermesh_session: "session",
+      },
+    };
+    for (const DEBUG of [false, true]) {
+      const params = runInNewContext(script + "\nnew EntryAbility().extractWantParams(want)", {
+        DEBUG, UIAbility: class {}, want,
+      });
+      assert.equal(params.deepLinkUri, want.uri);
+      assert.equal(params.notifySessionId, "session");
+      assert.equal(params.e2eAllowNoPin, DEBUG);
+      assert.deepEqual(
+        [params.e2eSetupRelay, params.e2eSetupClaim, params.e2eJoinRelay, params.e2eJoinOwner, params.e2eApproveMachine],
+        DEBUG ? ["relay", "claim", "join", "owner", "machine"] : ["", "", "", "", ""],
+      );
+    }
+  });
+
+  // Only mock deletion in HUKS. Reaching key generation before authentication fails the test.
+  function releaseSigner(enrolled: boolean, deleted: string[] = []) {
+    const source = fs.readFileSync(path.join(etsRootDir, "security/HuksSigner.ets"), "utf8");
+    const script = stripTypeScriptTypes(source.replace(/^import .*;$/gm, "").replace(/^export /gm, ""));
+    return runInNewContext(script + "\n({ signBatchWithHuks, confirmLocalDeviceOwner })", {
+      DEBUG: false,
+      huks: { deleteKeyItem: (alias: string) => deleted.push(alias) },
+      cryptoFramework: {
+        createRandom: () => ({ generateRandomSync: (n: number) => ({ data: crypto.randomBytes(n) }) }),
+      },
+      userAuth: {
+        UserAuthType: { PIN: 1 },
+        AuthTrustLevel: { ATL2: 2 },
+        getAvailableStatus() {
+          if (!enrolled) throw new Error("PIN unavailable");
+        },
+        getUserAuthInstance() {
+          throw new Error("authentication cancelled");
+        },
+      },
+    }) as {
+      signBatchWithHuks(items: object[], title: string, bypass: boolean): Promise<unknown>;
+      confirmLocalDeviceOwner(title: string, bypass: boolean): Promise<boolean>;
+    };
+  }
+
+  test("missing PIN blocks creation, signing and mixed batches even with a bypass request", async () => {
+    const deleted: string[] = [];
+    const signer = releaseSigner(false, deleted);
+    for (const items of [[{ createRootKey: true }], [{}], [{ deleteRootKey: true }, { createRootKey: true }]]) {
+      await assert.rejects(signer.signBatchWithHuks(items, "test", true), /DEVICE_LOCK_REQUIRED/);
+    }
+    await assert.rejects(signer.confirmLocalDeviceOwner("test", true), /DEVICE_LOCK_REQUIRED/);
+    assert.deepEqual(deleted, []);
+  });
+
+  test("a deletion-only batch can clean up keys after PIN removal", async () => {
+    const deleted: string[] = [];
+    await releaseSigner(false, deleted).signBatchWithHuks([{ deleteRootKey: true, rootKeyId: "old" }], "", false);
+    assert.ok(deleted.includes("hermesh.root.old"));
+  });
+
+  test("creation requires successful UserIAM even with a PIN enrolled", async () => {
+    await assert.rejects(
+      releaseSigner(true).signBatchWithHuks([{ createRootKey: true }], "test", false),
+      /authentication cancelled/,
+    );
   });
 });

@@ -10,8 +10,7 @@ name: harmony-beta
 #     HARMONY_KEY_ALIAS, HARMONY_KEY_PASSWORD, HARMONY_CERT_CER_BASE64, HARMONY_PROFILE_P7B_BASE64, optional
 #     HARMONY_SIGN_ALG), produces and cryptographically verifies both `Hermesh-harmony-arm64.hap` (for hdc / internal
 #     testing) and `Hermesh-harmony-arm64.app` (for Huawei AppGallery Connect).
-#   - When Huawei signing secrets are not yet configured, produces `Hermesh-harmony-arm64-unsigned.hap` without
-#     blocking multi-platform v* releases.
+#   - Only development branch pushes and manual test builds may omit signing.
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +20,9 @@ on:
         required: true
   workflow_call:
     inputs:
+      require_signed:
+        type: boolean
+        default: true
       version:
         description: The release's tag, e.g. v0.7.2
         type: string
@@ -150,10 +152,11 @@ jobs:
               echo "HERMESH_HARMONY_SIGN_ALG=$SIGN_ALG" >> "$GITHUB_ENV"
             fi
           else
-            echo "::notice::HARMONY_* signing secrets are not set; building unsigned HarmonyOS release HAP"
+            echo "::notice::HARMONY_* signing secrets are not set; packaging will enforce the signing policy"
           fi
       - name: release build
         env:
+          REQUIRE_SIGNED: ${{ inputs.require_signed && '1' || '0' }}
           BETTEROFFICE_TOKEN: ${{ secrets.BETTEROFFICE_TOKEN }}
           HERMESH_HARMONY_KEYSTORE_PASSWORD: ${{ secrets.HARMONY_KEYSTORE_PASSWORD }}
           HERMESH_HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}

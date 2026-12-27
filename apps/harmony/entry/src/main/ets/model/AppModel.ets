@@ -1,3 +1,5 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // Central reactive store for Hermesh HarmonyOS Stage application:
 //   - Manages boot lifecycle (Starting -> Onboarding | Ready | Failed) and post-setup Guide (Guide.ON/LATER/DONE)
 //   - Full 1:1 Android/iOS navigation architecture: Root + Route stack (53 routes) + SheetKind host (23+ sheets)
@@ -255,6 +257,7 @@ export class AppStore {
   rootMachineId: string = '';
   demoAppearanceMode: string = '';
   eraseInProgress: boolean = false;
+  sessionBackHandler: (() => boolean) | null = null;
   sheetBackHandler: (() => boolean) | null = null;
   newSessionTargetMachineId: string = '';
   newSessionTargetProjectId: string = '';
@@ -299,7 +302,6 @@ export class AppStore {
   el2FilesDir: string = '';
   tempDir: string = '';
   e2eAllowNoPin: boolean = false;
-  e2eJoinTicketJson: string = '';
 
   private engine: HermeshEngine | null = null;
   private herUnsub: (() => void) | null = null;
@@ -348,9 +350,9 @@ export class AppStore {
       return;
     }
     try {
-      this.mainWindow.setWindowPrivacyMode(enabled).catch(() => {});
+      this.mainWindow.setWindowPrivacyMode(enabled).catch(() => hilog.warn(0, 'Hermesh', 'Window privacy update failed'));
     } catch {
-      // Ignore if device restricts privacy mode
+      hilog.warn(0, 'Hermesh', 'Window privacy update failed');
     }
   }
 
@@ -359,7 +361,7 @@ export class AppStore {
       return;
     }
     try {
-      this.mainWindow.setWindowKeepScreenOn(enabled).catch(() => {});
+      this.mainWindow.setWindowKeepScreenOn(enabled).catch(() => hilog.warn(0, 'Hermesh', 'Keep screen on failed'));
     } catch {
       // Best-effort keep-screen-on
     }
@@ -885,6 +887,9 @@ export class AppStore {
       this.setDrawerOpen(false);
       return true;
     }
+    if (this.sessionBackHandler?.()) {
+      return true;
+    }
     if (this.popRoute()) {
       return true;
     }
@@ -1031,6 +1036,13 @@ export class AppStore {
 
   // --- Boot & Engine Lifecycle ---
 
+  private saveDebugJoinTicket(json: string): void {
+    if (DEBUG) {
+      const enc = new util.TextEncoder();
+      writeBinaryFileAtomic(`${this.el2FilesDir}/e2e-join-ticket.json`, enc.encodeInto(json));
+    }
+  }
+
   async boot(
     ctx: common.UIAbilityContext,
     bundleLibDir: string,
@@ -1042,7 +1054,7 @@ export class AppStore {
     this.bundleLibDir = bundleLibDir;
     this.el2FilesDir = el2FilesDir;
     this.tempDir = tempDir.length > 0 ? tempDir : `${el2FilesDir}/tmp`;
-    this.e2eAllowNoPin = params.e2eAllowNoPin;
+    this.e2eAllowNoPin = DEBUG && params.e2eAllowNoPin;
 
     this.loadPrefsAndDrafts();
 
@@ -1081,17 +1093,17 @@ export class AppStore {
       this.startNetworkMonitor();
       this.connectLiveEngine();
 
-      if (params.e2eSetupRelay.length > 0 && this.engine !== null) {
-        await this.engine.setupNewAccount(params.e2eSetupRelay, params.e2eSetupClaim);
-      } else if (params.e2eJoinRelay.length > 0 && this.engine !== null) {
-        const ticket = await this.engine.startJoinExisting(
-          params.e2eJoinRelay,
-          params.e2eJoinOwner,
-          'HUAWEI HarmonyOS'
-        );
-        this.e2eJoinTicketJson = JSON.stringify(ticket);
-        const enc = new util.TextEncoder();
-        writeBinaryFileAtomic(`${el2FilesDir}/e2e-join-ticket.json`, enc.encodeInto(this.e2eJoinTicketJson));
+      if (DEBUG) {
+        if (params.e2eSetupRelay.length > 0 && this.engine !== null) {
+          await this.engine.setupNewAccount(params.e2eSetupRelay, params.e2eSetupClaim);
+        } else if (params.e2eJoinRelay.length > 0 && this.engine !== null) {
+          const ticket = await this.engine.startJoinExisting(
+            params.e2eJoinRelay,
+            params.e2eJoinOwner,
+            'HUAWEI HarmonyOS'
+          );
+          this.saveDebugJoinTicket(JSON.stringify(ticket));
+        }
       }
 
       this.dispatchLaunchNotificationParams(params);
@@ -1257,7 +1269,7 @@ export class AppStore {
       },
       (batch: SigningBatchDto) => {
         if (batch.refusalError.length > 0) {
-          eng.rejectSigningBatch(batch.requestIds).catch(() => {});
+          eng.rejectSigningBatch(batch.requestIds).catch(() => hilog.warn(0, 'Hermesh', 'Signing rejection failed'));
           this.showProblem(batch.refusalError);
           return;
         }
@@ -1285,26 +1297,12 @@ export class AppStore {
     );
   }
 
-  private isBatchCreateRootOnly(batch: SigningBatchDto): boolean {
-    const eng = this.engine;
-    if (eng === null || batch.requestIds.length === 0) return false;
-    const payloads = eng.getSigningPayloads(batch.requestIds);
-    if (payloads.length === 0) return false;
-    for (let i = 0; i < payloads.length; i++) {
-      if (!payloads[i].createRootKey || payloads[i].deleteRootKey === true) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   private presentOrAutoApproveSigningBatch(batch: SigningBatchDto): void {
-    const silentRootCreate = this.isBatchCreateRootOnly(batch);
     const expectedNow = Date.now() <= this.expectedSigningUntilMs;
-    if (silentRootCreate || batch.deleteOnly === true || this.e2eAllowNoPin || expectedNow) {
+    if (batch.deleteOnly === true || (DEBUG && this.e2eAllowNoPin) || expectedNow) {
       this.signingBatch = batch;
       this.signingError = '';
-      this.approveCurrentSigningBatch(silentRootCreate);
+      this.approveCurrentSigningBatch();
       return;
     }
     this.signingBatch = batch;
@@ -1313,7 +1311,7 @@ export class AppStore {
     this.notify();
   }
 
-  async approveCurrentSigningBatch(silentNoPrompt: boolean = false): Promise<void> {
+  async approveCurrentSigningBatch(): Promise<void> {
     const batch = this.signingBatch;
     const eng = this.engine;
     if (batch === null || eng === null || this.signingBusy) {
@@ -1326,17 +1324,15 @@ export class AppStore {
     const activeBatchId = batch.batchId;
     this.signingBusy = true;
     this.signingError = '';
-    if (!silentNoPrompt) {
-      this.notify();
-    }
+    this.notify();
     try {
       const payloads = eng.getSigningPayloads(batch.requestIds);
       const matchInfo =
-        batch.deleteOnly === true || silentNoPrompt ? null : eng.computeBatchJoinMatch(batch.requestIds);
+        batch.deleteOnly === true ? null : eng.computeBatchJoinMatch(batch.requestIds);
       const signed = await signBatchWithHuks(
         payloads,
         batch.reason,
-        this.e2eAllowNoPin || batch.deleteOnly === true || silentNoPrompt
+        DEBUG && this.e2eAllowNoPin
       );
       await eng.submitSignatures(signed);
       if (this.signingBatch !== null && this.signingBatch.batchId === activeBatchId) {
@@ -1643,7 +1639,7 @@ export class AppStore {
           '',
           false
         );
-      }).catch(() => {});
+      }).catch(() => hilog.warn(0, 'Hermesh', 'Notification answer failed'));
       return;
     }
 
