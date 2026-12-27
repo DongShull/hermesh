@@ -23,7 +23,7 @@ for _ in 1 2 3 4 5 6; do
   sleep 5
 done
 if [ -z "$RUN_ID" ]; then
-  echo "error: no harmony-beta push run on $BRANCH; push a change under apps/harmony/ first" >&2
+  echo "error: no harmony-beta push run on $BRANCH: push a change under apps/harmony/ first; on a fork, enable Actions once on its Actions page" >&2
   exit 1
 fi
 if [ -n "$PUSHED" ] && [ "$RUN_SHA" != "$PUSHED" ]; then

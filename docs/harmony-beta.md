@@ -79,5 +79,6 @@ apps/harmony/scripts/fetch-hap.sh hermesh/xxx ~/下载    # 指定分支和目�
 
 - `gh` 登录的必须是分支推到的那个仓库：clone 里有多个 remote（如 `upstream`）时，先用 `gh repo set-default` 指向它。
 - fork 默认不运行工作流，首次需在该 fork 的 Actions 页面点一次启用。
+- 开发包的版本是 `0.0.0-dev`（`versionCode` 1）。设备上若装着 `versionCode` 更高的包（如版本插件加入前本地构建的 `1.0.0`，或任何正式版本），会因版本降级装不上，先卸载再装。
 
 也可以手动取：`gh run list --workflow harmony-beta.yml --branch <分支>` 列出构建，`gh run download <run-id>` 下载产物 `harmony-hap-<sha>`。
