@@ -43,6 +43,8 @@ import {
   QuestionStepAnswerInputDto,
   resolveConnectUrlFromWellKnown,
   SessionCardDto,
+  SessionSectionDto,
+  SessionTreeRowDto,
   SessionListOptionsDto,
   SharingOverviewRequestItemDto,
   SigningBatchDto,
@@ -575,22 +577,21 @@ export class AppStore {
     }
   }
 
-  dropSession(id: string, group: string, key: string, rows: string[], target: string): void {
+  dropSession(id: string, section: SessionSectionDto, target: string): void {
     const source = this.world.sessions.find((s: SessionCardDto) => s.sessionId === id);
     if (!source || source.status === 'archived' || !id || id === target) return;
-    if (group === 'machine' && source.machineId !== key) {
-      this.openSheet(createSheetEntry('MigrateSession', id, key));
+    if (section.grouping === 'machine' && source.machineId !== section.key) {
+      this.openSheet(createSheetEntry('MigrateSession', id, section.key));
       return;
     }
-    const ordered = rows.slice();
-    if (!ordered.includes(id) || !ordered.includes(target) || group === 'archived') return;
+    const ordered = section.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId);
+    if (!ordered.includes(id) || !ordered.includes(target) || section.grouping === 'archived') return;
     const slot = ordered.indexOf(target);
     ordered.splice(ordered.indexOf(id), 1);
     ordered.splice(slot, 0, id);
     const orders = this.sessionOrders();
-    const section = group + ':' + key;
-    const rest = (orders[section] ?? []).filter((sid: string) => !ordered.includes(sid));
-    orders[section] = ordered.concat(rest);
+    const rest = (orders[section.id] ?? []).filter((sid: string) => !ordered.includes(sid));
+    orders[section.id] = ordered.concat(rest);
     this.setPref('session.order.' + this.world.status.ownerId, JSON.stringify(orders));
     this.notify();
   }

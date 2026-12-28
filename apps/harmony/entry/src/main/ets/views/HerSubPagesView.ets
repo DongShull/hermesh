@@ -1,3 +1,4 @@
+import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 // Complete 26-Route Interactive Sub-Pages Dispatcher (`HerRouteDispatcherView`) for Her Assistant:
 //   - Work: `Progress`, `ProgressAgent`, `Routines`, `Routine`, `RoutineRun`, `HerFiles` (with `HerOffice`/`HerWorkbook` sheets)
 //   - Hub: `HerSettings` (3-tab `Work` | `Abilities` | `Settings` + `Before Acting` mode + `Notifications` + `Clear Conversation`)
@@ -4851,62 +4852,76 @@ struct HerSettingsPageView {
     } catch {
       // Optional summary
     }
-    eng.her
-      .loadDeliverables('', 'all')
-      .then((deliv: HerDeliverablesViewDto) => {
-        let count: number = 0;
-        for (let i = 0; i < deliv.groups.length; i++) {
-          count += deliv.groups[i].files.length;
-        }
-        this.filesTotalCount = count;
-      })
-      .catch(() => {});
-    eng.her
-      .loadSkills()
-      .then((sk: HerSkillsViewDto) => {
-        this.skillsActiveCount = sk.activeCount;
-        this.skillsBrokenCount = sk.brokenSkills.length;
-      })
-      .catch(() => {});
-    eng.her
-      .loadMemory()
-      .then((mem: HerMemoryDto) => {
-        this.memoryEmpty = mem.isEmpty;
-        this.memoryPagesCount = mem.pages.length;
-      })
-      .catch(() => {});
-    eng.her
-      .loadWebSearchSettings()
-      .then((ws: HerWebSearchDto) => {
-        this.searchOn = ws.enabled;
-      })
-      .catch(() => {});
-    eng.her
-      .loadBrowserSettings()
-      .then((br: HerBrowserSettingsDto) => {
-        this.browserOn = br.controlling;
-      })
-      .catch(() => {});
-    eng.her
-      .loadConnectors()
-      .then((conn: HerConnectorsViewDto) => {
-        this.totalConnectorsCount = conn.connected.length;
-        const onList: Array<HerConnectorItemDto> = conn.connected.filter(
-          (c: HerConnectorItemDto) => c.enabled
-        );
-        this.enabledConnectors = onList;
-        this.connectorsAttentionCount = onList.filter(
-          (c: HerConnectorItemDto) => c.needsOwnerAction
-        ).length;
-      })
-      .catch(() => {});
-    eng.her
-      .loadChannels()
-      .then((ch: HerChannelsViewDto) => {
-        this.channelsAccounts = ch.accounts;
-        this.channelsAttentionCount = ch.attentionCount;
-      })
-      .catch(() => {});
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'deliveries/list')) {
+      eng.her
+        .loadDeliverables('', 'all')
+        .then((deliv: HerDeliverablesViewDto) => {
+          let count: number = 0;
+          for (let i = 0; i < deliv.groups.length; i++) {
+            count += deliv.groups[i].files.length;
+          }
+          this.filesTotalCount = count;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'skills/list')) {
+      eng.her
+        .loadSkills()
+        .then((sk: HerSkillsViewDto) => {
+          this.skillsActiveCount = sk.activeCount;
+          this.skillsBrokenCount = sk.brokenSkills.length;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'bots/memory')) {
+      eng.her
+        .loadMemory()
+        .then((mem: HerMemoryDto) => {
+          this.memoryEmpty = mem.isEmpty;
+          this.memoryPagesCount = mem.pages.length;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'web_search/status')) {
+      eng.her
+        .loadWebSearchSettings()
+        .then((ws: HerWebSearchDto) => {
+          this.searchOn = ws.enabled;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'browser/status')) {
+      eng.her
+        .loadBrowserSettings()
+        .then((br: HerBrowserSettingsDto) => {
+          this.browserOn = br.controlling;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'mcp/list')) {
+      eng.her
+        .loadConnectors()
+        .then((conn: HerConnectorsViewDto) => {
+          this.totalConnectorsCount = conn.connected.length;
+          const onList: Array<HerConnectorItemDto> = conn.connected.filter(
+            (c: HerConnectorItemDto) => c.enabled
+          );
+          this.enabledConnectors = onList;
+          this.connectorsAttentionCount = onList.filter(
+            (c: HerConnectorItemDto) => c.needsOwnerAction
+          ).length;
+        })
+        .catch(() => {});
+    }
+    if (!needsUpdate(this.activeMachine()?.herMethods, 'channels/list')) {
+      eng.her
+        .loadChannels()
+        .then((ch: HerChannelsViewDto) => {
+          this.channelsAccounts = ch.accounts;
+          this.channelsAttentionCount = ch.attentionCount;
+        })
+        .catch(() => {});
+    }
     eng.her
       .loadModelsAndProviders()
       .then((ms: HerModelsSettingsDto) => {
@@ -4966,7 +4981,12 @@ struct HerSettingsPageView {
     return this.routinesActiveCount;
   }
 
+  private lacks(method: string): boolean {
+    return needsUpdate(this.activeMachine()?.herMethods, method) || this.herState.missingMethods?.includes(method) === true;
+  }
+
   private filesCardSubtitle(): string {
+    if (this.lacks('deliveries/list')) return L('Needs Update');
     if (this.herState.newDeliveriesCount > 0) {
       return herL('%lld new', this.herState.newDeliveriesCount);
     }
@@ -4980,10 +5000,12 @@ struct HerSettingsPageView {
   }
 
   private filesCardTone(): string {
+    if (this.lacks('deliveries/list')) return 'attention';
     return this.herState.newDeliveriesCount > 0 ? 'active' : 'plain';
   }
 
   private routinesCardSubtitle(): string {
+    if (this.lacks('bots/routine')) return L('Needs Update');
     if (this.herState.routinesDot === 'failed') {
       return herL('Last run failed');
     }
@@ -4998,12 +5020,14 @@ struct HerSettingsPageView {
   }
 
   private routinesCardTone(): string {
+    if (this.lacks('bots/routine')) return 'attention';
     if (this.herState.routinesDot === 'failed') return 'attention';
     if (this.herState.routinesDot === 'running') return 'active';
     return 'plain';
   }
 
   private memoryCardSubtitle(): string {
+    if (this.lacks('bots/memory')) return L('Needs Update');
     if (this.memoryEmpty === true) return herL('Nothing Yet');
     if (this.memoryEmpty === false) {
       return this.memoryPagesCount > 0
@@ -5014,6 +5038,7 @@ struct HerSettingsPageView {
   }
 
   private skillsCardSubtitle(): string {
+    if (this.lacks('skills/list')) return L('Needs Update');
     if (this.skillsBrokenCount > 0) {
       return herL('%lld skills didn’t load', this.skillsBrokenCount);
     }
@@ -5027,6 +5052,7 @@ struct HerSettingsPageView {
   }
 
   private skillsCardTone(): string {
+    if (this.lacks('skills/list')) return 'attention';
     return this.skillsBrokenCount > 0 ? 'attention' : 'plain';
   }
 
@@ -5741,7 +5767,7 @@ struct HerSettingsPageView {
           herL('Memory'),
           'brain',
           this.memoryCardSubtitle(),
-          'plain',
+          this.lacks('bots/memory') ? 'attention' : 'plain',
           'HerMemory',
           '#8F9BF0',
           '#F29BC0'
@@ -5760,7 +5786,9 @@ struct HerSettingsPageView {
 
       this.renderConnectorTrayCard()
 
-      this.renderChannelsCard()
+      if (!this.lacks('channels/list')) {
+        this.renderChannelsCard()
+      }
 
       Row({ space: 10 }) {
         this.renderEntryCard(
@@ -13715,9 +13743,28 @@ export struct HerRouteDispatcherView {
   @Prop herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  private missingMethod(): boolean {
+    const kind = this.route.kind;
+    let method = '';
+    if (kind === 'Routines' || kind === 'Routine' || kind === 'RoutineRun') method = 'bots/routine';
+    if (kind === 'HerFiles') method = 'deliveries/list';
+    if (kind === 'HerMemory') method = 'bots/memory';
+    if (kind === 'HerSkills' || kind === 'HerSkill') method = 'skills/list';
+    if (kind.startsWith('HerConnector')) method = 'mcp/list';
+    if (kind.startsWith('HerChannel')) method = 'channels/list';
+    if (kind === 'HerSearch') method = 'web_search/status';
+    if (kind === 'HerBrowser') method = 'browser/status';
+    if (kind === 'HerStorage') method = 'storage/usage';
+    const machine = this.world.machines.find((m: MachineDto) => m.machineId === this.herState.machineId);
+    return needsUpdate(machine?.herMethods, method) || this.herState.missingMethods?.includes(method) === true;
+  }
+
   build() {
     Column() {
-      if (this.route.kind === 'Progress') {
+      if (this.missingMethod()) {
+        HerSubPageHeader({ title: this.herState.machineName, palette: this.palette })
+        NeedsUpdateView({ machineName: this.herState.machineName, palette: this.palette })
+      } else if (this.route.kind === 'Progress') {
         HerProgressPageView({
           herState: this.herState,
           palette: this.palette,

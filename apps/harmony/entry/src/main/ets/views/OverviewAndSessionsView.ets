@@ -1,7 +1,8 @@
+import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
 // Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Canvas LinkMapView, Recently Finished / Through),
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
 
-import { launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
+import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 import { notificationManager } from '@kit.NotificationKit';
 import {
   AgentLogoView,
@@ -69,7 +70,6 @@ interface StringChoiceSpec {
 interface DrawerArchiveDialogState {
   row: SessionTreeRowDto;
   check: ArchiveCheckResultDto;
-  showAllLocalFiles: boolean;
 }
 
 interface TokenUnitScale {
@@ -652,15 +652,6 @@ export struct DrawerSidebarView {
     this.deleteConfirmRow = target;
   }
 
-  private expandArchiveLocalFiles(dlg: DrawerArchiveDialogState): void {
-    const expanded: DrawerArchiveDialogState = {
-      row: dlg.row,
-      check: dlg.check,
-      showAllLocalFiles: true,
-    };
-    this.archiveDialog = expanded;
-  }
-
   private parseSavedSort(raw: string): void {
     const clean: string = raw.trim().toLowerCase();
     const isAsc: boolean = clean.endsWith('_asc');
@@ -789,10 +780,10 @@ export struct DrawerSidebarView {
     const darkFlag = this.palette.isDark ? '1' : '0';
     for (let s = 0; s < secs.length; s++) {
       const sec = secs[s];
-      const open = this.isSectionOpen(sec.key);
+      const open = this.isSectionOpen(sec.id);
       flat.push({
         kind: 'secHeader',
-        id: `sec-hdr:${sec.key}`,
+        id: `sec-hdr:${sec.id}`,
         sig:
           `${sec.title}|${open ? 1 : 0}|${sec.urgentMark}|${sec.canStartScoped ? 1 : 0}|` +
           `${this.isMachineSectionOnline(sec) ? 1 : 0}|${darkFlag}`,
@@ -803,7 +794,7 @@ export struct DrawerSidebarView {
       if (sec.rows.length === 0) {
         flat.push({
           kind: 'secEmpty',
-          id: `sec-empty:${sec.key}`,
+          id: `sec-empty:${sec.id}`,
           sig: darkFlag,
           ver: 0,
           section: sec,
@@ -813,7 +804,7 @@ export struct DrawerSidebarView {
           const row = sec.rows[r];
           flat.push({
             kind: 'row',
-            id: `row:${sec.key}:${row.sessionId}`,
+            id: `row:${sec.id}:${row.sessionId}`,
             sig:
               `${row.title}|${row.subtitle}|${row.timeText}|${row.status}|${row.unread ? 1 : 0}|` +
               `${row.pinned ? 1 : 0}|${row.indentLevel}|${row.childCount}|${row.moreChildrenAfter ?? 0}|` +
@@ -832,7 +823,7 @@ export struct DrawerSidebarView {
       if (sec.hiddenCount > 0) {
         flat.push({
           kind: 'secMore',
-          id: `sec-more:${sec.key}`,
+          id: `sec-more:${sec.id}`,
           sig: `${sec.hiddenCount}|${darkFlag}`,
           ver: 0,
           section: sec,
@@ -1066,11 +1057,10 @@ export struct DrawerSidebarView {
     try {
       const check: ArchiveCheckResultDto = await eng.checkSessionArchive(row.machineId, row.sessionId);
       this.checkingArchiveId = '';
-      if (check.uncommittedFiles > 0 || check.localFiles.length > 0 || check.childCount > 0) {
+      if (check.uncommittedFiles > 0 || check.localFiles.length > 0 || check.childCount > 0 || row.childCount > 0) {
         const dlg: DrawerArchiveDialogState = {
           row: row,
           check: check,
-          showAllLocalFiles: false,
         };
         this.archiveDialog = dlg;
         return;
@@ -1111,43 +1101,6 @@ export struct DrawerSidebarView {
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
-  }
-
-  private visibleLocalFiles(dlg: DrawerArchiveDialogState): Array<string> {
-    if (dlg.showAllLocalFiles) {
-      return dlg.check.localFiles;
-    }
-    return dlg.check.localFiles.slice(0, 5);
-  }
-
-  private deleteDialogBody(row: SessionTreeRowDto): string {
-    if (row.branch.length > 0) {
-      return L(
-        'Its record, conversation and worktree are deleted for good. The agent’s changes stay on the branch %@.',
-        row.branch
-      );
-    }
-    return L('Its record and conversation are deleted for good.');
-  }
-
-  private archiveChildDialogTitle(row: SessionTreeRowDto, count: number): string {
-    if (count === 1) {
-      return L('Archive “%@” and %lld task?', row.title, 1);
-    }
-    return L('Archive “%@” and %lld tasks?', row.title, count);
-  }
-
-  private archiveChildDialogBody(count: number): string {
-    if (count === 1) {
-      return L(
-        'The %lld task it sent will be archived too, releasing its worktree while keeping changes on its branch. You can unarchive them later.',
-        1
-      );
-    }
-    return L(
-      'The %lld tasks it sent will be archived too, releasing their worktrees while keeping changes on their branches. You can unarchive them later.',
-      count
-    );
   }
 
   build() {
@@ -1404,7 +1357,7 @@ export struct DrawerSidebarView {
                   .padding({ left: item.row.indentLevel > 0 ? 28 : 10, right: 10 })
                 } else if (item.kind === 'secMore' && item.section !== undefined) {
                   this.renderShowMoreRow(item.section.hiddenCount, false, () => {
-                    this.expandSectionMore(item.section!.key);
+                    this.expandSectionMore(item.section!.id);
                   })
                 }
               }
@@ -1522,7 +1475,11 @@ export struct DrawerSidebarView {
       }
 
       if (this.actionMenuRow !== null) {
-        this.renderDrawerRowActionModal(this.actionMenuRow!)
+        SessionActions({
+          actionMenuRow: this.actionMenuRow, palette: this.palette,
+          onClose: () => { this.actionMenuRow = null; },
+          onAction: (id: string) => { this.handleRowActionSpecTap(id); },
+        })
       }
 
       if (this.renameModalRow !== null) {
@@ -1530,7 +1487,14 @@ export struct DrawerSidebarView {
       }
 
       if (this.archiveDialog !== null) {
-        this.renderDrawerArchiveConfirmModal(this.archiveDialog!)
+        ArchiveConfirmModal({
+          title: this.archiveDialog.row.title, childCount: this.archiveDialog.row.childCount,
+          check: this.archiveDialog.check, palette: this.palette,
+          onClose: () => { this.archiveDialog = null; },
+          onConfirm: (files: string[]) => {
+            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
+          },
+        })
       }
 
       if (this.deleteConfirmRow !== null) {
@@ -1786,8 +1750,7 @@ export struct DrawerSidebarView {
   private draggedSession: string = '';
 
   private dropRow(sec: SessionSectionDto, target: string): void {
-    AppStore.instance.dropSession(this.draggedSession, sec.grouping, sec.key,
-      sec.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId), target);
+    AppStore.instance.dropSession(this.draggedSession, sec, target);
     this.draggedSession = '';
     this.cachedSectionsStamp = ''; this.refreshDrawerData();
   }
@@ -1829,10 +1792,10 @@ export struct DrawerSidebarView {
               strokeWidth: 2.1,
             })
           }
-          .rotate({ angle: this.isSectionOpen(sec.key) ? 0 : -90 })
+          .rotate({ angle: this.isSectionOpen(sec.id) ? 0 : -90 })
           .animation({ duration: 180, curve: Curve.FastOutSlowIn })
 
-          if (!this.isSectionOpen(sec.key) && sec.urgentMark.length > 0) {
+          if (!this.isSectionOpen(sec.id) && sec.urgentMark.length > 0) {
             Blank()
             if (sec.urgentMark === 'running') {
               RunningWaveDotsView({
@@ -1854,7 +1817,7 @@ export struct DrawerSidebarView {
         .height(32)
         .onClick(() => {
           triggerLightHaptic();
-          this.toggleSectionCollapsed(sec.key);
+          this.toggleSectionCollapsed(sec.id);
         })
 
         if (this.desktopMachine(sec)) {
@@ -2368,158 +2331,25 @@ export struct DrawerSidebarView {
     .shadow({ radius: 20, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 })
   }
 
-  @Builder
-  renderDrawerActionItem(
-    symbolName: string,
-    label: string,
-    destructive: boolean,
-    disabled: boolean,
-    onTap: () => void
-  ) {
-    Row({ space: 12 }) {
-      HermeshSymbol({
-        name: symbolName,
-        sizeVp: 17,
-        color: disabled
-          ? this.palette.inkTertiary
-          : destructive
-            ? this.palette.danger
-            : this.palette.inkSecondary,
-      })
-
-      Text(label)
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(
-          disabled
-            ? this.palette.inkTertiary
-            : destructive
-              ? this.palette.danger
-              : this.palette.ink
-        )
-        .layoutWeight(1)
+  private handleRowActionSpecTap(id: string): void {
+    const row = this.actionMenuRow;
+    if (!row) return;
+    this.actionMenuRow = null;
+    triggerLightHaptic();
+    if (id === 'pin') this.toggleRowPin(row);
+    else if (id === 'rename') this.openRenameDialog(row);
+    else if (id === 'archive') this.handleArchiveRequest(row);
+    else if (id === 'delete') this.requestDeleteFromActionMenu(row);
+    else if (id === 'interrupt') {
+      AppStore.instance.getEngine()?.interruptSession(row.machineId, row.sessionId)
+        .catch((err: Error) => AppStore.instance.showToast(err.message));
+    } else {
+      const kind = id === 'migrate' ? 'MigrateSession' : id === 'share' ? 'Publish' : 'Share';
+      const entry = createSheetEntry(kind, row.sessionId, kind === 'MigrateSession' ? '' : row.machineId);
+      entry.sessionId = row.sessionId;
+      AppStore.instance.drawerOpen = false;
+      AppStore.instance.openSheet(entry);
     }
-    .width('100%')
-    .height(46)
-    .padding({ left: 14, right: 14 })
-    .borderRadius(13)
-    .backgroundColor(destructive ? this.palette.dangerSoft : this.palette.surfaceElevated)
-    .opacity(disabled ? 0.55 : 1.0)
-    .onClick(() => {
-      if (!disabled) {
-        triggerLightHaptic();
-        onTap();
-      }
-    })
-  }
-
-  @Builder
-  renderDrawerRowActionModal(row: SessionTreeRowDto) {
-    Column() {
-      Column({ space: 8 }) {
-        // 36x4vp top drag grabber pill
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(hexWithAlpha(this.palette.ink, 0.2))
-        }
-        .width('100%')
-        .padding({ bottom: 4 })
-        .justifyContent(FlexAlign.Center)
-
-        // Session preview header with full-bleed AgentLogoView
-        Row({ space: 10 }) {
-          AgentLogoView({
-            agentId: row.isHer ? 'her' : row.agent,
-            sizeVp: 24,
-            isDark: this.palette.isDark,
-          })
-
-          Column({ space: 2 }) {
-            Text(row.title)
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-
-            if (row.subtitle.length > 0 || row.timeText.length > 0) {
-              Text(
-                row.subtitle.length > 0 && row.timeText.length > 0
-                  ? `${row.subtitle} · ${row.timeText}`
-                  : row.subtitle.length > 0
-                    ? row.subtitle
-                    : row.timeText
-              )
-                .fontSize(12)
-                .fontFeature('"tnum" 1')
-                .fontColor(this.palette.inkSecondary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-            }
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-        }
-        .width('100%')
-        .padding({ left: 2, right: 2, bottom: 4 })
-        .alignItems(VerticalAlign.Top)
-
-        if (row.status !== 'archived' && row.indentLevel === 0) {
-          this.renderDrawerActionItem(
-            row.pinned ? 'pin.slash' : 'pin',
-            row.pinned ? L('Unpin') : L('Pin'),
-            false,
-            false,
-            () => {
-              this.toggleRowPin(row);
-            }
-          )
-        }
-
-        this.renderDrawerActionItem('pencil', L('Rename'), false, false, () => {
-          this.openRenameDialog(row);
-        })
-
-        if (row.status === 'archived') {
-          this.renderDrawerActionItem('archivebox', L('Unarchive'), false, false, () => {
-            this.handleArchiveRequest(row);
-          })
-        } else {
-          this.renderDrawerActionItem(
-            'archivebox',
-            row.childCount > 0 ? L('Archive…') : L('Archive'),
-            false,
-            !row.isArchivable,
-            () => {
-              this.handleArchiveRequest(row);
-            }
-          )
-        }
-
-        this.renderDrawerActionItem('trash', L('Delete…'), true, false, () => {
-          this.requestDeleteFromActionMenu(row);
-        })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
-      .backgroundColor(this.palette.isDark ? '#1C1C20' : '#FFFFFF')
-      .borderRadius({ topLeft: 24, topRight: 24 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 24, color: 'rgba(0, 0, 0, 0.24)', offsetX: 0, offsetY: -4 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#58000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.actionMenuRow = null;
-    })
   }
 
   @Builder
@@ -2589,176 +2419,6 @@ export struct DrawerSidebarView {
   }
 
   @Builder
-  renderDrawerArchiveConfirmModal(dlg: DrawerArchiveDialogState) {
-    Column() {
-      Column({ space: 12 }) {
-        if (dlg.check.localFiles.length > 0) {
-          Text(L('Archive “%@”?', dlg.row.title))
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
-          if (dlg.check.uncommittedFiles > 0) {
-            Text(
-              L(
-                '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                dlg.check.uncommittedFiles
-              )
-            )
-              .fontSize(12.5)
-              .fontColor(this.palette.inkSecondary)
-              .width('100%')
-          }
-
-          Column({ space: 5 }) {
-            Text(L('%lld items may not be temporary', dlg.check.localFiles.length))
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .width('100%')
-
-            ForEach(
-              this.visibleLocalFiles(dlg),
-              (filePath: string, fIdx: number) => {
-                Text(filePath)
-                  .fontFamily('monospace')
-                  .fontSize(11)
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-              },
-              (filePath: string, fIdx: number) => `dr-lf-${fIdx}-${filePath}`
-            )
-
-            if (!dlg.showAllLocalFiles && dlg.check.localFiles.length > 5) {
-              Text(L('%lld more items', dlg.check.localFiles.length - 5))
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  this.expandArchiveLocalFiles(dlg);
-                })
-            }
-          }
-          .width('100%')
-          .padding(10)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(10)
-          .alignItems(HorizontalAlign.Start)
-
-          Button(`${L('Archive')} · ${L('Local files kept.')}`)
-            .width('100%')
-            .height(38)
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.executeArchive(dlg.row, []);
-            })
-
-          Button(`${L('Archive and Delete')} (${L('This can’t be undone')})`)
-            .width('100%')
-            .height(38)
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.dangerSoft)
-            .fontColor(this.palette.danger)
-            .borderRadius(10)
-            .onClick(() => {
-              this.executeArchive(dlg.row, dlg.check.localFiles);
-            })
-        } else if (dlg.check.uncommittedFiles > 0) {
-          Text(L('Archive “%@”?', dlg.row.title))
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
-          Text(L('Uncommitted changes'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.indicatorOrange)
-            .width('100%')
-
-          Text(
-            L(
-              '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-              dlg.check.uncommittedFiles
-            )
-          )
-            .fontSize(12.5)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-
-          Button(L('Archive'))
-            .width('100%')
-            .height(38)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.executeArchive(dlg.row, []);
-            })
-        } else {
-          Text(this.archiveChildDialogTitle(dlg.row, dlg.check.childCount))
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .width('100%')
-
-          Text(this.archiveChildDialogBody(dlg.check.childCount))
-            .fontSize(12.5)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-
-          Button(L('Archive'))
-            .width('100%')
-            .height(38)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.executeArchive(dlg.row, []);
-            })
-        }
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(38)
-          .fontSize(13.5)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.inkSecondary)
-          .borderRadius(10)
-          .onClick(() => {
-            this.archiveDialog = null;
-          })
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: 340 })
-      .padding(16)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#66000000')
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => {
-      this.archiveDialog = null;
-    })
-  }
-
-  @Builder
   renderDrawerDeleteConfirmModal(row: SessionTreeRowDto) {
     Column() {
       Column({ space: 12 }) {
@@ -2772,7 +2432,7 @@ export struct DrawerSidebarView {
           .fontColor(this.palette.ink)
           .width('100%')
 
-        Text(this.deleteDialogBody(row))
+        Text(sessionDeleteMessage(row))
           .fontSize(12.5)
           .lineHeight(18)
           .fontColor(this.palette.inkSecondary)
@@ -5198,6 +4858,7 @@ export struct OverviewPane {
           width: node.selected ? 1.5 : 0.8,
           color: node.selected ? this.palette.brandAccent : hexWithAlpha(this.palette.ink, 0.08),
         })
+        .bindContextMenu(this.nodeMachineMenu(node.rawId), ResponseType.LongPress)
         .onClick(() => {
           triggerLightHaptic();
           this.pickedNodeId = this.pickedNodeId === node.id ? '' : node.id;
@@ -5209,6 +4870,13 @@ export struct OverviewPane {
     .height(node.height)
     .opacity(node.lit ? 1.0 : 0.14)
     .offset({ x: node.x, y: node.y })
+  }
+
+  @Builder
+  nodeMachineMenu(id: string) {
+    ForEach(this.world.machines.filter((m: MachineDto) => m.machineId === id), (m: MachineDto) => {
+      MachineMenuItems(m, true)
+    })
   }
 
   private pickedDesktop(): MachineDto | undefined {

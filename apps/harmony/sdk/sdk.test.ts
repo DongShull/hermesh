@@ -33,6 +33,8 @@ import {
   GetStatusResponseSchema,
   HerOpenRequestSchema,
   MachineSchema,
+  MaintainProviderRequestSchema,
+  SetProjectGroupRequestSchema,
   PairingDetailsSchema,
   ProjectRefSchema,
   ProjectSchema,
@@ -74,6 +76,8 @@ import {
   SessionPullRequestSchema,
   SessionSchema,
   SessionStatus,
+  StartSessionRequestSchema,
+  StartSessionResponseSchema,
   TurnItemKind,
   TurnItemSchema,
   type ForkSessionRequest,
@@ -158,6 +162,8 @@ import {
   previewSigningBatch,
   previewSingleRequest,
   projectIdFromFolder,
+  memberProjectId,
+  hasProviderUpdate,
   relayNotices,
   registerStringTable,
   resolveConnectUrlFromWellKnown,
@@ -1633,7 +1639,7 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
         [],
       );
       assert.equal(machineSections.length, 2);
-      assert.ok(machineSections.some((sec) => sec.key === "machine:m2" && sec.totalCount === 0));
+      assert.ok(machineSections.some((sec) => sec.id === "machine:m2" && sec.key === "m2" && sec.totalCount === 0));
       const bgRow = machineSections.flatMap((sec) => sec.rows).find((r) => r.sessionId === "s-bg-idle")!;
       assert.equal(bgRow.subtitle, "Bash: npm run dev · api · Studio");
       const failedRow = machineSections.flatMap((sec) => sec.rows).find((r) => r.sessionId === "s-failed-idle")!;
@@ -1875,7 +1881,7 @@ describe("Drawer session tree", () => {
       { ...emptyWorld, sessions: [parent, ...children] },
       { grouping: "status", sort: "default", nest: true, showArchived: false },
       new Set(), new Set(expanded), new Set(), selected,
-    ).find((section) => section.key === "status:active")!.rows;
+    ).find((section) => section.id === "status:active" && section.key === "active")!.rows;
   }
 
   test("six tasks put Show more (1) after the five visible children, including a selected older task", () => {
@@ -4445,5 +4451,187 @@ describe("Harmony signing and hosted agent identity", () => {
       assert.equal(icon(id), "");
     }
     assert.equal(icon("Claude Code"), "icons/logo_claude.png");
+  });
+});
+
+describe("Harmony navigation, project groups and environment maintenance", () => {
+  const view = (name: string) => fs.readFileSync(path.join(etsRootDir, "views", name + ".ets"), "utf8");
+  const hub = view("SessionsHubAndNewView");
+  const drawer = view("OverviewAndSessionsView");
+  const env = view("EnvironmentsGrantsAccountView");
+  const sheets = view("AccountSettingsAndSheetsView");
+  const her = view("HerSubPagesView");
+  // Node cannot mount ArkUI. Run the actual state transitions with UI effects stubbed,
+  // and check that the ArkUI entry points bind those transitions.
+  const engineFor = (unary: FfiTransport["unary"]) => {
+    const engine = HermeshEngine.createLive({ unary, openStream: () => 1, closeStream() {} });
+    engine.her.pause();
+    return engine;
+  };
+
+  test("10. drops use the compound order ID once and migrate only to another raw machine ID", () => {
+    const src = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    const drop = src.slice(src.indexOf("  dropSession("), src.indexOf("  getNotificationPrefs("));
+    const model = runInNewContext(stripTypeScriptTypes(`
+      new class {
+        world = { status: { ownerId: 'owner' }, sessions: [{sessionId: 'a', machineId: 'm'}] };
+        sessionOrders() { return {}; }
+        setPref(key, value) { this.order = value; }
+        notify() {}
+        openSheet(sheet) { this.destination = sheet; }
+        ${drop}
+      }
+    `), { createSheetEntry: (_kind: string, _id: string, destination: string) => destination });
+    const rows = [{ sessionId: "a" }, { sessionId: "b" }];
+    model.dropSession("a", { grouping: "machine", id: "machine:m", key: "m", rows }, "b");
+    assert.equal(model.destination, undefined);
+    assert.deepEqual(JSON.parse(model.order), { "machine:m": ["b", "a"] });
+    model.dropSession("a", { grouping: "machine", id: "machine:m2", key: "m2", rows }, "b");
+    assert.equal(model.destination, "m2");
+    for (const page of [hub, drawer]) {
+      assert.match(page, /sec\.key === m\.machineId && machineSupportsRemoteDesktop/);
+      assert.match(page, /toggleSectionCollapsed\(sec\.id\)/);
+    }
+    assert.match(drawer, /findMachineById\(sec\.key\)/);
+  });
+
+  test("11. editing a description preserves offByDefault and only Git repositories are eligible", async () => {
+    let saved = new Uint8Array();
+    const engine = engineFor(async (method, bytes) => {
+      if (method === "SetProjectGroup") saved = bytes.slice();
+      return new ArrayBuffer(0);
+    });
+    try {
+      const snapshot = engine.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        projects: [
+          { machineId: "m", projectId: "shop", members: [{ projectId: "api" }, { projectId: "db", offByDefault: true }] },
+          { machineId: "m", projectId: "docs", repo: false },
+          { machineId: "m", projectId: "ui", repo: true },
+        ],
+      }));
+      const group = snapshot.projects.find((p) => p.isGroup)!;
+      assert.deepEqual(group.offByDefaultIds, ["db"]);
+      const init = env.slice(env.indexOf("  private syncGroupFields"), env.indexOf("  private setWorkspaceMode"));
+      const addable = env.slice(env.indexOf("  private addableReposForGroup"), env.indexOf("  private saveGroupConfig"));
+      const editor = runInNewContext(stripTypeScriptTypes(`
+        new class { machineId = 'm'; world = snapshot; findProject() { return group; } ${init} ${addable} }
+      `), { snapshot, group });
+      editor.syncGroupFields();
+      assert.equal(editor.addableReposForGroup(group).map((p: { projectId: string }) => p.projectId).join(), "ui");
+      await engine.saveProjectGroupConfig("m", "shop", "", "new", group.memberIds, editor.defaultMemberIds);
+      assert.deepEqual(fromBinary(SetProjectGroupRequestSchema, saved).group?.members.map((m) => m.offByDefault), [false, true]);
+      assert.equal(memberProjectId("~/code/shop", "~/code/shop/api", ["shop-api"], true), "shop-api-2");
+      assert.match(sheets, /p\.isRepo && !p\.isGroup/);
+      assert.match(sheets, /enabled\(this\.sheet\.secondExtra\.trim\(\).length === 0\)/);
+      for (const page of [sheets, env]) assert.match(page, /abilities.includes\('project_group_subset'\)/);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("12. machine menus, session actions, deletion consequences and archive choices are shared", () => {
+    for (const page of [hub, drawer]) {
+      assert.match(page, /MachineMenuItems\(m, true\)/);
+      assert.match(page, /SessionActions\(\{/);
+      assert.match(page, /sessionDeleteMessage\(/);
+    }
+    const shared = view("SessionActions");
+    const methods = shared.slice(shared.indexOf("  private rowPrimaryActionSpecs"), shared.indexOf("  @Builder", shared.indexOf("  private rowPrimaryActionSpecs")));
+    const actions = runInNewContext(stripTypeScriptTypes(`new class { ${methods} }`), { L: String });
+    const row = { indentLevel: 0, isActive: true, branch: "", isArchivable: true, sharedPeople: 2, published: true };
+    const ids = actions.rowPrimaryActionSpecs(row).map((a: { id: string }) => a.id);
+    for (const action of ["migrate", "interrupt", "archive", "pin", "rename"]) assert.ok(ids.includes(action));
+    const body = shared.slice(shared.indexOf("export function sessionDeleteMessage"), shared.indexOf("@Component\nexport struct SessionActions"));
+    const warn = runInNewContext(stripTypeScriptTypes(body.replace("export ", "") + "\nsessionDeleteMessage"), {
+      L: String, currentLanguage: () => "en",
+    });
+    assert.match(warn({ ...row, isHer: true }), /interrupted.*tasks it sent.*lose access.*link stops working/);
+    for (const page of [hub, drawer, view("SessionDetailView")]) assert.match(page, /ArchiveConfirmModal\(\{/);
+    assert.match(shared, /this\.hasRowGitPreview\(this\.actionMenuRow\)/);
+    assert.match(shared, /this\.alsoDeleteFiles \? L\('Archive and Delete'\)[^]*this\.alsoDeleteFiles \? this\.palette\.danger/);
+    assert.match(shared, /this\.showAllLocalFiles \? files : files.slice\(0, 3\)/);
+    assert.match(shared, /Math.max\(this\.childCount, this\.check\.childCount\)/);
+  });
+
+  test("13. daemon packages, cross-device cancellation, stable releases, offline history and Her prompts", async () => {
+    const calls = new Map<string, Uint8Array>();
+    const engine = engineFor(async (method, bytes) => {
+      calls.set(method, bytes);
+      if (method.endsWith("StartSession")) {
+        return toBinary(StartSessionResponseSchema, create(StartSessionResponseSchema, {
+          session: { sessionId: "chat", machineId: "m", agent: "her" },
+        })).slice().buffer;
+      }
+      return new ArrayBuffer(0);
+    });
+    try {
+      for (const platform of ["windows/amd64", "darwin/amd64"]) {
+        engine.applyWatchEvent(create(WatchResponseSchema, {
+          reset: true, machines: [{ machineId: "m", online: true, status: {
+            platform, her: { enabled: true, running: true, modelReady: true },
+            providerMaintenance: [{ provider: "custom", package: "@test/cli", targetVersion: "2.0.0" }],
+            providerOperations: ["old", "remote"].map((requestId, n) => ({
+              request: { provider: "custom", requestId, action: "install" }, phase: n ? "waiting" : "failed",
+              updatedUnixMs: BigInt(n), detail: "install failed",
+            })),
+          } }],
+        }));
+        const detail = engine.getMachineDetail("m")!;
+        const p = detail.providers[0];
+        assert.equal(p.packageName, "@test/cli");
+        assert.equal(p.activeRequestId, "remote");
+        assert.deepEqual(detail.providerOperations.map((op) => op.requestId), ["remote", "old"]);
+        await engine.maintainAgentProvider("m", "custom", "cancel", p.activeRequestId);
+        assert.equal(fromBinary(MaintainProviderRequestSchema, calls.get("MaintainProvider")!).operation?.requestId, "remote");
+      }
+      await assert.rejects(engine.maintainAgentProvider("m", "custom", "cancel"));
+      for (const fix of [false, true]) {
+        const session = await engine.startHerProviderInstall("m", "custom", fix, "https://example.org/docs", "");
+        assert.equal(session.sessionId, "chat");
+        const bytes = [...calls].find(([key]) => key.endsWith("StartSession"))![1];
+        const request = fromBinary(StartSessionRequestSchema, bytes);
+        assert.equal(request.modelSelection?.instanceId, "her");
+        assert.equal(request.machineId, "m");
+        assert.match(request.initialPrompt, fix ? /install failed/ : /example.org/);
+      }
+      engine.applyWatchEvent(create(WatchResponseSchema, { machines: [{ machineId: "m", online: false }] }));
+      assert.equal(engine.getMachineDetail("m")?.providerOperations.length, 2);
+      await assert.rejects(engine.startHerProviderInstall("m", "custom", false, "", ""));
+      assert.equal(hasProviderUpdate("1.2.3", "2.0.0-beta.1"), false);
+      assert.equal(hasProviderUpdate("1.2.3", "1.2.4"), true);
+      assert.match(env, /action === 'cancel' \? p.activeRequestId/);
+      assert.match(env, /return .*providerOperations \?\? \[\]/);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("14. unknown methods allow probing, explicit gaps and unimplemented show upgrade until supported", async () => {
+    const src = view("NeedsUpdateView");
+    const fn = src.slice(src.indexOf("export function needsUpdate"), src.indexOf("@Component"));
+    const needs = runInNewContext(stripTypeScriptTypes(fn.replace("export ", "") + "\nneedsUpdate"));
+    assert.equal(needs([], "ListFolders"), false);
+    assert.equal(needs(["ListRepos"], "ListFolders"), true);
+    assert.equal(needs(["ListFolders"], "ListFolders"), false);
+    assert.equal(needs([], "", "unimplemented: not supported"), true);
+    assert.equal(needs([], "", "permission_denied: unavailable"), false);
+    const engine = engineFor(async () => { throw new Error("unimplemented: skills"); });
+    try {
+      const update = (methods: string[]) => engine.applyWatchEvent(create(WatchResponseSchema, {
+        machines: [{ machineId: "m", online: true, her: { enabled: true, running: true, methods } }],
+      }));
+      update([]);
+      await assert.rejects(engine.her.loadSkills());
+      assert.ok(engine.her.getState().missingMethods?.includes("skills/list"));
+      update(["skills/list"]);
+      assert.deepEqual(engine.her.getState().missingMethods, []);
+    } finally {
+      engine.stop();
+    }
+    for (const page of [env, sheets, her]) assert.match(page, /NeedsUpdateView\(\{/);
+    for (const m of ["TestNetworkProxy", "ListWorkspaces", "TestAgent", "ApplyAdminCommand"]) assert.ok(env.includes(m));
+    assert.match(sheets, /ListFolders[^]*Type a Path/);
+    for (const m of ["bots/memory", "skills/list", "channels/list", "deliveries/list"]) assert.ok(her.includes(m));
   });
 });

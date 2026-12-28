@@ -70,6 +70,10 @@ export interface AgentProviderDto {
 }
 
 export interface MachineDto {
+  methods: string[];
+  herMethods: string[];
+  canAskHer: boolean;
+  namesInAnyScript: boolean;
   machineId: string;
   name: string;
   platform: string;
@@ -104,6 +108,8 @@ export interface MachineDto {
 }
 
 export interface ProjectDto {
+  isRepo: boolean;
+  offByDefaultIds: string[];
   machineId: string;
   projectId: string;
   path: string;
@@ -936,6 +942,8 @@ export interface SessionPullRequestDto {
 }
 
 export interface SessionTreeRowDto {
+  sharedPeople: number;
+  published: boolean;
   cloud: boolean;
   pullRequests: SessionPullRequestDto[];
   sessionId: string;
@@ -978,6 +986,7 @@ export interface SessionTreeRowDto {
 }
 
 export interface SessionSectionDto {
+  id: string;
   key: string;
   title: string;
   grouping: string;
@@ -1777,7 +1786,30 @@ export interface MachineProblemDto {
   detail: string;
 }
 
+export interface ProviderMaintenanceDto {
+  provider: string;
+  packageName: string;
+  targetVersion: string;
+  managedVersion: string;
+  native: boolean;
+  account: string;
+  autoUpdate: boolean;
+}
+
+export interface ProviderOperationDto {
+  requestId: string;
+  provider: string;
+  action: string;
+  expectedVersion: string;
+  targetVersion: string;
+  phase: string;
+  detail: string;
+  updatedUnixMs: number;
+}
+
 export interface MachineProviderDetailDto {
+  packageName: string;
+  activeRequestId: string;
   name: string;
   title: string;
   available: boolean;
@@ -1804,6 +1836,8 @@ export interface MachineProviderDetailDto {
 }
 
 export interface MachineDetailDto {
+  providerMaintenance: ProviderMaintenanceDto[];
+  providerOperations: ProviderOperationDto[];
   machine: MachineDto;
   deviceKeyId: string;
   deviceKind: string;
@@ -2142,6 +2176,7 @@ export interface HerDelegatedTaskRowDto {
 }
 
 export interface HerMainStateDto {
+  missingMethods?: string[];
   machineId: string;
   machineName: string;
   conversationId: string;
@@ -3318,6 +3353,7 @@ export declare class HermeshEngine {
   unpublishWebPage(publishId: string): Promise<void>;
 
   // Environments, Providers, Proxy, Folders, Project Groups, Storage, Grants & Wakes
+  startHerProviderInstall(machineId: string, agent: string, fix: boolean, docUrl: string, loginCmd: string): Promise<SessionCardDto>;
   getMachineDetail(machineId: string): MachineDetailDto | null;
   renameMachine(machineId: string, name: string): Promise<void>;
   setMachinePaused(machineId: string, paused: boolean): Promise<void>;
@@ -3488,6 +3524,8 @@ export declare function parseProxyBypassEntries(rawText: string, existing?: stri
 export declare function splitWakeWebhookPaste(rawText: string): WakeWebhookPartsDto;
 export declare function defaultGrantScope(): GrantScopeEditorDto;
 export declare function isGrantScopeComplete(choice: GrantScopeEditorDto): boolean;
+export declare function hasProviderUpdate(current: string, target: string): boolean;
+export declare function memberProjectId(root: string, path: string, taken: string[], anyScript: boolean): string;
 export declare function projectIdFromFolder(name: string, taken: string[], anyScript: boolean): string;
 export declare function cleanClientDisplayLabel(label: string): string;
 export declare function keyId(publicKeySpkiDer: Uint8Array): string;

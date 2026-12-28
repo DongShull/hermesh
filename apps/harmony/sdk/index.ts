@@ -5,7 +5,7 @@
 
 import "./polyfills.ts";
 import { installArkJsPolyfills, type ArkJsHostConstructors } from "./polyfills.ts";
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
 import {
   AgentDefaultsSchema,
   AgentSpeed,
@@ -28,6 +28,7 @@ import {
   type Client,
   type Device,
   type GetStatusResponse,
+  MachineSchema,
   type Machine,
   type MigrateSessionProgress,
   type PairingDetails,
@@ -38,6 +39,7 @@ import {
 } from "@hermesh/proto/local";
 import {
   AgentProblem,
+  AgentStatusSchema,
   MachineProblemKind,
   StorageCleanupPhase,
   WorkspaceBlock,
@@ -83,9 +85,12 @@ import { finishedTurns } from "@hermesh/core/unread";
 import { sideChatUnread } from "@hermesh/core/sideChat";
 export { ScreenTyping, type ScreenEcho } from "./screenTyping.ts";
 export { sideCommand } from "@hermesh/core/sideChat";
-import { isProjectGroup } from "@hermesh/core/groups";
+import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
+export { hasProviderUpdate } from "@hermesh/core/machines";
+import { isProjectGroup, memberProjectId as coreMemberProjectId, namesInAnyScript } from "@hermesh/core/groups";
 import { addedTo, asksOf, canPublish, newerTurns } from "@hermesh/core/published";
 import {
+  HER_AGENT,
   displayTitle,
   herChildren,
   herParentOf,
@@ -612,6 +617,10 @@ export interface AgentProviderDto {
 }
 
 export interface MachineDto {
+  methods: string[];
+  herMethods: string[];
+  canAskHer: boolean;
+  namesInAnyScript: boolean;
   machineId: string;
   name: string;
   platform: string;
@@ -646,6 +655,8 @@ export interface MachineDto {
 }
 
 export interface ProjectDto {
+  isRepo: boolean;
+  offByDefaultIds: string[];
   machineId: string;
   projectId: string;
   path: string;
@@ -1188,7 +1199,30 @@ export interface MachineProblemDto {
   detail: string;
 }
 
+export interface ProviderMaintenanceDto {
+  provider: string;
+  packageName: string;
+  targetVersion: string;
+  managedVersion: string;
+  native: boolean;
+  account: string;
+  autoUpdate: boolean;
+}
+
+export interface ProviderOperationDto {
+  requestId: string;
+  provider: string;
+  action: string;
+  expectedVersion: string;
+  targetVersion: string;
+  phase: string;
+  detail: string;
+  updatedUnixMs: number;
+}
+
 export interface MachineProviderDetailDto {
+  packageName: string;
+  activeRequestId: string;
   name: string;
   title: string;
   available: boolean;
@@ -1215,6 +1249,8 @@ export interface MachineProviderDetailDto {
 }
 
 export interface MachineDetailDto {
+  providerMaintenance: ProviderMaintenanceDto[];
+  providerOperations: ProviderOperationDto[];
   machine: MachineDto;
   deviceKeyId: string;
   deviceKind: string;
@@ -1562,6 +1598,10 @@ function mapMachine(m: Machine): MachineDto {
     version: m.version || m.status?.version || "",
     diskFreeGb,
     herEnabled: m.her?.enabled === true || m.status?.her?.enabled === true,
+    methods: [...(m.status?.methods ?? [])],
+    herMethods: [...((m.status?.her ?? m.her)?.methods ?? [])],
+    canAskHer: canAskHerToInstall(m),
+    namesInAnyScript: namesInAnyScript(m),
     herRunning: m.her?.running === true || m.status?.her?.running === true,
     herUnread: m.her?.unread ?? 0,
     screenAvailable: m.status?.screen?.available === true,
@@ -1596,6 +1636,8 @@ function mapProject(p: Project): ProjectDto {
     defaultBranch: p.defaultBaseRef || "main",
     description: p.description,
     agents: [...p.agents],
+    isRepo: p.repo,
+    offByDefaultIds: p.members.filter((m) => m.offByDefault).map((m) => m.projectId),
     isGroup: isProjectGroup(p),
     memberIds: p.members.map((m) => m.projectId),
     useWorktree: projectWorktree(p),
@@ -2318,6 +2360,7 @@ export class HermeshEngine {
     detail: RichSessionDetailDto;
   };
   private cachedProjections = new Map<string, SessionProjection>();
+  private knownMachineStatus = new Map<string, NonNullable<Machine["status"]>>();
   private cachedProvidersByMachine = new Map<string, ProviderInstance[]>();
   private resolvedFilesBySession = new Map<string, Record<string, ResolvedFileMetaDto>>();
 
@@ -2358,6 +2401,7 @@ export class HermeshEngine {
   stop(): void {
     this.stopped = true;
     this.markVisibleSideSeen = undefined;
+    this.knownMachineStatus.clear();
     this.usagePages.clear();
     this.lastDetail = undefined;
     if (this.worldReconnectTimer !== null) {
@@ -2494,38 +2538,24 @@ export class HermeshEngine {
     for (const next of ev.machines) {
       const prev = prevById.get(next.machineId);
       if (!prev) return false;
-      if (
-        prev.machineName !== next.machineName ||
-        prev.online !== next.online ||
-        prev.local !== next.local ||
-        prev.unreachable !== next.unreachable ||
-        prev.her?.enabled !== next.her?.enabled ||
-        prev.her?.running !== next.her?.running ||
-        prev.her?.modelReady !== next.her?.modelReady ||
-        prev.her?.unread !== next.her?.unread ||
-        prev.her?.error !== next.her?.error ||
-        prev.status?.name !== next.status?.name ||
-        prev.status?.version !== next.status?.version ||
-        prev.status?.platform !== next.status?.platform ||
-        prev.status?.paused !== next.status?.paused ||
-        prev.status?.screen?.available !== next.status?.screen?.available ||
-        prev.status?.screen?.canControl !== next.status?.screen?.canControl ||
-        prev.status?.agents.length !== next.status?.agents.length ||
-        prev.status?.her?.enabled !== next.status?.her?.enabled ||
-        prev.status?.her?.running !== next.status?.her?.running ||
-        prev.status?.her?.modelReady !== next.status?.her?.modelReady ||
-        prev.status?.her?.unsupported !== next.status?.her?.unsupported
-      ) {
-        return false;
-      }
+      // Provider operations, versions and method lists can change without an agent count change.
+      const status = next.status && { ...next.status, diskFreeBytes: prev.status?.diskFreeBytes ?? 0n };
+      if (!equals(MachineSchema, prev, { ...next, status })) return false;
     }
     return true;
   }
 
   applyWatchEvent(ev: WatchResponse): WorldSnapshotDto {
     const prevMachines = this.worldState.machines;
+    const owner = this.worldState.status?.ownerId;
     const prevSessions = this.worldState.sessions;
     this.worldState = applyWatch(this.worldState, ev);
+    if (owner !== this.worldState.status?.ownerId) this.knownMachineStatus.clear();
+    if (ev.reset || ev.removedMachineIds.length) {
+      const present = new Set(this.worldState.machines.map((m) => m.machineId));
+      for (const id of this.knownMachineStatus.keys()) if (!present.has(id)) this.knownMachineStatus.delete(id);
+    }
+    for (const m of ev.machines) if (m.status) this.knownMachineStatus.set(m.machineId, m.status);
     if (
       ev.reset ||
       ev.machines.length > 0 ||
@@ -4828,14 +4858,29 @@ export class HermeshEngine {
     if (!m) return null;
     const st = m.status;
     const her = st?.her ?? m.her;
-    const maintByProv = new Map((st?.providerMaintenance ?? []).map((pm) => [pm.provider, pm]));
+    const last = st ?? (!m.online ? this.knownMachineStatus.get(machineId) : undefined);
+    const providerMaintenance = (last?.providerMaintenance ?? []).map((pm) => ({
+      provider: pm.provider, packageName: pm.package, targetVersion: pm.targetVersion,
+      managedVersion: pm.managedVersion, account: pm.account, native: pm.native, autoUpdate: pm.autoUpdate,
+    }));
+    const providerOperations = (last?.providerOperations ?? []).map((op) => ({
+      requestId: op.request?.requestId ?? "", provider: op.request?.provider ?? "",
+      action: op.request?.action ?? "", expectedVersion: op.request?.expectedVersion ?? "",
+      targetVersion: op.request?.targetVersion ?? "", phase: op.phase, detail: op.detail,
+      updatedUnixMs: Number(op.updatedUnixMs),
+    })).sort((a, b) => b.updatedUnixMs - a.updatedUnixMs);
+    const maintByProv = new Map(providerMaintenance.map((pm) => [pm.provider, pm]));
     const opByProv = new Map(
-      (st?.providerOperations ?? [])
+      (last?.providerOperations ?? [])
         .filter((op) => op.request?.provider)
         .map((op) => [op.request!.provider, op]),
     );
 
-    const providers: MachineProviderDetailDto[] = (st?.agents ?? []).map((a) => {
+    const agents = [...(last?.agents ?? [])];
+    for (const name of maintByProv.keys()) {
+      if (!agents.some((a) => a.name === name)) agents.push(create(AgentStatusSchema, { name }));
+    }
+    const providers: MachineProviderDetailDto[] = agents.map((a) => {
       const maint = maintByProv.get(a.name);
       const activeOp = opByProv.get(a.name);
       return {
@@ -4854,6 +4899,8 @@ export class HermeshEngine {
         defaultSpeed: mapAgentSpeed(a.defaults?.speed || a.own?.speed),
         models: a.models.map((mod) => mod.id),
         efforts: a.models[0]?.efforts ?? [],
+        packageName: maint?.packageName ?? "",
+        activeRequestId: activeOp?.request?.requestId ?? "",
         managedVersion: maint?.managedVersion ?? "",
         targetVersion: maint?.targetVersion ?? "",
         nativeInstaller: maint?.native === true,
@@ -4895,6 +4942,8 @@ export class HermeshEngine {
         detail: p.detail,
       })),
       providers,
+      providerMaintenance,
+      providerOperations,
       projects: this.worldState.projects.filter((p) => p.machineId === machineId).map(mapProject),
     };
   }
@@ -4969,6 +5018,28 @@ export class HermeshEngine {
     });
   }
 
+  async startHerProviderInstall(
+    machineId: string, agent: string, fix: boolean, docUrl: string, loginCmd: string,
+  ): Promise<SessionCardDto> {
+    const detail = this.getMachineDetail(machineId);
+    if (!detail?.machine.canAskHer) throw new Error(L("Offline"));
+    const p = detail.providers.find((item) => item.name === agent);
+    const locale = currentBcp47Locale();
+    const initialPrompt = herProviderInstallPrompt({
+      agent, machineName: detail.machine.name, docUrl, loginCmd, locale,
+      kind: fix ? (p?.packageName ? "fix_managed" : "fix_broken") : "install",
+      packageSpec: p?.packageName ? p.packageName + (p.targetVersion ? "@" + p.targetVersion : "") : "",
+      failureDetail: p?.activeOperationDetail || p?.detail,
+    });
+    const { session } = await this.client.startSession({
+      machineId, projectId: SCRATCH_PROJECT, commandId: newCommandId(), locale, initialPrompt,
+      modelSelection: create(ModelSelectionSchema, { instanceId: HER_AGENT }),
+    });
+    if (!session?.sessionId) throw new Error("StartSession returned empty session");
+    this.worldState = { ...this.worldState, sessions: mergeSessions(this.worldState.sessions, [session]) };
+    return mapSession(session, this.machineNames(), this.readTracker.unreadIds(this.worldState.sessions));
+  }
+
   async maintainAgentProvider(
     machineId: string,
     provider: string,
@@ -4977,6 +5048,7 @@ export class HermeshEngine {
     expectedVersion?: string,
     targetVersion?: string,
   ): Promise<void> {
+    if (action === "cancel" && !requestId) throw new Error("Missing provider operation ID");
     await this.client.maintainProvider({
       machineId,
       operation: create(MaintainProviderSchema, {
@@ -5471,6 +5543,10 @@ export function decodeScreenEventToDto(protoBytes: ArrayBuffer | Uint8Array): Sc
         clipboardText: "",
       };
   }
+}
+
+export function memberProjectId(root: string, path: string, taken: string[], anyScript: boolean): string {
+  return coreMemberProjectId(root, path, new Set(taken), anyScript);
 }
 
 export function projectIdFromFolder(name: string, taken: string[], anyScript: boolean): string {

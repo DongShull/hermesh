@@ -378,6 +378,8 @@ export interface SessionPullRequestDto {
 }
 
 export interface SessionTreeRowDto {
+  sharedPeople: number;
+  published: boolean;
   cloud: boolean;
   pullRequests: SessionPullRequestDto[];
   sessionId: string;
@@ -420,6 +422,7 @@ export interface SessionTreeRowDto {
 }
 
 export interface SessionSectionDto {
+  id: string;
   key: string;
   title: string;
   grouping: string;
@@ -530,6 +533,8 @@ function buildSessionTreeRow(
     branch: s.gitStatus?.branch || s.branch || "",
     status: mapRowStatus(s),
     isHer: her,
+    sharedPeople: new Set(world.sharing?.shares.filter((x) => x.sessionId === s.sessionId).map((x) => x.person?.ownerId)).size,
+    published: !!pageOf(world.published, s.sessionId),
     isChannelPlace: isChannelPlace(s),
     providerSessionRef: s.providerSessionRef ?? "",
     offlineQueued: s.offlineQueued === true,
@@ -719,7 +724,8 @@ export function projectSessionSections(
     }
 
     return {
-      key: compoundKey,
+      id: compoundKey,
+      key: sec.key,
       title: resolveSectionTitle(world, sec),
       grouping: sec.grouping,
       totalCount: sec.sessions.length,

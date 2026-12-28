@@ -1,3 +1,4 @@
+import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 // Environments & Grants Deep Management Routes (`EnvironmentsGrantsRouteView`) for HarmonyOS NEXT:
 //   - Delegates Account Settings routes (`AccountSettingsRoot`, `Account`, `Sharing`, `Devices`,
 //     `Appearance`, `Notifications`, `NetworkDiagnostics`, `Erase`) to `AccountSettingsRouteView`
@@ -36,6 +37,9 @@ import {
   MachineDetailDto,
   MachineDto,
   MachineProviderDetailDto,
+  ProviderOperationDto,
+  ProviderMaintenanceDto,
+  hasProviderUpdate,
   MachineStorageViewDto,
   MachineWorkspaceItemDto,
   NetworkProxyViewDto,
@@ -100,42 +104,14 @@ const MANUAL_INSTALL_UNIX_CMD: string =
 const MANUAL_INSTALL_WIN_CMD: string =
   'irm https://github.com/hermeshai/hermesh/releases/latest/download/install.ps1 | iex';
 
-const LAST_PROVIDER_OP_REQ_IDS: Map<string, string> = new Map<string, string>();
-
-function nextProviderOpRequestId(machineId: string, provider: string): string {
-  const reqId: string = `op-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
-  LAST_PROVIDER_OP_REQ_IDS.set(`${machineId}:${provider}`, reqId);
-  return reqId;
-}
-
-function getLastProviderOpRequestId(machineId: string, provider: string): string {
-  return LAST_PROVIDER_OP_REQ_IDS.get(`${machineId}:${provider}`) ?? '';
-}
-
 function manualUpdateCommandForPlatform(platform: string): string {
   return platform.toLowerCase().startsWith('windows')
     ? MANUAL_INSTALL_WIN_CMD
     : MANUAL_INSTALL_UNIX_CMD;
 }
 
-function providerManagedPackageName(agent: string): string {
-  if (agent === 'claude') return '@anthropic-ai/claude-code';
-  if (agent === 'codex') return '@openai/codex';
-  if (agent === 'copilot') return '@github/copilot';
-  if (agent === 'opencode') return '@opencode/cli';
-  if (agent === 'qwen') return '@qwen-code/qwen-code';
-  if (agent === 'auggie') return '@augmentcode/auggie';
-  if (agent === 'kimi') return '@moonshot-ai/kimi-code';
-  if (agent === 'qoder') return '@qoder-ai/qodercli';
-  if (agent === 'qoder-cn') return '@qodercn-ai/qoderclicn';
-  if (agent === 'codebuddy') return '@tencent-ai/codebuddy-code';
-  if (agent === 'minimax') return '@minimax-ai/code';
-  if (agent === 'grok') return '@xai-official/grok';
-  return '';
-}
-
-function providerPackageSpecText(agent: string, p: MachineProviderDetailDto | null): string {
-  const pkg: string = providerManagedPackageName(agent);
+function providerPackageSpecText(p: MachineProviderDetailDto | null): string {
+  const pkg: string = p?.packageName ?? '';
   if (pkg.length === 0) return '';
   if (p !== null && p.targetVersion.length > 0) {
     return `${pkg}@${p.targetVersion}`;
@@ -150,14 +126,8 @@ function providerPriorityRank(agent: string): number {
 }
 
 function isRootMaintenanceDisabledOnDetail(detail: MachineDetailDto | null): boolean {
-  if (detail === null || detail.providers.length === 0) return false;
-  let sawRoot: boolean = false;
-  for (let i = 0; i < detail.providers.length; i++) {
-    const p: MachineProviderDetailDto = detail.providers[i];
-    if (p.account === 'root') sawRoot = true;
-    if (p.managedVersion.length > 0 || p.targetVersion.length > 0) return false;
-  }
-  return sawRoot;
+  return detail !== null && detail.providerMaintenance.some((p: ProviderMaintenanceDto) => p.account === 'root') &&
+    detail.providerMaintenance.every((p: ProviderMaintenanceDto) => !p.packageName);
 }
 
 function canManageProviderOnMachine(
@@ -165,14 +135,7 @@ function canManageProviderOnMachine(
   m: MachineDto | null,
   detail: MachineDetailDto | null
 ): boolean {
-  if (providerManagedPackageName(agent).length === 0) return false;
-  if (isRootMaintenanceDisabledOnDetail(detail)) return false;
-  if (m !== null && m.platform.length > 0) {
-    const plat: string = m.platform.toLowerCase();
-    if (plat.startsWith('windows')) return false;
-    if (plat.startsWith('darwin/') && plat !== 'darwin/arm64') return false;
-  }
-  return true;
+  return m !== null && detail !== null && detail.providerMaintenance.some((p: ProviderMaintenanceDto) => p.provider === agent && p.packageName.length > 0);
 }
 
 export function machineSupportsRemoteDesktop(m: MachineDto): boolean {
@@ -639,6 +602,27 @@ struct EnvRouteHeaderBar {
 
 // --- 1. Environments List (`Machines` / `Environments`) ---
 
+@Builder
+export function MachineMenuItems(m: MachineDto, settings: boolean) {
+  Menu() {
+    if (m.online && machineSupportsRemoteDesktop(m)) {
+      MenuItem({ content: L('Remote Desktop') })
+        .onClick(() => { triggerLightHaptic(); launchRemoteDesktopForMachine(m); })
+    } else if (!m.local && !m.online) {
+      MenuItem({ content: L('Remote Desktop'), labelInfo: L('Offline') }).enabled(false)
+    }
+    MenuItem({ content: L('New Session on %@', m.name) })
+      .onClick(() => { triggerLightHaptic(); AppStore.instance.openRoot('NewSession', m.machineId); })
+    if (settings) {
+      MenuItem({ content: L('Environment Settings') })
+        .onClick(() => {
+          AppStore.instance.drawerOpen = false;
+          AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
+        })
+    }
+  }
+}
+
 @Component
 struct MachinesListView {
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
@@ -668,39 +652,6 @@ struct MachinesListView {
     }
     const whenText: string = m.lastSeenSec > 0 ? formatDateTime(m.lastSeenSec) : L('a long time ago');
     return L('Last online %@', whenText);
-  }
-
-  @Builder
-  renderMachineRowContextMenu(machineId: string) {
-    Menu() {
-      if (this.findMachineById(machineId) !== null) {
-        if (
-          this.findMachineById(machineId)!.online &&
-          machineSupportsRemoteDesktop(this.findMachineById(machineId)!)
-        ) {
-          MenuItem({ content: L('Remote Desktop') })
-            .onClick(() => {
-              const target: MachineDto | null = this.findMachineById(machineId);
-              if (target !== null) {
-                triggerLightHaptic();
-                launchRemoteDesktopForMachine(target);
-              }
-            })
-        } else if (
-          !this.findMachineById(machineId)!.local &&
-          !this.findMachineById(machineId)!.online
-        ) {
-          MenuItem({ content: L('Remote Desktop'), labelInfo: L('Offline') })
-            .enabled(false)
-        }
-
-        MenuItem({ content: L('New Session on %@', this.findMachineById(machineId)!.name) })
-          .onClick(() => {
-            triggerLightHaptic();
-            AppStore.instance.openRoot('NewSession', machineId);
-          })
-      }
-    }
   }
 
   build() {
@@ -812,7 +763,7 @@ struct MachinesListView {
                       triggerLightHaptic();
                       AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
                     })
-                    .bindContextMenu(this.renderMachineRowContextMenu(m.machineId), ResponseType.LongPress)
+                    .bindContextMenu(MachineMenuItems(m, false), ResponseType.LongPress)
                   }
                 },
                 (m: MachineDto) =>
@@ -2752,11 +2703,82 @@ struct RemoteDesktopRouteView {
 // --- 6. Agent Providers List (`Providers`) ---
 
 @Component
+struct HerProviderAction {
+  @Prop machineId: string = '';
+  @Prop agent: string = '';
+  @Prop fix: boolean = false;
+  @State busy: boolean = false;
+  @State linkedId: string = '';
+
+  @Prop @Watch('onSessionsChanged') sessions: SessionCardDto[] = [];
+  private wasActive: boolean = false;
+
+  private active(): boolean {
+    const status = this.linked()?.status;
+    return status === 'running' || status === 'waiting';
+  }
+
+  private onSessionsChanged(): void {
+    const active = this.active();
+    if (this.wasActive && !active && this.linked()) {
+      AppStore.instance.getEngine()?.checkMachineAgents(this.machineId, false, true).catch(() => {});
+    }
+    this.wasActive = active;
+  }
+
+  private linkKey(): string {
+    return 'her.install.' + AppStore.instance.world.status.ownerId + ':' + this.machineId + ':' + this.agent;
+  }
+
+  aboutToAppear(): void {
+    this.linkedId = AppStore.instance.getPref(this.linkKey());
+    this.wasActive = this.active();
+  }
+
+  private async start(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (!eng || this.busy) return;
+    this.busy = true;
+    try {
+      const session = await eng.startHerProviderInstall(this.machineId, this.agent, this.fix,
+        providerInstallDocUrl(this.agent), providerLoginCommand(this.agent));
+      this.linkedId = session.sessionId;
+      AppStore.instance.setPref(this.linkKey(), this.linkedId);
+      AppStore.instance.openSession(session);
+    } catch (e) {
+      AppStore.instance.showProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private linked(): SessionCardDto | undefined {
+    return this.sessions.find((s: SessionCardDto) => s.sessionId === this.linkedId && s.status !== 'archived');
+  }
+
+  build() {
+    Row({ space: 8 }) {
+      if (this.linked()) {
+        Button(L('View Chat')).fontSize(13).onClick(() => {
+          const session = this.linked();
+          if (session) AppStore.instance.openSession(session);
+        })
+      }
+      if (!this.active()) {
+        Button(this.fix ? L('Ask Her to Fix') : L('Ask Her to Install'))
+          .fontSize(13).enabled(!this.busy).onClick(() => { this.start(); })
+      }
+    }
+  }
+}
+
+@Component
 struct ProvidersRouteView {
   @Prop machineId: string = '';
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  @State updateError: string = '';
   @State checking: boolean = false;
   @State installConfirmAgent: string = '';
   @State maintainingAgent: string = '';
@@ -2764,8 +2786,8 @@ struct ProvidersRouteView {
 
   aboutToAppear(): void {
     const eng = AppStore.instance.getEngine();
-    if (eng !== null) {
-      eng.checkMachineAgents(this.machineId, false, true).catch(() => {});
+    if (eng !== null && this.findMachine()?.online) {
+      eng.checkMachineAgents(this.machineId, false, true).catch((e: Error) => { this.updateError = e.message; });
     }
   }
 
@@ -2842,8 +2864,11 @@ struct ProvidersRouteView {
     for (let i = 0; i < checking.length; i++) seen.push(checking[i].name);
     const managedOut: Array<string> = [];
     const externalOut: Array<string> = [];
-    for (let i = 0; i < ALL_CODING_AGENT_IDS.length; i++) {
-      const id: string = ALL_CODING_AGENT_IDS[i];
+    const ids = ALL_CODING_AGENT_IDS.slice();
+    detail?.providerMaintenance.forEach((cap: ProviderMaintenanceDto) => {
+      if (!ids.includes(cap.provider)) ids.push(cap.provider);
+    });
+    for (const id of ids) {
       if (!seen.includes(id)) {
         if (canManageProviderOnMachine(id, m, detail)) {
           managedOut.push(id);
@@ -2860,13 +2885,7 @@ struct ProvidersRouteView {
 
   private hasOperationsHistory(detail: MachineDetailDto | null): boolean {
     if (detail === null) return false;
-    for (let i = 0; i < detail.providers.length; i++) {
-      const p: MachineProviderDetailDto = detail.providers[i];
-      if (p.activeOperationAction.length > 0 || p.activeOperationPhase.length > 0) {
-        return true;
-      }
-    }
-    return false;
+    return detail.providerOperations.length > 0;
   }
 
   private openAgentDetail(providerName: string): void {
@@ -2880,7 +2899,6 @@ struct ProvidersRouteView {
     if (eng === null || this.maintainingAgent.length > 0) return;
     const detail: MachineDetailDto | null = this.getDetail();
     const p: MachineProviderDetailDto | null = this.findProvider(detail, provider);
-    const reqId: string = nextProviderOpRequestId(this.machineId, provider);
     this.maintainingAgent = provider;
     this.installConfirmAgent = '';
     eng
@@ -2888,12 +2906,13 @@ struct ProvidersRouteView {
         this.machineId,
         provider,
         action,
-        reqId,
+        undefined,
         p !== null ? p.managedVersion : '',
         p !== null ? p.targetVersion : ''
       )
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        if (needsUpdate([], '', e.message)) this.updateError = e.message;
+        else AppStore.instance.showProblem(e.message);
       })
       .finally(() => {
         this.maintainingAgent = '';
@@ -2905,7 +2924,8 @@ struct ProvidersRouteView {
     if (eng === null || this.cancellingAgent.length > 0) return;
     const detail: MachineDetailDto | null = this.getDetail();
     const p: MachineProviderDetailDto | null = this.findProvider(detail, provider);
-    const reqId: string = getLastProviderOpRequestId(this.machineId, provider);
+    const reqId = p?.activeRequestId ?? '';
+    if (!reqId) return;
     this.cancellingAgent = provider;
     eng
       .maintainAgentProvider(
@@ -2917,7 +2937,8 @@ struct ProvidersRouteView {
         p !== null ? p.targetVersion : ''
       )
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        if (needsUpdate([], '', e.message)) this.updateError = e.message;
+        else AppStore.instance.showProblem(e.message);
       })
       .finally(() => {
         this.cancellingAgent = '';
@@ -2961,6 +2982,14 @@ struct ProvidersRouteView {
     return `${L('System')}${tail}`;
   }
 
+  private canAskHer(agent: string): boolean {
+    if (!this.findMachine()?.canAskHer) return false;
+    const phase = this.findProvider(this.getDetail(), agent)?.activeOperationPhase ?? '';
+    if (isProviderOpActive(phase)) return false;
+    return canManageProviderOnMachine(agent, this.findMachine(), this.getDetail())
+      ? phase === 'failed' || phase === 'interrupted' : providerInstallDocUrl(agent).length > 0;
+  }
+
   private notInstalledSubtitle(
     agentId: string,
     canManage: boolean,
@@ -2977,7 +3006,7 @@ struct ProvidersRouteView {
       return p.activeOperationDetail;
     }
     if (canManage) {
-      return `npm · ${providerPackageSpecText(agentId, p)}`;
+      return `npm · ${providerPackageSpecText(p)}`;
     }
     return L('Not installed');
   }
@@ -3003,7 +3032,8 @@ struct ProvidersRouteView {
               eng
                 .setProviderEnabled(this.machineId, p.name, p.disabled)
                 .catch((e: Error) => {
-                  AppStore.instance.showProblem(e.message);
+                  if (needsUpdate([], '', e.message)) this.updateError = e.message;
+                  else AppStore.instance.showProblem(e.message);
                 });
             }
           })
@@ -3026,7 +3056,8 @@ struct ProvidersRouteView {
               this.checking = true;
               eng
                 .checkMachineAgents(this.machineId, false, true)
-                .catch(() => {})
+                .then(() => { this.updateError = ''; })
+                .catch((e: Error) => { this.updateError = e.message; })
                 .finally(() => {
                   this.checking = false;
                 });
@@ -3034,7 +3065,11 @@ struct ProvidersRouteView {
           },
         })
 
-        this.renderProvidersScroll()
+        if (needsUpdate([], '', this.updateError)) {
+          NeedsUpdateView({ machineName: this.findMachine()?.name ?? this.machineId, palette: this.palette })
+        } else {
+          this.renderProvidersScroll()
+        }
       }
       .width('100%')
       .height('100%')
@@ -3093,7 +3128,7 @@ struct ProvidersRouteView {
                       if (
                         !p.disabled &&
                         p.managedVersion.length > 0 &&
-                        isNewerReleaseVersion(p.targetVersion, p.managedVersion)
+                        hasProviderUpdate(p.managedVersion, p.targetVersion)
                       ) {
                         Text(
                           `${p.version.length > 0 ? '· ' : ''}${L('Update %@ available', p.targetVersion)}`
@@ -3167,7 +3202,7 @@ struct ProvidersRouteView {
                   } else if (
                     !p.disabled &&
                     p.managedVersion.length > 0 &&
-                    isNewerReleaseVersion(p.targetVersion, p.managedVersion)
+                    hasProviderUpdate(p.managedVersion, p.targetVersion)
                   ) {
                     Button(L('Update'))
                       .height(28)
@@ -3215,7 +3250,7 @@ struct ProvidersRouteView {
               }
             },
             (p: MachineProviderDetailDto) =>
-              `inst-${p.name}-${p.disabled}-${p.loggedIn}-${p.version}-${p.targetVersion}-${p.activeOperationPhase}-${this.proxyBadgeForProvider(p)}-${this.palette.isDark}`
+              `inst-${p.name}-${p.activeRequestId}-${p.disabled}-${p.loggedIn}-${p.version}-${p.targetVersion}-${p.activeOperationPhase}-${this.proxyBadgeForProvider(p)}-${this.palette.isDark}`
           )
 
           ForEach(
@@ -3350,6 +3385,10 @@ struct ProvidersRouteView {
                         .margin({ left: 58 })
                     }
                     this.renderNotInstalledRow(agentId)
+                    if (this.canAskHer(agentId)) {
+                      HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: agentId,
+                        fix: canManageProviderOnMachine(agentId, this.findMachine(), this.getDetail()) })
+                    }
                   }
                 },
                 (agentId: string) => {
@@ -3357,7 +3396,7 @@ struct ProvidersRouteView {
                     this.getDetail(),
                     agentId
                   );
-                  return `miss-${agentId}-${this.maintainingAgent}-${this.cancellingAgent}-${p?.activeOperationPhase ?? ''}-${p?.targetVersion ?? ''}-${this.palette.isDark}`;
+                  return `miss-${agentId}-${this.findMachine()?.canAskHer}-${p?.packageName}-${p?.activeRequestId}-${this.maintainingAgent}-${this.cancellingAgent}-${p?.activeOperationPhase ?? ''}-${p?.targetVersion ?? ''}-${this.palette.isDark}`;
                 }
               )
             }
@@ -3717,7 +3756,6 @@ struct ProvidersRouteView {
             Blank()
             Text(
               `npm · ${providerPackageSpecText(
-                this.installConfirmAgent,
                 this.findProvider(this.getDetail(), this.installConfirmAgent)
               )}`
             )
@@ -3792,6 +3830,7 @@ struct MachineAgentRouteView {
   @State testing: boolean = false;
   @State smokeResult: AgentSmokeTestDto | null = null;
   @State smokeError: string = '';
+  @State maintenanceError: string = '';
   @State maintaining: boolean = false;
   @State ptrRefreshing: boolean = false;
 
@@ -3881,15 +3920,14 @@ struct MachineAgentRouteView {
   private submitProviderMaintenance(p: MachineProviderDetailDto, action: string): void {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.maintaining) return;
-    const reqId: string =
-      action === 'cancel'
-        ? getLastProviderOpRequestId(this.machineId, p.name)
-        : nextProviderOpRequestId(this.machineId, p.name);
+    const reqId = action === 'cancel' ? p.activeRequestId : undefined;
+    if (action === 'cancel' && !reqId) return;
     this.maintaining = true;
     eng
       .maintainAgentProvider(this.machineId, p.name, action, reqId, p.managedVersion, p.targetVersion)
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        if (needsUpdate([], '', e.message)) this.maintenanceError = e.message;
+        else AppStore.instance.showProblem(e.message);
       })
       .finally(() => {
         this.maintaining = false;
@@ -4201,7 +4239,9 @@ struct MachineAgentRouteView {
         palette: this.palette,
       })
 
-      if (this.findProvider(this.getDetail()) === null) {
+      if (needsUpdate([], '', this.maintenanceError)) {
+        NeedsUpdateView({ machineName: this.findMachine()?.name ?? this.machineId, palette: this.palette })
+      } else if (this.findProvider(this.getDetail()) === null) {
         Column({ space: 12 }) {
           HermeshSymbol({
             name: 'questionmark.circle',
@@ -4377,6 +4417,9 @@ struct MachineAgentRouteView {
                 })
             }
 
+            if (this.findMachine()?.canAskHer && !isProviderOpActive(this.mustProvider().activeOperationPhase)) {
+              HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: this.providerId, fix: true })
+            }
             if (providerInstallDocUrl(this.mustProvider().name).length > 0) {
               Row({ space: 6 }) {
                 Text(L('How to Install'))
@@ -4932,7 +4975,7 @@ struct MachineAgentRouteView {
                           .fontSize(11.5)
                           .fontColor(this.palette.inkSecondary)
                       } else {
-                        Text(`npm (${providerManagedPackageName(this.mustProvider().name)})`)
+                        Text(`npm (${this.mustProvider().packageName})`)
                           .fontFamily('monospace')
                           .fontSize(11.5)
                           .fontColor(this.palette.inkSecondary)
@@ -4942,10 +4985,7 @@ struct MachineAgentRouteView {
                     }
 
                     if (
-                      isNewerReleaseVersion(
-                        this.mustProvider().targetVersion,
-                        this.mustProvider().managedVersion
-                      )
+                      hasProviderUpdate(this.mustProvider().managedVersion, this.mustProvider().targetVersion)
                     ) {
                       Text(L('Update %@ available', this.mustProvider().targetVersion))
                         .fontSize(11.5)
@@ -5032,10 +5072,7 @@ struct MachineAgentRouteView {
                     })
                 } else if (
                   this.mustProvider().managedVersion.length > 0 &&
-                  isNewerReleaseVersion(
-                    this.mustProvider().targetVersion,
-                    this.mustProvider().managedVersion
-                  )
+                  hasProviderUpdate(this.mustProvider().managedVersion, this.mustProvider().targetVersion)
                 ) {
                   Button(
                     this.hasActiveAgentSession(this.mustProvider().name)
@@ -5079,72 +5116,76 @@ struct MachineAgentRouteView {
                 .backgroundColor(this.palette.separator)
                 .margin({ left: 16 })
 
-              Column({ space: 10 }) {
-                Button(L('Test'))
-                  .width('100%')
-                  .height(42)
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Medium)
-                  .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
-                  .borderRadius(14)
-                  .enabled(
-                    !this.testing &&
-                      this.findMachine()?.online === true &&
-                      this.mustProvider().loggedIn &&
-                      !isProviderOpActive(this.mustProvider().activeOperationPhase)
-                  )
-                  .opacity(
-                    !this.testing &&
-                      this.findMachine()?.online === true &&
-                      this.mustProvider().loggedIn &&
-                      !isProviderOpActive(this.mustProvider().activeOperationPhase)
-                      ? 1
-                      : 0.45
-                  )
-                  .onClick(() => {
-                    triggerLightHaptic();
-                    this.runSmokeTest();
-                  })
-
-                if (this.testing) {
-                  Row({ space: 8 }) {
-                    LoadingProgress()
-                      .width(16)
-                      .height(16)
-                      .color(this.palette.inkSecondary)
-                    Text(L('Test'))
-                      .fontSize(12.5)
-                      .fontColor(this.palette.inkSecondary)
-                  }
-                } else if (this.smokeResultText().length > 0) {
-                  Row({ space: 6 }) {
-                    HermeshSymbol({
-                      name:
-                        this.smokeResult !== null && this.smokeResult.ok
-                          ? 'checkmark.circle.fill'
-                          : 'xmark.circle.fill',
-                      sizeVp: 15,
-                      color:
-                        this.smokeResult !== null && this.smokeResult.ok
-                          ? this.palette.success
-                          : this.palette.danger,
+              if (needsUpdate(this.findMachine()?.methods, 'TestAgent', this.smokeError)) {
+                NeedsUpdateView({ machineName: this.findMachine()?.name ?? this.machineId, palette: this.palette })
+              } else {
+                Column({ space: 10 }) {
+                  Button(L('Test'))
+                    .width('100%')
+                    .height(42)
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .backgroundColor(this.palette.brandAccent)
+                    .fontColor('#FFFFFF')
+                    .borderRadius(14)
+                    .enabled(
+                      !this.testing &&
+                        this.findMachine()?.online === true &&
+                        this.mustProvider().loggedIn &&
+                        !isProviderOpActive(this.mustProvider().activeOperationPhase)
+                    )
+                    .opacity(
+                      !this.testing &&
+                        this.findMachine()?.online === true &&
+                        this.mustProvider().loggedIn &&
+                        !isProviderOpActive(this.mustProvider().activeOperationPhase)
+                        ? 1
+                        : 0.45
+                    )
+                    .onClick(() => {
+                      triggerLightHaptic();
+                      this.runSmokeTest();
                     })
-                    Text(this.smokeResultText())
-                      .fontSize(12.5)
-                      .fontColor(
-                        this.smokeResult !== null && this.smokeResult.ok
-                          ? this.palette.success
-                          : this.palette.danger
-                      )
-                      .fontFeature('"tnum" 1')
-                      .layoutWeight(1)
+
+                  if (this.testing) {
+                    Row({ space: 8 }) {
+                      LoadingProgress()
+                        .width(16)
+                        .height(16)
+                        .color(this.palette.inkSecondary)
+                      Text(L('Test'))
+                        .fontSize(12.5)
+                        .fontColor(this.palette.inkSecondary)
+                    }
+                  } else if (this.smokeResultText().length > 0) {
+                    Row({ space: 6 }) {
+                      HermeshSymbol({
+                        name:
+                          this.smokeResult !== null && this.smokeResult.ok
+                            ? 'checkmark.circle.fill'
+                            : 'xmark.circle.fill',
+                        sizeVp: 15,
+                        color:
+                          this.smokeResult !== null && this.smokeResult.ok
+                            ? this.palette.success
+                            : this.palette.danger,
+                      })
+                      Text(this.smokeResultText())
+                        .fontSize(12.5)
+                        .fontColor(
+                          this.smokeResult !== null && this.smokeResult.ok
+                            ? this.palette.success
+                            : this.palette.danger
+                        )
+                        .fontFeature('"tnum" 1')
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
                   }
-                  .width('100%')
                 }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 12, bottom: 14 })
               }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 12, bottom: 14 })
             }
             .width('100%')
             .backgroundColor(this.palette.surface)
@@ -5215,19 +5256,8 @@ struct ProviderHistoryRouteView {
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
-  private operationRows(): Array<MachineProviderDetailDto> {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return [];
-    const detail: MachineDetailDto | null = eng.getMachineDetail(this.machineId);
-    if (detail === null) return [];
-    const out: Array<MachineProviderDetailDto> = [];
-    for (let i = 0; i < detail.providers.length; i++) {
-      const p: MachineProviderDetailDto = detail.providers[i];
-      if (p.activeOperationAction.length > 0 || p.activeOperationPhase.length > 0) {
-        out.push(p);
-      }
-    }
-    return out;
+  private operationRows(): ProviderOperationDto[] {
+    return AppStore.instance.getEngine()?.getMachineDetail(this.machineId)?.providerOperations ?? [];
   }
 
   build() {
@@ -5240,6 +5270,9 @@ struct ProviderHistoryRouteView {
 
       Scroll() {
         Column({ space: 12 }) {
+          if (!this.world.machines.find((m: MachineDto) => m.machineId === this.machineId)?.online) {
+            Text(L('Offline')).fontColor(this.palette.inkSecondary)
+          }
           if (this.operationRows().length === 0) {
             Column({ space: 10 }) {
               HermeshSymbol({
@@ -5258,7 +5291,7 @@ struct ProviderHistoryRouteView {
             Column() {
               ForEach(
                 this.operationRows(),
-                (p: MachineProviderDetailDto, idx: number) => {
+                (p: ProviderOperationDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
                       Row()
@@ -5269,31 +5302,31 @@ struct ProviderHistoryRouteView {
                     }
                     Row({ space: 12 }) {
                       AgentLogoView({
-                        agentId: p.name,
+                        agentId: p.provider,
                         sizeVp: 32,
                         isDark: this.palette.isDark,
                       })
 
                       Column({ space: 3 }) {
-                        Text(p.title)
+                        Text(codingAgentTitle(p.provider))
                           .fontSize(15)
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink)
 
                         Text(
                           `${
-                            p.activeOperationAction.length > 0
-                              ? providerActionText(p.activeOperationAction)
+                            p.action.length > 0
+                              ? providerActionText(p.action)
                               : L('Installed Version')
                           }${
                             p.targetVersion.length > 0
                               ? ` ${p.targetVersion}`
-                              : p.managedVersion.length > 0
-                                ? ` ${p.managedVersion}`
+                              : p.expectedVersion.length > 0
+                                ? ` ${p.expectedVersion}`
                                 : ''
                           } · ${
-                            p.activeOperationPhase.length > 0
-                              ? providerPhaseText(p.activeOperationPhase)
+                            p.phase.length > 0
+                              ? providerPhaseText(p.phase)
                               : L('Completed')
                           }`
                         )
@@ -5301,11 +5334,13 @@ struct ProviderHistoryRouteView {
                           .fontColor(this.palette.inkSecondary)
                           .fontFeature('"tnum" 1')
 
-                        if (p.activeOperationDetail.length > 0) {
-                          Text(p.activeOperationDetail)
+                        Text(formatDateTime(Math.floor(p.updatedUnixMs / 1000)))
+                          .fontSize(12).fontColor(this.palette.inkSecondary)
+                        if (p.detail.length > 0) {
+                          Text(p.detail)
                             .fontSize(12)
                             .fontColor(
-                              p.activeOperationPhase === 'failed'
+                              p.phase === 'failed'
                                 ? this.palette.danger
                                 : this.palette.inkTertiary
                             )
@@ -5319,8 +5354,8 @@ struct ProviderHistoryRouteView {
                     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
                   }
                 },
-                (p: MachineProviderDetailDto) =>
-                  `op-${p.name}-${p.activeOperationAction}-${p.activeOperationPhase}-${p.managedVersion}-${this.palette.isDark}`
+                (p: ProviderOperationDto) =>
+                  `op-${p.requestId}-${p.detail}-${p.updatedUnixMs}-${p.provider}-${p.action}-${p.phase}-${p.expectedVersion}-${this.palette.isDark}`
               )
             }
             .width('100%')
@@ -5350,6 +5385,7 @@ struct NetworkRouteView {
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  @State updateError: string = '';
   @State mode: string = 'system';
   @State urlText: string = 'http://127.0.0.1:7890';
   @State authOn: boolean = false;
@@ -5424,7 +5460,7 @@ struct NetworkRouteView {
       eng
         .setMachineOrProviderProxy(this.machineId, '', nextMode, '', '', '', false, [])
         .catch((e: Error) => {
-          AppStore.instance.showProblem(e.message);
+          this.networkError(e);
         });
     }
   }
@@ -5491,7 +5527,7 @@ struct NetworkRouteView {
         eng
           .setMachineOrProviderProxy(this.machineId, '', this.mode, '', '', '', false, [])
           .catch((e: Error) => {
-            AppStore.instance.showProblem(e.message);
+            this.networkError(e);
           });
       }
       return;
@@ -5531,8 +5567,18 @@ struct NetworkRouteView {
         }
       })
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        this.networkError(e);
       });
+  }
+
+  private networkError(error: Error): void {
+    if (needsUpdate([], '', error.message)) {
+      this.editingExceptionAgent = '';
+      this.showAddExceptionPicker = false;
+      this.updateError = error.message;
+    } else {
+      AppStore.instance.showProblem(error.message);
+    }
   }
 
   private probeDefaultProxy(): void {
@@ -5548,8 +5594,9 @@ struct NetworkRouteView {
           if (res.ok) this.probeMs = res.millis;
           else this.probeErr = L('Unreachable');
         })
-        .catch(() => {
-          this.probeErr = L('Unreachable');
+        .catch((e: Error) => {
+          if (needsUpdate([], '', e.message)) this.networkError(e);
+          else this.probeErr = L('Unreachable');
         })
         .finally(() => {
           this.probing = false;
@@ -5585,8 +5632,9 @@ struct NetworkRouteView {
         if (res.ok) this.probeMs = res.millis;
         else this.probeErr = L('Unreachable');
       })
-      .catch(() => {
-        this.probeErr = L('Unreachable');
+      .catch((e: Error) => {
+        if (needsUpdate([], '', e.message)) this.networkError(e);
+        else this.probeErr = L('Unreachable');
       })
       .finally(() => {
         this.probing = false;
@@ -5619,8 +5667,11 @@ struct NetworkRouteView {
         }
       }
     }
-    for (let i = 0; i < ALL_CODING_AGENT_IDS.length; i++) {
-      const id: string = ALL_CODING_AGENT_IDS[i];
+    const ids = ALL_CODING_AGENT_IDS.slice();
+    detail?.providerMaintenance.forEach((cap: ProviderMaintenanceDto) => {
+      if (!ids.includes(cap.provider)) ids.push(cap.provider);
+    });
+    for (const id of ids) {
       if (!taken.includes(id)) out.push(id);
     }
     return out;
@@ -5703,8 +5754,9 @@ struct NetworkRouteView {
           this.exProbeErr = L('Unreachable');
         }
       })
-      .catch(() => {
-        this.exProbeErr = L('Unreachable');
+      .catch((e: Error) => {
+        if (needsUpdate([], '', e.message)) this.networkError(e);
+        else this.exProbeErr = L('Unreachable');
       })
       .finally(() => {
         this.exProbing = false;
@@ -5717,7 +5769,7 @@ struct NetworkRouteView {
     eng
       .setMachineOrProviderProxy(this.machineId, agent, mode, '', '', '', false, [])
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        this.networkError(e);
       });
   }
 
@@ -5754,7 +5806,7 @@ struct NetworkRouteView {
         this.exBypass
       )
       .catch((e: Error) => {
-        AppStore.instance.showProblem(e.message);
+        this.networkError(e);
       });
   }
 
@@ -5767,7 +5819,11 @@ struct NetworkRouteView {
           palette: this.palette,
         })
 
-        this.renderNetworkScroll()
+        if (needsUpdate([], '', this.updateError)) {
+          NeedsUpdateView({ machineName: this.findMachine()?.name ?? this.machineId, palette: this.palette })
+        } else {
+          this.renderNetworkScroll()
+        }
       }
       .width('100%')
       .height('100%')
@@ -7023,7 +7079,7 @@ struct ProjectsRouteView {
 struct ProjectDetailRouteView {
   @Prop machineId: string = '';
   @Prop projectId: string = '';
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @Prop @Watch('syncGroupFields') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State groupDescDraft: string = '';
@@ -7077,12 +7133,12 @@ struct ProjectDetailRouteView {
 
   private syncGroupFields(): void {
     const p: ProjectDto | null = this.findProject();
-    if (p === null || !p.isGroup || this.descInitialized) return;
-    this.descInitialized = true;
-    this.groupDescDraft = p.description;
-    const defs: Array<string> = [];
-    for (let i = 0; i < p.memberIds.length; i++) defs.push(p.memberIds[i]);
-    this.defaultMemberIds = defs;
+    if (p === null || !p.isGroup) return;
+    if (!this.descInitialized) {
+      this.descInitialized = true;
+      this.groupDescDraft = p.description;
+    }
+    this.defaultMemberIds = p.memberIds.filter((id: string) => !p.offByDefaultIds.includes(id));
   }
 
   private setWorkspaceMode(p: ProjectDto, useWorktree: boolean): void {
@@ -7109,7 +7165,7 @@ struct ProjectDetailRouteView {
       g.path.length === 0 ? '' : g.path.endsWith('/') ? g.path : `${g.path}/`;
     for (let i = 0; i < this.world.projects.length; i++) {
       const p: ProjectDto = this.world.projects[i];
-      if (p.machineId !== this.machineId || p.isGroup) continue;
+      if (p.machineId !== this.machineId || p.isGroup || !p.isRepo) continue;
       if (g.memberIds.includes(p.projectId)) continue;
       if (prefix.length > 0 && !p.path.startsWith(prefix)) continue;
       out.push(p);
@@ -7121,6 +7177,7 @@ struct ProjectDetailRouteView {
   private saveGroupConfig(g: ProjectDto, nextMembers: Array<string>, nextDefaults: Array<string>): void {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const previous = this.defaultMemberIds;
     this.defaultMemberIds = nextDefaults;
     eng
       .saveProjectGroupConfig(
@@ -7132,6 +7189,7 @@ struct ProjectDetailRouteView {
         nextDefaults
       )
       .catch((e: Error) => {
+        this.defaultMemberIds = previous;
         AppStore.instance.showProblem(e.message);
       });
   }
@@ -7570,17 +7628,19 @@ struct ProjectDetailRouteView {
                         })
                     }
 
-                    Toggle({
-                      type: ToggleType.Switch,
-                      isOn: this.isMemberOnByDefault(this.mustProject(), memberId),
-                    })
-                      .selectedColor(this.palette.brandAccent)
-                      .enabled(this.findMachine()?.online === true)
-                      .onChange((isOn: boolean) => {
-                        const g: ProjectDto | null = this.findProject();
-                        if (g === null || isOn === this.isMemberOnByDefault(g, memberId)) return;
-                        this.toggleMemberDefault(g, memberId, isOn);
+                    if (this.findMachine()?.abilities.includes('project_group_subset')) {
+                      Toggle({
+                        type: ToggleType.Switch,
+                        isOn: this.isMemberOnByDefault(this.mustProject(), memberId),
                       })
+                        .selectedColor(this.palette.brandAccent)
+                        .enabled(this.findMachine()?.online === true && (!this.defaultMemberIds.includes(memberId) || this.defaultMemberIds.length > 1))
+                        .onChange((isOn: boolean) => {
+                          const g: ProjectDto | null = this.findProject();
+                          if (g === null || isOn === this.isMemberOnByDefault(g, memberId)) return;
+                          this.toggleMemberDefault(g, memberId, isOn);
+                        })
+                    }
                   }
                   .width('100%')
                   .constraintSize({ minHeight: 52 })
@@ -7958,7 +8018,7 @@ struct StorageRouteView {
         this.loadError = e.message;
         this.loading = false;
         this.refreshing = false;
-        onDone();
+        if (!needsUpdate([], '', this.loadError)) onDone();
       });
   }
 
@@ -8317,7 +8377,9 @@ struct StorageRouteView {
           },
         })
 
-        if (this.loading && this.storage === null) {
+        if (needsUpdate([], '', this.loadError)) {
+          NeedsUpdateView({ machineName: this.machineName(), palette: this.palette })
+        } else if (this.loading && this.storage === null) {
           Column({ space: 12 }) {
             MovingMarkView({
               sizeVp: 34,
@@ -10777,9 +10839,24 @@ export struct EnvironmentsGrantsRouteView {
   @Prop darkMode: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  private routeMachine(): MachineDto | undefined {
+    return this.world.machines.find((m: MachineDto) => m.machineId === resolveRouteMachineId(this.route));
+  }
+
+  private missingMethod(): boolean {
+    let method = '';
+    if (this.routeKind === 'Network') method = 'TestNetworkProxy';
+    if (this.routeKind === 'Storage' || this.routeKind === 'StorageProject') method = 'ListWorkspaces';
+    if (this.routeKind === 'Providers') method = 'ApplyAdminCommand';
+    return method.length > 0 && needsUpdate(this.routeMachine()?.methods, method);
+  }
+
   build() {
     Column() {
-      if (isAccountSettingsRoute(this.routeKind)) {
+      if (this.missingMethod()) {
+        EnvRouteHeaderBar({ title: L('Environment Settings'), forceBack: true, palette: this.palette })
+        NeedsUpdateView({ machineName: this.routeMachine()?.name ?? '', palette: this.palette })
+      } else if (isAccountSettingsRoute(this.routeKind)) {
         AccountSettingsRouteView({
           routeKind: this.routeKind,
           route: this.route,

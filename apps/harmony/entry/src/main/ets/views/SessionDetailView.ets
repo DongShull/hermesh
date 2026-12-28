@@ -1,3 +1,4 @@
+import { ArchiveConfirmModal } from './SessionActions';
 // Full Rich SessionDetailView, File/Folder/Attachment Route Viewers, Persistent Drafts & Quoting,
 // Inline Expandable Tool Timeline with ANSI SGR & Unified Diff Rendering,
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
@@ -788,7 +789,6 @@ export struct SessionDetailView {
   @State renameDraft: string = '';
   @State archiveCheck: ArchiveCheckResultDto | null = null;
   @State archiveModalOpen: boolean = false;
-  @State archiveDeleteFiles: boolean = false;
   @State deleteModalOpen: boolean = false;
   @State removeShareModalOpen: boolean = false;
   @State actionModalBusy: boolean = false;
@@ -1818,7 +1818,6 @@ export struct SessionDetailView {
       const chk = await eng.checkSessionArchive(mid, this.sessionId);
       if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || chk.childCount > 0) {
         this.archiveCheck = chk;
-        this.archiveDeleteFiles = false;
         this.archiveModalOpen = true;
       } else {
         await this.commitArchiveSession([]);
@@ -3831,14 +3830,6 @@ export struct SessionDetailView {
     }
   }
 
-  private confirmArchiveCurrentSession(): void {
-    const del =
-      this.archiveDeleteFiles && this.archiveCheck !== null
-        ? this.archiveCheck.localFiles.slice()
-        : [];
-    this.commitArchiveSession(del);
-  }
-
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Row() {
@@ -4098,7 +4089,11 @@ export struct SessionDetailView {
         this.renderRenameSessionModal()
       }
       if (this.archiveModalOpen) {
-        this.renderArchiveConfirmModal()
+        ArchiveConfirmModal({
+          title: this.sessionTitle(), check: this.archiveCheck, palette: this.palette,
+          onClose: () => { this.archiveModalOpen = false; },
+          onConfirm: (files: string[]) => { this.commitArchiveSession(files); },
+        })
       }
       if (this.deleteModalOpen) {
         this.renderDeleteConfirmModal()
@@ -10731,100 +10726,6 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
-  }
-
-  @Builder
-  renderArchiveConfirmModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.actionModalBusy) {
-            this.archiveModalOpen = false;
-          }
-        })
-
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
-        Row({ space: 8 }) {
-          Text(L('Archive'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          this.renderSheetCloseButton(() => {
-            if (!this.actionModalBusy) {
-              this.archiveModalOpen = false;
-            }
-          })
-        }
-        .width('100%')
-
-        if (this.archiveCheck !== null) {
-          if (this.archiveCheck.uncommittedFiles > 0) {
-            Text(`${L('Uncommitted changes')} (${this.archiveCheck.uncommittedFiles})`)
-              .fontSize(13)
-              .fontColor(this.palette.inkSecondary)
-          }
-          if (this.archiveCheck.localFiles.length > 0) {
-            Row({ space: 10 }) {
-              VectorChoiceIndicator({
-                selected: this.archiveDeleteFiles,
-                multiSelect: true,
-                accentHex: this.palette.brandAccent,
-                borderHex: this.palette.inkTertiary,
-              })
-              Text(`${L('Delete')} (${this.archiveCheck.localFiles.length})`)
-                .fontSize(13.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding(12)
-            .backgroundColor(this.palette.fill)
-            .borderRadius(12)
-            .onClick(() => {
-              triggerLightHaptic();
-              this.archiveDeleteFiles = !this.archiveDeleteFiles;
-            })
-          }
-        }
-
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.archiveModalOpen = false;
-            })
-          Button(L('Archive'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.confirmArchiveCurrentSession();
-            })
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .height('100%')

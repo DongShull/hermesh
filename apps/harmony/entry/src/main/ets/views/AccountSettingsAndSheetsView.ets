@@ -1,3 +1,4 @@
+import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 // Account Settings Route Stack (Settings Root, Account & Multi-Profile Switcher, Sharing,
 // Trusted Devices, Appearance, Notifications, Network Diagnostics & Log Export, Two-Step Erase)
 // and Management Sheet Dispatcher (AddMachine, EnterCode, Scan, QR AddDevice, AddProject +
@@ -41,6 +42,7 @@ import {
   PairingDto,
   ProfileDto,
   ProjectDto,
+  memberProjectId,
   projectIdFromFolder,
   SessionShareEntryDto,
   SharedWithMeItemDto,
@@ -6363,7 +6365,7 @@ struct AddTrustedDeviceSheetPane {
 @Component
 struct AddProjectSheetPane {
   @Prop sheet: AppSheetEntry = createSheetEntry('AddProject');
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @Prop @Watch('retryBrowser') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State selectedMachineId: string = '';
@@ -6536,11 +6538,23 @@ struct AddProjectSheetPane {
     await this.browseTo(targetPath);
   }
 
+  private retryBrowser(): void {
+    if (this.browserOpen && !this.browserLoading && needsUpdate([], '', this.browserError) &&
+      this.currentMachine()?.methods.includes('ListFolders')) {
+      this.browseTo(this.browsePath);
+    }
+  }
+
   private async browseTo(targetPath: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.selectedMachineId.length === 0) return;
     const clean = targetPath.trim().length > 0 ? targetPath.trim() : '~';
     this.browsePath = clean;
+    if (needsUpdate(this.currentMachine()?.methods, 'ListFolders')) {
+      this.browserError = 'unimplemented';
+      this.browserListing = null;
+      return;
+    }
     this.browserLoading = true;
     this.browserError = '';
     try {
@@ -7720,9 +7734,11 @@ struct AddProjectSheetPane {
             .justifyContent(FlexAlign.Center)
           } else if (this.browserError.length > 0) {
             Column({ space: 10 }) {
-              Text(this.browserError)
-                .fontSize(13.5)
-                .fontColor(this.palette.danger)
+              if (needsUpdate(this.currentMachine()?.methods, 'ListFolders', this.browserError)) {
+                NeedsUpdateView({ machineName: this.currentMachineName(), palette: this.palette })
+              } else {
+                Text(this.browserError).fontSize(13.5).fontColor(this.palette.danger)
+              }
               Button(L('Type a Path…'))
                 .height(36)
                 .padding({ left: 14, right: 14 })
@@ -8049,6 +8065,10 @@ struct AddProjectGroupSheetPane {
     return false;
   }
 
+  private groupMachine(): MachineDto | undefined {
+    return this.world.machines.find((m: MachineDto) => m.machineId === this.targetMachineId);
+  }
+
   private takenProjectIds(): Array<string> {
     const out: Array<string> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
@@ -8101,14 +8121,14 @@ struct AddProjectGroupSheetPane {
       this.groupName =
         this.sheet.secondExtra.trim().length > 0
           ? this.sheet.secondExtra.trim()
-          : projectIdFromFolder(folderDisplayName(root), taken, true);
+          : projectIdFromFolder(folderDisplayName(root), taken, this.groupMachine()?.namesInAnyScript ?? true);
     }
 
     if (root.length === 0) {
       const existingList: Array<GroupRepoCandidate> = [];
       for (let i = 0; i < this.world.projects.length; i++) {
         const p = this.world.projects[i];
-        if (p.machineId === this.targetMachineId && !p.isGroup) {
+        if (p.machineId === this.targetMachineId && p.isRepo && !p.isGroup) {
           existingList.push({
             path: p.path,
             projectId: p.projectId,
@@ -8149,7 +8169,7 @@ struct AddProjectGroupSheetPane {
             defaultInNewSessions: true,
           });
         } else {
-          const newId = projectIdFromFolder(folderDisplayName(r.path), usedNames, true);
+          const newId = memberProjectId(root, r.path, usedNames, this.groupMachine()?.namesInAnyScript ?? true);
           usedNames.push(newId);
           built.push({
             path: r.path,
@@ -8220,6 +8240,7 @@ struct AddProjectGroupSheetPane {
       this.isMachineOnline() &&
       this.groupName.trim().length > 0 &&
       !this.isGroupNameTaken() &&
+      this.defaultIncludedSelectedCount() > 0 &&
       this.selectedCandidates().length >= 2
     );
   }
@@ -8345,6 +8366,7 @@ struct AddProjectGroupSheetPane {
           // Group Name, Root Folder & Description
           Column({ space: 8 }) {
             TextInput({ text: this.groupName, placeholder: L('Name') })
+              .enabled(this.sheet.secondExtra.trim().length === 0)
               .height(44)
               .fontSize(14.5)
               .fontColor(this.palette.ink)
@@ -8551,7 +8573,7 @@ struct AddProjectGroupSheetPane {
           this.toggleCandidateSelection(cand.path);
         })
 
-        if (cand.selected) {
+        if (cand.selected && this.groupMachine()?.abilities.includes('project_group_subset')) {
           Row() {
             Text(L('In New Sessions'))
               .fontSize(12.5)

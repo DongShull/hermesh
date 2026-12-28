@@ -310,6 +310,7 @@ export interface HerDelegatedTaskRowDto {
 }
 
 export interface HerMainStateDto {
+  missingMethods?: string[];
   machineId: string;
   machineName: string;
   conversationId: string;
@@ -1509,6 +1510,7 @@ export class HerController {
 
   private machines: Machine[] = [];
   private worldSessions: Session[] = [];
+  private missingMethods = new Set<string>();
   private selectedMachineId: string = "";
   private conversationId: string = "";
   private pausedState: boolean = false;
@@ -1659,7 +1661,14 @@ export class HerController {
   }
 
   updateWorld(machines: readonly Machine[], sessions?: readonly Session[]): void {
+    const before = this.activeMachine();
     this.machines = [...machines];
+    const after = this.activeMachine();
+    const oldHer = before?.status?.her ?? before?.her;
+    const newHer = after?.status?.her ?? after?.her;
+    if (oldHer?.version !== newHer?.version || oldHer?.methods.join() !== newHer?.methods.join()) {
+      this.missingMethods.clear();
+    }
     if (sessions !== undefined) {
       this.worldSessions = [...sessions];
     }
@@ -1868,6 +1877,7 @@ export class HerController {
   }
 
   private resetMachineSessionState(clearCache: boolean = true): void {
+    this.missingMethods.clear();
     this.streamEpoch += 1;
     this.convEpoch += 1;
     this.clearTimers();
@@ -2333,14 +2343,24 @@ export class HerController {
         params: params !== undefined ? enc.encode(JSON.stringify(params)) : new Uint8Array(0),
       }),
     });
-    const resp = await this.client.call(
-      "HerCall",
-      HerCallRequestSchema,
-      HerProtoCallResponseSchema,
-      { machineId, call: callProto },
-      timeoutMs,
-    );
-    return decodeProtoHerResponse(resp.response);
+    try {
+      const resp = await this.client.call(
+        "HerCall",
+        HerCallRequestSchema,
+        HerProtoCallResponseSchema,
+        { machineId, call: callProto },
+        timeoutMs,
+      );
+      return decodeProtoHerResponse(resp.response);
+    } catch (err) {
+      if (machineId === this.selectedMachineId && err instanceof Error &&
+          ((err instanceof HerRpcCallError && (err.kind === "method_not_found" || err.code === -32601)) ||
+           /^unimplemented(?::|$)/i.test(err.message)) && !this.missingMethods.has(method)) {
+        this.missingMethods.add(method);
+        this.emit();
+      }
+      throw err;
+    }
   }
 
   private readonly pendingPlaces = new Map<string, number>();
@@ -2559,6 +2579,7 @@ export class HerController {
       awaitingConversation: this.awaitingConversationRef,
       availableMachines,
       hasHerMachine: herMachines.length > 0,
+      missingMethods: [...this.missingMethods],
       statusPhase,
       statusDetail,
       botId,

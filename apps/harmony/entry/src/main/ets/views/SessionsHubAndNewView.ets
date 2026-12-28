@@ -1,4 +1,5 @@
-import { launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
+import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage, gitPushedTone, gitMergedTone } from './SessionActions';
+import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 // HarmonyOS NEXT ArkUI Stage Views for:
 //   1. SessionsHubView — grouped/sorted collapsible session tree with Her nesting, flush borderless rows,
 //      brandAccent running wave, muted Git/PR delivery marks, Shared with Me, CheckArchive flow, and 6s Undo toast.
@@ -12,7 +13,6 @@ import { launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './E
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import {
   AgentLogoView,
-  copyTextToClipboard,
   EnvironmentBadgeView,
   FolderBadgeIconView,
   HermeshMarkView,
@@ -92,8 +92,6 @@ interface StatusFilterSpec {
 interface ArchiveDialogState {
   row: SessionTreeRowDto;
   check: ArchiveCheckResultDto;
-  showAllLocalFiles: boolean;
-  alsoDeleteFiles: boolean;
 }
 
 interface RememberedProjectChoiceDto {
@@ -148,13 +146,6 @@ interface HighlightSegmentDto {
 interface PendingImportBatchItemDto {
   nativeIds: Array<string>;
   folder: string;
-}
-
-interface RowActionItemSpec {
-  id: string;
-  label: string;
-  icon: string;
-  destructive: boolean;
 }
 
 interface FilterChipSpecDto {
@@ -376,14 +367,6 @@ function removeStringFromList(list: Array<string>, target: string): Array<string
 
 function herAccentColor(palette: HermeshPalette): string {
   return palette.isDark ? '#B3BCF2' : '#5362CC';
-}
-
-function gitPushedTone(palette: HermeshPalette): string {
-  return palette.isDark ? '#70A365' : '#2F7D4A';
-}
-
-function gitMergedTone(palette: HermeshPalette): string {
-  return palette.isDark ? '#907EC0' : '#6E59A5';
 }
 
 function gitMarkStrokeHex(gitMarkKind: string, gitPrState: string, palette: HermeshPalette): string {
@@ -816,10 +799,10 @@ export struct SessionsHubView {
     const darkFlag = this.palette.isDark ? '1' : '0';
     for (let s = 0; s < this.sections.length; s++) {
       const sec = this.sections[s];
-      const collapsed = this.isSectionCollapsed(sec.key);
+      const collapsed = this.isSectionCollapsed(sec.id);
       flat.push({
         kind: 'secHeader',
-        id: `hub-sec:${sec.key}`,
+        id: `hub-sec:${sec.id}`,
         sig: `${sec.title}|${collapsed ? 1 : 0}|${sec.urgentMark}|${sec.totalCount}|${sec.canStartScoped ? 1 : 0}|${darkFlag}`,
         ver: 0,
         section: sec,
@@ -830,7 +813,7 @@ export struct SessionsHubView {
       if (sec.rows.length === 0) {
         flat.push({
           kind: 'secEmpty',
-          id: `hub-empty:${sec.key}`,
+          id: `hub-empty:${sec.id}`,
           sig: darkFlag,
           ver: 0,
           section: sec,
@@ -843,7 +826,7 @@ export struct SessionsHubView {
           const trailing = this.trailingHiddenChildrenForRow(sec, r);
           flat.push({
             kind: 'row',
-            id: `hub-row:${sec.key}:${row.sessionId}`,
+            id: `hub-row:${sec.id}:${row.sessionId}`,
             sig:
               `${r}|${row.title}|${row.subtitle}|${row.status}|${row.unread ? 1 : 0}|${row.pinned ? 1 : 0}|` +
               `${row.timeText}|${row.gitMarkKind}|${row.gitPrState}|${JSON.stringify(row.pullRequests)}|${row.cloud}|${row.hiddenChildCount}|${row.collapsedMark}|` +
@@ -863,7 +846,7 @@ export struct SessionsHubView {
       if (sec.hiddenCount > 0) {
         flat.push({
           kind: 'secMore',
-          id: `hub-more:${sec.key}`,
+          id: `hub-more:${sec.id}`,
           sig: `${sec.hiddenCount}|${darkFlag}`,
           ver: 0,
           section: sec,
@@ -905,6 +888,7 @@ export struct SessionsHubView {
       }
       if (matchingRows.length > 0 || sec.targetMachineId === this.machineFilter) {
         const copy: SessionSectionDto = {
+          id: sec.id,
           key: sec.key,
           title: sec.title,
           grouping: sec.grouping,
@@ -1031,7 +1015,7 @@ export struct SessionsHubView {
 
   private openRowSheet(kind: string, row: SessionTreeRowDto): void {
     this.actionMenuRow = null;
-    const entry: AppSheetEntry = createSheetEntry(kind, row.sessionId, row.machineId);
+    const entry: AppSheetEntry = createSheetEntry(kind, row.sessionId, kind === 'MigrateSession' ? '' : row.machineId);
     entry.sessionId = row.sessionId;
     AppStore.instance.openSheet(entry);
   }
@@ -1125,8 +1109,6 @@ export struct SessionsHubView {
         const dlg: ArchiveDialogState = {
           row: row,
           check: check,
-          showAllLocalFiles: false,
-          alsoDeleteFiles: false,
         };
         this.archiveDialog = dlg;
         return;
@@ -1188,68 +1170,6 @@ export struct SessionsHubView {
     } finally {
       this.loadingOlder = false;
     }
-  }
-
-  private visibleLocalFiles(dlg: ArchiveDialogState): Array<string> {
-    if (dlg.showAllLocalFiles) {
-      return dlg.check.localFiles;
-    }
-    return dlg.check.localFiles.slice(0, 3);
-  }
-
-  private deleteDialogBody(row: SessionTreeRowDto): string {
-    const parts: Array<string> = [];
-    if (row.branch.length > 0) {
-      parts.push(
-        L(
-          'Its record, conversation and worktree are deleted for good. The agent’s changes stay on the branch %@.',
-          row.branch
-        )
-      );
-    } else {
-      parts.push(L('Its record and conversation are deleted for good.'));
-    }
-    if (row.isActive) {
-      parts.push(L('Its turn in progress is interrupted first.'));
-    }
-    if (row.isHer && row.parentSessionId.length === 0) {
-      parts.push(L('The tasks it sent are kept.'));
-    }
-    const lang = currentLanguage();
-    const sep = lang.startsWith('zh') || lang.startsWith('ja') ? '' : ' ';
-    return parts.join(sep);
-  }
-
-  private archiveChildDialogTitle(row: SessionTreeRowDto, count: number): string {
-    if (count === 1) {
-      return L('Archive “%@” and %lld task?', row.title, 1);
-    }
-    return L('Archive “%@” and %lld tasks?', row.title, count);
-  }
-
-  private archiveChildDialogBody(count: number, uncommittedCount: number): string {
-    const parts: Array<string> = [];
-    if (count === 1) {
-      parts.push(
-        L(
-          'The %lld task it sent will be archived too, releasing its worktree while keeping changes on its branch. You can unarchive them later.',
-          1
-        )
-      );
-    } else {
-      parts.push(
-        L(
-          'The %lld tasks it sent will be archived too, releasing their worktrees while keeping changes on their branches. You can unarchive them later.',
-          count
-        )
-      );
-    }
-    if (uncommittedCount > 0) {
-      parts.push(L('%lld of these tasks have uncommitted changes, which will be saved.', uncommittedCount));
-    }
-    const lang = currentLanguage();
-    const sep = lang.startsWith('zh') || lang.startsWith('ja') ? '' : ' ';
-    return parts.join(sep);
   }
 
   private shouldShowDrawerButton(): boolean {
@@ -1315,197 +1235,6 @@ export struct SessionsHubView {
     return parent !== null ? parent.sessionId : sec.rows[rowIdx].parentSessionId;
   }
 
-  private hasRowGitPreview(row: SessionTreeRowDto): boolean {
-    return (
-      row.branch.length > 0 ||
-      row.gitMarkKind.length > 0 ||
-      row.gitPrNumber > 0 ||
-      row.filesChanged > 0 ||
-      row.insertions > 0 ||
-      row.deletions > 0
-    );
-  }
-
-  private rowGitGlyphState(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return 'merged';
-    }
-    if (row.gitMarkKind === 'pr' || row.gitMarkKind === 'pushed') {
-      return 'pr_open';
-    }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return 'dirty';
-    }
-    return 'branch';
-  }
-
-  private rowGitTone(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr') {
-      if (row.gitPrState === 'merged') return gitMergedTone(this.palette);
-      if (row.gitPrState === 'draft' || row.gitPrState === 'closed') return this.palette.inkSecondary;
-      return gitPushedTone(this.palette);
-    }
-    if (row.gitMarkKind === 'pushed') {
-      return gitPushedTone(this.palette);
-    }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.gitDirty;
-    }
-    return this.palette.inkSecondary;
-  }
-
-  private rowGitBoxBg(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.isDark ? '#1F907EC0' : '#146E59A5';
-    }
-    if (row.gitMarkKind === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.isDark ? '#1F70A365' : '#142F7D4A';
-    }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.isDark ? '#1FE29D46' : '#14B56812';
-    }
-    return this.palette.surfaceElevated;
-  }
-
-  private rowGitBoxBorder(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.isDark ? '#38907EC0' : '#2E6E59A5';
-    }
-    if (row.gitMarkKind === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.isDark ? '#3870A365' : '#2E2F7D4A';
-    }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.isDark ? '#38E29D46' : '#2EB56812';
-    }
-    return this.palette.borderSubtle;
-  }
-
-  private rowGitHeadline(row: SessionTreeRowDto): string {
-    if (row.gitPrNumber > 0) {
-      if (row.gitPrState === 'merged') {
-        return `PR #${row.gitPrNumber} · ${L('Merged')}`;
-      }
-      if (row.gitPrState === 'closed') {
-        return `PR #${row.gitPrNumber} · Closed`;
-      }
-      if (row.gitPrState === 'draft') {
-        return `PR #${row.gitPrNumber} · ${L('Draft PR')}`;
-      }
-      return `PR #${row.gitPrNumber} · Open`;
-    }
-    if (row.gitMarkKind === 'pushed') {
-      return L('Committed & pushed');
-    }
-    if (row.filesChanged > 0) {
-      return row.filesChanged === 1
-        ? L('1 uncommitted file')
-        : L('%lld uncommitted files', row.filesChanged);
-    }
-    if (row.insertions > 0 || row.deletions > 0) {
-      return L('Changes');
-    }
-    return L('No code changes');
-  }
-
-  private diffBlockColor(block: string): string {
-    if (block === 'add' || block === '+') {
-      return this.palette.gitAdd;
-    }
-    if (block === 'del' || block === '-') {
-      return this.palette.gitDel;
-    }
-    return this.palette.fill3;
-  }
-
-  private copyActionRowBranch(): void {
-    const row = this.actionMenuRow;
-    if (row !== null && row.branch.length > 0) {
-      triggerLightHaptic();
-      copyTextToClipboard(row.branch);
-      AppStore.instance.showToast(L('Copied'));
-    }
-  }
-
-  private openActionRowPrUrl(): void {
-    const row = this.actionMenuRow;
-    if (row !== null && row.gitPrUrl.length > 0) {
-      triggerLightHaptic();
-      AppStore.instance.openExternalUrl(row.gitPrUrl);
-    }
-  }
-
-  private rowPrimaryActionSpecs(row: SessionTreeRowDto): Array<RowActionItemSpec> {
-    const items: Array<RowActionItemSpec> = [];
-    if (row.indentLevel === 0 && !row.isHer) {
-      const migSpec: RowActionItemSpec = {
-        id: 'migrate',
-        label: L('Continue On'),
-        icon: 'arrow.left.arrow.right',
-        destructive: false,
-      };
-      items.push(migSpec);
-    }
-    if (row.status !== 'archived' && row.indentLevel === 0) {
-      const pinSpec: RowActionItemSpec = {
-        id: 'pin',
-        label: row.pinned ? L('Unpin') : L('Pin'),
-        icon: row.pinned ? 'pin.slash' : 'pin',
-        destructive: false,
-      };
-      items.push(pinSpec);
-    }
-    const renSpec: RowActionItemSpec = {
-      id: 'rename',
-      label: L('Rename'),
-      icon: 'pencil',
-      destructive: false,
-    };
-    items.push(renSpec);
-    if (row.isActive) {
-      const intSpec: RowActionItemSpec = {
-        id: 'interrupt',
-        label: L('Interrupt'),
-        icon: 'stop.circle',
-        destructive: false,
-      };
-      items.push(intSpec);
-    }
-    if (!row.isHer) {
-      const colSpec: RowActionItemSpec = {
-        id: 'collaborate',
-        label: L('Invite to Collaborate'),
-        icon: 'person.badge.plus',
-        destructive: false,
-      };
-      items.push(colSpec);
-      const shrSpec: RowActionItemSpec = {
-        id: 'share',
-        label: L('Share'),
-        icon: 'square.and.arrow.up',
-        destructive: false,
-      };
-      items.push(shrSpec);
-    }
-    if (row.status === 'archived') {
-      const unarchSpec: RowActionItemSpec = {
-        id: 'archive',
-        label: L('Unarchive'),
-        icon: 'tray.and.arrow.up',
-        destructive: false,
-      };
-      items.push(unarchSpec);
-    } else if (row.isArchivable) {
-      const archSpec: RowActionItemSpec = {
-        id: 'archive',
-        label: row.childCount > 0 ? L('Archive…') : L('Archive'),
-        icon: 'archivebox',
-        destructive: false,
-      };
-      items.push(archSpec);
-    }
-    return items;
-  }
-
   private handleRowActionSpecTap(actionId: string): void {
     const target = this.actionMenuRow;
     if (target === null) return;
@@ -1527,39 +1256,6 @@ export struct SessionsHubView {
     } else if (actionId === 'delete') {
       this.actionMenuRow = null;
       this.deleteConfirmRow = target;
-    }
-  }
-
-  private expandArchiveDialogLocalFiles(): void {
-    const cur = this.archiveDialog;
-    if (cur !== null) {
-      const expanded: ArchiveDialogState = {
-        row: cur.row,
-        check: cur.check,
-        showAllLocalFiles: true,
-        alsoDeleteFiles: cur.alsoDeleteFiles,
-      };
-      this.archiveDialog = expanded;
-    }
-  }
-
-  private setArchiveDialogAlsoDelete(isOn: boolean): void {
-    const cur = this.archiveDialog;
-    if (cur !== null && cur.alsoDeleteFiles !== isOn) {
-      const updated: ArchiveDialogState = {
-        row: cur.row,
-        check: cur.check,
-        showAllLocalFiles: cur.showAllLocalFiles,
-        alsoDeleteFiles: isOn,
-      };
-      this.archiveDialog = updated;
-    }
-  }
-
-  private confirmArchiveFromModal(respectDeleteToggle: boolean): void {
-    const dlg = this.archiveDialog;
-    if (dlg !== null) {
-      this.executeArchive(dlg.row, respectDeleteToggle && dlg.alsoDeleteFiles ? dlg.check.localFiles : []);
     }
   }
 
@@ -1610,7 +1306,11 @@ export struct SessionsHubView {
       }
 
       if (this.actionMenuRow !== null) {
-        this.renderRowActionModal()
+        SessionActions({
+          actionMenuRow: this.actionMenuRow, palette: this.palette,
+          onClose: () => { this.actionMenuRow = null; },
+          onAction: (id: string) => { this.handleRowActionSpecTap(id); },
+        })
       }
 
       if (this.renameRow !== null) {
@@ -1618,7 +1318,14 @@ export struct SessionsHubView {
       }
 
       if (this.archiveDialog !== null) {
-        this.renderArchiveConfirmModal()
+        ArchiveConfirmModal({
+          title: this.archiveDialog.row.title, childCount: this.archiveDialog.row.childCount,
+          check: this.archiveDialog.check, palette: this.palette,
+          onClose: () => { this.archiveDialog = null; },
+          onConfirm: (files: string[]) => {
+            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
+          },
+        })
       }
 
       if (this.deleteConfirmRow !== null) {
@@ -1901,6 +1608,7 @@ export struct SessionsHubView {
                 }
               }
               .height(35)
+              .bindContextMenu(MachineMenuItems(m, true), ResponseType.LongPress)
               .padding({ left: 12, right: 13 })
               .borderRadius(17.5)
               .backgroundColor(this.machineFilter === m.machineId ? this.palette.surfaceElevated : 'transparent')
@@ -2086,8 +1794,7 @@ export struct SessionsHubView {
   private draggedSession: string = '';
 
   private dropRow(sec: SessionSectionDto, target: string): void {
-    AppStore.instance.dropSession(this.draggedSession, sec.grouping, sec.key,
-      sec.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId), target);
+    AppStore.instance.dropSession(this.draggedSession, sec, target);
     this.draggedSession = '';
     this.refreshSections();
   }
@@ -2109,13 +1816,13 @@ export struct SessionsHubView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         HermeshSymbol({
-          name: this.isSectionCollapsed(sec.key) ? 'chevron.right' : 'chevron.down',
+          name: this.isSectionCollapsed(sec.id) ? 'chevron.right' : 'chevron.down',
           sizeVp: 11,
           color: this.palette.inkTertiary,
           strokeWidth: 2.0,
         })
 
-        if (this.isSectionCollapsed(sec.key) && sec.urgentMark.length > 0) {
+        if (this.isSectionCollapsed(sec.id) && sec.urgentMark.length > 0) {
           Blank()
           if (sec.urgentMark === 'running') {
             RunningWaveDotsView({
@@ -2136,7 +1843,7 @@ export struct SessionsHubView {
       .layoutWeight(1)
       .padding({ left: 26, right: sec.canStartScoped ? 6 : 22, top: 12, bottom: 5 })
       .onClick(() => {
-        this.toggleSectionCollapsed(sec.key);
+        this.toggleSectionCollapsed(sec.id);
       })
 
       if (this.desktopMachine(sec)) {
@@ -2526,7 +2233,7 @@ export struct SessionsHubView {
     .width('100%')
     .padding({ left: 26, right: 16, top: 8, bottom: 8 })
     .onClick(() => {
-      this.expandSectionMore(sec.key);
+      this.expandSectionMore(sec.id);
     })
   }
 
@@ -2849,278 +2556,6 @@ export struct SessionsHubView {
   }
 
   @Builder
-  renderRowActionModal() {
-    if (this.actionMenuRow !== null) {
-      Column() {
-        Column({ space: 12 }) {
-          this.renderSheetGrabber()
-
-          // Rich Session & Git/PR Delivery Preview Header Card (matching iOS SessionGitPreviewCard)
-          Column({ space: 10 }) {
-            Row({ space: 10 }) {
-              Column() {
-                AgentLogoView({
-                  agentId: this.actionMenuRow.isHer ? 'her' : this.actionMenuRow.agent,
-                  sizeVp: 24,
-                  isDark: this.palette.isDark,
-                  running: this.isRowRunning(this.actionMenuRow),
-                })
-              }
-              .padding({ top: 1 })
-
-              Column({ space: 3 }) {
-                Text(this.actionMenuRow.title)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(3)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-
-                Text(
-                  this.actionMenuRow.timeText.length > 0
-                    ? `${this.actionMenuRow.subtitle} · ${this.actionMenuRow.timeText}`
-                    : this.actionMenuRow.subtitle
-                )
-                  .fontSize(12)
-                  .fontFeature('"tnum" 1')
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
-              .accessibilityText(L('Close'))
-              .onClick(() => {
-                triggerLightHaptic();
-                this.actionMenuRow = null;
-              })
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
-
-            if (this.hasRowGitPreview(this.actionMenuRow)) {
-              Column({ space: 7 }) {
-                Row({ space: 6 }) {
-                  SharedGitDeliveryGlyphView({
-                    state: this.rowGitGlyphState(this.actionMenuRow),
-                    sizeVp: 14,
-                    color: this.rowGitTone(this.actionMenuRow),
-                    isDark: this.palette.isDark,
-                  })
-
-                  Text(this.rowGitHeadline(this.actionMenuRow))
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.rowGitTone(this.actionMenuRow))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-
-                  if (this.actionMenuRow.gitPrUrl.length > 0) {
-                    Row() {
-                      HermeshSymbol({
-                        name: 'arrow.up.right',
-                        sizeVp: 12,
-                        color: this.rowGitTone(this.actionMenuRow),
-                        strokeWidth: 2.0,
-                      })
-                    }
-                    .width(24)
-                    .height(22)
-                    .justifyContent(FlexAlign.Center)
-                    .onClick(() => {
-                      this.openActionRowPrUrl();
-                    })
-                  }
-
-                  if (this.actionMenuRow.insertions > 0 || this.actionMenuRow.deletions > 0) {
-                    Row({ space: 4 }) {
-                      Text(`+${this.actionMenuRow.insertions}`)
-                        .fontSize(11.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontFeature('"tnum" 1')
-                        .fontColor(this.palette.gitAdd)
-                      Text(`−${this.actionMenuRow.deletions}`)
-                        .fontSize(11.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontFeature('"tnum" 1')
-                        .fontColor(this.palette.gitDel)
-
-                      if (this.actionMenuRow.diffBlocks.length > 0) {
-                        Row({ space: 1.5 }) {
-                          ForEach(
-                            this.actionMenuRow.diffBlocks,
-                            (blk: string, bIdx: number) => {
-                              Row()
-                                .width(6)
-                                .height(6)
-                                .borderRadius(1.5)
-                                .backgroundColor(this.diffBlockColor(blk))
-                            },
-                            (blk: string, bIdx: number) => `db-${bIdx}-${blk}`
-                          )
-                        }
-                        .padding({ left: 1 })
-                      }
-                    }
-                  }
-                }
-                .width('100%')
-
-                if (this.actionMenuRow.branch.length > 0) {
-                  Row({ space: 6 }) {
-                    HermeshSymbol({
-                      name: 'git.branch',
-                      sizeVp: 12.5,
-                      color: this.palette.inkTertiary,
-                      strokeWidth: 1.8,
-                    })
-
-                    Text(this.actionMenuRow.branch)
-                      .fontFamily('monospace')
-                      .fontSize(11.5)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .backgroundColor(this.palette.fill2)
-                      .borderRadius(5)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .constraintSize({ maxWidth: '78%' })
-
-                    Blank()
-
-                    Row() {
-                      HermeshSymbol({
-                        name: 'doc.on.doc',
-                        sizeVp: 12.5,
-                        color: this.palette.inkSecondary,
-                        strokeWidth: 1.8,
-                      })
-                    }
-                    .width(26)
-                    .height(24)
-                    .borderRadius(7)
-                    .backgroundColor(this.palette.fill)
-                    .justifyContent(FlexAlign.Center)
-                    .accessibilityText(L('Copy'))
-                    .onClick(() => {
-                      this.copyActionRowBranch();
-                    })
-                  }
-                  .width('100%')
-                }
-              }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 9, bottom: 9 })
-              .borderRadius(11)
-              .backgroundColor(this.rowGitBoxBg(this.actionMenuRow))
-              .border({ width: 0.5, color: this.rowGitBoxBorder(this.actionMenuRow) })
-            }
-          }
-          .width('100%')
-          .padding(14)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-
-          // Grouped primary actions card
-          Column({ space: 0 }) {
-            ForEach(
-              this.rowPrimaryActionSpecs(this.actionMenuRow),
-              (spec: RowActionItemSpec, idx: number) => {
-                if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
-                    .margin({ left: 42 })
-                }
-                Row({ space: 12 }) {
-                  HermeshSymbol({
-                    name: spec.icon,
-                    sizeVp: 17,
-                    color: this.palette.ink,
-                    strokeWidth: 1.85,
-                  })
-                  Text(spec.label)
-                    .fontSize(15)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
-                }
-                .width('100%')
-                .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-                .onClick(() => {
-                  this.handleRowActionSpecTap(spec.id);
-                })
-              },
-              (spec: RowActionItemSpec, idx: number) => `act-${idx}-${spec.id}-${spec.label}`
-            )
-          }
-          .width('100%')
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .clip(true)
-
-          // Destructive Delete card
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'trash',
-              sizeVp: 17,
-              color: this.palette.danger,
-              strokeWidth: 1.85,
-            })
-            Text(L('Delete…'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.danger)
-              .layoutWeight(1)
-          }
-          .width('100%')
-          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .onClick(() => {
-            this.handleRowActionSpecTap('delete');
-          })
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.actionMenuRow = null;
-      })
-    }
-  }
-
-  @Builder
   renderRenameModal() {
     if (this.renameRow !== null) {
       Column() {
@@ -3216,293 +2651,6 @@ export struct SessionsHubView {
   }
 
   @Builder
-  renderArchiveConfirmModal() {
-    if (this.archiveDialog !== null) {
-      Column() {
-        Column({ space: 14 }) {
-          this.renderSheetGrabber()
-
-          // Check childCount > 0 FIRST (matching iOS ArchiveDialogs.ask)
-          if (Math.max(this.archiveDialog.row.childCount, this.archiveDialog.check.childCount) > 0) {
-            Row() {
-              Text(
-                this.archiveChildDialogTitle(
-                  this.archiveDialog.row,
-                  Math.max(this.archiveDialog.row.childCount, this.archiveDialog.check.childCount)
-                )
-              )
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.archiveDialog = null;
-              })
-            }
-            .width('100%')
-
-            Text(
-              this.archiveChildDialogBody(
-                Math.max(this.archiveDialog.row.childCount, this.archiveDialog.check.childCount),
-                this.archiveDialog.check.uncommittedFiles
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .width('100%')
-
-            Button(L('Archive All'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(22)
-              .onClick(() => {
-                this.confirmArchiveFromModal(false);
-              })
-          } else if (this.archiveDialog.check.localFiles.length > 0) {
-            Row() {
-              Text(L('Archive “%@”?', this.archiveDialog.row.title))
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.archiveDialog = null;
-              })
-            }
-            .width('100%')
-
-            if (this.archiveDialog.check.uncommittedFiles > 0) {
-              Text(
-                L(
-                  '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                  this.archiveDialog.check.uncommittedFiles
-                )
-              )
-                .fontSize(13)
-                .fontColor(this.palette.inkSecondary)
-                .width('100%')
-            }
-
-            Column({ space: 0 }) {
-              Column({ space: 6 }) {
-                Text(L('%lld items may not be temporary', this.archiveDialog.check.localFiles.length))
-                  .fontSize(13.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .width('100%')
-
-                if (this.visibleLocalFiles(this.archiveDialog).length > 6) {
-                  Scroll() {
-                    Column({ space: 4 }) {
-                      ForEach(
-                        this.visibleLocalFiles(this.archiveDialog),
-                        (filePath: string, fIdx: number) => {
-                          Text(filePath)
-                            .fontFamily('monospace')
-                            .fontSize(11.5)
-                            .fontColor(this.palette.inkSecondary)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                            .width('100%')
-                        },
-                        (filePath: string, fIdx: number) => `lf-scr-${fIdx}-${filePath}`
-                      )
-                    }
-                    .width('100%')
-                  }
-                  .width('100%')
-                  .constraintSize({ maxHeight: 150 })
-                  .align(Alignment.Top)
-                } else {
-                  Column({ space: 4 }) {
-                    ForEach(
-                      this.visibleLocalFiles(this.archiveDialog),
-                      (filePath: string, fIdx: number) => {
-                        Text(filePath)
-                          .fontFamily('monospace')
-                          .fontSize(11.5)
-                          .fontColor(this.palette.inkSecondary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .width('100%')
-                      },
-                      (filePath: string, fIdx: number) => `lf-${fIdx}-${filePath}`
-                    )
-                  }
-                  .width('100%')
-                }
-
-                if (!this.archiveDialog.showAllLocalFiles && this.archiveDialog.check.localFiles.length > 3) {
-                  Text(L('%lld more items', this.archiveDialog.check.localFiles.length - 3))
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
-                    .padding({ top: 2 })
-                    .onClick(() => {
-                      this.expandArchiveDialogLocalFiles();
-                    })
-                }
-              }
-              .width('100%')
-              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-              .alignItems(HorizontalAlign.Start)
-
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
-
-              Row({ space: 10 }) {
-                Column({ space: 2 }) {
-                  Text(L('Also delete these files'))
-                    .fontSize(13.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                  Text(L('This can’t be undone'))
-                    .fontSize(11.5)
-                    .fontColor(this.palette.inkSecondary)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-
-                Toggle({ type: ToggleType.Switch, isOn: this.archiveDialog.alsoDeleteFiles })
-                  .selectedColor(this.palette.danger)
-                  .onChange((isOn: boolean) => {
-                    this.setArchiveDialogAlsoDelete(isOn);
-                  })
-              }
-              .width('100%')
-              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            }
-            .width('100%')
-            .backgroundColor(this.palette.surface)
-            .borderRadius(16)
-            .border({ width: 0.5, color: this.palette.borderSubtle })
-
-            Button(this.archiveDialog.alsoDeleteFiles ? L('Archive and Delete') : L('Archive'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.archiveDialog.alsoDeleteFiles ? this.palette.danger : this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(22)
-              .onClick(() => {
-                this.confirmArchiveFromModal(true);
-              })
-          } else {
-            Row() {
-              Text(L('Archive “%@”?', this.archiveDialog.row.title))
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.archiveDialog = null;
-              })
-            }
-            .width('100%')
-
-            Text(
-              L(
-                '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                this.archiveDialog.check.uncommittedFiles
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .width('100%')
-
-            Button(L('Archive'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(22)
-              .onClick(() => {
-                this.confirmArchiveFromModal(false);
-              })
-          }
-
-          Button(L('Cancel'))
-            .width('100%')
-            .height(42)
-            .fontSize(14)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.inkSecondary)
-            .borderRadius(21)
-            .onClick(() => {
-              this.archiveDialog = null;
-            })
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.archiveDialog = null;
-      })
-    }
-  }
-
-  @Builder
   renderDeleteConfirmModal() {
     if (this.deleteConfirmRow !== null) {
       Column() {
@@ -3539,7 +2687,7 @@ export struct SessionsHubView {
           }
           .width('100%')
 
-          Text(this.deleteDialogBody(this.deleteConfirmRow))
+          Text(sessionDeleteMessage(this.deleteConfirmRow))
             .fontSize(13.5)
             .fontColor(this.palette.inkSecondary)
             .width('100%')
