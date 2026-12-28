@@ -2076,14 +2076,38 @@ export interface HerSecureCardDto {
   fields: HerSecureCardFieldDto[];
 }
 
+export interface HerFileCacheHost {
+  fileExists(path: string): boolean;
+  makeDirectory(path: string): void;
+  copyFile(source: string, destination: string): boolean;
+}
+
+export interface HerChannelMessageDto {
+  place: string;
+  from: string;
+  number: string;
+  text: string;
+  background: string;
+}
+
 export interface HerDelegatedSessionCardDto {
   sessionId: string;
   title: string;
   agent: string;
   agentTitle: string;
   machine: string;
+  machineId: string;
   status: string;
   timeText: string;
+  currentTool: string;
+  turnStartedAtSec: number;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  questionText: string;
+  questionId: string;
+  questionItemId: string;
+  quickOptions: string[];
 }
 
 export interface HerTeamWorkCardDto {
@@ -2129,6 +2153,7 @@ export interface HerConversationRowDto {
   questionOptions: string[];
   questionOpen: boolean;
   secureCard: HerSecureCardDto | null;
+  channel: HerChannelMessageDto | null;
   delegatedSession: HerDelegatedSessionCardDto | null;
   workSummaryCard: HerTeamWorkCardDto | null;
   routineEvent: HerRoutineEventDto | null;
@@ -2881,6 +2906,7 @@ export declare class HerController {
   discardWaiting(id: string): Promise<void>;
   loadEarlierHistory(agentId?: string): Promise<void>;
   answerQuickQuestion(label: string): Promise<boolean>;
+  answerDelegatedQuestion(sessionId: string, requestId: string, itemId: string, optionLabel: string): Promise<boolean>;
   decideApproval(scope: string): Promise<boolean>;
   answerSecureCard(cardId: string, decision: string, fieldValues?: Record<string, string>): Promise<void>;
   setOnboardingApiKey(provider: string, apiKey: string): Promise<HerApiKeyVerifiedDto>;
@@ -2907,6 +2933,8 @@ export declare class HerController {
   ): Promise<HerDeliverablesViewDto>;
   markDeliverablesSeen(seq: number): Promise<void>;
   loadModelsAndProviders(query?: string): Promise<HerModelsSettingsDto>;
+  loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto>;
+  cancelOpenCodeLogin(loginId: string): Promise<HerSubscriptionStatusDto>;
   setModelAndThinking(modelId: string, thinking: string): Promise<void>;
   setModelShown(modelId: string, shown: boolean): Promise<void>;
   refreshProviderModels(providerId: string): Promise<void>;
@@ -2939,6 +2967,7 @@ export declare class HerController {
   loadWebSearchSettings(): Promise<HerWebSearchDto>;
   setWebSearchEnabled(enabled: boolean): Promise<void>;
   setSearchSourceEnabled(sourceId: string, enabled: boolean): Promise<void>;
+  setWebSearchOrder(order: string[]): Promise<void>;
   setWebSearchKey(source: string, key: string): Promise<HerWebSearchTestDto>;
   testWebSearch(source: string): Promise<HerWebSearchTestDto>;
   removeWebSearchKey(source: string): Promise<void>;
@@ -3003,7 +3032,12 @@ export declare class HerController {
     stateJson: string,
     versionJson: string
   ): Promise<string>;
-  syncOfflineWorkbook(sessionId: string, path: string, draftJson: string): Promise<void>;
+  syncOfflineWorkbook(
+    sessionId: string,
+    path: string,
+    draftJson: string,
+    persistSealed?: (sealedDraftJson: string) => void
+  ): Promise<void>;
   exportOfflineWorkbook(draftJson: string, previewFn: OfficePreviewFn): Promise<Uint8Array>;
   watchWorkbook(
     sessionId: string,
@@ -3461,7 +3495,15 @@ export declare class HermeshEngine {
   // Legacy v1 Her View
   loadHerView(machineId: string): Promise<HerViewDto>;
   sendHerMessage(machineId: string, botId: string, text: string): Promise<boolean>;
-  downloadHerDeliverableToDir(machineId: string, botId: string, path: string, localDir: string): Promise<string>;
+  downloadHerDeliverableToDir(
+    machineId: string,
+    botId: string,
+    path: string,
+    localDir: string,
+    sha256?: string,
+    cacheDir?: string,
+    cacheHost?: HerFileCacheHost
+  ): Promise<string>;
 }
 
 // --- Exported Constants & Functions ---
@@ -3497,6 +3539,11 @@ export declare function L(key: string, ...args: Array<string | number>): string;
 export declare function kitL(key: string, ...args: Array<string | number>): string;
 export declare function sessionsL(key: string, ...args: Array<string | number>): string;
 export declare function herL(key: string, ...args: Array<string | number>): string;
+export declare function parseHerChannelMessage(text: string): HerChannelMessageDto | null;
+export declare function herFilePreviewKind(name: string, isImage?: boolean): string;
+export declare function moveWebSearchSourceOrder(ids: string[], from: number, to: number): string[];
+export declare function herCacheFilePath(cacheDir: string, machineId: string, sha256: string, name: string): string;
+export declare function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto[];
 export declare function formatDateTime(unixSeconds: number): string;
 export declare function formatDateOnly(unixSeconds: number): string;
 export declare function codingAgentTitle(agent: string): string;

@@ -88,8 +88,12 @@ import {
   HerStepRowDto,
   HerStoragePartDto,
   HerStorageUsageDto,
+  HerSubscriptionStatusDto,
   HerWebSearchDto,
   HerWebSearchSourceDto,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  visibleModelGroups,
   L,
   MachineDto,
   MessageQuoteDto,
@@ -3778,7 +3782,10 @@ struct HerMediaThumbCellView {
         this.machineId,
         this.botId,
         targetPath,
-        AppStore.instance.tempDir
+        AppStore.instance.tempDir,
+        ver !== undefined ? ver.sha256 : '',
+        AppStore.instance.getHerFileCacheDir(),
+        AppStore.instance.getHerFileCacheHost()
       );
       const bytes: Uint8Array | null = readBinaryFile(localPath);
       if (bytes !== null && bytes.byteLength <= 4 * 1024 * 1024) {
@@ -3919,6 +3926,11 @@ struct HerFilesPageView {
   }
 
   private async openDeliverableModal(item: HerDeliverableItemDto, verIdx: number): Promise<void> {
+    const previewKind = herFilePreviewKind(item.name, item.kind === 'image');
+    if (previewKind === 'office' || previewKind === 'workbook') {
+      this.openOfficeOrWorkbookForDeliverable(item, verIdx);
+      return;
+    }
     this.selectedFile = item;
     this.selectedVersionIdx = verIdx;
     this.versionPreviewMarkdown = L('Loading preview…');
@@ -3940,7 +3952,10 @@ struct HerFilesPageView {
         this.herState.machineId,
         this.herState.botId,
         targetPath,
-        AppStore.instance.tempDir
+        AppStore.instance.tempDir,
+        ver.sha256,
+        AppStore.instance.getHerFileCacheDir(),
+        AppStore.instance.getHerFileCacheHost()
       );
       const bytes = readBinaryFile(localPath);
       if (bytes === null) {
@@ -3949,29 +3964,28 @@ struct HerFilesPageView {
       }
       this.versionBytes = bytes;
       const lower = item.name.toLowerCase();
-      if (
-        item.kind === 'image' ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif')
-      ) {
+      if (previewKind === 'image') {
         const helper = new util.Base64Helper();
         this.versionPreviewImageB64 = helper.encodeToStringSync(bytes);
         this.versionPreviewMarkdown = '';
         return;
       }
-      if (lower.endsWith('.docx') || lower.endsWith('.pptx') || lower.endsWith('.xlsx')) {
-        const enc = new util.TextEncoder();
-        const inspectJson = await napi.officePreview(bytes, enc.encodeInto('{"kind":"inspect"}'));
-        this.versionPreviewMarkdown = '```json\n' + inspectJson + '\n```';
+      if (previewKind === 'system') {
+        const opened = await AppStore.instance.openLocalFileWithSystemPreview(localPath, item.name, '');
+        this.versionPreviewMarkdown = opened
+          ? `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`
+          : L('Can’t Open This File');
         return;
       }
       if (bytes.byteLength <= 512 * 1024) {
         const dec = new util.TextDecoder('utf-8');
         const text = dec.decodeToString(bytes);
-        this.versionPreviewMarkdown = lower.endsWith('.md') ? text : '```\n' + text + '\n```';
+        if (previewKind === 'markdown') {
+          this.versionPreviewMarkdown = text;
+        } else {
+          const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : '';
+          this.versionPreviewMarkdown = '```' + ext + '\n' + text + '\n```';
+        }
       } else {
         this.versionPreviewMarkdown = `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`;
       }
@@ -6025,9 +6039,98 @@ struct HerModelPageView {
   @State chosenKeyProvider: HerProviderRowDto | null = null;
   @State apiKeyDraft: string = '';
   @State savingKey: boolean = false;
+  private openCodePollTimer: number = -1;
+  private openCodePolling: boolean = false;
 
   aboutToAppear(): void {
     this.reloadModels();
+  }
+
+  aboutToDisappear(): void {
+    this.stopOpenCodePolling();
+  }
+
+  private stopOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      clearInterval(this.openCodePollTimer);
+      this.openCodePollTimer = -1;
+    }
+    this.openCodePolling = false;
+  }
+
+  private startOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      return;
+    }
+    this.openCodePollTimer = setInterval(() => {
+      void this.pollOpenCodeOnce();
+    }, 2000);
+  }
+
+  private applyOpenCodeStatus(status: HerSubscriptionStatusDto): void {
+    const cur = this.settings;
+    if (cur === null) {
+      return;
+    }
+    this.settings = {
+      currentModel: cur.currentModel,
+      currentThinking: cur.currentThinking,
+      defaultModel: cur.defaultModel,
+      menuGroups: cur.menuGroups,
+      chatGpt: cur.chatGpt,
+      openCode: status,
+      addedPlans: cur.addedPlans,
+      availablePlans: cur.availablePlans,
+      configuredProviders: cur.configuredProviders,
+      availableKeyProviders: cur.availableKeyProviders,
+    };
+  }
+
+  private async pollOpenCodeOnce(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.openCodePolling) {
+      return;
+    }
+    this.openCodePolling = true;
+    try {
+      const st = await eng.her.loadOpenCodeStatus();
+      this.applyOpenCodeStatus(st);
+      if (!st.pending) {
+        this.stopOpenCodePolling();
+        if (st.ready) {
+          AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+          await this.reloadModels();
+        } else if (st.expired) {
+          AppStore.instance.showToast(herL('The sign-in expired; sign in again'));
+        } else if (st.message.length > 0) {
+          AppStore.instance.showToast(st.message);
+        }
+      }
+    } catch (err) {
+      this.stopOpenCodePolling();
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.openCodePolling = false;
+    }
+  }
+
+  private async cancelOpenCode(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    const loginId = this.settings?.openCode.loginId ?? '';
+    this.stopOpenCodePolling();
+    if (eng === null) {
+      return;
+    }
+    try {
+      const st = await eng.her.cancelOpenCodeLogin(loginId);
+      this.applyOpenCodeStatus(st);
+      if (st.pending) {
+        this.startOpenCodePolling();
+      }
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      await this.reloadModels();
+    }
   }
 
   private async reloadModels(): Promise<void> {
@@ -6037,6 +6140,11 @@ struct HerModelPageView {
     try {
       this.settings = await eng.her.loadModelsAndProviders();
       this.errorText = '';
+      if (this.settings.openCode.pending) {
+        this.startOpenCodePolling();
+      } else {
+        this.stopOpenCodePolling();
+      }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
@@ -6067,14 +6175,24 @@ struct HerModelPageView {
     this.oauthBusy = true;
     try {
       const res = await eng.her.startProviderOAuth(kind, new SubPageConsoleLoopbackFetcher());
-      if (res.state === 'connected') {
-        AppStore.instance.showToast(
-          kind === 'chatgpt' ? herL('Signed in to ChatGPT') : herL('Signed in to OpenCode Go')
-        );
-      } else if (res.errorMessage.length > 0) {
-        AppStore.instance.showToast(res.errorMessage);
+      if (kind === 'opencode') {
+        if (res.state === 'connected') {
+          AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+        } else if (res.errorMessage.length > 0) {
+          AppStore.instance.showToast(res.errorMessage);
+        }
+        await this.reloadModels();
+        if (this.settings !== null && this.settings.openCode.pending) {
+          this.startOpenCodePolling();
+        }
+      } else {
+        if (res.state === 'connected') {
+          AppStore.instance.showToast(herL('Signed in to ChatGPT'));
+        } else if (res.errorMessage.length > 0) {
+          AppStore.instance.showToast(res.errorMessage);
+        }
+        await this.reloadModels();
       }
-      await this.reloadModels();
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -6256,6 +6374,7 @@ struct HerModelPageView {
                 .borderRadius(10)
                 .onClick(() => {
                   this.confirmDisconnectOpenCode = false;
+                  this.stopOpenCodePolling();
                   const eng = AppStore.instance.getEngine();
                   if (eng !== null) {
                     eng.her.removeProviderAuth('opencode', false).then(() => {
@@ -6437,25 +6556,47 @@ struct HerModelPageView {
                   palette: this.palette,
                 })
 
-                Column({ space: 2 }) {
+                Column({ space: 3 }) {
                   Text(herL('OpenCode Go'))
                     .fontSize(15)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink)
                   Text(
-                    this.settings.openCode.ready
-                      ? L('Connected')
-                      : this.settings.openCode.userCode.length > 0
+                    this.settings.openCode.pending
+                      ? this.settings.openCode.userCode.length > 0
                         ? herL('Confirm code %@ in the browser…', this.settings.openCode.userCode)
-                        : herL('Sign in with an OpenCode account (Go)')
+                        : herL('Waiting for the sign-in in the browser…')
+                      : this.settings.openCode.ready
+                        ? L('Connected')
+                        : this.settings.openCode.expired
+                          ? herL('The sign-in expired; sign in again')
+                          : herL('Sign in with an OpenCode account (Go)')
                   )
                     .fontSize(12.5)
-                    .fontColor(this.palette.inkSecondary)
+                    .fontColor(this.settings.openCode.expired ? this.palette.warning : this.palette.inkSecondary)
+                  if (this.settings.openCode.pending && this.settings.openCode.userCode.length > 0) {
+                    Text(this.settings.openCode.userCode)
+                      .fontSize(14)
+                      .fontWeight(FontWeight.Bold)
+                      .fontFamily('monospace')
+                      .fontColor(this.palette.ink)
+                      .copyOption(CopyOptions.LocalDevice)
+                  }
                 }
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
 
-                if (this.settings.openCode.ready) {
+                if (this.settings.openCode.pending) {
+                  Button(L('Cancel'))
+                    .height(32)
+                    .fontSize(12.5)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .fontColor(this.palette.ink)
+                    .borderRadius(16)
+                    .onClick(() => {
+                      this.cancelOpenCode();
+                    })
+                } else if (this.settings.openCode.ready) {
                   Button(L('Disconnect'))
                     .height(32)
                     .fontSize(12.5)
@@ -6840,7 +6981,7 @@ struct HerModelChoicePageView {
     if (eng === null) return;
     try {
       const s = await eng.her.loadModelsAndProviders(this.query);
-      this.groups = s.menuGroups;
+      this.groups = visibleModelGroups(s.menuGroups);
       this.currentModel = s.currentModel;
     } catch {
       // Best-effort
@@ -7101,6 +7242,7 @@ struct HerProviderPageView {
     this.providerModels = updated;
     try {
       await eng.her.setModelShown(m.id, nextShown);
+      await this.loadProvider();
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -11721,6 +11863,8 @@ struct HerSearchPageView {
   @State keyDraft: string = '';
   @State savingKey: boolean = false;
   @State testingId: string = '';
+  @State reorderingSources: boolean = false;
+  @State movingSource: boolean = false;
 
   aboutToAppear(): void {
     this.loadSearch();
@@ -11733,6 +11877,35 @@ struct HerSearchPageView {
       this.searchData = await eng.her.loadWebSearchSettings();
     } catch {
       // Ignore
+    }
+  }
+
+  private searchSourceCount(): number {
+    return this.searchData !== null ? this.searchData.sources.length : 0;
+  }
+
+  private async moveSearchSource(sourceId: string, delta: number): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    const data = this.searchData;
+    if (eng === null || data === null || this.movingSource) {
+      return;
+    }
+    const ids: Array<string> = data.sources.map((s: HerWebSearchSourceDto) => s.id);
+    const idx = ids.indexOf(sourceId);
+    if (idx < 0) return;
+    if (delta < 0 && idx === 0) return;
+    if (delta > 0 && idx === ids.length - 1) return;
+    const to = delta < 0 ? idx - 1 : idx + 2;
+    const nextOrder = moveWebSearchSourceOrder(ids, idx, to);
+    if (nextOrder.join('\n') === ids.join('\n')) return;
+    this.movingSource = true;
+    try {
+      await eng.her.setWebSearchOrder(nextOrder);
+      await this.loadSearch();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.movingSource = false;
     }
   }
 
@@ -11866,11 +12039,25 @@ struct HerSearchPageView {
           .alignItems(VerticalAlign.Center)
 
           Column({ space: 8 }) {
-            Text(herL('Search Services'))
-              .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.inkSecondary)
-              .padding({ left: 4 })
+            Row({ space: 6 }) {
+              Text(herL('Search Services'))
+                .fontSize(13)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.inkSecondary)
+              Blank()
+              Text(this.reorderingSources ? L('Done') : herL('Reorder'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+                .enabled(this.searchData.enabled)
+                .onClick(() => {
+                  triggerLightHaptic();
+                  this.reorderingSources = !this.reorderingSources;
+                })
+            }
+            .width('100%')
+            .padding({ left: 4, right: 4 })
+            .alignItems(VerticalAlign.Center)
 
             Column() {
               ForEach(
@@ -11914,15 +12101,57 @@ struct HerSearchPageView {
                         .layoutWeight(1)
                         .alignItems(HorizontalAlign.Start)
 
-                        Toggle({ type: ToggleType.Switch, isOn: src.enabled })
-                          .selectedColor(this.palette.brandAccent)
-                          .enabled(this.searchData?.enabled ?? false)
-                          .onChange((isOn: boolean) => {
-                            const eng = AppStore.instance.getEngine();
-                            if (eng !== null && isOn !== src.enabled) {
-                              eng.her.setSearchSourceEnabled(src.id, isOn).then(() => this.loadSearch());
+                        if (this.reorderingSources) {
+                          Row({ space: 4 }) {
+                            Row() {
+                              HermeshSymbol({
+                                name: 'chevron.up',
+                                sizeVp: 14,
+                                color: this.palette.ink,
+                                strokeWidth: 2.0,
+                              })
                             }
-                          })
+                            .width(30)
+                            .height(30)
+                            .borderRadius(8)
+                            .justifyContent(FlexAlign.Center)
+                            .backgroundColor(this.palette.surfaceElevated)
+                            .opacity(idx === 0 ? 0.35 : 1.0)
+                            .enabled(idx > 0 && !this.movingSource)
+                            .onClick(() => {
+                              this.moveSearchSource(src.id, -1);
+                            })
+                            Row() {
+                              HermeshSymbol({
+                                name: 'chevron.down',
+                                sizeVp: 14,
+                                color: this.palette.ink,
+                                strokeWidth: 2.0,
+                              })
+                            }
+                            .width(30)
+                            .height(30)
+                            .borderRadius(8)
+                            .justifyContent(FlexAlign.Center)
+                            .backgroundColor(this.palette.surfaceElevated)
+                            .opacity(idx === this.searchSourceCount() - 1 ? 0.35 : 1.0)
+                            .enabled(idx < this.searchSourceCount() - 1 && !this.movingSource)
+                            .onClick(() => {
+                              this.moveSearchSource(src.id, 1);
+                            })
+                          }
+                          .alignItems(VerticalAlign.Center)
+                        } else {
+                          Toggle({ type: ToggleType.Switch, isOn: src.enabled })
+                            .selectedColor(this.palette.brandAccent)
+                            .enabled(this.searchData?.enabled ?? false)
+                            .onChange((isOn: boolean) => {
+                              const eng = AppStore.instance.getEngine();
+                              if (eng !== null && isOn !== src.enabled) {
+                                eng.her.setSearchSourceEnabled(src.id, isOn).then(() => this.loadSearch());
+                              }
+                            })
+                        }
                       }
                       .width('100%')
                       .alignItems(VerticalAlign.Center)

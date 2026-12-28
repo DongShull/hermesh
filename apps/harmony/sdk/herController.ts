@@ -19,9 +19,10 @@ import {
   type HerWaiting,
   type Machine,
 } from "@hermesh/proto/local";
-import { SessionStatus, type Session } from "@hermesh/proto/session";
-import { displayTitle, isActive, isFailed, updatedDate } from "@hermesh/core/sessions";
-import { conversationTasks } from "@hermesh/core/team";
+import { ApprovalDecision as ProtoApprovalDecision, QuestionAnswerSchema, SessionStatus, type Session } from "@hermesh/proto/session";
+import { displayTitle, isActive, isFailed, pendingQuestion, updatedDate } from "@hermesh/core/sessions";
+import { conversationTasks, quickChoice } from "@hermesh/core/team";
+import { parseHerChannelMessage, type HerChannelMessageDto } from "./herParity.ts";
 import type {
   ApprovalDecision,
   BotSummary,
@@ -199,8 +200,18 @@ export interface HerDelegatedSessionCardDto {
   agent: string;
   agentTitle: string;
   machine: string;
+  machineId: string;
   status: string;
   timeText: string;
+  currentTool: string;
+  turnStartedAtSec: number;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  questionText: string;
+  questionId: string;
+  questionItemId: string;
+  quickOptions: string[];
 }
 
 export interface HerTeamWorkCardDto {
@@ -259,6 +270,7 @@ export interface HerConversationRowDto {
   questionOptions: string[];
   questionOpen: boolean;
   secureCard: HerSecureCardDto | null;
+  channel: HerChannelMessageDto | null;
   delegatedSession: HerDelegatedSessionCardDto | null;
   workSummaryCard: HerTeamWorkCardDto | null;
   routineEvent: HerRoutineEventDto | null;
@@ -1503,6 +1515,16 @@ interface OutgoingMessageDraft {
   error: string;
 }
 
+/** The model picker shows only available models whose switch is on. */
+export function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto[] {
+  const out: HerModelGroupDto[] = [];
+  for (const group of groups) {
+    const models = group.models.filter((m) => m.available && m.shown);
+    if (models.length > 0) out.push({ providerId: group.providerId, providerName: group.providerName, models });
+  }
+  return out;
+}
+
 // --- HerController ---
 
 export class HerController {
@@ -1528,6 +1550,8 @@ export class HerController {
   private sendingList: OutgoingMessageDraft[] = [];
   private answeredCards = new Map<string, { state: string; note: string }>();
   private seenRoutineFailures: Record<string, string> = {};
+  private inlineImageCache = new Map<string, HerInlineImageDto | null>();
+  private inlineImageLoading = new Set<string>();
   private unfoldedQuietRuns = new Set<string>();
 
   // Stream & retry management
@@ -2626,6 +2650,7 @@ export class HerController {
       questionOptions: [],
       questionOpen: false,
       secureCard: null,
+      channel: null,
       delegatedSession: null,
       workSummaryCard: null,
       routineEvent: null,
@@ -2634,6 +2659,45 @@ export class HerController {
       failureCanRetry: false,
       ...init,
     };
+  }
+
+  private inlineImageKey(sessionId: string, file: HerAttachmentFileDto): string {
+    return JSON.stringify([sessionId, file.path, file.snapshotPath]);
+  }
+
+  private requestAttachmentImage(sessionId: string, file: HerAttachmentFileDto, imageKey: string): void {
+    if (this.inlineImageLoading.has(imageKey)) return;
+    this.inlineImageLoading.add(imageKey);
+    void (async () => {
+      try {
+        const paths =
+          file.snapshotPath.length > 0 && file.snapshotPath !== file.path
+            ? [file.snapshotPath, file.path]
+            : [file.path];
+        for (const targetPath of paths) {
+          const raw = asRecord(
+            await this.callHer(this.convConnectionId, "files/read", {
+              session_id: sessionId,
+              path: targetPath,
+            }),
+          );
+          const image = asRecord(raw?.image);
+          const data = asString(image?.data);
+          const mime = asString(image?.mime_type, "image/png");
+          if (data.length > 0) {
+            this.inlineImageCache.set(imageKey, { mimeType: mime, base64Data: data });
+            this.inlineImageLoading.delete(imageKey);
+            this.emit();
+            return;
+          }
+        }
+        this.inlineImageCache.set(imageKey, null);
+      } catch {
+        this.inlineImageCache.set(imageKey, null);
+      } finally {
+        this.inlineImageLoading.delete(imageKey);
+      }
+    })();
   }
 
   private mapBotFile(f: BotFile, sessionId: string): HerAttachmentFileDto {
@@ -2857,7 +2921,8 @@ export class HerController {
           : null;
 
       switch (item.kind) {
-        case "user":
+        case "user": {
+          const channel = parseHerChannelMessage(item.text);
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2866,6 +2931,7 @@ export class HerController {
               text: item.text,
               segments: this.toSegments(item.text),
               queued: item.queued,
+              channel,
               files: item.files.map((p) =>
                 this.mapBotFile({ path: p, name: baseName(p), size: 0, image: false }, sessionId),
               ),
@@ -2881,6 +2947,7 @@ export class HerController {
             }),
           );
           break;
+        }
         case "bot":
           out.push(
             this.emptyRow({
@@ -2893,7 +2960,26 @@ export class HerController {
             }),
           );
           break;
-        case "attachment":
+        case "attachment": {
+          const mappedFiles = item.files.map((f) => this.mapBotFile(f, sessionId));
+          const inlineImages: HerInlineImageDto[] = [];
+          const remainingFiles: HerAttachmentFileDto[] = [];
+          for (const file of mappedFiles) {
+            if (!file.isImage) {
+              remainingFiles.push(file);
+              continue;
+            }
+            const imageKey = this.inlineImageKey(sessionId, file);
+            if (this.inlineImageCache.has(imageKey)) {
+              const cached = this.inlineImageCache.get(imageKey) ?? null;
+              if (cached) inlineImages.push(cached);
+              else remainingFiles.push(file);
+            } else {
+              // Keep the file card until files/read succeeds; on failure it stays as the card.
+              remainingFiles.push(file);
+              if (sessionId.length > 0) this.requestAttachmentImage(sessionId, file, imageKey);
+            }
+          }
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2901,11 +2987,13 @@ export class HerController {
               ts: item.ts,
               text: item.text ?? "",
               segments: this.toSegments(item.text ?? ""),
-              files: item.files.map((f) => this.mapBotFile(f, sessionId)),
+              files: remainingFiles,
+              images: inlineImages,
               routineSource: sourceDto,
             }),
           );
           break;
+        }
         case "question":
           out.push(
             this.emptyRow({
@@ -2946,6 +3034,10 @@ export class HerController {
                 : isActive(liveSess)
                   ? "running"
                   : "done";
+          const q = liveSess ? pendingQuestion(liveSess) : undefined;
+          const choice = q ? quickChoice(q) : undefined;
+          const firstItem = choice ?? q?.items[0];
+          const progress = liveSess?.progress;
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2957,8 +3049,18 @@ export class HerController {
                 agent: liveSess?.agent || item.started.agent,
                 agentTitle: codingAgentTitle(liveSess?.agent || item.started.agent),
                 machine: item.started.machine || machineName,
+                machineId: liveSess?.machineId ?? this.selectedMachineId,
                 status: sessStatus,
                 timeText: liveSess ? formatDateTime(Math.trunc(updatedDate(liveSess).getTime() / 1000)) : "",
+                currentTool: progress?.currentTool ?? "",
+                turnStartedAtSec: Number(progress?.turnStartedAt?.seconds ?? 0n),
+                filesChanged: progress?.diffStat?.filesChanged ?? 0,
+                insertions: progress?.diffStat?.insertions ?? 0,
+                deletions: progress?.diffStat?.deletions ?? 0,
+                questionText: firstItem ? firstItem.text || firstItem.header : "",
+                questionId: q?.questionId ?? liveSess?.pendingRequestId ?? "",
+                questionItemId: choice?.id ?? firstItem?.id ?? "",
+                quickOptions: choice ? choice.options.map((o) => o.label) : [],
               },
             }),
           );
@@ -3343,6 +3445,34 @@ export class HerController {
     return this.sendMessage(label);
   }
 
+  async answerDelegatedQuestion(
+    sessionId: string,
+    requestId: string,
+    itemId: string,
+    optionLabel: string,
+  ): Promise<boolean> {
+    const session = this.worldSessions.find((s) => s.sessionId === sessionId);
+    if (!session) return false;
+    const q = pendingQuestion(session);
+    const effectiveRequestId = requestId || session.pendingRequestId || q?.questionId || "";
+    const machineId = session.machineId || this.selectedMachineId;
+    if (!machineId || !effectiveRequestId || !itemId) return false;
+    const answers: Record<string, ReturnType<typeof create<typeof QuestionAnswerSchema>>> = {
+      [itemId]: create(QuestionAnswerSchema, {
+        selectedOptions: [optionLabel],
+        customText: "",
+      }),
+    };
+    await this.client.respondRuntimeRequest({
+      machineId,
+      sessionId,
+      requestId: effectiveRequestId,
+      decision: ProtoApprovalDecision.ACCEPT_ONCE,
+      answers,
+    });
+    return true;
+  }
+
   async decideApproval(scope: "once" | "always" | "fullAccess" | "deny"): Promise<boolean> {
     if (!this.liveView) return false;
     const found = pendingApproval(this.liveView);
@@ -3482,6 +3612,14 @@ export class HerController {
     kind: string,
     consoleFetcher?: HerConsoleLoopbackFetcher,
   ): Promise<HerOAuthResultDto> {
+    return this.startOAuthFlow(kind, consoleFetcher, null);
+  }
+
+  private async startOAuthFlow(
+    kind: string,
+    consoleFetcher?: HerConsoleLoopbackFetcher,
+    server?: JsonRecord | null,
+  ): Promise<HerOAuthResultDto> {
     if (kind === "opencode") {
       const raw = asRecord(await this.callEnvOrAlone("opencode/login", {}));
       const authorizeUrl = asString(raw?.authorize_url);
@@ -3535,7 +3673,9 @@ export class HerController {
         isChatGpt ? "chatgpt/login" : "mcp/login",
         isChatGpt
           ? { redirect_uri: redirectUri }
-          : { name: connectorName, redirect_uri: redirectUri },
+          : server
+            ? { name: connectorName, redirect_uri: redirectUri, server }
+            : { name: connectorName, redirect_uri: redirectUri },
       ),
     );
     const authorizeUrl = asString(loginRes?.authorize_url);
@@ -3573,7 +3713,7 @@ export class HerController {
       try {
         await this.callHer(
           "",
-          isChatGpt ? "chatgpt/cancel" : "mcp/login_cancel",
+          isChatGpt ? "chatgpt/cancel" : server ? "mcp/logout" : "mcp/login_cancel",
           isChatGpt ? { login_id: loginId } : { name: connectorName },
         );
       } catch {
@@ -4399,16 +4539,9 @@ export class HerController {
       ];
     });
 
-    const grouped = modelGroups(
-      rawModels.filter((m) => m.available && m.shown),
-      providerHeaders,
-      query,
-    );
-
-    const cg = asRecord(chatGptRaw);
-    const cgConn = asString(asRecord(cg?.connection)?.state);
-    const oc = asRecord(openCodeRaw);
-    const ocConn = asString(asRecord(oc?.connection)?.state);
+    // The provider page manages shown/hidden switches, so the DTO keeps every model
+    // of every provider; the model menu filters with visibleModelGroups().
+    const grouped = modelGroups(rawModels, providerHeaders, query);
 
     const view = this.activeSessionView();
     return {
@@ -4420,30 +4553,8 @@ export class HerController {
         providerName: g.name,
         models: g.models.map(({ provider: _p, ...item }) => item),
       })),
-      chatGpt: {
-        kind: "chatgpt",
-        state: asString(cg?.state, "idle"),
-        ready: cgConn === "ready",
-        expired: cgConn === "needs_login",
-        pending: asString(cg?.state) === "pending",
-        account: asString(cg?.account),
-        authorizeUrl: "",
-        userCode: "",
-        loginId: "",
-        message: asString(cg?.message),
-      },
-      openCode: {
-        kind: "opencode",
-        state: asString(oc?.state, "idle"),
-        ready: ocConn === "ready",
-        expired: ocConn === "needs_login",
-        pending: asString(oc?.state) === "pending",
-        account: "",
-        authorizeUrl: asString(oc?.authorize_url),
-        userCode: asString(oc?.user_code),
-        loginId: asString(oc?.login_id),
-        message: asString(oc?.message),
-      },
+      chatGpt: this.mapChatGptStatus(chatGptRaw),
+      openCode: this.mapOpenCodeStatus(openCodeRaw),
       addedPlans: plans.filter((p) => p.credential !== "missing"),
       availablePlans: plans.filter((p) => p.credential === "missing"),
       configuredProviders: providerRows.filter(
@@ -4458,6 +4569,58 @@ export class HerController {
           p.id !== "deepseek-anthropic",
       ),
     };
+  }
+
+  private mapChatGptStatus(raw: unknown): HerSubscriptionStatusDto {
+    const cg = asRecord(raw);
+    const cgConn = asString(asRecord(cg?.connection)?.state);
+    return {
+      kind: "chatgpt",
+      state: asString(cg?.state, "idle"),
+      ready: cgConn === "ready",
+      expired: cgConn === "needs_login",
+      pending: asString(cg?.state) === "pending",
+      account: asString(cg?.account),
+      authorizeUrl: "",
+      userCode: "",
+      loginId: "",
+      message: asString(cg?.message),
+    };
+  }
+
+  private mapOpenCodeStatus(raw: unknown): HerSubscriptionStatusDto {
+    const oc = asRecord(raw);
+    const ocConn = asString(asRecord(oc?.connection)?.state);
+    return {
+      kind: "opencode",
+      state: asString(oc?.state, "idle"),
+      ready: ocConn === "ready",
+      expired: ocConn === "needs_login",
+      pending: asString(oc?.state) === "pending",
+      account: "",
+      authorizeUrl: asString(oc?.authorize_url),
+      userCode: asString(oc?.user_code),
+      loginId: asString(oc?.login_id),
+      message: asString(oc?.message),
+    };
+  }
+
+  async loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto> {
+    const raw = await this.callEnvOrAlone("opencode/status", {});
+    const status = this.mapOpenCodeStatus(raw);
+    if (status.ready) {
+      await this.refreshEnvModels();
+      if (this.noModelState) {
+        this.noModelState = false;
+        this.reconnectNow();
+      }
+    }
+    return status;
+  }
+
+  async cancelOpenCodeLogin(loginId: string): Promise<HerSubscriptionStatusDto> {
+    const raw = await this.callEnvOrAlone("opencode/cancel", { login_id: loginId });
+    return this.mapOpenCodeStatus(raw);
   }
 
   async setModelAndThinking(modelId: string, thinking: string): Promise<void> {
@@ -4840,6 +5003,25 @@ export class HerController {
       serverCfg = { url: cleanUrl, auth: "oauth" };
     }
 
+    if (params.mode === "oauth" && params.consoleFetcher) {
+      // Sign in before writing the connector: cancelling or failing leaves no configuration behind.
+      const oauthRes = await this.startOAuthFlow(`mcp:${resolvedName}`, params.consoleFetcher, {
+        ...serverCfg,
+        name: resolvedName,
+      });
+      if (oauthRes.state !== "connected") {
+        return {
+          saved: false,
+          suggestedName: resolvedName,
+          connectWay: "account",
+          tokenReason: "",
+          requiresAuth: true,
+          tools: [],
+          errorMessage: oauthRes.errorMessage,
+        };
+      }
+    }
+
     await this.callEnvOrAlone("config/write", {
       layer: "user",
       edits: [
@@ -4850,21 +5032,6 @@ export class HerController {
         },
       ],
     });
-
-    if (params.mode === "oauth" && params.consoleFetcher) {
-      const oauthRes = await this.startProviderOAuth(`mcp:${resolvedName}`, params.consoleFetcher);
-      if (oauthRes.state !== "connected") {
-        return {
-          saved: true,
-          suggestedName: resolvedName,
-          connectWay: "account",
-          tokenReason: "",
-          requiresAuth: true,
-          tools: [],
-          errorMessage: oauthRes.errorMessage,
-        };
-      }
-    }
 
     const checked = await this.checkConnector(resolvedName);
     return {
@@ -5199,6 +5366,13 @@ export class HerController {
     await this.callEnvOrAlone("config/write", {
       layer: "user",
       edits: [{ key_path: "web_search.disabled", value: orderedOff }],
+    });
+  }
+
+  async setWebSearchOrder(order: readonly string[]): Promise<void> {
+    await this.callEnvOrAlone("config/write", {
+      layer: "user",
+      edits: [{ key_path: "web_search.order", value: [...order] }],
     });
   }
 
@@ -5880,7 +6054,12 @@ export class HerController {
     return JSON.stringify(draft);
   }
 
-  async syncOfflineWorkbook(sessionId: string, path: string, draftJson: string): Promise<void> {
+  async syncOfflineWorkbook(
+    sessionId: string,
+    path: string,
+    draftJson: string,
+    persistSealed?: (sealedDraftJson: string) => void,
+  ): Promise<void> {
     const copy = asRecord(JSON.parse(draftJson));
     const branch = asRecord(copy?.branch);
     const edits = asArray(branch?.edits);
@@ -5908,6 +6087,10 @@ export class HerController {
       epoch: opened.epoch,
       base_revision: asNumber(asRecord(opened.info)?.revision),
     };
+    // Persist the sealed draft before merging so a reconnect while the merge is in
+    // flight cannot reopen and overwrite the branch that was just sent.
+    const sealedJson = JSON.stringify({ ...copy, sealed: true });
+    persistSealed?.(sealedJson);
     await this.callEnvOrAlone("xlsx/merge", {
       version,
       branch,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import path from "node:path";
@@ -30,7 +31,11 @@ import {
 import {
   ClientSchema,
   DeviceSchema,
+  GetHerConsoleResponseSchema,
   GetStatusResponseSchema,
+  HerCallRequestSchema,
+  HerDownloadRequestSchema,
+  HerDownloadResponseSchema,
   HerOpenRequestSchema,
   MachineSchema,
   MaintainProviderRequestSchema,
@@ -56,6 +61,7 @@ import {
 import {
   ActorKind,
   ActorSchema,
+  DiffStatSchema,
   FailureKind,
   FailureSchema,
   ForkSessionRequestSchema,
@@ -65,6 +71,9 @@ import {
   NoticeSchema,
   PlanReviewPayloadSchema,
   PullRequestState,
+  QuestionItemSchema,
+  QuestionOptionSchema,
+  QuestionSchema,
   RespondRuntimeRequestRequestSchema,
   RespondRuntimeRequestResponseSchema,
   RuntimeRequestKind,
@@ -130,6 +139,11 @@ import {
   computeAgentLimits,
   computeOverviewNeeds,
   createPkcePair,
+  herCacheFilePath,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  parseHerChannelMessage,
+  visibleModelGroups,
   decodeScreenEventToDto,
   decryptAndFormatSealedNotice,
   defaultGrantScope,
@@ -4814,5 +4828,614 @@ describe("Harmony session synchronization and rendering", () => {
     assert.equal(marked.filter(r => r.style.flash).map(r => r.text).join(""), "中文");
     assert.match(detail, /editMenuOptions\(this.userSelectionMenu\(step\)\)/);
     assert.match(fs.readFileSync(path.join(etsRootDir, "../cpp/markdown_napi.cpp"), "utf8"), /CMARK_OPT_FOOTNOTES/);
+  });
+});
+
+
+describe("High-Priority Group E: Her models, media/preview, channels, connectors, workbook & search", () => {
+  function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  }
+
+  function herCallResult(result: unknown): ArrayBuffer {
+    const enc = new TextEncoder();
+    return toArrayBuffer(
+      toBinary(
+        HerProtoCallResponseSchema,
+        create(HerProtoCallResponseSchema, {
+          response: create(HerProtoResponseSchema, { result: enc.encode(JSON.stringify(result)) }),
+        }),
+      ),
+    );
+  }
+
+  function fakeHerTransport(
+    onHerCall: (method: string, params: Record<string, unknown>) => unknown | Promise<unknown>,
+    onOther?: (method: string, reqBytes: Uint8Array) => ArrayBuffer | null,
+  ): FfiTransport {
+    return {
+      async unary(method: string, reqBytes: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          const outer = fromBinary(HerCallRequestSchema, reqBytes);
+          const req = outer.call?.request;
+          const name = req?.method ?? "";
+          const params = req && req.params.length > 0
+            ? (JSON.parse(new TextDecoder().decode(req.params)) as Record<string, unknown>)
+            : {};
+          const result = await onHerCall(name, params);
+          return herCallResult(result);
+        }
+        const other = onOther?.(method, reqBytes);
+        if (other !== null && other !== undefined) return other;
+        return new ArrayBuffer(0);
+      },
+      openStream(): number {
+        return 1;
+      },
+      closeStream(): void {},
+    };
+  }
+
+  async function waitUntil(check: () => boolean, timeoutMs: number = 800): Promise<void> {
+    const start = Date.now();
+    while (!check()) {
+      if (Date.now() - start > timeoutMs) throw new Error("timed out waiting for condition");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  test("17. provider page gets hidden models and can turn them back on; OpenCode has status polling and cancel", async () => {
+    assert.deepEqual(
+      visibleModelGroups([
+        {
+          providerId: "p",
+          providerName: "P",
+          models: [
+            { id: "p/a", name: "A", providerId: "p", providerName: "P", available: true, shown: true, thinkingLevels: [], defaultThinking: "default" },
+            { id: "p/b", name: "B", providerId: "p", providerName: "P", available: true, shown: false, thinkingLevels: [], defaultThinking: "default" },
+            { id: "p/c", name: "C", providerId: "p", providerName: "P", available: false, shown: true, thinkingLevels: [], defaultThinking: "default" },
+          ],
+        },
+      ]).map((g) => g.models.map((m) => m.id)),
+      [["p/a"]],
+    );
+
+    const modelShown: Record<string, boolean> = { "p/a": true, "p/b": false };
+    let openCodeState: Record<string, unknown> = {
+      state: "pending",
+      login_id: "oc-login-1",
+      user_code: "ABCD-1234",
+      authorize_url: "https://opencode.ai/device",
+    };
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const transport = fakeHerTransport((method, params) => {
+      calls.push({ method, params });
+      if (method === "models/list") {
+        return {
+          defaults: { model: "p/a" },
+          providers: [{ id: "p", name: "P", auth: "api_key", credential: "stored" }],
+          models: [
+            { id: "p/a", name: "A", provider: "p", available: true, shown: modelShown["p/a"] },
+            { id: "p/b", name: "B", provider: "p", available: true, shown: modelShown["p/b"] },
+          ],
+        };
+      }
+      if (method === "models/show") {
+        modelShown[String(params.model)] = params.shown === true;
+        return {};
+      }
+      if (method === "chatgpt/status") return { state: "idle" };
+      if (method === "opencode/status") {
+        return openCodeState.state === "pending"
+          ? openCodeState
+          : openCodeState.state === "ready"
+            ? { state: "connected", connection: { state: "ready" } }
+            : { state: "idle" };
+      }
+      if (method === "opencode/login") {
+        openCodeState = { ...openCodeState, state: "pending" };
+        return openCodeState;
+      }
+      if (method === "opencode/cancel") {
+        openCodeState = { state: "idle" };
+        return { state: "idle" };
+      }
+      return {};
+    });
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+
+    const settings = await ctrl.loadModelsAndProviders();
+    const allIds = settings.menuGroups.flatMap((g) => g.models.map((m) => m.id));
+    assert.deepEqual(allIds.sort(), ["p/a", "p/b"], "DTO keeps hidden models for the provider page");
+    assert.deepEqual(visibleModelGroups(settings.menuGroups).flatMap((g) => g.models.map((m) => m.id)), ["p/a"]);
+    assert.equal(settings.menuGroups[0]?.models.find((m) => m.id === "p/b")?.shown, false);
+
+    await ctrl.setModelShown("p/b", true);
+    const afterShow = await ctrl.loadModelsAndProviders();
+    assert.deepEqual(visibleModelGroups(afterShow.menuGroups).flatMap((g) => g.models.map((m) => m.id)).sort(), ["p/a", "p/b"]);
+
+    const opened: string[] = [];
+    const fetcher = {
+      async request(): Promise<{ status: number; body: string }> {
+        return { status: 200, body: "{}" };
+      },
+      openExternalUrl(url: string): void {
+        opened.push(url);
+      },
+    };
+    const started = await ctrl.startProviderOAuth("opencode", fetcher);
+    assert.equal(started.state, "pending");
+    assert.equal(started.userCode, "ABCD-1234");
+    assert.equal(started.loginId, "oc-login-1");
+    assert.deepEqual(opened, ["https://opencode.ai/device"]);
+
+    const status = await ctrl.loadOpenCodeStatus();
+    assert.equal(status.pending, true);
+    assert.equal(status.userCode, "ABCD-1234");
+    assert.equal(status.loginId, "oc-login-1");
+    const cancelled = await ctrl.cancelOpenCodeLogin("oc-login-1");
+    assert.equal(cancelled.pending, false);
+    assert.ok(calls.some((c) => c.method === "opencode/cancel" && c.params.login_id === "oc-login-1"));
+
+    // ArkUI views own the 2s timer and must stop it on destroy / sign-out.
+    const sub = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
+    assert.match(sub, /setInterval\(\(\) => \{\s*void this\.pollOpenCodeOnce\(\);\s*\}, 2000\)/);
+    assert.match(sub, /aboutToDisappear\(\): void \{\s*this\.stopOpenCodePolling\(\);/);
+    assert.match(sub, /this\.settings\.openCode\.userCode/);
+    assert.match(sub, /this\.cancelOpenCode\(\)/);
+    assert.match(sub, /this\.stopOpenCodePolling\(\);\s*const eng = AppStore\.instance\.getEngine\(\);/);
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.match(her, /this\.mode = 'opencode'/);
+    assert.match(her, /herL\('Confirm code %@ in the browser…', this\.openCodeStatus\.userCode\)/);
+    assert.match(her, /this\.cancelOpenCodeSignIn\(\)/);
+    assert.match(her, /aboutToDisappear\(\): void \{\s*this\.stopOpenCodePolling\(\);/);
+    assert.match(her, /this\.startOpenCodePolling\(\)/);
+  });
+
+  test("18a. conversation attachments load images through files/read and keep the card on failure", async () => {
+    const reads: string[] = [];
+    const transport = fakeHerTransport((method, params) => {
+      if (method === "files/read") {
+        const p = String(params.path ?? "");
+        reads.push(p);
+        if (p === "sent/chart.png") {
+          return { path: p, kind: "image", size: 8, image: { mime_type: "image/png", data: "iVBORw0KGgo=" }, writable: false };
+        }
+        if (p === "sent/broken.png" || p === "files/broken.png") {
+          return { path: p, kind: "text", size: 0, text: "", writable: false };
+        }
+        if (p === "files/fallback.png") {
+          return { path: p, kind: "image", size: 4, image: { mime_type: "image/png", data: "iVBORw0KGgo=" }, writable: false };
+        }
+      }
+      return {};
+    });
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her as unknown as {
+      selectedMachineId: string;
+      convConnectionId: string;
+      projectConversationRows: (items: unknown[], view: unknown, botId: string, machineName: string) => Array<Record<string, unknown>>;
+    };
+    ctrl.selectedMachineId = "m1";
+    ctrl.convConnectionId = "conn-1";
+    const view = { info: { session_id: "sess-1" } };
+    const items = [
+      {
+        kind: "attachment",
+        key: "att-ok",
+        ts: 1000,
+        text: "chart",
+        files: [{ path: "files/chart.png", name: "chart.png", size: 8, image: true, snapshot: "sent/chart.png", sha256: "a".repeat(64) }],
+      },
+      {
+        kind: "attachment",
+        key: "att-bad",
+        ts: 2000,
+        files: [{ path: "files/broken.png", name: "broken.png", size: 8, image: true, snapshot: "sent/broken.png" }],
+      },
+      {
+        kind: "attachment",
+        key: "att-fallback",
+        ts: 3000,
+        files: [{ path: "files/fallback.png", name: "fallback.png", size: 4, image: true, snapshot: "sent/missing.png" }],
+      },
+    ];
+    const first = ctrl.projectConversationRows(items, view, "b1", "Mac");
+    assert.equal((first[0]?.["images"] as unknown[]).length, 0);
+    assert.equal((first[0]?.["files"] as unknown[]).length, 1, "card remains until files/read succeeds");
+    await waitUntil(() => reads.includes("sent/chart.png") && reads.includes("files/fallback.png") && reads.includes("files/broken.png"));
+    await new Promise((r) => setTimeout(r, 20));
+    const rows = ctrl.projectConversationRows(items, view, "b1", "Mac");
+    const okRow = rows.find((r) => r["key"] === "att-ok")!;
+    assert.equal((okRow["images"] as unknown[]).length, 1, "successful files/read fills row.images");
+    assert.equal((okRow["files"] as unknown[]).length, 0, "inline image replaces its file card");
+    assert.ok(reads.includes("sent/missing.png"), "snapshot miss is read first");
+    assert.ok(reads.includes("files/fallback.png"), "live path is retried after snapshot miss");
+    const badRow = rows.find((r) => r["key"] === "att-bad")!;
+    assert.equal((badRow["images"] as unknown[]).length, 0);
+    assert.equal((badRow["files"] as unknown[]).length, 1, "failed files/read keeps the original card");
+    const fbRow = rows.find((r) => r["key"] === "att-fallback")!;
+    assert.equal((fbRow["images"] as unknown[]).length, 1, "snapshot miss retries the live path");
+
+    // ArkUI renders row.images in the attachment bubble and keys rows by image/file counts.
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.match(her, /renderAttachmentRow\(row: HerConversationRowDto\)[\s\S]*?row\.images[\s\S]*?row\.files/);
+    assert.match(her, /\$\{row\.images\.length\}-\$\{row\.files\.length\}/);
+  });
+
+  test("18b. preview routing uses the extension whitelist; binaries go to Preview Kit instead of UTF-8", () => {
+    assert.equal(herFilePreviewKind("report.pdf"), "system");
+    assert.equal(herFilePreviewKind("archive.zip"), "system");
+    assert.equal(herFilePreviewKind("blob.bin"), "system");
+    assert.equal(herFilePreviewKind("quarterly.docx"), "office");
+    assert.equal(herFilePreviewKind("roadmap.pptx"), "office");
+    assert.equal(herFilePreviewKind("metrics.xlsx"), "workbook");
+    assert.equal(herFilePreviewKind("release-notes.md"), "markdown");
+    assert.equal(herFilePreviewKind("worker.ts"), "code");
+    assert.equal(herFilePreviewKind("Dockerfile"), "code");
+    assert.equal(herFilePreviewKind("chart.png"), "image");
+    assert.equal(herFilePreviewKind("photo.dat", true), "image");
+
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.match(her, /herFilePreviewKind\(file\.name, file\.isImage\)/);
+    assert.match(her, /previewKind === 'system'/);
+    assert.match(her, /openLocalFileWithSystemPreview\(localPath, file\.name/);
+    assert.doesNotMatch(her, /officePreview\(bytes, enc\.encodeInto\('{"kind":"inspect"}'\)\)/);
+    assert.match(her, /if \(file\.isLiveWorkbook\) \{\s*this\.openLiveWorkbookSheet\(file\);/);
+    const sub = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
+    assert.match(sub, /if \(previewKind === 'office' \|\| previewKind === 'workbook'\)/);
+    assert.match(sub, /previewKind === 'system'/);
+    assert.match(sub, /openLocalFileWithSystemPreview\(localPath, item\.name/);
+    assert.doesNotMatch(sub, /officePreview\(bytes, enc\.encodeInto\('{"kind":"inspect"}'\)\)/);
+    const appModel = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.match(appModel, /import \{ filePreview \} from '@kit\.PreviewKit';/);
+    assert.match(appModel, /filePreview\.openPreview\(this\.abilityCtx/);
+    assert.match(appModel, /action: 'ohos\.want\.action\.viewData'/);
+  });
+
+  test("18c. sha256 disk cache reuses files offline and keeps downloads in the cache directory", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "her-cache-test-"));
+    const dlDir = path.join(tmp, "tmp");
+    const cacheDir = path.join(tmp, "cache");
+    fs.mkdirSync(dlDir, { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const sha = "b".repeat(64);
+    const cachedPath = herCacheFilePath(cacheDir, "m1", sha, "report.pdf");
+    assert.equal(cachedPath, path.join(cacheDir, "Her Files", "m1", sha, "report.pdf"));
+    assert.equal(herCacheFilePath(cacheDir, "m1", "not-a-hash", "report.pdf"), "");
+    assert.equal(herCacheFilePath(cacheDir, "m/1", sha, "report.pdf"), "");
+
+    let downloads = 0;
+    const transport = fakeHerTransport(
+      () => ({}),
+      (method, reqBytes) => {
+        if (!method.endsWith("HerDownload")) return null;
+        downloads += 1;
+        const req = fromBinary(HerDownloadRequestSchema, reqBytes);
+        const name = req.path.split("/").pop() ?? "file";
+        const localPath = path.join(req.localDir, name);
+        fs.writeFileSync(localPath, "pdf-bytes");
+        return toArrayBuffer(toBinary(HerDownloadResponseSchema, create(HerDownloadResponseSchema, { localPath })));
+      },
+    );
+    const engine = HermeshEngine.createLive(transport);
+    const host = {
+      fileExists: (p: string) => fs.existsSync(p),
+      makeDirectory: (p: string) => { fs.mkdirSync(p, { recursive: true }); },
+      copyFile: (src: string, dst: string) => {
+        try { fs.copyFileSync(src, dst); return true; } catch { return false; }
+      },
+    };
+    const first = await engine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", dlDir, sha, cacheDir, host);
+    assert.equal(first, cachedPath);
+    assert.equal(fs.readFileSync(first, "utf8"), "pdf-bytes");
+    assert.equal(downloads, 1);
+
+    // Offline: the same sha/name is served from disk without calling the transport.
+    const offlineTransport = fakeHerTransport(() => ({}), (method) => {
+      if (method.endsWith("HerDownload")) throw new Error("offline");
+      return null;
+    });
+    const offlineEngine = HermeshEngine.createLive(offlineTransport);
+    const second = await offlineEngine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", dlDir, sha, cacheDir, host);
+    assert.equal(second, cachedPath);
+    assert.equal(fs.readFileSync(second, "utf8"), "pdf-bytes");
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  test("19a. channel messages and delegated session cards carry asker, quick answers, tool, timer and diff", async () => {
+    const parsed = parseHerChannelMessage(
+      "[产品群 · 来自 张三 · 消息号 m42]\n帮我看下\n<background>\n前情\n提要\n</background>\n",
+    );
+    assert.deepEqual(parsed, { place: "产品群", from: "张三", number: "m42", text: "帮我看下", background: "前情\n提要" });
+    assert.equal(parseHerChannelMessage("普通消息"), null);
+
+    const answered: Array<Record<string, unknown>> = [];
+    const transport = fakeHerTransport(
+      () => ({}),
+      (method, reqBytes) => {
+        if (method.endsWith("RespondRuntimeRequest")) {
+          const req = fromBinary(RespondRuntimeRequestRequestSchema, reqBytes);
+          answered.push({
+            requestId: req.requestId,
+            sessionId: req.sessionId,
+            answers: Object.entries(req.answers).map(([id, a]) => [id, [...a.selectedOptions]]),
+          });
+          return toArrayBuffer(toBinary(RespondRuntimeRequestResponseSchema, create(RespondRuntimeRequestResponseSchema)));
+        }
+        return null;
+      },
+    );
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her as unknown as {
+      selectedMachineId: string;
+      worldSessions: unknown[];
+      projectConversationRows: (items: unknown[], view: unknown, botId: string, machineName: string) => Array<Record<string, unknown>>;
+      answerDelegatedQuestion: (sessionId: string, requestId: string, itemId: string, option: string) => Promise<boolean>;
+    };
+    ctrl.selectedMachineId = "m1";
+    const startedSec = BigInt(Math.floor(Date.now() / 1000) - 125);
+    const waiting = create(SessionSchema, {
+      sessionId: "s-wait",
+      machineId: "m1",
+      agent: "codex",
+      status: SessionStatus.WAITING_INPUT,
+      pendingRequestId: "q-1",
+      updatedAt: create(TimestampSchema, { seconds: startedSec }),
+      progress: create(SessionProgressSchema, {
+        currentTool: "Bash: npm test",
+        turnStartedAt: create(TimestampSchema, { seconds: startedSec }),
+        diffStat: create(DiffStatSchema, { filesChanged: 2, insertions: 14, deletions: 3 }),
+        pendingQuestion: create(QuestionSchema, {
+          questionId: "q-1",
+          items: [
+            create(QuestionItemSchema, {
+              id: "item-1",
+              text: "Pick one",
+              options: [
+                create(QuestionOptionSchema, { label: "Alpha" }),
+                create(QuestionOptionSchema, { label: "Beta" }),
+              ],
+            }),
+          ],
+        }),
+      }),
+    });
+    ctrl.worldSessions = [waiting];
+    const rows = ctrl.projectConversationRows(
+      [
+        {
+          kind: "user",
+          key: "u-channel",
+          ts: 1000,
+          text: "[产品群 · 来自 张三 · 消息号 m42]\n帮我看下\n<background>\n前情\n</background>",
+          images: [],
+          files: [],
+          queued: false,
+        },
+        {
+          kind: "session",
+          key: "s-card",
+          ts: 2000,
+          started: { session_id: "s-wait", title: "Choose a greeting", agent: "codex", machine: "Mac" },
+        },
+      ],
+      { info: { session_id: "sess-1" } },
+      "b1",
+      "Mac",
+    );
+    const channelRow = rows.find((r) => r["key"] === "u-channel")!;
+    assert.deepEqual(channelRow["channel"], {
+      place: "产品群",
+      from: "张三",
+      number: "m42",
+      text: "帮我看下",
+      background: "前情",
+    });
+    const card = rows.find((r) => r["key"] === "s-card")!["delegatedSession"] as Record<string, unknown>;
+    assert.equal(card["machineId"], "m1");
+    assert.equal(card["currentTool"], "Bash: npm test");
+    assert.equal(card["turnStartedAtSec"], Number(startedSec));
+    assert.equal(card["filesChanged"], 2);
+    assert.equal(card["insertions"], 14);
+    assert.equal(card["deletions"], 3);
+    assert.equal(card["questionText"], "Pick one");
+    assert.equal(card["questionId"], "q-1");
+    assert.equal(card["questionItemId"], "item-1");
+    assert.deepEqual(card["quickOptions"], ["Alpha", "Beta"]);
+
+    assert.equal(await ctrl.answerDelegatedQuestion("s-wait", "q-1", "item-1", "Alpha"), true);
+    assert.deepEqual(answered, [{ requestId: "q-1", sessionId: "s-wait", answers: [["item-1", ["Alpha"]]] }]);
+
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.match(her, /row\.channel\.from/);
+    assert.match(her, /row\.channel\.place/);
+    assert.match(her, /Earlier Messages in the Group/);
+    assert.match(her, /ds\.currentTool/);
+    assert.match(her, /herTimerClock\(this\.nowEpochSec - ds\.turnStartedAtSec\)/);
+    assert.match(her, /ds\.filesChanged/);
+    assert.match(her, /ds\.quickOptions/);
+    assert.match(her, /answerDelegatedQuestion\(ds\.sessionId/);
+    assert.match(her, /Open to Answer/);
+    assert.match(her, /setInterval\(\(\) => \{[\s\S]*?this\.nowEpochSec = Math\.floor\(Date\.now\(\) \/ 1000\)[\s\S]*?\}, 1000\)/);
+    assert.match(her, /clearInterval\(this\.delegatedClockTimer\)/);
+  });
+
+  test("19b. OAuth connectors sign in before writing config and clean up when cancelled", async () => {
+    const calls: string[] = [];
+    const configWrites: Array<Array<Record<string, unknown>>> = [];
+    let pollBody: Record<string, unknown> = { pending: false, code: "code-1", state: "state-1" };
+    let loginParams: Record<string, unknown> = {};
+    const makeTransport = () =>
+      fakeHerTransport(
+        (method, params) => {
+          calls.push(method);
+          if (method === "mcp/probe") {
+            return { suggested: { auth: "oauth" }, auth: { required: true }, tools: [] };
+          }
+          if (method === "mcp/login") {
+            loginParams = params;
+            return { authorize_url: "https://provider.example/authorize", login_id: "login-1" };
+          }
+          if (method === "mcp/login_complete") return {};
+          if (method === "mcp/logout" || method === "mcp/login_cancel") return {};
+          if (method === "config/write") {
+            configWrites.push((params.edits as Array<Record<string, unknown>>) ?? []);
+            return { status: "ok" };
+          }
+          if (method === "mcp/check") {
+            return { server: { name: "example", url: "https://mcp.example.com/mcp", enabled: true, status: { look: "ok" } }, tools: [] };
+          }
+          return {};
+        },
+        (method) => {
+          if (method.endsWith("GetHerConsole")) {
+            const bytes = toBinary(
+              GetHerConsoleResponseSchema,
+              create(GetHerConsoleResponseSchema, { url: "http://127.0.0.1:7777" }),
+            );
+            return toArrayBuffer(bytes);
+          }
+          return null;
+        },
+      );
+    const fetcher = {
+      async request(url: string, method: string): Promise<{ status: number; body: string }> {
+        if (url.endsWith("/signin") && method === "POST") {
+          await Promise.resolve();
+          return { status: 200, body: JSON.stringify({ id: "catch-1", redirect_uri: "http://127.0.0.1:7777/callback" }) };
+        }
+        if (url.endsWith("/signin/catch-1") && method === "GET") {
+          await Promise.resolve();
+          return { status: 200, body: JSON.stringify(pollBody) };
+        }
+        return { status: 404, body: "{}" };
+      },
+      opened: [] as string[],
+      openExternalUrl(url: string): void {
+        this.opened.push(url);
+      },
+    };
+
+    const engine = HermeshEngine.createLive(makeTransport());
+    const ctrl = engine.her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    const saved = await ctrl.probeAndSaveConnector({
+      name: "example",
+      url: "https://mcp.example.com/mcp",
+      mode: "oauth",
+      existingNames: [],
+      consoleFetcher: fetcher,
+    });
+    assert.equal(saved.saved, true);
+    assert.equal(configWrites.length, 1);
+    assert.equal(configWrites[0]?.[0]?.["key_path"], "mcp_servers.example");
+    assert.deepEqual(configWrites[0]?.[0]?.["value"], { url: "https://mcp.example.com/mcp", auth: "oauth" });
+    assert.equal(loginParams["name"], "example");
+    assert.deepEqual(loginParams["server"], { url: "https://mcp.example.com/mcp", auth: "oauth", name: "example" });
+    assert.ok(calls.indexOf("mcp/login_complete") < calls.indexOf("config/write"), "config is written only after sign-in completes");
+    assert.ok(fetcher.opened.includes("https://provider.example/authorize"));
+
+    // Cancelled/failed browser sign-in rolls back the temporary server and writes nothing.
+    calls.length = 0;
+    configWrites.length = 0;
+    loginParams = {};
+    pollBody = { pending: false, error: "access_denied" };
+    const engine2 = HermeshEngine.createLive(makeTransport());
+    const ctrl2 = engine2.her;
+    (ctrl2 as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    const failed = await ctrl2.probeAndSaveConnector({
+      name: "example",
+      url: "https://mcp.example.com/mcp",
+      mode: "oauth",
+      existingNames: [],
+      consoleFetcher: fetcher,
+    });
+    assert.equal(failed.saved, false);
+    assert.equal(configWrites.length, 0, "a cancelled sign-in leaves no connector config behind");
+    assert.ok(calls.includes("mcp/logout"), "a temporary server sign-in is logged out on failure");
+  });
+
+  test("19c. offline workbook draft is sealed and persisted before xlsx/merge", async () => {
+    const order: string[] = [];
+    let sealedDraft = "";
+    const transport = fakeHerTransport((method, params) => {
+      order.push(method);
+      if (method === "xlsx/open") {
+        return { can_edit: true, offline_base: "base-1", epoch: "epoch-1", info: { revision: 5 } };
+      }
+      if (method === "xlsx/merge") {
+        assert.equal(sealedDraft.length > 0, true, "sealed draft is on disk before merge starts");
+        return { conflicts: [], revision: 6 };
+      }
+      void params;
+      return {};
+    });
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    const draft = JSON.stringify({
+      state: { info: { revision: 5 } },
+      source: "base64",
+      branch: { offline_base: "base-1", base_revision: 5, batch_id: "batch-1", edits: [{ op: "input", sheet: "Summary", cell: "A1", input: "hi" }] },
+    });
+    await ctrl.syncOfflineWorkbook("sess-1", "deliverables/metrics.xlsx", draft, (sealedJson: string) => {
+      order.push("persist-sealed");
+      const parsed = JSON.parse(sealedJson) as { sealed?: boolean; branch: { edits: unknown[] } };
+      assert.equal(parsed.sealed, true);
+      assert.equal(parsed.branch.edits.length, 1);
+      sealedDraft = sealedJson;
+    });
+    assert.deepEqual(order, ["xlsx/open", "persist-sealed", "xlsx/merge"]);
+
+    const view = fs.readFileSync(path.join(etsRootDir, "views/HerOfficeAndWorkbookView.ets"), "utf8");
+    assert.match(view, /persistDraftJsonAtomic\(this\.draftFilePath\(\), sealedJson\)/);
+    assert.match(view, /this\.setOfflineDraftJson\(sealedJson\)/);
+  });
+
+  test("19d. web search sources can be reordered and persisted through web_search.order", async () => {
+    assert.deepEqual(moveWebSearchSourceOrder(["exa", "deepseek", "tavily", "brave"], 0, 2), ["deepseek", "exa", "tavily", "brave"]);
+    assert.deepEqual(moveWebSearchSourceOrder(["exa", "deepseek", "tavily", "brave"], 2, 1), ["exa", "tavily", "deepseek", "brave"]);
+    assert.deepEqual(moveWebSearchSourceOrder(["a", "b"], 9, 0), ["a", "b"]);
+
+    let order = ["exa", "deepseek", "tavily", "brave"];
+    const writes: Array<Record<string, unknown>> = [];
+    const transport = fakeHerTransport((method, params) => {
+      if (method === "web_search/status") {
+        return {
+          enabled: true,
+          current: order[0],
+          sources: order.map((id) => ({ id, name: id, configured: true, enabled: true, needs: "nothing" })),
+        };
+      }
+      if (method === "config/write") {
+        const edits = (params.edits as Array<Record<string, unknown>>) ?? [];
+        writes.push(...edits);
+        for (const e of edits) {
+          if (e["key_path"] === "web_search.order" && Array.isArray(e["value"])) {
+            order = e["value"] as string[];
+          }
+        }
+        return { status: "ok" };
+      }
+      return {};
+    });
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    const before = await ctrl.loadWebSearchSettings();
+    assert.deepEqual(before.sources.map((s) => s.id), ["exa", "deepseek", "tavily", "brave"]);
+    const nextOrder = moveWebSearchSourceOrder(before.sources.map((s) => s.id), 2, 1);
+    await ctrl.setWebSearchOrder(nextOrder);
+    const after = await ctrl.loadWebSearchSettings();
+    assert.deepEqual(after.sources.map((s) => s.id), ["exa", "tavily", "deepseek", "brave"]);
+    assert.ok(writes.some((w) => w["key_path"] === "web_search.order" && Array.isArray(w["value"])));
+
+    const sub = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
+    assert.match(sub, /this\.reorderingSources \? L\('Done'\) : herL\('Reorder'\)/);
+    assert.match(sub, /moveWebSearchSourceOrder\(ids, idx, to\)/);
+    assert.match(sub, /eng\.her\.setWebSearchOrder\(nextOrder\)/);
   });
 });

@@ -19,6 +19,7 @@ import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { connection, http } from '@kit.NetworkKit';
 import { generateBarcode, scanBarcode, scanCore } from '@kit.ScanKit';
+import { filePreview } from '@kit.PreviewKit';
 import * as napi from 'libhermesh_napi.so';
 import {
   AttachmentRefDto,
@@ -28,6 +29,7 @@ import {
   createPkcePair,
   FfiTransport,
   HerConsoleHttpResponseDto,
+  HerFileCacheHost,
   HerMainStateDto,
   HermeshEngine,
   InviteForMeItemDto,
@@ -305,6 +307,39 @@ function guessMimeFromName(name: string): string {
   return 'application/octet-stream';
 }
 
+class HarmonyHerFileCacheHost implements HerFileCacheHost {
+  fileExists(path: string): boolean {
+    try {
+      return fileIo.accessSync(path);
+    } catch {
+      return false;
+    }
+  }
+
+  makeDirectory(path: string): void {
+    try {
+      if (path.length > 0) {
+        fileIo.mkdirSync(path, true);
+      }
+    } catch {
+      // Existing folder or unavailable storage
+    }
+  }
+
+  copyFile(source: string, destination: string): boolean {
+    try {
+      const bytes = readBinaryFile(source);
+      if (bytes === null) {
+        return false;
+      }
+      writeBinaryFileAtomic(destination, bytes);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 export class AppStore {
   static readonly instance: AppStore = new AppStore();
 
@@ -412,6 +447,7 @@ export class AppStore {
   private signingQueue: Array<SigningBatchDto> = [];
   private dismissedPairingCodes: Set<string> = new Set<string>();
   private readonly listeners: Set<() => void> = new Set<() => void>();
+  private readonly herFileCacheHost: HerFileCacheHost = new HarmonyHerFileCacheHost();
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -432,6 +468,39 @@ export class AppStore {
 
   getAbilityContext(): common.UIAbilityContext | null {
     return this.abilityCtx;
+  }
+
+  getHerFileCacheDir(): string {
+    return this.el2FilesDir.length > 0 ? `${this.el2FilesDir}/Her Files` : '';
+  }
+
+  getHerFileCacheHost(): HerFileCacheHost {
+    return this.herFileCacheHost;
+  }
+
+  async openLocalFileWithSystemPreview(localPath: string, title: string, mimeType: string): Promise<boolean> {
+    if (this.abilityCtx === null || localPath.length === 0) {
+      return false;
+    }
+    const uri: string = localPath.startsWith('file://') ? localPath : `file://${localPath}`;
+    const name: string = title.length > 0 ? title : localPath;
+    const mime: string = mimeType.length > 0 ? mimeType : guessMimeFromName(name);
+    try {
+      await filePreview.openPreview(this.abilityCtx, { uri, title: name, mimeType: mime });
+      return true;
+    } catch {
+      // Fall back to the system's external viewer when Preview Kit can't show this file.
+    }
+    try {
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri,
+      };
+      await this.abilityCtx.startAbility(want);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   attachWindow(win: window.Window): void {

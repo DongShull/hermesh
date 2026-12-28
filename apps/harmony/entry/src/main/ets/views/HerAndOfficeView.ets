@@ -54,7 +54,9 @@ import {
   HerSecureCardFieldDto,
   HerSendMessageOptionsDto,
   HerSkillSegmentDto,
+  HerSubscriptionStatusDto,
   HerTeamWorkCardDto,
+  herFilePreviewKind,
   L,
   MachineDto,
   MessageQuoteDto,
@@ -72,6 +74,17 @@ import {
 } from '../model/AppModel';
 import { MarkdownView } from '../render/MarkdownView';
 import { readBinaryFile, writeBinaryFileAtomic } from '../security/HuksSigner';
+
+function herTimerClock(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  const hrs = Math.floor(mins / 60);
+  if (hrs > 0) {
+    return `${hrs}:${String(mins % 60).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
 
 function createDefaultHerMainState(): HerMainStateDto {
   const st: HerMainStateDto = {
@@ -1506,9 +1519,127 @@ struct HerOnboardingCardView {
   @State keyInput: string = '';
   @State busy: boolean = false;
   @State errorMessage: string = '';
+  @State openCodeStatus: HerSubscriptionStatusDto | null = null;
+  private openCodePollTimer: number = -1;
+  private openCodePolling: boolean = false;
 
   aboutToAppear(): void {
     this.loadLiveProviderKeyUrls();
+  }
+
+  aboutToDisappear(): void {
+    this.stopOpenCodePolling();
+  }
+
+  private stopOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      clearInterval(this.openCodePollTimer);
+      this.openCodePollTimer = -1;
+    }
+    this.openCodePolling = false;
+  }
+
+  private startOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      return;
+    }
+    this.openCodePollTimer = setInterval(() => {
+      void this.pollOpenCodeStatus();
+    }, 2000);
+  }
+
+  private async pollOpenCodeStatus(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.openCodePolling) {
+      return;
+    }
+    this.openCodePolling = true;
+    try {
+      const st = await eng.her.loadOpenCodeStatus();
+      this.openCodeStatus = st;
+      if (!st.pending) {
+        this.stopOpenCodePolling();
+        if (st.ready) {
+          this.errorMessage = '';
+          this.mode = 'ways';
+          AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+        } else if (st.expired) {
+          this.errorMessage = herL('The sign-in expired; sign in again');
+          this.mode = 'plans';
+        } else if (st.message.length > 0) {
+          this.errorMessage = st.message;
+          this.mode = 'plans';
+        }
+      }
+    } catch (err) {
+      this.stopOpenCodePolling();
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    } finally {
+      this.openCodePolling = false;
+    }
+  }
+
+  private async startOpenCodeSignIn(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    triggerLightHaptic();
+    try {
+      const res = await eng.her.startProviderOAuth('opencode', new PaneConsoleLoopbackFetcher());
+      if (res.state === 'pending') {
+        const st: HerSubscriptionStatusDto = {
+          kind: 'opencode',
+          state: 'pending',
+          ready: false,
+          expired: false,
+          pending: true,
+          account: '',
+          authorizeUrl: res.authorizeUrl,
+          userCode: res.userCode,
+          loginId: res.loginId,
+          message: res.errorMessage,
+        };
+        this.openCodeStatus = st;
+        this.mode = 'opencode';
+        this.startOpenCodePolling();
+      } else if (res.state === 'connected') {
+        this.errorMessage = '';
+        this.mode = 'ways';
+        AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+      } else if (res.errorMessage.length > 0) {
+        this.errorMessage = res.errorMessage;
+        this.mode = 'plans';
+      }
+    } catch (err) {
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async cancelOpenCodeSignIn(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    const loginId = this.openCodeStatus?.loginId ?? '';
+    this.stopOpenCodePolling();
+    if (eng === null) {
+      return;
+    }
+    try {
+      const st = await eng.her.cancelOpenCodeLogin(loginId);
+      this.openCodeStatus = st;
+      if (!st.pending) {
+        this.errorMessage = '';
+        this.mode = 'plans';
+      }
+    } catch (err) {
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    }
   }
 
   private async loadLiveProviderKeyUrls(): Promise<void> {
@@ -1543,6 +1674,15 @@ struct HerOnboardingCardView {
 
   private chooseAnotherWay(): void {
     triggerLightHaptic();
+    const pendingLogin = this.openCodeStatus;
+    this.stopOpenCodePolling();
+    if (pendingLogin !== null && pendingLogin.pending && pendingLogin.loginId.length > 0) {
+      const eng = AppStore.instance.getEngine();
+      if (eng !== null) {
+        eng.her.cancelOpenCodeLogin(pendingLogin.loginId).catch(() => {});
+      }
+    }
+    this.openCodeStatus = null;
     this.busy = false;
     this.keyInput = '';
     this.errorMessage = '';
@@ -1578,19 +1718,7 @@ struct HerOnboardingCardView {
     triggerLightHaptic();
     this.errorMessage = '';
     if (spec.useOpenCodeOAuth) {
-      const eng = AppStore.instance.getEngine();
-      if (eng === null || this.busy) return;
-      this.busy = true;
-      try {
-        const res = await eng.her.startProviderOAuth('opencode', new PaneConsoleLoopbackFetcher());
-        if (res.state === 'failed' && res.errorMessage.length > 0) {
-          this.errorMessage = res.errorMessage;
-        }
-      } catch (err) {
-        this.errorMessage = err instanceof Error ? err.message : String(err);
-      } finally {
-        this.busy = false;
-      }
+      await this.startOpenCodeSignIn();
       return;
     }
     this.selectedProviderId = spec.id;
@@ -1767,6 +1895,68 @@ struct HerOnboardingCardView {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
+      } else if (this.mode === 'opencode') {
+        this.renderOnboardingOwnerBubble(L('OpenCode Go'))
+
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.palette.inkSecondary)
+            Text(
+              this.openCodeStatus !== null && this.openCodeStatus.userCode.length > 0
+                ? herL('Confirm code %@ in the browser…', this.openCodeStatus.userCode)
+                : herL('Waiting for the sign-in in the browser…')
+            )
+              .fontSize(14.5)
+              .lineHeight(21)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+
+          if (this.openCodeStatus !== null && this.openCodeStatus.userCode.length > 0) {
+            Text(this.openCodeStatus.userCode)
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontFamily('monospace')
+              .fontColor(this.palette.ink)
+              .copyOption(CopyOptions.LocalDevice)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+          }
+
+          Row({ space: 8 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(18)
+              .onClick(() => {
+                this.cancelOpenCodeSignIn();
+              })
+            Button(herL('Try Another Way'))
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(18)
+              .onClick(() => {
+                this.chooseAnotherWay();
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding(14)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
       } else if (this.mode === 'plans') {
         this.renderOnboardingOwnerBubble(herL('Connect a Token Plan'))
         this.renderOnboardingHerBubble(herL('Which plan?'), true)
@@ -2061,6 +2251,9 @@ export struct HerPane {
   @State previewPlacePercent: number = 0;
   @State expandedMessages: string[] = [];
   @State longMessages: string[] = [];
+  @State channelBackgroundOpen: string[] = [];
+  @State nowEpochSec: number = Math.floor(Date.now() / 1000);
+  @State answeringDelegatedKey: string = '';
   @State previewSheetOpen: boolean = false;
   @State previewTitle: string = '';
   @State previewMarkdown: string = '';
@@ -2085,6 +2278,7 @@ export struct HerPane {
   private firstChatKey: string = '';
   private lastRowScrollSig: string = '';
   private scrollTimer: number = -1;
+  private delegatedClockTimer: number = -1;
 
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   private alive: boolean = false;
@@ -2108,6 +2302,20 @@ export struct HerPane {
       // Best-effort keyboard avoid mode update
     }
     this.activeDraftKey = this.draftKey();
+    this.delegatedClockTimer = setInterval(() => {
+      if (!this.alive) return;
+      let hasRunning = false;
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        const r = this.herState.rows[i];
+        if (r.kind === 'session' && r.delegatedSession !== null && r.delegatedSession.status === 'running') {
+          hasRunning = true;
+          break;
+        }
+      }
+      if (hasRunning) {
+        this.nowEpochSec = Math.floor(Date.now() / 1000);
+      }
+    }, 1000);
     const savedAnchor = herScrollAnchors.get(this.activeDraftKey);
     if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.yOffset > 0) {
       this.followEnd = false;
@@ -2145,6 +2353,10 @@ export struct HerPane {
     if (this.scrollTimer >= 0) {
       clearTimeout(this.scrollTimer);
       this.scrollTimer = -1;
+    }
+    if (this.delegatedClockTimer >= 0) {
+      clearInterval(this.delegatedClockTimer);
+      this.delegatedClockTimer = -1;
     }
     try {
       this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
@@ -3007,6 +3219,15 @@ export struct HerPane {
   private async downloadAndPreviewFile(file: HerAttachmentFileDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const previewKind = herFilePreviewKind(file.name, file.isImage);
+    if (previewKind === 'office') {
+      this.openLiveOfficeSheet(file);
+      return;
+    }
+    if (previewKind === 'workbook') {
+      this.openLiveWorkbookSheet(file);
+      return;
+    }
     triggerLightHaptic();
     const generation = ++this.previewGeneration;
     this.previewPlace = 0;
@@ -3042,7 +3263,10 @@ export struct HerPane {
         this.herState.machineId,
         this.herState.botId,
         targetPath,
-        AppStore.instance.tempDir
+        AppStore.instance.tempDir,
+        file.sha256,
+        AppStore.instance.getHerFileCacheDir(),
+        AppStore.instance.getHerFileCacheHost()
       );
       if (generation !== this.previewGeneration) return;
       const bytes = readBinaryFile(localPath);
@@ -3052,30 +3276,31 @@ export struct HerPane {
       }
       this.previewLocalBytes = bytes;
       const lower = file.name.toLowerCase();
-      if (
-        file.isImage ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif')
-      ) {
+      if (previewKind === 'image') {
         const helper = new util.Base64Helper();
-        this.previewImageMime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
+        this.previewImageMime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.gif')
+              ? 'image/gif'
+              : 'image/jpeg';
         this.previewImageBase64 = helper.encodeToStringSync(bytes);
         this.previewMarkdown = '';
         return;
       }
-      if (lower.endsWith('.docx') || lower.endsWith('.pptx') || lower.endsWith('.xlsx')) {
-        const enc = new util.TextEncoder();
-        const inspectJson = await napi.officePreview(bytes, enc.encodeInto('{"kind":"inspect"}'));
-        this.previewMarkdown = '```json\n' + inspectJson + '\n```';
+      if (previewKind === 'system') {
+        // PDF, archives and other binary files open in Preview Kit / the system viewer, never as UTF-8 text.
+        const opened = await AppStore.instance.openLocalFileWithSystemPreview(localPath, file.name, '');
+        this.previewMarkdown = opened
+          ? `**${file.name}** (${formatByteCount(bytes.byteLength)})`
+          : L('Can’t Open This File');
         return;
       }
       if (bytes.byteLength <= 512 * 1024) {
         const dec = new util.TextDecoder('utf-8');
         const text = dec.decodeToString(bytes);
-        if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+        if (previewKind === 'markdown') {
           this.previewMarkdown = text;
         } else {
           const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : '';
@@ -4166,7 +4391,7 @@ export struct HerPane {
             this.renderConversationRow(row)
           },
           (row: HerConversationRowDto) =>
-            `${row.key}-${row.kind}-${row.timeText}-${row.text.length}-${row.queued ? 'q' : ''}-${row.deliveryError}-${row.questionOpen}-${row.secureCard?.phase ?? ''}-${row.secureCard?.note ?? ''}-${row.delegatedSession?.status ?? ''}-${this.highlightedRowKey === row.key ? 'hl' : ''}-${this.activeActionRowKey === row.key ? 'act' : ''}`
+            `${row.key}-${row.kind}-${row.timeText}-${row.text.length}-${row.queued ? 'q' : ''}-${row.deliveryError}-${row.questionOpen}-${row.secureCard?.phase ?? ''}-${row.secureCard?.note ?? ''}-${row.images.length}-${row.files.length}-${row.channel?.text.length ?? 0}-${row.channel?.background.length ?? 0}-${row.delegatedSession?.status ?? ''}-${row.delegatedSession?.currentTool.length ?? 0}-${row.delegatedSession?.questionText ?? ''}-${row.delegatedSession?.quickOptions.length ?? 0}-${this.highlightedRowKey === row.key ? 'hl' : ''}-${this.activeActionRowKey === row.key ? 'act' : ''}`
         )
 
         // Conversational No-Model Onboarding
@@ -4526,8 +4751,24 @@ export struct HerPane {
         }
       }
 
+      // A message a channel (Feishu/Telegram/WeChat) brought: who asked and where above the bubble.
+      if (row.channel !== null) {
+        Row({ space: 6 }) {
+          Text(row.channel.from)
+            .fontSize(12)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+          Text(row.channel.place)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
+        .constraintSize({ maxWidth: '84%' })
+        .justifyContent(FlexAlign.End)
+      }
+
       // Signature brand-blue user bubble (`this.palette.bubble`) with `#29FFFFFF` translucent quoted blocks
-      if (row.text.length > 0 || row.replies.length > 0) {
+      if (row.text.length > 0 || row.replies.length > 0 || row.channel !== null) {
         Column({ space: 6 }) {
           ForEach(
             row.replies,
@@ -4597,7 +4838,12 @@ export struct HerPane {
             (_q: HerReplyQuoteDto, qIdx: number) => `${row.key}-rq-${qIdx}`
           )
 
-          if (row.segments.length > 0) {
+          if (row.channel !== null) {
+            Text(row.channel.text)
+              .fontSize(15)
+              .lineHeight(21)
+              .fontColor(this.palette.bubbleText)
+          } else if (row.segments.length > 0) {
             Text() {
               ForEach(
                 row.segments,
@@ -4656,20 +4902,51 @@ export struct HerPane {
         .constraintSize({ maxWidth: '84%' })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          if (row.text.trim().length > 0) {
+          if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
             this.toggleBubbleActionBar(row.key);
           }
         })
         .gesture(
           LongPressGesture().onAction(() => {
-            if (row.text.trim().length > 0) {
+            if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
               triggerLightHaptic();
               this.activeActionRowKey = row.key;
             }
           })
         )
 
-        this.renderBubbleActionBar(row.key, row.text, true)
+        this.renderBubbleActionBar(row.key, row.channel !== null ? row.channel.text : row.text, true)
+
+        if (row.channel !== null && row.channel.background.length > 0) {
+          Column({ space: 4 }) {
+            Row({ space: 4 }) {
+              Text(L('Earlier Messages in the Group'))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+              HermeshSymbol({
+                name: this.channelBackgroundOpen.includes(row.key) ? 'chevron.up' : 'chevron.down',
+                sizeVp: 11,
+                color: this.palette.inkSecondary,
+              })
+            }
+            .onClick(() => {
+              triggerLightHaptic();
+              this.channelBackgroundOpen = this.channelBackgroundOpen.includes(row.key)
+                ? this.channelBackgroundOpen.filter((key: string) => key !== row.key)
+                : this.channelBackgroundOpen.concat([row.key]);
+            })
+
+            if (this.channelBackgroundOpen.includes(row.key)) {
+              Text(row.channel.background)
+                .fontSize(12.5)
+                .lineHeight(18)
+                .fontColor(this.palette.inkSecondary)
+                .copyOption(CopyOptions.LocalDevice)
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .constraintSize({ maxWidth: 320 })
+        }
       }
 
       // Outbox status line for `waiting` & `sending`
@@ -4854,7 +5131,13 @@ export struct HerPane {
                 .width('100%')
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .onClick(() => {
-                  this.downloadAndPreviewFile(file);
+                  if (file.isLiveWorkbook) {
+                    this.openLiveWorkbookSheet(file);
+                  } else if (file.isLiveOfficeDoc) {
+                    this.openLiveOfficeSheet(file);
+                  } else {
+                    this.downloadAndPreviewFile(file);
+                  }
                 })
 
                 if (file.isLiveOfficeDoc) {
@@ -4974,71 +5257,178 @@ export struct HerPane {
     .alignItems(HorizontalAlign.Start)
   }
 
+  private async answerDelegatedQuick(ds: HerDelegatedSessionCardDto, option: string): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.answeringDelegatedKey.length > 0) {
+      return;
+    }
+    triggerLightHaptic();
+    this.answeringDelegatedKey = ds.sessionId;
+    try {
+      await eng.her.answerDelegatedQuestion(ds.sessionId, ds.questionId, ds.questionItemId, option);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.answeringDelegatedKey = '';
+    }
+  }
+
   @Builder
   renderDelegatedSessionRow(ds: HerDelegatedSessionCardDto, rowKey: string) {
-    Row({ space: 10 }) {
-      AgentLogoView({
-        agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
-        sizeVp: 32,
-        isDark: this.palette.isDark,
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        AgentLogoView({
+          agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
+          sizeVp: 32,
+          isDark: this.palette.isDark,
+        })
+
+        Column({ space: 2 }) {
+          Text(ds.title)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+          Text(`${ds.agentTitle} · ${ds.machine}`)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+          if (ds.status === 'running') {
+            Row({ space: 6 }) {
+              if (ds.currentTool.length > 0) {
+                Text(ds.currentTool)
+                  .fontSize(11.5)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette.inkSecondary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              if (ds.turnStartedAtSec > 0) {
+                Text(herTimerClock(this.nowEpochSec - ds.turnStartedAtSec))
+                  .fontSize(11.5)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette.inkSecondary)
+              }
+            }
+          } else if (ds.status === 'done' && ds.filesChanged > 0) {
+            Row({ space: 6 }) {
+              Text(herL('%lld files', ds.filesChanged))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+              Text(`+${ds.insertions}`)
+                .fontSize(12)
+                .fontFamily('monospace')
+                .fontColor(this.palette.success)
+              Text(`-${ds.deletions}`)
+                .fontSize(12)
+                .fontFamily('monospace')
+                .fontColor(this.palette.danger)
+            }
+          } else {
+            Text(
+              ds.status === 'waiting'
+                ? L('Waiting for an answer')
+                : ds.status === 'failed'
+                  ? L('Failed')
+                  : ds.status === 'running'
+                    ? herL('In progress')
+                    : L('Done')
+            )
+              .fontSize(12)
+              .fontColor(
+                ds.status === 'waiting'
+                  ? this.palette.indicatorOrange
+                  : ds.status === 'failed'
+                    ? this.palette.danger
+                    : ds.status === 'running'
+                      ? this.palette.brandAccent
+                      : this.palette.inkSecondary
+              )
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (ds.status === 'waiting') {
+          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.indicatorOrange)
+        } else if (ds.status === 'failed') {
+          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.danger)
+        } else if (ds.status === 'done') {
+          HermeshSymbol({
+            name: 'checkmark.circle.fill',
+            sizeVp: 17,
+            color: this.palette.success,
+          })
+        }
+      }
+      .width('100%')
+      .padding(12)
+      .onClick(() => {
+        triggerLightHaptic();
+        AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
       })
 
-      Column({ space: 2 }) {
-        Text(ds.title)
-          .fontSize(14.5)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-        Text(`${ds.agentTitle} · ${ds.machine}`)
-          .fontSize(12)
-          .fontColor(this.palette.inkSecondary)
-          .maxLines(1)
-        Text(
-          ds.status === 'waiting'
-            ? L('Waiting for an answer')
-            : ds.status === 'failed'
-              ? L('Failed')
-              : ds.status === 'running'
-                ? herL('In progress')
-                : L('Done')
-        )
-          .fontSize(12)
-          .fontColor(
-            ds.status === 'waiting'
-              ? this.palette.indicatorOrange
-              : ds.status === 'failed'
-                ? this.palette.danger
-                : ds.status === 'running'
-                  ? this.palette.brandAccent
-                  : this.palette.inkSecondary
-          )
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      if (ds.status === 'waiting') {
-        Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.indicatorOrange)
-      } else if (ds.status === 'failed') {
-        Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.danger)
-      } else if (ds.status === 'done') {
-        HermeshSymbol({
-          name: 'checkmark.circle.fill',
-          sizeVp: 17,
-          color: this.palette.success,
-        })
+      if (ds.status === 'waiting' && (ds.questionText.length > 0 || ds.quickOptions.length > 0)) {
+        Column({ space: 8 }) {
+          if (ds.questionText.length > 0) {
+            Text(ds.questionText)
+              .fontSize(13.5)
+              .lineHeight(19)
+              .fontColor(this.palette.ink)
+              .maxLines(2)
+              .width('100%')
+          }
+          if (ds.quickOptions.length > 0) {
+            Row({ space: 8 }) {
+              ForEach(
+                ds.quickOptions,
+                (opt: string) => {
+                  Button(opt)
+                    .layoutWeight(1)
+                    .height(34)
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .enabled(this.answeringDelegatedKey !== ds.sessionId)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .fontColor(this.palette.ink)
+                    .borderRadius(17)
+                    .onClick(() => {
+                      this.answerDelegatedQuick(ds, opt);
+                    })
+                },
+                (opt: string) => `${rowKey}-dq-${opt}`
+              )
+            }
+            .width('100%')
+          } else {
+            Row({ space: 3 }) {
+              Text(L('Open to Answer'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+              HermeshSymbol({
+                name: 'chevron.right',
+                sizeVp: 12,
+                color: this.palette.accentText,
+              })
+            }
+            .onClick(() => {
+              triggerLightHaptic();
+              AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
+            })
+          }
+        }
+        .width('100%')
+        .padding({ left: 52, right: 12, bottom: 12 })
+        .alignItems(HorizontalAlign.Start)
       }
     }
     .width('90%')
-    .padding(12)
     .backgroundColor(this.palette.surface)
     .borderRadius(18)
     .border({
       width: this.highlightedRowKey === rowKey ? 2 : 0.5,
       color: this.highlightedRowKey === rowKey ? this.palette.brandAccent : this.palette.border,
-    })
-    .onClick(() => {
-      triggerLightHaptic();
-      AppStore.instance.openSessionById(ds.sessionId, '');
     })
   }
 

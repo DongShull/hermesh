@@ -121,6 +121,7 @@ import {
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
+  visibleModelGroups,
   type HerApprovalCardDto,
   type HerApprovalDiffLineDto,
   type HerAttachmentFileDto,
@@ -196,6 +197,23 @@ import {
   type WorkbookCellDto,
   type WorkbookTileDto,
 } from "./herController.ts";
+import {
+  herCacheFilePath,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  parseHerChannelMessage,
+  type HerChannelMessageDto,
+  type HerFileCacheHost,
+} from "./herParity.ts";
+export {
+  herCacheFilePath,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  parseHerChannelMessage,
+  visibleModelGroups,
+  type HerChannelMessageDto,
+  type HerFileCacheHost,
+};
 import {
   HARMONY_BEARER_BLUETOOTH,
   HARMONY_BEARER_CELLULAR,
@@ -5556,8 +5574,28 @@ export class HermeshEngine {
     botId: string,
     path: string,
     localDir: string,
+    sha256: string = "",
+    cacheDir: string = "",
+    cacheHost?: HerFileCacheHost,
   ): Promise<string> {
+    const slash = path.replace(/\\/g, "/").lastIndexOf("/");
+    const name = slash >= 0 ? path.slice(slash + 1) : path;
+    const cachePath = herCacheFilePath(cacheDir, machineId, sha256, name);
+    if (cachePath && cacheHost && cacheHost.fileExists(cachePath)) {
+      return cachePath;
+    }
     const res = await this.client.herDownloadToLocalDir(machineId, botId, path, localDir);
+    if (cachePath && cacheHost) {
+      try {
+        const parent = cachePath.slice(0, cachePath.lastIndexOf("/"));
+        cacheHost.makeDirectory(parent);
+        if (cacheHost.copyFile(res.localPath, cachePath)) {
+          return cachePath;
+        }
+      } catch {
+        // Keep the downloaded temporary copy when the disk cache cannot be written.
+      }
+    }
     return res.localPath;
   }
 }

@@ -2828,7 +2828,15 @@ export struct HerWorkbookSheetView {
     this.busy = true;
     this.errorMessage = '';
     try {
-      await eng.her.syncOfflineWorkbook(this.sessionId, this.filePath, this.offlineDraftJson);
+      await eng.her.syncOfflineWorkbook(
+        this.sessionId,
+        this.filePath,
+        this.offlineDraftJson,
+        (sealedJson: string) => {
+          persistDraftJsonAtomic(this.draftFilePath(), sealedJson);
+          this.setOfflineDraftJson(sealedJson);
+        }
+      );
       deleteDraftFileSafe(this.draftFilePath());
       this.setOfflineDraftJson('');
       this.reconnectArmed = false;
