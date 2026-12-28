@@ -945,9 +945,9 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	}
 
 	// Explicit ReadLimits runs `agy usage --json` once and parses all 4 windows.
-	lim := p.ReadLimits(context.Background())
-	if lim == nil || len(lim.Windows) != 4 {
-		t.Fatalf("first ReadLimits: %+v", lim)
+	lim, err := p.ReadLimits(context.Background())
+	if err != nil || lim == nil || len(lim.Windows) != 4 {
+		t.Fatalf("first ReadLimits: %+v, %v", lim, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 1 || legacy != 0 {
 		t.Fatalf("after first ReadLimits, usage calls = %d/%d, want 1/0", subcmd, legacy)
@@ -955,8 +955,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 
 	// Within the 60s cooldown, ReadLimits does not re-run `agy`.
 	now = now.Add(30 * time.Second)
-	if again := p.ReadLimits(context.Background()); again != nil {
-		t.Fatalf("within cooldown, expected nil, got %+v", again)
+	if again, err := p.ReadLimits(context.Background()); again != nil || err != nil {
+		t.Fatalf("within cooldown, expected nil, got %+v, %v", again, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 1 || legacy != 0 {
 		t.Fatalf("within cooldown, usage calls = %d/%d, want 1/0", subcmd, legacy)
@@ -964,8 +964,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 
 	// Past the 60s cooldown, ReadLimits runs `agy usage --json` again.
 	now = now.Add(31 * time.Second)
-	if fresh := p.ReadLimits(context.Background()); fresh == nil || len(fresh.Windows) != 4 {
-		t.Fatalf("after cooldown, ReadLimits = %+v", fresh)
+	if fresh, err := p.ReadLimits(context.Background()); err != nil || fresh == nil || len(fresh.Windows) != 4 {
+		t.Fatalf("after cooldown, ReadLimits = %+v, %v", fresh, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 2 || legacy != 0 {
 		t.Fatalf("after cooldown, usage calls = %d/%d, want 2/0", subcmd, legacy)
@@ -974,8 +974,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	// Older agy without the `usage` subcommand falls back to `-p /usage --output-format json`.
 	t.Setenv("FAKE_ACP_USAGE_LEGACY", "1")
 	now = now.Add(61 * time.Second)
-	if fallback := p.ReadLimits(context.Background()); fallback == nil || len(fallback.Windows) != 4 {
-		t.Fatalf("legacy fallback ReadLimits = %+v", fallback)
+	if fallback, err := p.ReadLimits(context.Background()); err != nil || fallback == nil || len(fallback.Windows) != 4 {
+		t.Fatalf("legacy fallback ReadLimits = %+v, %v", fallback, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 3 || legacy != 1 {
 		t.Fatalf("after legacy fallback, usage calls = %d/%d, want 3/1", subcmd, legacy)
@@ -985,8 +985,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	t.Setenv("FAKE_ACP_USAGE_LEGACY", "")
 	setFakeFile(t, binDir, "fakeacp.usage", "")
 	now = now.Add(61 * time.Second)
-	if none := p.ReadLimits(context.Background()); none != nil {
-		t.Fatalf("api-key failure ReadLimits = %+v, want nil", none)
+	if none, err := p.ReadLimits(context.Background()); none != nil || err == nil {
+		t.Fatalf("api-key failure ReadLimits = %+v, %v, want nil and an error", none, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 4 || legacy != 1 {
 		t.Fatalf("after api-key failure, usage calls = %d/%d, want 4/1", subcmd, legacy)
@@ -994,13 +994,13 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 
 	// Non-antigravity and standalone ACP servers never invoke usage queries.
 	other := &Provider{Agent: Agent{Name: "gemini", Command: "gemini", Args: []string{"--acp"}}, PathEnv: binDir}
-	if l := other.ReadLimits(context.Background()); l != nil {
-		t.Fatalf("non-antigravity ReadLimits: %+v", l)
+	if l, err := other.ReadLimits(context.Background()); l != nil || err != nil {
+		t.Fatalf("non-antigravity ReadLimits: %+v, %v", l, err)
 	}
 	standalone := installFakeBinary(t, t.TempDir(), standaloneExeName(), "", "1.4.5")
 	pStandalone := &Provider{Agent: antigravityAgent(goruntime.GOOS), Binary: standalone}
-	if l := pStandalone.ReadLimits(context.Background()); l != nil {
-		t.Fatalf("standalone ReadLimits: %+v", l)
+	if l, err := pStandalone.ReadLimits(context.Background()); l != nil || err != nil {
+		t.Fatalf("standalone ReadLimits: %+v, %v", l, err)
 	}
 }
 
