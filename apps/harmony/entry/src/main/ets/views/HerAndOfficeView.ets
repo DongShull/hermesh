@@ -10,6 +10,7 @@
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
 import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { motion } from '@kit.MultimodalAwarenessKit';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -2060,7 +2061,22 @@ export struct HerPane {
   private lastRowScrollSig: string = '';
   private scrollTimer: number = -1;
 
+  @State private heldLeft: boolean = false;
+  private listeningForGrip: boolean = false;
+  private readonly onGripChanged = (hand: motion.HoldingHandStatus): void => {
+    if (hand === motion.HoldingHandStatus.LEFT_HAND_HELD) this.heldLeft = true;
+    if (hand === motion.HoldingHandStatus.RIGHT_HAND_HELD) this.heldLeft = false;
+  };
+
   aboutToAppear(): void {
+    if (canIUse('SystemCapability.MultimodalAwareness.Motion')) {
+      try {
+        motion.on('holdingHandChanged', this.onGripChanged);
+        this.listeningForGrip = true;
+      } catch {
+        // Some devices expose motion without grip detection. Keep the button on the right.
+      }
+    }
     this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     this.activeDraftKey = this.draftKey();
@@ -2073,6 +2089,14 @@ export struct HerPane {
   }
 
   aboutToDisappear(): void {
+    if (this.listeningForGrip) {
+      try {
+        motion.off('holdingHandChanged', this.onGripChanged);
+      } catch {
+        // The motion service may already be unavailable.
+      }
+      this.listeningForGrip = false;
+    }
     this.persistCurrentHerDraft(this.activeDraftKey);
     if (this.scrollTimer >= 0) {
       clearTimeout(this.scrollTimer);
@@ -3294,7 +3318,7 @@ export struct HerPane {
         ) {
           this.renderStatusGate()
         } else {
-          Stack({ alignContent: Alignment.Bottom }) {
+          Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderConversationScroll()
             if (!this.followEnd) {
               Button({ type: ButtonType.Circle }) {
@@ -3302,7 +3326,7 @@ export struct HerPane {
               }
               .id('to-end')
               .accessibilityText(L('Scroll to bottom'))
-              .width(44).height(44).margin({ bottom: 12 })
+              .width(44).height(44).margin({ left: 16, right: 16, bottom: 12 })
               .backgroundColor(this.palette.brandAccent)
               .onClick(() => {
                 this.followEnd = true;

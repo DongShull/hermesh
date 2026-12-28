@@ -2709,6 +2709,9 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     assert.match(her, /this\.chatScroller\.scrollEdge\(Edge\.Bottom\)/);
     assert.match(her, /this\.chatScroller\.scrollBy\(0, growth\)/);
     assert.match(her, /createRouteEntry\('Progress'\)/);
+    assert.ok(her.includes("motion.on('holdingHandChanged', this.onGripChanged)"));
+    assert.ok(her.includes("motion.off('holdingHandChanged', this.onGripChanged)"));
+    assert.ok(her.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
     assert.match(her, /HerEcgIconView\(\{/);
     const progress = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
     assert.match(progress, /eng\.her\.getProgressPosts\(\)/);
