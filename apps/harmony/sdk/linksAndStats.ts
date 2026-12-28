@@ -1122,6 +1122,60 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
   return cards;
 }
 
+export interface NeedLinkFocusDto {
+  nodes: string[];
+  line: string;
+}
+
+/** Which card of the Needs deck is in front: keep its id, else stay at its index. */
+export function deckFrontIndex(needs: readonly NeedCardDto[], wasId: string, atIndex: number): number {
+  if (wasId.length > 0) {
+    const found = needs.findIndex((need) => need.id === wasId);
+    if (found >= 0) return found;
+  }
+  return Math.max(0, Math.min(atIndex, needs.length - 1));
+}
+
+/**
+ * What just came that waits on the owner (a question, a request to connect,
+ * a share request/invite or collaborator proposals): it goes in front of the deck.
+ */
+export function arrivedNeed(needs: readonly NeedCardDto[], beforeIds: readonly string[]): NeedCardDto | null {
+  for (const need of needs) {
+    const actionable =
+      need.kind === "question" ||
+      need.kind === "pairing" ||
+      need.kind === "shareRequest" ||
+      need.kind === "proposals" ||
+      need.kind === "shareInvite";
+    if (actionable && !beforeIds.includes(need.id)) return need;
+  }
+  return null;
+}
+
+/** The map nodes and weighted line the deck's front card is about. */
+export function needLinkFocus(need: NeedCardDto | null, world: World): NeedLinkFocusDto {
+  if (!need) return { nodes: [], line: "" };
+  if (need.kind === "question" || need.kind === "proposals" || need.kind === "failed") {
+    const session = world.sessions.find((s) => s.sessionId === need.sessionId);
+    if (!session) return { nodes: [], line: "" };
+    const sender = `s:${session.createdBy}`;
+    const env = `e:${session.machineId}`;
+    return { nodes: [sender, env], line: `${sender}|${env}` };
+  }
+  if (need.kind === "expiring") {
+    const nodes: string[] = [];
+    for (const client of world.clients) {
+      if (client.grantId === need.grantId) {
+        const id = `s:${client.clientId}`;
+        if (!nodes.includes(id)) nodes.push(id);
+      }
+    }
+    return { nodes, line: "" };
+  }
+  return { nodes: [], line: "" };
+}
+
 // --- LinkMap 3-Column Topology & Geometry ---
 
 export interface LinkMapBezierDto {
@@ -1152,6 +1206,9 @@ export interface LinkMapNodeDto {
   selected: boolean;
   lit: boolean;
   activeLit: boolean;
+  displayOpacity: number;
+  baseLinkOpacity: number;
+  activeSegmentOpacity: number;
   hubCurve: LinkMapBezierDto;
   activeCount: number;
   activeStrokeWidth: number;
@@ -1165,6 +1222,7 @@ export interface LinkMapEdgeDto {
   strokeWidth: number;
   atWork: boolean;
   lit: boolean;
+  cometVisible: boolean;
   toHub: LinkMapBezierDto;
   fromHub: LinkMapBezierDto;
 }
@@ -1225,7 +1283,13 @@ function sessionsThroughNode(nodeId: string, team: TeamState): Session[] {
   );
 }
 
-export function computeLinkMap(world: World, widthVp: number, pickedNodeId: string): LinkMapDto {
+export function computeLinkMap(
+  world: World,
+  widthVp: number,
+  pickedNodeId: string,
+  focus: NeedLinkFocusDto | null = null,
+  dipped: boolean = false,
+): LinkMapDto {
   const safeWidth = Math.max(240, widthVp);
   const knownSessions = withKnownState(world.sessions, world.machines);
   const team = teamState(knownSessions, 0);
@@ -1326,9 +1390,16 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
   const validPicked = pickedNodeId && shownIds.has(pickedNodeId) && !pickedNodeId.endsWith(":…") ? pickedNodeId : "";
 
   // Aggregate unsettled edges
+  interface RawEdge {
+    id: string;
+    senderId: string;
+    environmentId: string;
+    count: number;
+    atWork: boolean;
+  }
   const seenSessionIds = new Set<string>();
   const edgeIndexByKey = new Map<string, number>();
-  const rawEdges: Array<{ id: string; senderId: string; environmentId: string; count: number; atWork: boolean }> = [];
+  const rawEdges: RawEdge[] = [];
   for (const s of unsettled) {
     if (seenSessionIds.has(s.sessionId)) continue;
     seenSessionIds.add(s.sessionId);
@@ -1376,6 +1447,15 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
     }
   }
 
+  const focusNodes = new Set<string>(focus?.nodes ?? []);
+  const focusLine = focus?.line ?? "";
+  const lineShown = (e: RawEdge): number => {
+    const pickedFactor =
+      !validPicked || e.senderId === validPicked || e.environmentId === validPicked ? 1 : 0.14;
+    const dipFactor = dipped && e.id !== focusLine ? 0.2 : 1;
+    return pickedFactor * dipFactor;
+  };
+
   const senderYMap = new Map<string, number>();
   const envYMap = new Map<string, number>();
 
@@ -1394,11 +1474,18 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
     else envYMap.set(spec.id, cy);
 
     const touching = rawEdges.filter((e) => e.senderId === spec.id || e.environmentId === spec.id);
-    const focused = touching.filter(
-      (e) => !validPicked || e.senderId === validPicked || e.environmentId === validPicked,
-    );
+    const focused = touching.filter((e) => lineShown(e) === 1);
     const activeEdges = focused.length > 0 ? focused : touching;
     const activeCount = activeEdges.reduce((acc, e) => acc + e.count, 0);
+    const lit = !validPicked || touchedNodes.has(spec.id);
+    const baseOpacity = lit ? 1 : 0.14;
+    const nodeDip = dipped && !focusNodes.has(spec.id) ? 0.2 : 1;
+    const linkOwn = focusLine.length === 0;
+    const linkDip = dipped && !(linkOwn && focusNodes.has(spec.id)) ? 0.2 : 1;
+    let activeSegmentOpacity = 0;
+    if (touching.length > 0) {
+      activeSegmentOpacity = focused.length > 0 ? 1 : Math.max(...touching.map((e) => lineShown(e)));
+    }
 
     return {
       ...spec,
@@ -1408,8 +1495,11 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
       width: w,
       height: h,
       selected: validPicked === spec.id,
-      lit: !validPicked || touchedNodes.has(spec.id),
+      lit,
       activeLit: focused.length > 0,
+      displayOpacity: baseOpacity * nodeDip,
+      baseLinkOpacity: baseOpacity * linkDip,
+      activeSegmentOpacity,
       hubCurve,
       activeCount,
       activeStrokeWidth: touching.length > 0 ? linkMapStrokeWidth(activeCount) : 0,
@@ -1433,6 +1523,7 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
       strokeWidth: linkMapStrokeWidth(e.count),
       atWork: e.atWork,
       lit: !validPicked || e.senderId === validPicked || e.environmentId === validPicked,
+      cometVisible: e.atWork && lineShown(e) === 1,
       toHub: makeBezier(senderWidth, sy, hubLeft, hubY),
       fromHub: makeBezier(hubRight, hubY, safeWidth - environmentWidth, ey),
     });

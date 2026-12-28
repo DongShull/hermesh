@@ -2939,6 +2939,7 @@ export struct PairingApprovalSheetView {
 
   aboutToAppear(): void {
     AppStore.instance.setSheetBackHandler(this.backHandler);
+    void AppStore.instance.retainPrivacyScreen('pairing');
     const def = defaultGrantScope();
     const allProj = this.world.projects.length === 0;
     this.scopeChoice = cloneGrantScope(def, allProj, def.projectKeys, true, def.agents, 30);
@@ -2946,6 +2947,7 @@ export struct PairingApprovalSheetView {
   }
 
   aboutToDisappear(): void {
+    AppStore.instance.releasePrivacyScreen('pairing');
     if (this.joiningLongTimer >= 0) {
       clearTimeout(this.joiningLongTimer);
       this.joiningLongTimer = -1;
@@ -5076,6 +5078,14 @@ export struct SigningModalOverlay {
 export struct JoinMatchOverlay {
   @Prop info: JoinMatchResult = { label: '', digits: '00', machine: false };
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+
+  aboutToAppear(): void {
+    void AppStore.instance.retainPrivacyScreen('joinMatch');
+  }
+
+  aboutToDisappear(): void {
+    AppStore.instance.releasePrivacyScreen('joinMatch');
+  }
 
   private firstDigit(): string {
     return this.info.digits.length > 0 ? this.info.digits.slice(0, 1) : '0';

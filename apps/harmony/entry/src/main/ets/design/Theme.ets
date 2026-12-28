@@ -741,6 +741,7 @@ export struct EnvironmentBadgeView {
   @Prop @Watch('redraw') platform: string = 'macos';
   @Prop @Watch('redraw') machineName: string = '';
   @Prop @Watch('redraw') online: boolean = true;
+  @Prop @Watch('redraw') connectionState: string = '';
   @Prop @Watch('redraw') sizeVp: number = 34;
   @Prop @Watch('redraw') tiled: boolean = true;
   @Prop @Watch('redraw') showDot: boolean = true;
@@ -778,17 +779,29 @@ export struct EnvironmentBadgeView {
     return 'macbook';
   }
 
+  private visualState(): string {
+    if (this.connectionState.length > 0) return this.connectionState;
+    return this.online ? 'online' : 'offline';
+  }
+
+  private isLitVisual(): boolean {
+    const st: string = this.visualState();
+    return st === 'online' || st === 'slow' || st === 'connecting' || st === 'paused';
+  }
+
   private drawBadge(): void {
     const s: number = Math.max(14, this.sizeVp);
     this.ctx.clearRect(0, 0, s, s);
     this.ctx.save();
     const k: number = s / 36.0;
     this.ctx.scale(k, k);
+    const lit: boolean = this.isLitVisual();
+    const state: string = this.visualState();
 
     const tileBgCutout: string = this.isDark ? '#17171A' : '#FFFFFF';
     if (this.tiled) {
       drawRoundedRectPath(this.ctx, 1.0, 1.0, 34.0, 34.0, 9.5);
-      if (this.online) {
+      if (lit) {
         const g = this.ctx.createLinearGradient(18, 1, 18, 35);
         if (this.isDark) {
           g.addColorStop(0, '#282A34');
@@ -803,15 +816,15 @@ export struct EnvironmentBadgeView {
       }
       this.ctx.fill();
 
-      this.ctx.strokeStyle = this.isDark ? (this.online ? '#3A3D4A' : '#2A2A32') : (this.online ? '#D5DCE8' : '#E3E3E9');
+      this.ctx.strokeStyle = this.isDark ? (lit ? '#3A3D4A' : '#2A2A32') : (lit ? '#D5DCE8' : '#E3E3E9');
       this.ctx.lineWidth = 0.8;
       this.ctx.stroke();
     }
 
-    const fg: string = this.online
+    const fg: string = lit
       ? (this.isDark ? '#E8ECF6' : '#273042')
       : (this.isDark ? '#787882' : '#8E8E96');
-    const screenFill: string = this.online
+    const screenFill: string = lit
       ? (this.isDark ? '#3B5BDB' : '#4C6EF5')
       : 'transparent';
 
@@ -869,7 +882,7 @@ export struct EnvironmentBadgeView {
       this.ctx.fill();
     } else {
       // Default MacBook silhouette
-      if (this.online && this.tiled) {
+      if (lit && this.tiled) {
         this.ctx.save();
         this.ctx.globalAlpha = this.isDark ? 0.25 : 0.14;
         this.ctx.fillStyle = screenFill;
@@ -894,8 +907,28 @@ export struct EnvironmentBadgeView {
       this.ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
       this.ctx.fill();
 
-      if (this.online) {
+      if (state === 'online') {
         this.ctx.fillStyle = '#22C55E';
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+        this.ctx.fill();
+      } else if (state === 'slow' || state === 'paused') {
+        this.ctx.fillStyle = '#F59E0B';
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+        this.ctx.fill();
+      } else if (state === 'connecting') {
+        this.ctx.strokeStyle = '#F59E0B';
+        this.ctx.lineWidth = 1.6;
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
+        this.ctx.stroke();
+        this.ctx.fillStyle = '#F59E0B';
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
+        this.ctx.fill();
+      } else if (state === 'unreachable') {
+        this.ctx.fillStyle = '#DC2626';
         this.ctx.beginPath();
         this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
         this.ctx.fill();

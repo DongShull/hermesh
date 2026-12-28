@@ -38,6 +38,10 @@ import {
   ComposerProviderDto,
   ComposerReasoningChoiceDto,
   currentLanguage,
+  EnvironmentConnectionDto,
+  EnvironmentOrderItemDto,
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
   ImportableFolderDto,
   ImportableSessionItemDto,
   ImportableSessionsViewDto,
@@ -607,6 +611,8 @@ export struct SessionsHubView {
   @State nest: boolean = true;
   @State showArchived: boolean = false;
   @State machineFilter: string = '';
+  @State orderedMachineIds: Array<string> = [];
+  @State networkOffline: boolean = AppStore.instance.isNetworkOffline();
 
   @State collapsedSections: Array<string> = [];
   @State expandedSections: Array<string> = [];
@@ -632,6 +638,9 @@ export struct SessionsHubView {
   private lastSectionsWorldRef: WorldSnapshotDto | null = null;
   private lastSectionsStamp: string = '';
   private readonly hubDataSource: HubFlatDataSource = new HubFlatDataSource();
+  private readonly envOrderStabilizer: EnvironmentOrderStabilizer = new EnvironmentOrderStabilizer();
+  private envOrderTimer: number = -1;
+  private gitRefreshRequested: boolean = false;
 
   private onPaletteChanged(): void {
     this.syncHubDataSource();
@@ -639,13 +648,20 @@ export struct SessionsHubView {
 
   aboutToAppear(): void {
     this.loadSavedPrefs();
+    this.networkOffline = AppStore.instance.isNetworkOffline();
     this.syncFromStore();
+    this.requestGitRefresh();
+    this.refreshEnvironmentOrder();
     this.unsubscribe = AppStore.instance.subscribe(() => {
       this.syncFromStore();
     });
   }
 
   aboutToDisappear(): void {
+    if (this.envOrderTimer >= 0) {
+      clearTimeout(this.envOrderTimer);
+      this.envOrderTimer = -1;
+    }
     if (this.unsubscribe !== null) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -657,6 +673,162 @@ export struct SessionsHubView {
       this.machineFilter = '';
     }
     this.refreshSections();
+    this.requestGitRefresh();
+    this.refreshEnvironmentOrder();
+  }
+
+  private requestGitRefresh(): void {
+    if (this.gitRefreshRequested || !this.world.loaded) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.gitRefreshRequested = true;
+    eng.refreshGitStatus().catch(() => {});
+  }
+
+  private forceRefreshGit(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.gitRefreshRequested = true;
+    eng.refreshGitStatus(true).catch(() => {});
+  }
+
+  private environmentOrderItems(): Array<EnvironmentOrderItemDto> {
+    const items: Array<EnvironmentOrderItemDto> = [];
+    for (let i = 0; i < this.world.machines.length; i++) {
+      const m: MachineDto = this.world.machines[i];
+      const conn: EnvironmentConnectionDto = AppStore.instance.environmentConnection(m);
+      const rtt: number | null = !m.local && m.tunnelPhase === 'ready' ? m.tunnelRttMs : null;
+      items.push({
+        id: m.machineId,
+        name: m.name,
+        tier: environmentSortTierRank(conn.state),
+        rttMs: rtt,
+      });
+    }
+    return items;
+  }
+
+  private refreshEnvironmentOrder(): void {
+    const items: Array<EnvironmentOrderItemDto> = this.environmentOrderItems();
+    const globalDown: boolean =
+      AppStore.instance.isNetworkOffline() ||
+      !AppStore.instance.isWatchedLive() ||
+      !this.world.status.relayConnected;
+    const res = this.envOrderStabilizer.update(items, Date.now(), globalDown, false);
+    let changed: boolean = res.orderedIds.length !== this.orderedMachineIds.length;
+    if (!changed) {
+      for (let i = 0; i < res.orderedIds.length; i++) {
+        if (res.orderedIds[i] !== this.orderedMachineIds[i]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) this.orderedMachineIds = res.orderedIds;
+    if (this.envOrderTimer >= 0) {
+      clearTimeout(this.envOrderTimer);
+      this.envOrderTimer = -1;
+    }
+    if (res.nextDeadlineMs !== null) {
+      const waitMs: number = Math.max(50, res.nextDeadlineMs - Date.now());
+      this.envOrderTimer = setTimeout(() => {
+        this.envOrderTimer = -1;
+        this.refreshEnvironmentOrder();
+      }, waitMs);
+    }
+  }
+
+  private compareMachinesForOrder(a: MachineDto, b: MachineDto): number {
+    const ta: number = environmentSortTierRank(AppStore.instance.environmentConnection(a).state);
+    const tb: number = environmentSortTierRank(AppStore.instance.environmentConnection(b).state);
+    if (ta !== tb) return ta - tb;
+    const cmp: number = a.name.localeCompare(b.name);
+    if (cmp !== 0) return cmp;
+    return a.machineId < b.machineId ? -1 : a.machineId > b.machineId ? 1 : 0;
+  }
+
+  private orderedMachines(): Array<MachineDto> {
+    if (this.orderedMachineIds.length === 0) {
+      return this.world.machines.slice().sort((a: MachineDto, b: MachineDto) => this.compareMachinesForOrder(a, b));
+    }
+    const byId: Map<string, MachineDto> = new Map<string, MachineDto>();
+    for (let i = 0; i < this.world.machines.length; i++) {
+      byId.set(this.world.machines[i].machineId, this.world.machines[i]);
+    }
+    const result: Array<MachineDto> = [];
+    const seen: Set<string> = new Set<string>();
+    for (let i = 0; i < this.orderedMachineIds.length; i++) {
+      const id: string = this.orderedMachineIds[i];
+      const machine = byId.get(id);
+      if (machine !== undefined) {
+        result.push(machine);
+        seen.add(id);
+      }
+    }
+    if (result.length < this.world.machines.length) {
+      const extras: Array<MachineDto> = this.world.machines.filter((m: MachineDto) => !seen.has(m.machineId));
+      extras.sort((a: MachineDto, b: MachineDto) => this.compareMachinesForOrder(a, b));
+      result.push(...extras);
+    }
+    return result;
+  }
+
+  private machineConnectionState(m: MachineDto): string {
+    return AppStore.instance.environmentConnection(m).state;
+  }
+
+  private machineCapsuleLit(m: MachineDto): boolean {
+    const st: string = this.machineConnectionState(m);
+    return st === 'online' || st === 'slow' || st === 'connecting' || st === 'paused';
+  }
+
+  private machineCapsuleOffline(m: MachineDto): boolean {
+    return this.machineConnectionState(m) === 'offline';
+  }
+
+  private machineCapsuleMuted(m: MachineDto, selected: boolean): boolean {
+    const st: string = this.machineConnectionState(m);
+    return !selected && (st === 'offline' || st === 'unreachable');
+  }
+
+  private machineCapsuleRunningText(m: MachineDto): string {
+    const conn: EnvironmentConnectionDto = AppStore.instance.environmentConnection(m);
+    return conn.state === 'online' && conn.running > 0 ? `· ${conn.running}` : '';
+  }
+
+  private machineCapsuleA11y(m: MachineDto): string {
+    const conn: EnvironmentConnectionDto = AppStore.instance.environmentConnection(m);
+    if (conn.state === 'online') return L('Online');
+    if (conn.state === 'connecting') return conn.reconnecting ? L('Reconnecting') : L('Connecting…');
+    if (conn.state === 'paused') return L('Paused');
+    if (conn.state === 'unreachable') return L('Unreachable');
+    return L('Offline');
+  }
+
+  private isMachineOffline(machineId: string): boolean {
+    for (let i = 0; i < this.world.machines.length; i++) {
+      if (this.world.machines[i].machineId === machineId) {
+        return !this.world.machines[i].online && !this.world.machines[i].local;
+      }
+    }
+    return true;
+  }
+
+  private hubBannerKind(): string {
+    if (this.networkOffline) return 'noNetwork';
+    if (this.syncText.length === 0) return '';
+    if (this.syncOffline) return 'cantReach';
+    return 'syncing';
+  }
+
+  private hubBannerText(): string {
+    if (this.networkOffline) return L('No network connection');
+    if (this.syncOffline) return this.syncSubtitleDisplay();
+    return this.syncText;
+  }
+
+  private hubBannerColor(): string {
+    return this.hubBannerKind() === 'syncing' ? this.palette.inkSecondary : this.palette.indicatorOrange;
   }
 
   private hasMachineInWorld(mid: string): boolean {
@@ -688,11 +860,14 @@ export struct SessionsHubView {
   private syncFromStore(): void {
     this.syncText = AppStore.instance.syncText;
     this.syncOffline = AppStore.instance.syncOffline;
+    this.networkOffline = AppStore.instance.isNetworkOffline();
     this.selectedSessionId = AppStore.instance.selectedSessionId;
     if (this.machineFilter.length > 0 && !this.hasMachineInWorld(this.machineFilter)) {
       this.machineFilter = '';
     }
     this.refreshSections();
+    this.requestGitRefresh();
+    this.refreshEnvironmentOrder();
   }
 
   private hasAnyActiveInWorld(): boolean {
@@ -1291,6 +1466,7 @@ export struct SessionsHubView {
         .onRefreshing(() => {
           triggerLightHaptic();
           AppStore.instance.reconnectNetworkNow();
+          this.forceRefreshGit();
           this.refreshSections();
           setTimeout(() => {
             this.ptrRefreshing = false;
@@ -1444,16 +1620,9 @@ export struct SessionsHubView {
       }
       .width('100%')
 
-      if (this.syncText.length > 0) {
-        Row({ space: 6 }) {
-          if (this.syncOffline || !this.world.status.relayConnected) {
-            HermeshSymbol({
-              name: 'wifi.slash',
-              sizeVp: 13.5,
-              color: this.palette.indicatorOrange,
-              strokeWidth: 1.9,
-            })
-          } else {
+      if (this.hubBannerKind().length > 0) {
+        Row({ space: 7 }) {
+          if (this.hubBannerKind() === 'syncing') {
             MovingMarkView({
               sizeVp: 13,
               motion: 'seq',
@@ -1461,11 +1630,18 @@ export struct SessionsHubView {
               mono: true,
               monoHex: this.palette.inkSecondary,
             })
+          } else {
+            HermeshSymbol({
+              name: this.hubBannerKind() === 'noNetwork' ? 'wifi.slash' : 'icloud.slash',
+              sizeVp: 13,
+              color: this.palette.indicatorOrange,
+              strokeWidth: 1.9,
+            })
           }
 
-          Text(this.syncSubtitleDisplay())
+          Text(this.hubBannerText())
             .fontSize(12.5)
-            .fontColor(this.syncOffline || !this.world.status.relayConnected ? this.palette.indicatorOrange : this.palette.inkSecondary)
+            .fontColor(this.hubBannerColor())
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
 
@@ -1583,13 +1759,14 @@ export struct SessionsHubView {
           })
 
           ForEach(
-            this.world.machines,
+            this.orderedMachines(),
             (m: MachineDto) => {
               Row({ space: 7 }) {
                 EnvironmentBadgeView({
                   platform: m.platform,
                   machineName: m.name,
-                  online: m.online || m.local,
+                  online: this.machineCapsuleLit(m),
+                  connectionState: this.machineConnectionState(m),
                   sizeVp: 19,
                   tiled: false,
                   showDot: true,
@@ -1598,24 +1775,39 @@ export struct SessionsHubView {
                 Text(m.name)
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(m.online || m.local || this.machineFilter === m.machineId ? this.palette.ink : this.palette.inkSecondary)
+                  .fontColor(
+                    this.machineCapsuleMuted(m, this.machineFilter === m.machineId)
+                      ? this.palette.inkSecondary
+                      : this.palette.ink
+                  )
                   .maxLines(1)
-                if ((m.online || m.local) && m.runningSessions > 0) {
-                  Text(`· ${m.runningSessions}`)
+                if (this.machineCapsuleRunningText(m).length > 0) {
+                  Text(this.machineCapsuleRunningText(m))
                     .fontSize(11.5)
                     .fontFeature('"tnum" 1')
                     .fontColor(this.palette.inkSecondary)
                 }
               }
-              .height(35)
+              .height(36)
               .bindContextMenu(MachineMenuItems(m, true), ResponseType.LongPress)
               .padding({ left: 12, right: 13 })
-              .borderRadius(17.5)
-              .backgroundColor(this.machineFilter === m.machineId ? this.palette.surfaceElevated : 'transparent')
+              .borderRadius(18)
+              .backgroundColor(
+                this.machineFilter === m.machineId
+                  ? this.palette.surfaceElevated
+                  : this.machineCapsuleOffline(m)
+                    ? this.palette.fill2
+                    : Color.Transparent
+              )
               .border({
                 width: 1,
-                color: this.machineFilter === m.machineId ? this.palette.brandAccent : this.palette.border,
+                color:
+                  this.machineFilter === m.machineId
+                    ? this.palette.brandAccent
+                    : this.palette.border,
+                style: this.machineCapsuleOffline(m) ? BorderStyle.Dashed : BorderStyle.Solid,
               })
+              .accessibilityText(`${m.name} · ${this.machineCapsuleA11y(m)}`)
               .onClick(() => {
                 triggerLightHaptic();
                 this.machineFilter = this.machineFilter === m.machineId ? '' : m.machineId;
@@ -1623,7 +1815,7 @@ export struct SessionsHubView {
               })
             },
             (m: MachineDto) =>
-              `hub-env-${m.machineId}-${m.online}-${m.paused}-${m.runningSessions}-${this.machineFilter === m.machineId}`
+              `hub-env-${m.machineId}-${this.machineConnectionState(m)}-${this.machineCapsuleRunningText(m)}-${this.machineFilter === m.machineId}`
           )
         }
         .padding({ left: 20, right: 20, bottom: 6 })
@@ -1905,6 +2097,14 @@ export struct SessionsHubView {
         .height(9)
         .borderRadius(4.5)
         .backgroundColor(this.palette.danger)
+    } else if (row.status === 'unknown') {
+      HermeshSymbol({
+        name: this.isMachineOffline(row.machineId) ? 'wifi.slash' : 'wifi.exclamationmark',
+        sizeVp: 15,
+        color: this.isMachineOffline(row.machineId)
+          ? this.palette.inkSecondary
+          : this.palette.indicatorOrange,
+      })
     } else if (this.isRowRunning(row)) {
       RunningWaveDotsView({
         widthVp: row.indentLevel > 0 ? 15 : 18,
@@ -2467,6 +2667,27 @@ export struct SessionsHubView {
                   triggerLightHaptic();
                   this.setNewestFirst(false);
                 })
+
+                if (AppStore.instance.hasCustomSessionOrder()) {
+                  Row()
+                    .width('100%')
+                    .height(0.5)
+                    .backgroundColor(this.palette.separator)
+
+                  Row() {
+                    Text(L('Reset Custom Order'))
+                      .fontSize(14.5)
+                      .fontColor(this.palette.brandAccent)
+                      .layoutWeight(1)
+                  }
+                  .width('100%')
+                  .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                  .onClick(() => {
+                    triggerLightHaptic();
+                    AppStore.instance.resetCustomSessionOrder();
+                    this.refreshSections();
+                  })
+                }
               }
               .width('100%')
               .backgroundColor(this.palette.surface)
@@ -6713,6 +6934,10 @@ export struct SessionSearchSheetView {
   aboutToAppear(): void {
     this.loadRecentSearches();
     this.runSearchImmediate();
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.refreshGitStatus().catch(() => {});
+    }
   }
 
   aboutToDisappear(): void {

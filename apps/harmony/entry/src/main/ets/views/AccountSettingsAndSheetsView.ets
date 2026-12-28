@@ -5,6 +5,7 @@ import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 // Remote FolderBrowser, AddGroup, Grant Scope, Grant Renew, Wake Doorbell, ConnectAgent, McpOn).
 
 import { pasteboard } from '@kit.BasicServicesKit';
+import { ACCOUNT_DELETION_ORIGINS } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { image } from '@kit.ImageKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { util } from '@kit.ArkTS';
@@ -31,6 +32,7 @@ import {
   EraseItemDto,
   formatDateTime,
   GrantScopeEditorDto,
+  hostedAccountDeletionBrowserUrl,
   InviteForMeItemDto,
   isGrantScopeComplete,
   kitL,
@@ -61,6 +63,7 @@ import {
   AppStore,
   createRouteEntry,
   createSheetEntry,
+  harmonyDeviceDisplayName,
   NotificationPrefsDto,
 } from '../model/AppModel';
 
@@ -267,11 +270,7 @@ function hostedAccountDeletionUrl(status: StatusDto): string {
   if (!status.hosted || !status.initialized || status.signedOut || status.removed) {
     return '';
   }
-  const origin = extractUrlOrigin(status.consoleUrl);
-  if (!origin.startsWith('https://')) {
-    return '';
-  }
-  return `${origin}/account/delete`;
+  return hostedAccountDeletionBrowserUrl(status.consoleUrl, ACCOUNT_DELETION_ORIGINS);
 }
 
 function mcpServerName(status: StatusDto): string {
@@ -1372,18 +1371,14 @@ struct AccountDetailRoutePane {
     this.signingOutBusy = true;
     triggerLightHaptic();
     try {
-      if (this.world.status.removed) {
+      const removed = this.world.status.removed;
+      if (removed) {
         await eng.leaveAccount();
       } else {
         await eng.signOutAccount();
       }
-      AppStore.instance.resetSigning();
       this.confirmSignOutOpen = false;
-      AppStore.instance.routeStack = [];
-      AppStore.instance.selectedSessionId = '';
-      AppStore.instance.rootSessionId = '';
-      AppStore.instance.rootMachineId = '';
-      AppStore.instance.closeAccountSettings();
+      await AppStore.instance.ownerGone(!removed);
     } catch (err) {
       AppStore.instance.showProblem(err instanceof Error ? err.message : String(err));
     } finally {
@@ -4909,14 +4904,9 @@ struct TwoStepEraseRoutePane {
     AppStore.instance.eraseInProgress = true;
     try {
       await eng.finishTwoStepErase();
-      AppStore.instance.resetSigning();
       this.working = false;
       AppStore.instance.eraseInProgress = false;
-      AppStore.instance.routeStack = [];
-      AppStore.instance.selectedSessionId = '';
-      AppStore.instance.rootSessionId = '';
-      AppStore.instance.rootMachineId = '';
-      AppStore.instance.closeAccountSettings();
+      await AppStore.instance.ownerGone(false);
     } catch (err) {
       AppStore.instance.eraseInProgress = this.eraseId.length > 0;
       const msg = err instanceof Error ? err.message : String(err);
@@ -5465,6 +5455,26 @@ struct AddMachineSheetPane {
     this.forThisDevice = false;
   }
 
+  private chooseTerminalOnThisDevice(): void {
+    triggerLightHaptic();
+    this.forThisDevice = true;
+  }
+
+  @Builder
+  renderCantScanMenu() {
+    Menu() {
+      MenuItem({ content: L('Enter a Pairing Code') })
+        .onClick(() => {
+          triggerLightHaptic();
+          AppStore.instance.openSheet(createSheetEntry('EnterCode'));
+        })
+      MenuItem({ content: L('Install from a Terminal on This iPhone') })
+        .onClick(() => {
+          this.chooseTerminalOnThisDevice();
+        })
+    }
+  }
+
   private codeCardDisplayText(kind: string): string {
     if (kind === 'download') return DOWNLOAD_HOST_PATH;
     if (kind === 'connect') return this.world.status.connectAddress;
@@ -5580,6 +5590,36 @@ struct AddMachineSheetPane {
 
               if (this.usesQrScanFlow()) {
                 this.renderStepHeader('2', L('Scan the code it shows'))
+                Button({ type: ButtonType.Capsule }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'qrcode.viewfinder',
+                      sizeVp: 17,
+                      color: '#FFFFFF',
+                      strokeWidth: 1.9,
+                    })
+                    Text(L('Scan the Code'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor('#FFFFFF')
+                  }
+                  .alignItems(VerticalAlign.Center)
+                }
+                .width('100%')
+                .height(44)
+                .backgroundColor(this.palette.brandAccent)
+                .borderRadius(22)
+                .onClick(() => {
+                  triggerLightHaptic();
+                  AppStore.instance.scanAndRouteQr();
+                })
+
+                Button(L('Can’t Scan?'))
+                  .height(34)
+                  .fontSize(13)
+                  .fontColor(this.palette.brandAccent)
+                  .backgroundColor(Color.Transparent)
+                  .bindMenu(this.renderCantScanMenu())
               } else {
                 this.renderStepHeader('2', L('Approve it here'))
               }
@@ -5592,70 +5632,47 @@ struct AddMachineSheetPane {
           .border({ width: 0.5, color: this.palette.border })
           .alignItems(HorizontalAlign.Start)
 
-          // Primary Scan QR & Enter Pairing Code Actions
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'qrcode.viewfinder',
-                sizeVp: 17,
-                color: '#FFFFFF',
-                strokeWidth: 1.9,
-              })
-              Text(L('Scan the QR Code'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+          // Waiting line and Enter a Pairing Code (hidden while the scan flow offers both under "Can’t Scan?")
+          if (!this.usesQrScanFlow()) {
+            if (this.pendingMachinePairing() !== null) {
+              this.renderLivePairingButton()
+            } else {
+              Row({ space: 8 }) {
+                MovingMarkView({
+                  sizeVp: 18,
+                  motion: 'wait',
+                  isDark: this.palette.isDark,
+                })
+                Text(L('Waiting for that machine to connect…'))
+                  .fontSize(12.5)
+                  .fontColor(this.palette.inkSecondary)
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
             }
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .height(46)
-          .backgroundColor(this.palette.brandAccent)
-          .borderRadius(23)
-          .onClick(() => {
-            triggerLightHaptic();
-            AppStore.instance.scanAndRouteQr();
-          })
 
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'keyboard',
-                sizeVp: 16,
-                color: this.palette.ink,
-              })
-              Text(L('Enter a Pairing Code…'))
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-            }
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .height(44)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(22)
-          .onClick(() => {
-            triggerLightHaptic();
-            AppStore.instance.openSheet(createSheetEntry('EnterCode'));
-          })
-
-          // Live Incoming Machine Pairing Banner or Waiting Line
-          if (this.pendingMachinePairing() !== null) {
-            this.renderLivePairingButton()
-          } else {
-            Row({ space: 8 }) {
-              MovingMarkView({
-                sizeVp: 18,
-                motion: 'wait',
-                isDark: this.palette.isDark,
-              })
-              Text(L('Waiting for that machine to connect…'))
-                .fontSize(12.5)
-                .fontColor(this.palette.inkSecondary)
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 8 }) {
+                HermeshSymbol({
+                  name: 'keyboard',
+                  sizeVp: 16,
+                  color: this.palette.ink,
+                })
+                Text(L('Enter a Pairing Code'))
+                  .fontSize(14.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .justifyContent(FlexAlign.Center)
+            .height(44)
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(22)
+            .onClick(() => {
+              triggerLightHaptic();
+              AppStore.instance.openSheet(createSheetEntry('EnterCode'));
+            })
           }
         }
         .width('100%')
@@ -6092,7 +6109,7 @@ struct AddTrustedDeviceSheetPane {
     this.loadingInvite = true;
     this.errorText = '';
     try {
-      const url = await eng.createJoinInviteUrl('HUAWEI HarmonyOS');
+      const url = await eng.createJoinInviteUrl(harmonyDeviceDisplayName());
       if (this.unmounted) return;
       this.inviteUrl = url;
       const pm = await AppStore.instance.generateQrPixelMap(url, 480);
@@ -6250,29 +6267,60 @@ struct AddTrustedDeviceSheetPane {
                     .backgroundColor(this.palette.surfaceCode)
                     .borderRadius(12)
 
-                  Button({ type: ButtonType.Capsule }) {
-                    Row({ space: 7 }) {
-                      HermeshSymbol({
-                        name: 'doc.on.doc',
-                        sizeVp: 15,
-                        color: '#FFFFFF',
-                      })
-                      Text(L('Copy Invite Link'))
-                        .fontSize(14)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor('#FFFFFF')
+                  Row({ space: 10 }) {
+                    Button({ type: ButtonType.Capsule }) {
+                      Row({ space: 7 }) {
+                        HermeshSymbol({
+                          name: 'doc.on.doc',
+                          sizeVp: 15,
+                          color: '#FFFFFF',
+                        })
+                        Text(L('Copy Invite Link'))
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor('#FFFFFF')
+                      }
+                      .alignItems(VerticalAlign.Center)
                     }
-                    .alignItems(VerticalAlign.Center)
+                    .layoutWeight(1)
+                    .height(42)
+                    .backgroundColor(this.palette.brandAccent)
+                    .borderRadius(21)
+                    .onClick(() => {
+                      triggerLightHaptic();
+                      copyTextToClipboard(this.effectiveCopyLink());
+                      AppStore.instance.showToast(L('Invite Link Copied'));
+                    })
+
+                    Button({ type: ButtonType.Capsule }) {
+                      Row({ space: 7 }) {
+                        HermeshSymbol({
+                          name: 'square.and.arrow.up',
+                          sizeVp: 15,
+                          color: this.palette.ink,
+                        })
+                        Text(L('Share…'))
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink)
+                      }
+                      .alignItems(VerticalAlign.Center)
+                    }
+                    .height(42)
+                    .padding({ left: 14, right: 14 })
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .borderRadius(21)
+                    .onClick(() => {
+                      triggerLightHaptic();
+                      AppStore.instance.shareText(this.effectiveCopyLink(), L('Share…')).then((shared: boolean) => {
+                        if (!shared) {
+                          copyTextToClipboard(this.effectiveCopyLink());
+                          AppStore.instance.showToast(L('Invite Link Copied'));
+                        }
+                      });
+                    })
                   }
                   .width('100%')
-                  .height(42)
-                  .backgroundColor(this.palette.brandAccent)
-                  .borderRadius(21)
-                  .onClick(() => {
-                    triggerLightHaptic();
-                    copyTextToClipboard(this.effectiveCopyLink());
-                    AppStore.instance.showToast(L('Invite Link Copied'));
-                  })
                 }
                 .width('100%')
               }

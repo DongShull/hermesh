@@ -293,6 +293,14 @@ export class RenderBridgeManager {
     }
   }
 
+  trimMemory(): void {
+    shikiCache.clear();
+    this.diagramCache.forEach((pm: image.PixelMap) => {
+      pm.release().catch(() => {});
+    });
+    this.diagramCache.clear();
+  }
+
   getCachedDiagram(source: string, isDark: boolean): image.PixelMap | null {
     const key = `${isDark ? 'D' : 'L'}:${source}`;
     return this.diagramCache.get(key) ?? null;
@@ -419,4 +427,16 @@ export class RenderBridgeManager {
       await this.mermaidController.runJavaScript(`delete window.${slot}`).catch(() => {});
     }
   }
+}
+
+
+/** Releases cached math/diagram PixelMaps and highlight strings under OS memory pressure. */
+export function trimRenderMemory(): void {
+  mathCache.forEach((entry: RenderedMathEntry) => {
+    if (entry.pixelMap !== null) {
+      entry.pixelMap.release().catch(() => {});
+    }
+  });
+  mathCache.clear();
+  RenderBridgeManager.instance.trimMemory();
 }

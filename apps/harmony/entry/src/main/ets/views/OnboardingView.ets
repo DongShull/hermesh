@@ -42,8 +42,9 @@ import {
   WaitJoinResultDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
-import { AppRouteEntry, AppStore, createRouteEntry, createSheetEntry } from '../model/AppModel';
+import { AppRouteEntry, AppStore, createRouteEntry, createSheetEntry, harmonyDeviceDisplayName } from '../model/AppModel';
 import { EnvironmentsGrantsRouteView } from './EnvironmentsGrantsAccountView';
+import { isDeviceScreenLockEnrolled } from '../security/HuksSigner';
 
 // Forced Dark Obsidian Ink Palette Constants (matching iOS Ink.swift)
 const INK_BG: string = '#09090B';
@@ -69,7 +70,7 @@ const DESKTOP_DOWNLOAD_URL: string = 'https://hermesh.io/download';
 const MAC_DOWNLOAD_URL: string = 'https://hermesh.io/download/mac';
 const LINUX_INSTALL_CMD: string =
   'curl -fsSL https://github.com/hermeshai/hermesh/releases/latest/download/install.sh | sh';
-const DEVICE_LABEL: string = 'HUAWEI HarmonyOS';
+const DEVICE_LABEL: string = harmonyDeviceDisplayName();
 
 const SUPPORTED_CODING_AGENT_IDS: Array<string> = [
   'claude',
@@ -285,25 +286,10 @@ function sleepMs(ms: number): Promise<void> {
 }
 
 async function shareTextOrUrl(text: string): Promise<void> {
+  if (text.length === 0) return;
+  const shared = await AppStore.instance.shareText(text);
+  if (shared) return;
   copyTextToClipboard(text);
-  const ctx: common.UIAbilityContext | null = AppStore.instance.getAbilityContext();
-  if (ctx !== null && text.length > 0) {
-    try {
-      const wantParams: Record<string, Object> = {};
-      wantParams['android.intent.extra.TEXT'] = text;
-      wantParams['ohos.extra.param.key.shareAbstract'] = text;
-      wantParams['ability.picker.text'] = text;
-      const want: Want = {
-        action: 'ohos.want.action.sendData',
-        type: 'text/plain',
-        parameters: wantParams,
-      };
-      await ctx.startAbility(want);
-      return;
-    } catch {
-      // Fallback to clipboard toast when system share target is unavailable
-    }
-  }
   AppStore.instance.showToast(L('Copied'));
 }
 
@@ -717,9 +703,27 @@ export struct OnboardingView {
   private joinPollToken: number = 0;
   private holdOnboardingExit: boolean = false;
 
+  private updateOnboardingPrivacy(step: string): void {
+    if (step === 'join' || step === 'digits') {
+      void AppStore.instance.retainPrivacyScreen('onboarding-join');
+    } else {
+      AppStore.instance.releasePrivacyScreen('onboarding-join');
+    }
+  }
+
+  private checkScreenLockReady(): boolean {
+    if (AppStore.instance.isDemo || AppStore.instance.e2eAllowNoPin) return true;
+    if (isDeviceScreenLockEnrolled()) return true;
+    this.errorMsg = L(
+      'Set a screen lock PIN or biometric in HarmonyOS Settings to protect your Hermesh owner key.'
+    );
+    return false;
+  }
+
   aboutToAppear(): void {
     this.erasedSeenId = AppStore.instance.getPref('erasedSeen', '');
     this.syncFromAppStore();
+    this.updateOnboardingPrivacy(this.step);
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.syncFromAppStore();
     });
@@ -728,6 +732,7 @@ export struct OnboardingView {
 
   aboutToDisappear(): void {
     this.joinPollToken += 1;
+    AppStore.instance.releasePrivacyScreen('onboarding-join');
     AppStore.instance.onboardingHoldActive = false;
     if (this.unsubscribeStore !== null) {
       this.unsubscribeStore();
@@ -784,6 +789,7 @@ export struct OnboardingView {
       this.learnExpanded = false;
       this.errorMsg = '';
       this.step = 'key';
+      this.updateOnboardingPrivacy('key');
     }
 
     if (store.onboardingJoinInvite !== null) {
@@ -803,6 +809,7 @@ export struct OnboardingView {
       this.learnExpanded = false;
       this.errorMsg = '';
       this.step = 'join';
+      this.updateOnboardingPrivacy('join');
     }
   }
 
@@ -929,6 +936,7 @@ export struct OnboardingView {
     this.learnExpanded = false;
     this.noOtherDeviceOpen = false;
     this.step = next;
+    this.updateOnboardingPrivacy(next);
   }
 
   private isInkActionEnabled(actionId: string): boolean {
@@ -1052,6 +1060,7 @@ export struct OnboardingView {
     const store: AppStore = AppStore.instance;
     const eng = store.getEngine();
     if (eng === null || this.busy) return;
+    if (!this.checkScreenLockReady()) return;
     this.busy = true;
     this.errorMsg = '';
     this.holdOnboardingExit = true;
@@ -1062,6 +1071,7 @@ export struct OnboardingView {
       }
       const verifier: string =
         this.pendingSetupVerifier.length > 0 ? this.pendingSetupVerifier : store.pendingOAuthVerifier;
+      eng.expectFirstSetup();
       await eng.setupWithPkce(this.pendingSetupRelay, this.pendingSetupClaim, verifier, DEVICE_LABEL);
       store.onboardingOAuthLinkCode = '';
       store.onboardingOAuthRelay = '';
@@ -1080,6 +1090,7 @@ export struct OnboardingView {
   private async handleStartJoin(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
+    if (!this.checkScreenLockReady()) return;
     this.busy = true;
     this.errorMsg = '';
     const myToken: number = this.joinPollToken + 1;
@@ -1089,6 +1100,7 @@ export struct OnboardingView {
       if (this.world.status.initialized) {
         await eng.addProfile();
       }
+      eng.expectFirstSetup();
       const ticket: JoinPollResultDto = await eng.startJoinWithInvite(
         this.joinRelay,
         this.joinOwner,

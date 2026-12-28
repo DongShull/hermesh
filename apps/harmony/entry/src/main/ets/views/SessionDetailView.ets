@@ -10743,6 +10743,21 @@ export struct SessionFileRouteView {
     AppStore.instance.pushRoute(r);
   }
 
+  private async saveFileImageToPhotos(): Promise<void> {
+    const b64 = this.fileDetail?.imageBase64 ?? '';
+    if (b64.length === 0) return;
+    const lower = this.resolvedPath().toLowerCase();
+    const ext = lower.endsWith('.png')
+      ? 'png'
+      : lower.endsWith('.webp')
+        ? 'webp'
+        : lower.endsWith('.gif')
+          ? 'gif'
+          : 'jpg';
+    const ok = await AppStore.instance.saveImageToPhotos(base64Decode(b64), ext);
+    AppStore.instance.showToast(ok ? L('Saved to Photos') : L('Couldn’t save to Photos'));
+  }
+
   private async exportWholeFile(): Promise<void> {
     this.moreMenuOpen = false;
     const eng = AppStore.instance.getEngine();
@@ -10756,7 +10771,11 @@ export struct SessionFileRouteView {
         this.activeTurnId,
         path
       );
-      await AppStore.instance.saveBytesWithDocumentPicker(fileBaseNameOf(path), bytes);
+      const name = fileBaseNameOf(path);
+      const shared = await AppStore.instance.shareBytes(name, bytes);
+      if (!shared) {
+        await AppStore.instance.saveBytesWithDocumentPicker(name, bytes);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -11053,6 +11072,22 @@ export struct SessionFileRouteView {
           .width('100%')
 
           Row({ space: 12 }) {
+            SaveButton({
+              icon: SaveIconStyle.FULL_FILLED,
+              text: SaveDescription.SAVE_IMAGE,
+            })
+              .height(32)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(16)
+              .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+                if (result === SaveButtonOnClickResult.SUCCESS) {
+                  void this.saveFileImageToPhotos();
+                }
+              })
+
             Row() {
               HermeshSymbol({
                 name: 'minus',
@@ -12105,11 +12140,28 @@ export struct SessionAttachmentRouteView {
     }
   }
 
+  private async saveAttachmentImageToPhotos(): Promise<void> {
+    if (this.rawBytes === null) return;
+    const lower = this.resolvedName().toLowerCase();
+    const ext = lower.endsWith('.png')
+      ? 'png'
+      : lower.endsWith('.webp')
+        ? 'webp'
+        : lower.endsWith('.gif')
+          ? 'gif'
+          : 'jpg';
+    const ok = await AppStore.instance.saveImageToPhotos(this.rawBytes, ext);
+    AppStore.instance.showToast(ok ? L('Saved to Photos') : L('Couldn’t save to Photos'));
+  }
+
   private async exportAttachment(): Promise<void> {
     if (this.rawBytes === null) return;
     triggerLightHaptic();
     const name = this.resolvedName().length > 0 ? this.resolvedName() : 'attachment';
-    await AppStore.instance.saveBytesWithDocumentPicker(name, this.rawBytes);
+    const shared = await AppStore.instance.shareBytes(name, this.rawBytes);
+    if (!shared) {
+      await AppStore.instance.saveBytesWithDocumentPicker(name, this.rawBytes);
+    }
   }
 
   build() {
@@ -12293,6 +12345,22 @@ export struct SessionAttachmentRouteView {
           .width('100%')
 
           Row({ space: 12 }) {
+            SaveButton({
+              icon: SaveIconStyle.FULL_FILLED,
+              text: SaveDescription.SAVE_IMAGE,
+            })
+              .height(32)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(16)
+              .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+                if (result === SaveButtonOnClickResult.SUCCESS) {
+                  void this.saveAttachmentImageToPhotos();
+                }
+              })
+
             Row() {
               HermeshSymbol({
                 name: 'minus',

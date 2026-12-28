@@ -212,13 +212,58 @@ static napi_value CorePause(napi_env env, napi_callback_info) {
     return undef;
 }
 
-static napi_value CoreResume(napi_env env, napi_callback_info) {
-    g_lifecycle.post([] {
-        if (g_core.resume) g_core.resume();
-    });
-    napi_value undef;
-    napi_get_undefined(env, &undef);
+struct ResumeDone {
+    napi_deferred deferred = nullptr;
+};
+
+static napi_value CoreResumeNoop(napi_env env, napi_callback_info) {
+    napi_value undef = nullptr;
+    if (env) napi_get_undefined(env, &undef);
     return undef;
+}
+
+static void CoreResumeJsCb(napi_env env, napi_value, void *, void *data) {
+    auto *done = static_cast<ResumeDone *>(data);
+    if (env && done) {
+        if (done->deferred) {
+            napi_value undef;
+            napi_get_undefined(env, &undef);
+            napi_resolve_deferred(env, done->deferred, undef);
+        }
+        delete done;
+    }
+}
+
+// Returns a Promise that resolves after the queued core resume has finished, so the
+// foreground path can wait for the next Watch stream until the core serves again.
+static napi_value CoreResume(napi_env env, napi_callback_info) {
+    auto *done = new ResumeDone();
+    napi_value promise = nullptr;
+    if (napi_create_promise(env, &done->deferred, &promise) != napi_ok) {
+        delete done;
+        napi_value undef;
+        napi_get_undefined(env, &undef);
+        return undef;
+    }
+    napi_value noop = nullptr;
+    napi_create_function(env, "resumeDone", NAPI_AUTO_LENGTH, CoreResumeNoop, nullptr, &noop);
+    napi_value name = NapiMakeString(env, "HermeshCoreResume");
+    napi_threadsafe_function tsfn = nullptr;
+    if (napi_create_threadsafe_function(env, noop, nullptr, name, 0, 1, nullptr, nullptr, nullptr, CoreResumeJsCb, &tsfn) != napi_ok) {
+        napi_value undef;
+        napi_get_undefined(env, &undef);
+        napi_resolve_deferred(env, done->deferred, undef);
+        delete done;
+        return promise;
+    }
+    g_lifecycle.post([tsfn, done] {
+        if (g_core.resume) g_core.resume();
+        if (napi_call_threadsafe_function(tsfn, done, napi_tsfn_blocking) != napi_ok) {
+            delete done;
+        }
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
+    });
+    return promise;
 }
 
 static napi_value CoreNetworkChanged(napi_env env, napi_callback_info) {

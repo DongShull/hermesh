@@ -106,6 +106,10 @@ import {
 } from "@hermesh/core/sessions";
 import { projectIdFromFolder as coreProjectIdFromFolder } from "@hermesh/core/signin";
 import { listTime } from "@hermesh/core/text";
+import {
+  createGitRefreshScheduler,
+  type GitRefreshScheduler,
+} from "@hermesh/core/gitRefresh";
 import { applySessionEvent, mergeSessionProjectionPage, pendingRequestOf, queuedRunsOf } from "@hermesh/core/threads";
 import {
   activeTodoSteps,
@@ -203,6 +207,42 @@ import {
   type WorkbookCellDto,
   type WorkbookTileDto,
 } from "./herController.ts";
+import { hostedAccountDeletionBrowserUrl } from "./hostedDeletion.ts";
+import type { ProviderModelOptionDto } from "./providerDefaults.ts";
+import {
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
+  resolveEnvironmentConnectionState,
+  type EnvironmentConnectionContext,
+  type EnvironmentConnectionDto,
+  type EnvironmentMachineStateInput,
+  type EnvironmentOrderItemDto,
+  type EnvironmentOrderOptionsDto,
+  type EnvironmentOrderResultDto,
+} from "./environmentOrder.ts";
+export {
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
+  resolveEnvironmentConnectionState,
+  type EnvironmentConnectionContext,
+  type EnvironmentConnectionDto,
+  type EnvironmentMachineStateInput,
+  type EnvironmentOrderItemDto,
+  type EnvironmentOrderOptionsDto,
+  type EnvironmentOrderResultDto,
+};
+export { hostedAccountDeletionBrowserUrl };
+export {
+  providerEffortAfterModelChange,
+  providerEffortChoices,
+  providerEffortsForModel,
+  providerHasEffortPicker,
+  providerModelsStateView,
+  providerModelTitle,
+  type ProviderDefaultsShape,
+  type ProviderModelsStateView,
+  type ProviderModelOptionDto,
+} from "./providerDefaults.ts";
 import {
   herCacheFilePath,
   herFilePreviewKind,
@@ -244,7 +284,10 @@ import {
   computeLinkMap,
   computeNextGuideStep,
   computeOverviewNeeds,
+  arrivedNeed,
   createPkcePair,
+  deckFrontIndex,
+  needLinkFocus,
   isPlainHttpAddress,
   normalizeNetworkProxyUrl,
   parseHermeshDeepLink,
@@ -262,6 +305,7 @@ import {
   type LinkMapEdgeDto,
   type LinkMapNodeDto,
   type NeedCardDto,
+  type NeedLinkFocusDto,
   type NormalizedProxyUrlDto,
   type OverviewNeedsOptionsDto,
   type ParsedDeepLinkDto,
@@ -623,6 +667,7 @@ export interface StatusDto {
   relayPhase: string;
   relayRttMs: number;
   relayLastError: string;
+  relayRetryCount: number;
 }
 
 export interface AgentLimitWindowDto {
@@ -1261,10 +1306,13 @@ export interface MachineProviderDetailDto {
   detail: string;
   problemKind: string;
   defaultModel: string;
+  ownModel: string;
   defaultEffort: string;
+  ownEffort: string;
   defaultSpeed: string;
-  models: string[];
-  efforts: string[];
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+  modelsState: string;
   managedVersion: string;
   targetVersion: string;
   nativeInstaller: boolean;
@@ -1594,6 +1642,7 @@ function mapStatus(s: GetStatusResponse | undefined): StatusDto {
     relayPhase: s?.relayHealth?.phase || (s?.relayConnected ? "connected" : ""),
     relayRttMs: s?.relayHealth?.rttMs ?? 0,
     relayLastError: s?.relayHealth?.lastError ?? "",
+    relayRetryCount: s?.relayHealth?.retryCount ?? 0,
   };
 }
 
@@ -2379,6 +2428,9 @@ export class HermeshEngine {
   private resumeSigning?: () => void;
   private worldState: World = emptyWorld;
   private onWorldListener: ((world: WorldSnapshotDto) => void) | null = null;
+  private onSigningBatchListener: ((batch: SigningBatchDto) => void) | null = null;
+  private onCancelBatchListener: ((batchId: string) => void) | null = null;
+  private watchPaused = false;
   private pendingSignReqs = new Map<string, SigningRequest>();
   private usagePages = new Map<string, UsageViewDto>();
   private lastDetail?: {
@@ -2394,6 +2446,8 @@ export class HermeshEngine {
   private knownMachineStatus = new Map<string, NonNullable<Machine["status"]>>();
   private cachedProvidersByMachine = new Map<string, ProviderInstance[]>();
   private resolvedFilesBySession = new Map<string, Record<string, ResolvedFileMetaDto>>();
+  private gitScheduler: GitRefreshScheduler | null = null;
+  private visibleSessionIds: Set<string> = new Set<string>();
 
   constructor(
     transport: FfiTransport,
@@ -2444,8 +2498,13 @@ export class HermeshEngine {
     this.stopSigningWatch();
     this.resumeSigning = undefined;
     this.onWorldListener = null;
+    this.onSigningBatchListener = null;
+    this.onCancelBatchListener = null;
+    this.watchPaused = false;
     this.her.stop();
     this.readTracker.dispose();
+    this.gitScheduler?.dispose();
+    this.gitScheduler = null;
     this.demoCtrl?.stop();
     this.demoCtrl = null;
   }
@@ -2612,13 +2671,38 @@ export class HermeshEngine {
     onCancelBatch?: (batchId: string) => void,
   ): void {
     this.stopped = false;
+    this.watchPaused = false;
     this.onWorldListener = onWorld;
+    this.onSigningBatchListener = onSigningBatch;
+    this.onCancelBatchListener = onCancelBatch ?? null;
+    this.resumeWatch();
+  }
+
+  /** Stops the world/signing streams during a full background pause; resumeWatch() opens them again. */
+  pauseWatch(): void {
+    if (this.stopped) return;
+    this.watchPaused = true;
     if (this.worldReconnectTimer !== null) {
       clearTimeout(this.worldReconnectTimer);
       this.worldReconnectTimer = null;
     }
+    this.worldStream?.close();
+    this.worldStream = null;
+    this.stopSigningWatch();
+    this.resumeSigning = undefined;
+  }
+
+  /** Opens the world/signing streams after the core is answering again. */
+  resumeWatch(): void {
+    if (this.stopped || !this.onWorldListener) return;
+    this.watchPaused = false;
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
+    }
+    const onWorld = this.onWorldListener;
     const openWorldWatch = () => {
-      if (this.stopped) return;
+      if (this.stopped || this.watchPaused) return;
       this.worldStream?.close();
       this.worldStream = this.client.watch(
         (ev) => {
@@ -2630,7 +2714,7 @@ export class HermeshEngine {
         },
         () => {
           this.worldStream = null;
-          if (this.stopped || this.isDemo || this.worldReconnectTimer !== null) return;
+          if (this.stopped || this.watchPaused || this.isDemo || this.worldReconnectTimer !== null) return;
           this.worldReconnectTimer = setTimeout(() => {
             this.worldReconnectTimer = null;
             openWorldWatch();
@@ -2642,7 +2726,9 @@ export class HermeshEngine {
 
     this.stopSigningWatch();
     this.resumeSigning = () => {
-      if (!this.signStream) this.signStream = this.watchSigning(onSigningBatch, onCancelBatch);
+      if (!this.signStream && this.onSigningBatchListener) {
+        this.signStream = this.watchSigning(this.onSigningBatchListener, this.onCancelBatchListener ?? undefined);
+      }
     };
     this.resumeSigning();
   }
@@ -2700,7 +2786,7 @@ export class HermeshEngine {
       try {
         const cards = signable.length > 0 ? previewSigningBatch(signable, hints) : [];
         const expectation = this.client.expectedSigning;
-        const expected = !!expectation && matchesSigningExpectation(expectation, batch, cards, firstSetup);
+        const expected = !!expectation && !createRootOnly && matchesSigningExpectation(expectation, batch, cards, firstSetup);
         if (expected) this.client.expectedSigning = undefined;
         onSigningBatch({
           expected,
@@ -2893,8 +2979,70 @@ export class HermeshEngine {
     return computeNextGuideStep(this.worldState);
   }
 
-  getLinkMap(widthVp: number, pickedNodeId: string): LinkMapDto {
-    return computeLinkMap(this.worldState, widthVp, pickedNodeId);
+  getLinkMap(
+    widthVp: number,
+    pickedNodeId: string,
+    focus: NeedLinkFocusDto | null = null,
+    dipped: boolean = false,
+  ): LinkMapDto {
+    return computeLinkMap(this.worldState, widthVp, pickedNodeId, focus, dipped);
+  }
+
+  getNeedLinkFocus(need: NeedCardDto | null): NeedLinkFocusDto {
+    return needLinkFocus(need, this.worldState);
+  }
+
+  /** Records the sessions currently visible so Git refreshes prioritize them. */
+  setVisibleSessions(ids: string[]): void {
+    this.visibleSessionIds = new Set<string>(ids);
+  }
+
+  private ensureGitScheduler(): GitRefreshScheduler {
+    if (this.gitScheduler !== null) return this.gitScheduler;
+    const scheduler = createGitRefreshScheduler({
+      getSnapshot: () => {
+        const unreachable = new Set<string>();
+        for (const machine of this.worldState.machines) {
+          if (
+            !machine.local &&
+            (!machine.online ||
+              machine.unreachable.length > 0 ||
+              (machine.tunnel !== undefined && machine.tunnel.phase === "unreachable"))
+          ) {
+            unreachable.add(machine.machineId);
+          }
+        }
+        return {
+          ready: !this.stopped && this.foreground && this.worldState.loaded,
+          sessions: this.worldState.sessions,
+          visibleIds: this.visibleSessionIds,
+          unreachable,
+        };
+      },
+      runRpc: async (params) => {
+        const res = await this.client.refreshGitStatus(
+          "",
+          params.sessionIds,
+          params.syncRemote,
+          params.force,
+        );
+        if (res.sessions.length > 0) {
+          this.worldState = {
+            ...this.worldState,
+            sessions: mergeSessions(this.worldState.sessions, res.sessions),
+          };
+          this.onWorldListener?.(this.snapshot());
+        }
+        return res.sessions.map((sess) => sess.sessionId);
+      },
+    });
+    this.gitScheduler = scheduler;
+    return scheduler;
+  }
+
+  /** Budgeted priority sweep of settled Git/PR sessions (awaited by pull-to-refresh). */
+  async refreshGitStatus(force: boolean = false): Promise<void> {
+    await this.ensureGitScheduler().sweep({ force, resetCooldown: force });
   }
 
   getAgentLimits(): AgentLimitCardDto[] {
@@ -2981,6 +3129,11 @@ export class HermeshEngine {
     return res.id;
   }
 
+  /** Marks the next signing batch as the first setup, matching iOS Signer.expect(.firstSetup). */
+  expectFirstSetup(): void {
+    this.client.expectedSigning = { firstSetup: true };
+  }
+
   async signInAccount(claimCode?: string, claimVerifier?: string): Promise<StatusDto> {
     await this.client.signIn({
       claimCode: claimCode ?? "",
@@ -2997,6 +3150,7 @@ export class HermeshEngine {
   }
 
   async setupNewAccount(relayUrl: string, claimCode: string = ""): Promise<StatusDto> {
+    this.expectFirstSetup();
     this.resumeSigning?.();
     await this.client.setup({ relayUrl, claimCode, rootPlatform: "harmonyos" });
     const st = await this.client.getStatus();
@@ -3010,6 +3164,7 @@ export class HermeshEngine {
     claimVerifier: string,
     deviceLabel: string,
   ): Promise<StatusDto> {
+    this.expectFirstSetup();
     this.resumeSigning?.();
     await this.client.setup({
       relayUrl,
@@ -3028,6 +3183,7 @@ export class HermeshEngine {
     ownerId: string,
     deviceLabel: string,
   ): Promise<JoinTicket> {
+    this.expectFirstSetup();
     this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
@@ -3048,6 +3204,7 @@ export class HermeshEngine {
       inviteKeyBase64Url && inviteKeyBase64Url.trim().length > 0
         ? base64Decode(inviteKeyBase64Url.trim())
         : undefined;
+    this.expectFirstSetup();
     this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
@@ -4984,11 +5141,14 @@ export class HermeshEngine {
         binary: a.binary,
         detail: a.detail,
         problemKind: mapAgentProblemKind(a.problem),
-        defaultModel: a.defaults?.model || a.own?.model || "",
-        defaultEffort: a.defaults?.effort || a.own?.effort || "",
-        defaultSpeed: mapAgentSpeed(a.defaults?.speed || a.own?.speed),
-        models: a.models.map((mod) => mod.id),
-        efforts: a.models[0]?.efforts ?? [],
+        defaultModel: a.defaults?.model ?? "",
+        ownModel: a.own?.model ?? "",
+        defaultEffort: a.defaults?.effort ?? "",
+        ownEffort: a.own?.effort ?? "",
+        defaultSpeed: mapAgentSpeed(a.defaults?.speed),
+        ownSpeed: mapAgentSpeed(a.own?.speed),
+        models: a.models.map((mod) => ({ id: mod.id, name: mod.name, efforts: [...mod.efforts] })),
+        modelsState: a.modelsState,
         packageName: maint?.packageName ?? "",
         activeRequestId: activeOp?.request?.requestId ?? "",
         managedVersion: maint?.managedVersion ?? "",
@@ -5838,6 +5998,9 @@ export {
   cleanClientDisplayLabel,
   resolveSenderLabel,
   computeOverviewNeeds,
+  arrivedNeed,
+  deckFrontIndex,
+  needLinkFocus,
   computeNextGuideStep,
   computeLinkMap,
   computeAgentLimits,

@@ -5289,6 +5289,16 @@ export struct SessionShareSheetView {
     AppStore.instance.showToast(L('Copied'));
   }
 
+  private async shareCurrentInviteLink(): Promise<void> {
+    if (this.createdInviteUrl.length === 0) return;
+    triggerLightHaptic();
+    const shared = await AppStore.instance.shareText(this.createdInviteUrl, L('Share…'));
+    if (!shared) {
+      copyTextToClipboard(this.createdInviteUrl);
+      AppStore.instance.showToast(L('Copied'));
+    }
+  }
+
   private clearCurrentInviteLink(): void {
     triggerLightHaptic();
     this.createdInviteUrl = '';
@@ -5903,6 +5913,24 @@ export struct SessionShareSheetView {
                     .onClick(() => {
                       triggerLightHaptic();
                       this.showInviteQr = !this.showInviteQr;
+                    })
+
+                    // 32x32 System Share button
+                    Row() {
+                      HermeshSymbol({
+                        name: 'square.and.arrow.up',
+                        sizeVp: 15,
+                        color: this.palette.ink,
+                      })
+                    }
+                    .width(32)
+                    .height(32)
+                    .borderRadius(16)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .justifyContent(FlexAlign.Center)
+                    .accessibilityText(L('Share…'))
+                    .onClick(() => {
+                      this.shareCurrentInviteLink();
                     })
 
                     // 32x32 Clear invite link button ('trash')
@@ -7215,6 +7243,17 @@ export struct PublishSessionSheetView {
     AppStore.instance.openExternalUrl(u);
   }
 
+  private async sharePublishedUrl(): Promise<void> {
+    const u = this.effectivePublishInfo()?.url ?? '';
+    if (u.length === 0) return;
+    triggerLightHaptic();
+    const shared = await AppStore.instance.shareUrl(u, L('Share…'));
+    if (!shared) {
+      copyTextToClipboard(u);
+      AppStore.instance.showToast(L('Copied'));
+    }
+  }
+
   build() {
     Column() {
       // Standardized sheet drag grabber
@@ -7355,10 +7394,28 @@ export struct PublishSessionSheetView {
           this.copyPublishedUrl();
         })
 
-        // 32x32 Share / Open button
+        // 32x32 System Share button
         Row() {
           HermeshSymbol({
             name: 'square.and.arrow.up',
+            sizeVp: 15,
+            color: this.palette.ink,
+          })
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityText(L('Share…'))
+        .onClick(() => {
+          this.sharePublishedUrl();
+        })
+
+        // 32x32 Open button
+        Row() {
+          HermeshSymbol({
+            name: 'arrow.up.right',
             sizeVp: 15,
             color: this.palette.ink,
           })

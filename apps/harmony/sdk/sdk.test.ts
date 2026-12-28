@@ -12,6 +12,8 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import {
   AdminCommandSchema,
+  AgentDefaultsSchema,
+  AgentSpeed,
   CustodialPolicy,
   EraseOrderSchema,
   GrantSchema,
@@ -33,6 +35,7 @@ import {
   DeviceSchema,
   GetHerConsoleResponseSchema,
   GetStatusResponseSchema,
+  GrantSpecSchema,
   HerCallRequestSchema,
   HerDownloadRequestSchema,
   HerDownloadResponseSchema,
@@ -74,6 +77,8 @@ import {
   QuestionItemSchema,
   QuestionOptionSchema,
   QuestionSchema,
+  RefreshGitStatusRequestSchema,
+  RefreshGitStatusResponseSchema,
   RespondRuntimeRequestRequestSchema,
   RespondRuntimeRequestResponseSchema,
   RuntimeRequestKind,
@@ -95,7 +100,7 @@ import {
   type ForkSessionRequest,
   type RespondRuntimeRequestRequest,
 } from "@hermesh/proto/session";
-import { AgentLimitsSchema, AgentStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
+import { AgentLimitsSchema, AgentModelSchema, AgentStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
 import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, ResponseSchema as HerProtoResponseSchema } from "@hermesh/proto/her";
 import { fromBinary } from "@bufbuild/protobuf";
@@ -179,6 +184,20 @@ import {
   openSealedNotice,
   parseHermeshDeepLink,
   parseProxyBypassEntries,
+  hostedAccountDeletionBrowserUrl,
+  providerEffortAfterModelChange,
+  providerEffortChoices,
+  providerHasEffortPicker,
+  providerModelsStateView,
+  providerModelTitle,
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
+  resolveEnvironmentConnectionState,
+  deckFrontIndex,
+  arrivedNeed,
+  needLinkFocus,
+  computeLinkMap,
+  codingAgentTitle,
   parseRelayConnectAddress,
   parseTerminalLines,
   parseUnifiedDiff,
@@ -1840,13 +1859,27 @@ describe("Harmony release safeguards", () => {
     }
   });
 
-  // Only mock deletion in HUKS. Reaching key generation before authentication fails the test.
+  // Mock HUKS surface (Node has no keystore) while exercising the real signing gate.
   function releaseSigner(enrolled: boolean, deleted: string[] = []) {
     const source = fs.readFileSync(path.join(etsRootDir, "security/HuksSigner.ets"), "utf8");
     const script = stripTypeScriptTypes(source.replace(/^import .*;$/gm, "").replace(/^export /gm, ""));
+    const exportedSpki = new Uint8Array([4, 0x42, 0x43]);
     return runInNewContext(script + "\n({ signBatchWithHuks, confirmLocalDeviceOwner })", {
       DEBUG: false,
-      huks: { deleteKeyItem: (alias: string) => deleted.push(alias) },
+      bytesToHex: (bytes: Uint8Array) => Buffer.from(bytes).toString("hex"),
+      keyId: () => "mock-key-id",
+      L: String,
+      huks: new Proxy({
+        deleteKeyItem: async (alias: string) => { deleted.push(alias); },
+        generateKeyItem: async () => {},
+        exportKeyItem: async () => ({ outData: exportedSpki }),
+        isKeyItemExist: async () => false,
+      }, {
+        get(target: Record<string, unknown>, prop: string) {
+          if (prop in target) return target[prop];
+          return new Proxy({}, { get: () => 1 });
+        },
+      }),
       cryptoFramework: {
         createRandom: () => ({ generateRandomSync: (n: number) => ({ data: crypto.randomBytes(n) }) }),
       },
@@ -1861,7 +1894,7 @@ describe("Harmony release safeguards", () => {
         },
       },
     }) as {
-      signBatchWithHuks(items: object[], title: string, bypass: boolean): Promise<unknown>;
+      signBatchWithHuks(items: object[], title: string, bypass: boolean): Promise<Array<{ publicKey: Uint8Array }>>;
       confirmLocalDeviceOwner(title: string, bypass: boolean): Promise<boolean>;
     };
   }
@@ -1882,11 +1915,16 @@ describe("Harmony release safeguards", () => {
     assert.ok(deleted.includes("hermesh.root.old"));
   });
 
-  test("creation requires successful UserIAM even with a PIN enrolled", async () => {
-    await assert.rejects(
-      releaseSigner(true).signBatchWithHuks([{ createRootKey: true }], "test", false),
-      /authentication cancelled/,
-    );
+  test("creating a root key needs no extra UserIAM prompt even with a PIN enrolled", async () => {
+    // iOS RootKey.create needs no prompt; every later use gets a HUKS auth token. The mock's
+    // getUserAuthInstance throws "authentication cancelled", so resolving proves it was not called.
+    const results = await releaseSigner(true).signBatchWithHuks([{ createRootKey: true }], "test", false);
+    assert.equal(results.length, 1);
+    assert.deepEqual([...results[0]!.publicKey], [4, 0x42, 0x43]);
+    const source = fs.readFileSync(path.join(etsRootDir, "security/HuksSigner.ets"), "utf8");
+    const createBlock = source.slice(source.indexOf("if (item.createRootKey)"), source.indexOf("const resolved = await resolveExistingRootEcdsaKey"));
+    assert.doesNotMatch(createBlock, /confirmLocalDeviceOwner|promptUserIamToken/);
+    assert.ok(source.includes("if (!enrolled && !useE2eKey && items.some((item: SigningPayloadItem) => item.deleteRootKey !== true))"));
   });
 });
 
@@ -5520,5 +5558,601 @@ describe("High-Priority Group F: Computer Control viewport, keyboard avoid & key
     assert.ok(screenSrc.includes("previewText.value.length > 0"));
     assert.ok(screenSrc.includes("this.textToSend = '';"));
     assert.ok(!screenSrc.includes("nextVal.length === prev.length + 1"));
+  });
+});
+
+describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", () => {
+  const read = (rel: string): string => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+
+  test("1. system share panel uses ShareKit instead of Android intent hacks", () => {
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("import { systemShare } from '@kit.ShareKit'"));
+    assert.ok(app.includes("new systemShare.ShareController(data)"));
+    assert.ok(app.includes("presentSystemShare"));
+    assert.ok(app.includes("async shareText(text: string"));
+    assert.ok(app.includes("async shareUrl(url: string"));
+    assert.ok(app.includes("async shareFile(localPath: string"));
+    assert.ok(app.includes("async shareBytes(name: string"));
+    assert.ok(app.includes("SharePreviewMode.DETAIL"));
+    const onboarding = read("views/OnboardingView.ets");
+    assert.match(onboarding, /AppStore\.instance\.shareText\(/);
+    assert.doesNotMatch(onboarding, /ohos\.want\.action\.sendData/);
+    const sessionDetail = read("views/SessionDetailView.ets");
+    assert.ok(sessionDetail.includes("AppStore.instance.shareBytes(name, bytes)"));
+    assert.ok(sessionDetail.includes("AppStore.instance.shareBytes(name, this.rawBytes)"));
+    const sharing = read("views/SessionMigrationAndShareSheets.ets");
+    assert.ok(sharing.includes("shareCurrentInviteLink"));
+    assert.ok(sharing.includes("sharePublishedUrl"));
+    const account = read("views/AccountSettingsAndSheetsView.ets");
+    assert.match(account, /AppStore\.instance\.shareText\(/);
+  });
+
+  test("2. image previews save to system Photos via PhotoAccessHelper", () => {
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("async saveImageToPhotos(bytes: Uint8Array"));
+    assert.ok(app.includes("photoAccessHelper.getPhotoAccessHelper("));
+    assert.ok(app.includes("createAsset(photoAccessHelper.PhotoType.IMAGE"));
+    assert.ok(app.includes("fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY)"));
+    const office = read("views/HerAndOfficeView.ets");
+    assert.ok(office.includes("savePreviewImageToPhotos"));
+    assert.ok(office.includes("SaveButton({"));
+    assert.ok(office.includes("SaveIconStyle.FULL_FILLED"));
+    assert.ok(office.includes("SaveDescription.SAVE_IMAGE"));
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok(detail.includes("saveFileImageToPhotos"));
+    assert.ok(detail.includes("saveAttachmentImageToPhotos"));
+    assert.ok(detail.includes("SaveButton({"));
+    assert.ok(detail.includes("SaveIconStyle.FULL_FILLED"));
+  });
+
+  test("3. lifecycle pause/resume, ownerGone, shutdown and memory trimming are wired", () => {
+    const cpp = read("../cpp/core_napi.cpp");
+    assert.ok(cpp.includes("napi_threadsafe_function tsfn = nullptr"));
+    assert.ok(cpp.includes("napi_create_threadsafe_function"));
+    assert.ok(cpp.includes("if (g_core.resume) g_core.resume();"));
+    assert.ok(cpp.includes("CoreResumeJsCb"));
+    assert.ok(read("../cpp/types/libhermesh_napi/index.d.ts").includes("export function coreResume(): Promise<void>"));
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("this.engine.pauseWatch()"));
+    assert.ok(app.includes("this.engine.resumeWatch()"));
+    assert.ok(app.includes("async ownerGone(keepOwnerPrefs: boolean = false): Promise<void>"));
+    assert.ok(app.includes("shutdown(): void"));
+    assert.ok(app.includes("onMemoryLevel(level: number): void"));
+    assert.ok(app.includes("trimRenderMemory()"));
+    const entry = read("entryability/EntryAbility.ets");
+    assert.ok(entry.includes("AppStore.instance.shutdown()"));
+    assert.ok(entry.includes("override onMemoryLevel(level: AbilityConstant.MemoryLevel)"));
+    assert.ok(entry.includes("AppStore.instance.onMemoryLevel(level)"));
+    assert.ok(read("render/RenderEngines.ets").includes("export function trimRenderMemory()"));
+    const sdk = read("../../../../sdk/index.ts");
+    assert.ok(sdk.includes("pauseWatch(): void"));
+    assert.ok(sdk.includes("resumeWatch(): void"));
+    assert.ok(app.includes("void Promise.resolve(resumePromise)"));
+  });
+
+  test("4. first setup expectation, root-only approval, lock precheck and privacy refcount are wired", () => {
+    const onboarding = read("views/OnboardingView.ets");
+    assert.ok(onboarding.includes("eng.expectFirstSetup()"));
+    assert.ok(onboarding.includes("checkScreenLockReady"));
+    assert.ok(onboarding.includes("isDeviceScreenLockEnrolled"));
+    assert.ok(onboarding.includes("retainPrivacyScreen('onboarding-join')"));
+    assert.ok(onboarding.includes("releasePrivacyScreen('onboarding-join')"));
+    const sdk = read("../../../../sdk/index.ts");
+    assert.ok(sdk.includes("expectFirstSetup(): void"));
+    assert.ok(sdk.includes("createRootOnly"));
+    assert.ok(sdk.includes("!createRootOnly && matchesSigningExpectation"));
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("private privacyReasons: Set<string>"));
+    assert.ok(app.includes("retainPrivacyScreen(reason: string)"));
+    assert.ok(app.includes("releasePrivacyScreen(reason: string)"));
+    assert.ok(app.includes("batch.createRootOnly === true"));
+    assert.ok(read("views/ScreenAndSigningOverlays.ets").includes("retainPrivacyScreen('pairing')"));
+    assert.ok(read("views/ScreenAndSigningOverlays.ets").includes("retainPrivacyScreen('joinMatch')"));
+  });
+
+  test("5. hosted account deletion allowlist matches iOS HostedAccountDeletion tests; device name and unknown QR are wired", () => {
+    const origins = "https://hermesh.io https://alternate.example:8443";
+    assert.equal(
+      hostedAccountDeletionBrowserUrl("https://HERMESH.io:443/overview?code=fixture#old", origins),
+      "https://hermesh.io/account/delete",
+    );
+    assert.equal(
+      hostedAccountDeletionBrowserUrl("https://alternate.example:8443/settings", origins),
+      "https://alternate.example:8443/account/delete",
+    );
+    assert.equal(hostedAccountDeletionBrowserUrl("https://hermesh.io", ""), "");
+    for (const consoleUrl of [
+      "",
+      "/overview",
+      "http://hermesh.io",
+      "https://hermesh.io.evil.example",
+      "https://hermesh.io:444",
+      "https://fixture@hermesh.io",
+      "https://alternate.example",
+    ]) {
+      assert.equal(hostedAccountDeletionBrowserUrl(consoleUrl, origins), "", consoleUrl);
+    }
+    const account = read("views/AccountSettingsAndSheetsView.ets");
+    assert.ok(account.includes("hostedAccountDeletionBrowserUrl(status.consoleUrl, ACCOUNT_DELETION_ORIGINS)"));
+    assert.ok(account.includes("harmonyDeviceDisplayName()"));
+    assert.ok(read("../../../../entry/build-profile.json5").includes("ACCOUNT_DELETION_ORIGINS"));
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("export function harmonyDeviceDisplayName(): string"));
+    assert.ok(app.includes("deviceInfo.marketName"));
+    assert.ok(app.includes("parsed.kind === 'unknown'"));
+    assert.ok(app.includes("L('That isn’t a Hermesh code.')"));
+    assert.ok(read("views/OnboardingView.ets").includes("const DEVICE_LABEL: string = harmonyDeviceDisplayName();"));
+  });
+
+  test("6. provider defaults split, qwenpaw title and signing grant Before→After Diff match iOS", async () => {
+    useLanguage(["en"]);
+    assert.equal(codingAgentTitle("qwenpaw"), "QwenPaw");
+    assert.equal(codingAgentTitle("qoder-cn"), "Qoder CN");
+
+    const models = [
+      { id: "gpt-5", name: "GPT-5", efforts: ["low", "high"] },
+      { id: "mini", name: "", efforts: ["low"] },
+    ];
+    const shape = {
+      title: "Codex",
+      loggedIn: true,
+      modelsState: "known",
+      defaultModel: "gpt-5",
+      ownModel: "mini",
+      defaultEffort: "high",
+      ownEffort: "low",
+      defaultSpeed: "",
+      ownSpeed: "",
+      models,
+    };
+    assert.equal(providerModelTitle("gpt-5", models), "GPT-5");
+    assert.equal(providerModelTitle("mini", models), "mini");
+    assert.equal(providerModelTitle("unknown-model", models), "unknown-model");
+    assert.deepEqual(providerEffortChoices(shape), ["low", "high"]);
+    assert.deepEqual(providerEffortChoices({ ...shape, defaultModel: "unknown-model" }), ["low", "high"]);
+    assert.equal(providerHasEffortPicker(shape), true);
+    assert.equal(providerHasEffortPicker({ ...shape, models: [{ id: "x", name: "X", efforts: [] }] }), false);
+    assert.equal(providerEffortAfterModelChange(shape, "mini"), "");
+    assert.equal(providerEffortAfterModelChange(shape, "gpt-5"), "high");
+    assert.equal(providerEffortAfterModelChange(shape, "unknown-model"), "high");
+    assert.equal(providerModelsStateView(shape), "picker");
+    assert.equal(providerModelsStateView({ ...shape, models: [], loggedIn: true, modelsState: "known" }), "empty");
+    assert.equal(providerModelsStateView({ ...shape, models: [], loggedIn: true, modelsState: "error" }), "error");
+    assert.equal(providerModelsStateView({ ...shape, models: [], loggedIn: true, modelsState: "unsupported" }), "unsupported");
+    assert.equal(providerModelsStateView({ ...shape, models: [], loggedIn: false, modelsState: "known" }), "none");
+
+    const transport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          return toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})).slice().buffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [{
+          machineId: "m",
+          online: true,
+          status: create(MachineStatusSchema, {
+            agents: [
+              create(AgentStatusSchema, {
+                name: "codex",
+                available: true,
+                loggedIn: true,
+                models: [
+                  create(AgentModelSchema, { id: "gpt-5", name: "GPT-5", efforts: ["low", "high"] }),
+                  create(AgentModelSchema, { id: "mini", name: "", efforts: ["low"] }),
+                ],
+                defaults: create(AgentDefaultsSchema, { agent: "codex", model: "gpt-5", effort: "high", speed: AgentSpeed.FAST }),
+                own: create(AgentDefaultsSchema, { agent: "codex", model: "mini", effort: "low", speed: AgentSpeed.STANDARD }),
+                modelsState: "known",
+              }),
+              create(AgentStatusSchema, {
+                name: "qwenpaw",
+                available: true,
+                loggedIn: true,
+                own: create(AgentDefaultsSchema, { agent: "qwenpaw", model: "qwen-max", effort: "", speed: AgentSpeed.UNSPECIFIED }),
+                modelsState: "unsupported",
+              }),
+            ],
+          }),
+        }],
+      }));
+      const providers = eng.getMachineDetail("m")?.providers ?? [];
+      const codex = providers.find((p) => p.name === "codex")!;
+      assert.equal(codex.title, "Codex");
+      assert.equal(codex.defaultModel, "gpt-5");
+      assert.equal(codex.ownModel, "mini");
+      assert.equal(codex.defaultEffort, "high");
+      assert.equal(codex.ownEffort, "low");
+      assert.equal(codex.defaultSpeed, "fast");
+      assert.equal(codex.ownSpeed, "standard");
+      assert.equal(codex.modelsState, "known");
+      assert.deepEqual(codex.models, [
+        { id: "gpt-5", name: "GPT-5", efforts: ["low", "high"] },
+        { id: "mini", name: "", efforts: ["low"] },
+      ]);
+      const qwenpaw = providers.find((p) => p.name === "qwenpaw")!;
+      assert.equal(qwenpaw.title, "QwenPaw");
+      assert.equal(qwenpaw.defaultModel, "", "empty defaults must not merge ownModel");
+      assert.equal(qwenpaw.ownModel, "qwen-max");
+      assert.equal(qwenpaw.modelsState, "unsupported");
+
+      const envView = read("views/EnvironmentsGrantsAccountView.ets");
+      assert.ok(envView.includes("providerModelTitle"));
+      assert.ok(envView.includes("providerEffortAfterModelChange"));
+      assert.ok(envView.includes("providerModelsStateView"));
+      assert.ok(envView.includes("mod.name.length > 0 ? mod.name : mod.id"));
+      assert.ok(envView.includes("L('No available models for this account')"));
+      assert.ok(envView.includes("Couldn’t read the models %@ offers; the next check tries again. Its sessions use its own settings."));
+      assert.ok(envView.includes("%@ offers no choice of model; its sessions use its own settings."));
+      assert.ok(envView.includes("L('Same as %@ (%@)'"));
+
+      // Grant change preview: Before → After projects, machines, coding agents and expiry.
+      const oldExpiry = create(TimestampSchema, { seconds: 1_900_000_000n });
+      const newExpiry = create(TimestampSchema, { seconds: 1_902_592_000n });
+      const grant = (projectIds: string[], agents: string[], expiresAt: typeof newExpiry) =>
+        makeSignReq(SIGNING_TYPES.GRANT, toBinary(GrantSchema, create(GrantSchema, {
+          ownerId: "o_1",
+          grantId: "g_1",
+          version: 2n,
+          clientId: "c_1",
+          clientLabel: "Claude",
+          clientPublicKey: new Uint8Array(32).fill(0x42),
+          machineIds: ["*"],
+          projectIds,
+          agents,
+          expiresAt,
+        })), "req-grant");
+      const client = create(ClientSchema, {
+        clientId: "c_1",
+        grantId: "g_1",
+        label: "Claude",
+        spec: create(GrantSpecSchema, {
+          projectIds: ["old-project"],
+          machineIds: ["*"],
+          agents: ["codex"],
+        }),
+        expiresAt: oldExpiry,
+      });
+      const changed = previewSigningBatch([grant(["new-project"], ["claude"], newExpiry)], { clients: { g_1: client } })[0]!;
+      assert.ok(changed.lines.some((line) => line.includes("Projects: old-project → new-project")));
+      assert.ok(changed.lines.some((line) => line.includes("Coding agents: Codex → Claude Code")));
+      assert.ok(changed.lines.some((line) => line.startsWith("Expires: ") && line.includes("(before the change: ")));
+      assert.ok(changed.lines.some((line) => line.includes("What applies before the change comes from Hermesh’s current list")));
+
+      const sameClient = create(ClientSchema, {
+        ...client,
+        spec: create(GrantSpecSchema, { projectIds: ["new-project"], machineIds: ["*"], agents: ["claude"] }),
+      });
+      const expiryOnly = previewSigningBatch([grant(["new-project"], ["claude"], newExpiry)], { clients: { g_1: sameClient } })[0]!;
+      assert.equal(expiryOnly.lines[0], "Projects, machines and coding agents stay the same; only the expiry changes.");
+      const noRecord = previewSigningBatch([grant(["new-project"], ["claude"], newExpiry)], {})[0]!;
+      assert.equal(noRecord.lines[0], "New settings:");
+      assert.ok(noRecord.lines[noRecord.lines.length - 1]!.includes("Hermesh has no record of its settings before the change"));
+    } finally {
+      eng.stop();
+    }
+  });
+
+  test("7. AddMachine Can’t Scan menu uses forThisDevice and Network route has About Network help", () => {
+    const sheets = read("views/AccountSettingsAndSheetsView.ets");
+    const addMachine = sheets.slice(sheets.indexOf("struct AddMachineSheetPane"), sheets.indexOf("struct EnterPairingCodeSheetPane"));
+    assert.ok(addMachine.includes("L('Can’t Scan?')"));
+    assert.ok(addMachine.includes("renderCantScanMenu"));
+    assert.ok(addMachine.includes("L('Enter a Pairing Code')"));
+    assert.ok(addMachine.includes("L('Install from a Terminal on This iPhone')"));
+    assert.ok(addMachine.includes("this.forThisDevice = true"));
+    assert.ok(addMachine.includes("if (this.usesQrScanFlow())"));
+    assert.ok(addMachine.includes("L('Scan the Code')"));
+    assert.ok(addMachine.includes("if (!this.usesQrScanFlow())"));
+    const network = read("views/EnvironmentsGrantsAccountView.ets");
+    assert.ok(network.includes("trailingSymbol: 'questionmark.circle'"));
+    assert.ok(network.includes("title: L('Network')"));
+    assert.ok(network.includes("L('About Network')"));
+    assert.ok(network.includes("renderNetworkHelpModal"));
+    assert.ok(network.includes("**Priority** Provider exceptions always win"));
+    assert.ok(network.includes("**SOCKS5** Automatically bridged locally to HTTP"));
+    assert.ok(network.includes("**Safe link** Never affects Hermesh’s own encrypted relay connection"));
+    assert.ok(network.includes("L('Exceptions')"));
+    assert.ok(network.includes("L('Default')"));
+  });
+
+  test("8a. environment capsule five-state connection and stabilized order mirror iOS", () => {
+    const online = resolveEnvironmentConnectionState(
+      { local: false, online: true, paused: false, syncing: false, unreachable: false, tunnelPhase: "ready", tunnelRttMs: 40, runningSessions: 2 },
+      { networkOffline: false, watched: true, relayConnected: true, relayReconnecting: false },
+    );
+    assert.deepEqual(online, { state: "online", reconnecting: false, running: 2 });
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: false, online: true, paused: false, syncing: false, unreachable: false, tunnelPhase: "ready", tunnelRttMs: 250, runningSessions: 0 },
+        { networkOffline: false, watched: true, relayConnected: true, relayReconnecting: false },
+      ).state,
+      "slow",
+    );
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: false, online: true, paused: false, syncing: false, unreachable: false, tunnelPhase: "dialing", tunnelRttMs: 0, runningSessions: 0 },
+        { networkOffline: false, watched: true, relayConnected: true, relayReconnecting: false },
+      ).state,
+      "connecting",
+    );
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: false, online: true, paused: true, syncing: false, unreachable: false, tunnelPhase: "ready", tunnelRttMs: 40, runningSessions: 0 },
+        { networkOffline: false, watched: true, relayConnected: true, relayReconnecting: false },
+      ).state,
+      "paused",
+    );
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: false, online: true, paused: false, syncing: false, unreachable: true, tunnelPhase: "ready", tunnelRttMs: 40, runningSessions: 0 },
+        { networkOffline: false, watched: true, relayConnected: true, relayReconnecting: false },
+      ).state,
+      "unreachable",
+    );
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: false, online: true, paused: false, syncing: false, unreachable: false, tunnelPhase: "ready", tunnelRttMs: 40, runningSessions: 0 },
+        { networkOffline: true, watched: true, relayConnected: true, relayReconnecting: false },
+      ).state,
+      "offline",
+    );
+    const reconnecting = resolveEnvironmentConnectionState(
+      { local: false, online: true, paused: false, syncing: false, unreachable: false, tunnelPhase: "ready", tunnelRttMs: 40, runningSessions: 0 },
+      { networkOffline: false, watched: true, relayConnected: false, relayReconnecting: true },
+    );
+    assert.equal(reconnecting.state, "connecting");
+    assert.equal(reconnecting.reconnecting, true);
+    assert.equal(
+      resolveEnvironmentConnectionState(
+        { local: true, online: false, paused: true, syncing: false, unreachable: false, tunnelPhase: "local", tunnelRttMs: 0, runningSessions: 0 },
+        { networkOffline: true, watched: false, relayConnected: false, relayReconnecting: false },
+      ).state,
+      "online",
+    );
+    assert.equal(environmentSortTierRank("online"), 0);
+    assert.equal(environmentSortTierRank("slow"), 1);
+    assert.equal(environmentSortTierRank("connecting"), 2);
+    assert.equal(environmentSortTierRank("paused"), 3);
+    assert.equal(environmentSortTierRank("unreachable"), 4);
+    assert.equal(environmentSortTierRank("offline"), 5);
+
+    const stab = new EnvironmentOrderStabilizer({ promoteDwellMs: 1000, demoteDwellMs: 2500, coalesceMinAgeMs: 400 });
+    const item = (id: string, name: string, tier: number, rttMs: number | null = null) => ({ id, name, tier, rttMs });
+    let result = stab.update([
+      item("off", "Alpha Offline", 5),
+      item("unr", "Bravo Unreachable", 4),
+      item("pause", "Charlie Paused", 3),
+      item("conn", "Delta Connecting", 2),
+      item("slow", "Echo Slow", 1, 320),
+      item("on-b", "Zulu Online", 0, 35),
+      item("on-a", "Foxtrot Online", 0, 90),
+    ], 0);
+    assert.deepEqual(result.orderedIds, ["on-a", "on-b", "slow", "conn", "pause", "unr", "off"]);
+    // Demotion waits for demoteDwell and does not flicker immediately.
+    result = stab.update([
+      item("on", "Zulu", 0, 35),
+      item("off", "Alpha", 5),
+    ], 0);
+    assert.deepEqual(result.orderedIds, ["on", "off"]);
+    result = stab.update([
+      item("on", "Zulu", 5),
+      item("off", "Alpha", 5),
+    ], 100);
+    assert.deepEqual(result.orderedIds, ["on", "off"]);
+    assert.equal(result.nextDeadlineMs, 2600);
+    result = stab.update([
+      item("on", "Zulu", 5),
+      item("off", "Alpha", 5),
+    ], 2599);
+    assert.deepEqual(result.orderedIds, ["on", "off"]);
+    result = stab.update([
+      item("on", "Zulu", 5),
+      item("off", "Alpha", 5),
+    ], 2600);
+    assert.deepEqual(result.orderedIds, ["off", "on"]);
+    assert.equal(result.didReorder, true);
+
+    // RTT hysteresis: enter at 250, stay slow until <= 180.
+    const rttStab = new EnvironmentOrderStabilizer({ promoteDwellMs: 1000, demoteDwellMs: 2500 });
+    assert.equal(EnvironmentOrderStabilizer.rttZone(250), 2);
+    assert.equal(EnvironmentOrderStabilizer.rttZone(200), 1);
+    assert.equal(EnvironmentOrderStabilizer.rttZone(180), 0);
+    assert.equal(EnvironmentOrderStabilizer.rttZone(null), 0);
+    rttStab.update([item("a", "Alpha", 0, 230)], 0);
+    let rttResult = rttStab.update([item("a", "Alpha", 1, 260)], 100);
+    assert.equal(rttResult.orderedIds.length, 1);
+    assert.equal(rttResult.nextDeadlineMs, 2600);
+    rttResult = rttStab.update([item("a", "Alpha", 1, 260)], 2600);
+    assert.equal(rttResult.nextDeadlineMs, null);
+    rttResult = rttStab.update([item("a", "Alpha", 0, 200)], 2700);
+    // Still latched slow (200 > exit 180) so no demotion was pending from that observation.
+    assert.equal(rttResult.nextDeadlineMs, null);
+    rttResult = rttStab.update([item("a", "Alpha", 0, 170)], 2800);
+    assert.equal(rttResult.nextDeadlineMs, 3800);
+
+    // Global outage freezes committed tiers; interaction lock defers commits.
+    const freeze = new EnvironmentOrderStabilizer();
+    freeze.update([item("z", "Zulu", 0, 40), item("a", "Alpha", 5)], 0);
+    const frozen = freeze.update([item("z", "Zulu", 5), item("a", "Alpha", 0, 40)], 100, true, false);
+    assert.deepEqual(frozen.orderedIds, ["z", "a"]);
+    assert.equal(frozen.nextDeadlineMs, null);
+    const lockedStab = new EnvironmentOrderStabilizer();
+    lockedStab.update([item("z", "Zulu", 0, 40), item("a", "Alpha", 5)], 0);
+    lockedStab.update([item("z", "Zulu", 5), item("a", "Alpha", 0, 40)], 100, false, true);
+    const stillLocked = lockedStab.update([item("z", "Zulu", 5), item("a", "Alpha", 0, 40)], 5000, false, true);
+    assert.deepEqual(stillLocked.orderedIds, ["z", "a"]);
+    assert.equal(stillLocked.nextDeadlineMs, null);
+
+    const hub = read("views/SessionsHubAndNewView.ets");
+    assert.ok(hub.includes("new EnvironmentOrderStabilizer()"));
+    assert.ok(hub.includes("environmentSortTierRank"));
+    assert.ok(hub.includes("AppStore.instance.environmentConnection(m)"));
+    assert.ok(hub.includes("refreshEnvironmentOrder"));
+    assert.ok(hub.includes("connectionState: this.machineConnectionState(m)"));
+    assert.ok(hub.includes("row.status === 'unknown'"));
+    assert.ok(hub.includes("wifi.exclamationmark"));
+    assert.ok(hub.includes("wifi.slash"));
+    assert.ok(hub.includes("icloud.slash"));
+    assert.ok(hub.includes("No network connection"));
+    assert.ok(hub.includes("Reset Custom Order"));
+    const theme = read("design/Theme.ets");
+    assert.ok(theme.includes("@Prop @Watch('redraw') connectionState: string = ''"));
+    assert.ok(theme.includes("state === 'unreachable'"));
+    assert.ok(theme.includes("state === 'connecting'"));
+    assert.ok(theme.includes("state === 'slow' || state === 'paused'"));
+  });
+
+  test("8b. NeedsDeck keeps front by ID, auto-fronts arrivals, dips LinkMap, and resets custom order", () => {
+    const need = (id: string, kind: string, sessionId: string = "") =>
+      ({ id, kind, sessionId }) as unknown as Parameters<typeof arrivedNeed>[0][number];
+    const needs = [need("q:1", "question", "s1"), need("p:2", "pairing"), need("guide", "guide")];
+    assert.equal(deckFrontIndex(needs, "p:2", 0), 1);
+    assert.equal(deckFrontIndex(needs, "gone", 9), 2);
+    assert.equal(deckFrontIndex(needs, "gone", -5), 0);
+    assert.equal(deckFrontIndex([], "", 0), 0);
+    assert.equal(arrivedNeed(needs, ["q:1", "p:2", "guide"]), null);
+    const arrived = arrivedNeed(needs, ["q:1", "guide"]);
+    assert.equal(arrived?.id, "p:2");
+    // Only waiting kinds auto-front: failed/guide/expiring do not steal the deck.
+    const onlyNonArriving = [need("f:1", "failed", "s1"), need("guide", "guide"), need("g:1", "expiring")];
+    assert.equal(arrivedNeed(onlyNonArriving, ["f:1"]), null);
+    const newInvite = arrivedNeed([need("si:9", "shareInvite"), ...needs], ["q:1", "p:2", "guide"]);
+    assert.equal(newInvite?.id, "si:9");
+
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    const world = {
+      ...emptyWorld,
+      loaded: true,
+      machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+      clients: [create(ClientSchema, { clientId: "c1", grantId: "g1", label: "Claude" })],
+      sessions: [create(SessionSchema, {
+        sessionId: "s1",
+        machineId: "m1",
+        projectId: "p",
+        createdBy: "c1",
+        agent: "claude",
+        status: SessionStatus.RUNNING,
+        updatedAt: create(TimestampSchema, { seconds: nowSec }),
+      })],
+    };
+    const focus = needLinkFocus(need("q:1", "question", "s1"), world);
+    assert.deepEqual(focus.nodes, ["s:c1", "e:m1"]);
+    assert.equal(focus.line, "s:c1|e:m1");
+    const expiringFocus = needLinkFocus({ id: "g:g1", kind: "expiring", grantId: "g1", sessionId: "" } as unknown as Parameters<typeof needLinkFocus>[0], world);
+    assert.deepEqual(expiringFocus.nodes, ["s:c1"]);
+    assert.equal(expiringFocus.line, "");
+    assert.deepEqual(needLinkFocus(need("guide", "guide"), world), { nodes: [], line: "" });
+
+    const normal = computeLinkMap(world, 340, "", focus, false);
+    const focusedDip = computeLinkMap(world, 340, "", focus, true);
+    const otherDip = computeLinkMap(world, 340, "", null, true);
+    assert.equal(normal.nodes.find((n) => n.id === "s:c1")!.displayOpacity, 1);
+    assert.equal(normal.nodes.find((n) => n.id === "e:m1")!.displayOpacity, 1);
+    assert.equal(focusedDip.nodes.find((n) => n.id === "s:c1")!.displayOpacity, 1);
+    assert.equal(focusedDip.nodes.find((n) => n.id === "e:m1")!.displayOpacity, 1);
+    assert.equal(focusedDip.edges[0]!.cometVisible, true);
+    assert.equal(otherDip.nodes.find((n) => n.id === "s:c1")!.displayOpacity, 0.2);
+    assert.equal(otherDip.nodes.find((n) => n.id === "s:c1")!.baseLinkOpacity, 0.2);
+    assert.equal(otherDip.nodes.find((n) => n.id === "s:c1")!.activeSegmentOpacity, 0.2);
+    assert.equal(otherDip.edges[0]!.cometVisible, false);
+
+    const overview = read("views/OverviewAndSessionsView.ets");
+    assert.ok(overview.includes("arrivedNeed(needs, before)"));
+    assert.ok(overview.includes("deckFrontIndex(needs, this.deckFrontId, this.deckIndex)"));
+    assert.ok(overview.includes("this.selectDeckFront(needs[idx].id, idx)"));
+    assert.ok(overview.includes("triggerLinkMapDip()"));
+    assert.ok(overview.includes("}, 900);"));
+    assert.ok(overview.includes("eng.getNeedLinkFocus(this.currentDeckNeed())"));
+    assert.ok(overview.includes("eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId, focus, this.linkMapDip)"));
+    assert.ok(overview.includes(".opacity(node.displayOpacity)"));
+    assert.ok(overview.includes("n.baseLinkOpacity"));
+    assert.ok(overview.includes("n.activeSegmentOpacity"));
+    assert.ok(overview.includes("edge.cometVisible"));
+    assert.ok(overview.includes("L('Reset Custom Order')"));
+    assert.ok(overview.includes("AppStore.instance.resetCustomSessionOrder()"));
+    const app = read("model/AppModel.ets");
+    assert.ok(app.includes("hasCustomSessionOrder(): boolean"));
+    assert.ok(app.includes("resetCustomSessionOrder(): void"));
+    assert.ok(app.includes("this.prefsMap['session.order.' + this.world.status.ownerId] = '{}'"));
+    const hub = read("views/SessionsHubAndNewView.ets");
+    assert.ok(hub.includes("L('Reset Custom Order')"));
+    assert.ok(hub.includes("AppStore.instance.hasCustomSessionOrder()"));
+    assert.ok(hub.includes("AppStore.instance.resetCustomSessionOrder()"));
+
+    // Hub/Drawer/Search call refreshGitStatus (mount sweep + Hub pull-to-refresh force).
+    assert.ok(hub.includes("eng.refreshGitStatus().catch"));
+    assert.ok(hub.includes("eng.refreshGitStatus(true).catch"));
+    assert.ok(overview.includes("eng.refreshGitStatus().catch"));
+    const search = hub.slice(hub.indexOf("export struct SessionSearchSheetView"));
+    assert.ok(search.includes("eng.refreshGitStatus().catch"));
+  });
+
+  test("8c. HermeshEngine.refreshGitStatus requests settled sessions, merges updates and respects cooldown", async () => {
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    const baseSession = create(SessionSchema, {
+      sessionId: "s-git",
+      machineId: "m1",
+      projectId: "p",
+      agent: "codex",
+      status: SessionStatus.IDLE,
+      updatedAt: create(TimestampSchema, { seconds: nowSec }),
+      gitStatus: create(GitStatusSchema, { state: GitState.UNSPECIFIED, branch: "old-branch" }),
+    });
+    const updatedSession = create(SessionSchema, {
+      sessionId: "s-git",
+      machineId: "m1",
+      projectId: "p",
+      agent: "codex",
+      status: SessionStatus.IDLE,
+      updatedAt: create(TimestampSchema, { seconds: nowSec }),
+      gitStatus: create(GitStatusSchema, { state: GitState.PUSHED, branch: "feat/git-refresh" }),
+    });
+    const requests: Array<ReturnType<typeof fromBinary<typeof RefreshGitStatusRequestSchema>>> = [];
+    const transport: FfiTransport = {
+      async unary(method: string, body: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("RefreshGitStatus")) {
+          const req = fromBinary(RefreshGitStatusRequestSchema, body);
+          requests.push(req);
+          const bytes = toBinary(RefreshGitStatusResponseSchema, create(RefreshGitStatusResponseSchema, {
+            sessions: [updatedSession],
+          }));
+          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      const world = {
+        ...emptyWorld,
+        loaded: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+        sessions: [baseSession],
+      };
+      (eng as unknown as { worldState: typeof world }).worldState = world;
+      await eng.refreshGitStatus(true);
+      assert.equal(requests.length, 1);
+      assert.deepEqual(requests[0]!.sessionIds, ["s-git"]);
+      assert.equal(requests[0]!.force, true);
+      assert.equal(requests[0]!.syncRemote, true);
+      assert.equal(eng.getWorld().sessions.find((s) => s.sessionId === "s-git")?.gitStatus?.branch, "feat/git-refresh");
+      // The merged session is still non-terminal, but its fresh cooldown prevents an immediate sweep RPC.
+      await eng.refreshGitStatus();
+      assert.equal(requests.length, 1);
+    } finally {
+      eng.stop();
+    }
   });
 });

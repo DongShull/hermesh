@@ -270,6 +270,7 @@ export function codingAgentTitle(name: string): string {
     copilot: "Copilot CLI",
     opencode: "OpenCode",
     qwen: "Qwen Code",
+    qwenpaw: "QwenPaw",
     goose: "Goose",
     omp: "OMP",
     auggie: "Augment",
@@ -886,18 +887,40 @@ function describeGrant(g: Grant, hints: SigningHints, reissue: boolean): Signing
     }
   }
 
+  const lines: string[] = [];
+  if (cur?.spec) {
+    const wasProj = formatScope(cur.spec.projectIds);
+    const wasMach = machineScope(cur.spec.machineIds, hints);
+    const wasAgents = formatScope(cur.spec.agents.map(codingAgentTitle));
+    if (wasProj !== projects) lines.push(kitL("Projects: %@ → %@", wasProj, projects));
+    if (wasMach !== machines) lines.push(kitL("Machines: %@ → %@", wasMach, machines));
+    if (wasAgents !== agents) lines.push(kitL("Coding agents: %@ → %@", wasAgents, agents));
+    lines.push(...limits);
+    const before = formatDateTime(cur.expiresAt?.seconds ?? 0n);
+    lines.push(kitL("Expires: %@ (before the change: %@)", whenText, before));
+    if (lines.length === 1) {
+      lines.unshift(kitL("Projects, machines and coding agents stay the same; only the expiry changes."));
+    }
+    lines.push(
+      kitL(
+        "(What applies before the change comes from Hermesh’s current list; what applies after it comes from what will be signed.)",
+      ),
+    );
+  } else {
+    lines.push(kitL("New settings:"));
+    lines.push(kitL("Projects: %@", projects));
+    lines.push(kitL("Machines: %@", machines));
+    lines.push(kitL("Coding agents: %@", agents));
+    lines.push(...limits);
+    lines.push(kitL("Expires: %@", whenText));
+    lines.push(kitL("(Hermesh has no record of its settings before the change, so they can’t be compared.)"));
+  }
   return {
     type,
     title: kitL("Change the access of personal agent “%@”", name),
     who: kitL("Personal agent “%@” (%@)", name, fpLine),
     code: null,
-    lines: [
-      kitL("Projects: %@", projects),
-      kitL("Machines: %@", machines),
-      kitL("Coding agents: %@", agents),
-      ...limits,
-      kitL("Expires: %@", whenText),
-    ],
+    lines,
     rows,
     why: kitL(
       "Once approved, the new settings take effect at once (version %lld) and the old ones stop working; from then on it can act only within the new settings.",

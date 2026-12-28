@@ -49,6 +49,7 @@ export interface StatusDto {
   relayPhase: string;
   relayRttMs: number;
   relayLastError: string;
+  relayRetryCount: number;
 }
 
 export interface AgentLimitWindowDto {
@@ -718,6 +719,9 @@ export interface LinkMapNodeDto {
   selected: boolean;
   lit: boolean;
   activeLit: boolean;
+  displayOpacity: number;
+  baseLinkOpacity: number;
+  activeSegmentOpacity: number;
   hubCurve: LinkMapBezierDto;
   activeCount: number;
   activeStrokeWidth: number;
@@ -731,6 +735,7 @@ export interface LinkMapEdgeDto {
   strokeWidth: number;
   atWork: boolean;
   lit: boolean;
+  cometVisible: boolean;
   toHub: LinkMapBezierDto;
   fromHub: LinkMapBezierDto;
 }
@@ -1811,6 +1816,34 @@ export interface ProviderOperationDto {
   updatedUnixMs: number;
 }
 
+export interface ProviderModelOptionDto {
+  id: string;
+  name: string;
+  efforts: string[];
+}
+
+export interface ProviderDefaultsShape {
+  title: string;
+  loggedIn: boolean;
+  modelsState: string;
+  defaultModel: string;
+  ownModel: string;
+  defaultEffort: string;
+  ownEffort: string;
+  defaultSpeed: string;
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+}
+
+export type ProviderModelsStateView = string;
+
+export declare function providerModelTitle(modelId: string, models: ProviderModelOptionDto[]): string;
+export declare function providerEffortsForModel(models: ProviderModelOptionDto[], modelId: string): string[] | null;
+export declare function providerEffortChoices(p: ProviderDefaultsShape): string[];
+export declare function providerHasEffortPicker(p: ProviderDefaultsShape): boolean;
+export declare function providerEffortAfterModelChange(p: ProviderDefaultsShape, nextModel: string): string;
+export declare function providerModelsStateView(p: ProviderDefaultsShape): ProviderModelsStateView;
+
 export interface MachineProviderDetailDto {
   packageName: string;
   activeRequestId: string;
@@ -1825,10 +1858,13 @@ export interface MachineProviderDetailDto {
   detail: string;
   problemKind: string;
   defaultModel: string;
+  ownModel: string;
   defaultEffort: string;
+  ownEffort: string;
   defaultSpeed: string;
-  models: string[];
-  efforts: string[];
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+  modelsState: string;
   managedVersion: string;
   targetVersion: string;
   nativeInstaller: boolean;
@@ -3075,6 +3111,8 @@ export declare class HermeshEngine {
   static createLive(transport: FfiTransport): HermeshEngine;
   static createDemo(): HermeshEngine;
   stop(): void;
+  pauseWatch(): void;
+  resumeWatch(): void;
   snapshot(): WorldSnapshotDto;
   startWatching(
     onWorld: (world: WorldSnapshotDto) => void,
@@ -3090,7 +3128,15 @@ export declare class HermeshEngine {
   runDemoTask(): string;
   getOverviewNeeds(opts: OverviewNeedsOptionsDto): NeedCardDto[];
   getNextGuideStep(): GuideStepDto | null;
-  getLinkMap(widthVp: number, pickedNodeId: string): LinkMapDto;
+  getLinkMap(
+    widthVp: number,
+    pickedNodeId: string,
+    focus?: NeedLinkFocusDto | null,
+    dipped?: boolean
+  ): LinkMapDto;
+  getNeedLinkFocus(need: NeedCardDto | null): NeedLinkFocusDto;
+  setVisibleSessions(ids: string[]): void;
+  refreshGitStatus(force?: boolean): Promise<void>;
   getAgentLimits(): AgentLimitCardDto[];
   refreshAgentLimits(): Promise<void>;
   queryUsageView(
@@ -3107,6 +3153,7 @@ export declare class HermeshEngine {
   listProfiles(): Promise<ProfileDto[]>;
   switchProfile(id: string): Promise<StatusDto>;
   addProfile(): Promise<string>;
+  expectFirstSetup(): void;
   signInAccount(claimCode?: string, claimVerifier?: string): Promise<StatusDto>;
   signOutAccount(): Promise<void>;
   setupNewAccount(relayUrl: string, claimCode?: string): Promise<StatusDto>;
@@ -3721,6 +3768,7 @@ export declare function encodeScreenClipboard(
   terminalPaste: boolean,
   order?: number
 ): Uint8Array;
+export declare function hostedAccountDeletionBrowserUrl(consoleUrl: string, enabledOrigins: string): string;
 export declare function encodeScreenShowPointer(shown: boolean, order?: number): Uint8Array;
 export declare function encodeScreenView(
   x: number,
@@ -3775,4 +3823,76 @@ export declare class NetworkMonitorTracker {
   ): NetworkTransitionResult;
   onForegroundReconcile(currentSig: string | null, ready: boolean): NetworkTransitionResult;
   flushPending(active: boolean, ready: boolean): boolean;
+}
+
+
+// Need deck & link map focus helpers
+export interface NeedLinkFocusDto {
+  nodes: string[];
+  line: string;
+}
+export declare function deckFrontIndex(needs: NeedCardDto[], wasId: string, atIndex: number): number;
+export declare function arrivedNeed(needs: NeedCardDto[], beforeIds: string[]): NeedCardDto | null;
+export declare function needLinkFocus(need: NeedCardDto | null, world: World): NeedLinkFocusDto;
+
+// Environment connection state & stabilized Hub ordering
+export interface EnvironmentMachineStateInput {
+  local: boolean;
+  online: boolean;
+  paused: boolean;
+  syncing: boolean;
+  unreachable: boolean;
+  tunnelPhase: string;
+  tunnelRttMs: number;
+  runningSessions: number;
+}
+export interface EnvironmentConnectionContext {
+  networkOffline: boolean;
+  watched: boolean;
+  relayConnected: boolean;
+  relayReconnecting: boolean;
+}
+export interface EnvironmentConnectionDto {
+  state: string;
+  reconnecting: boolean;
+  running: number;
+}
+export declare function environmentSortTierRank(state: string): number;
+export declare function resolveEnvironmentConnectionState(
+  machine: EnvironmentMachineStateInput,
+  ctx: EnvironmentConnectionContext
+): EnvironmentConnectionDto;
+
+export interface EnvironmentOrderItemDto {
+  id: string;
+  name: string;
+  tier: number;
+  rttMs: number | null;
+}
+export interface EnvironmentOrderResultDto {
+  orderedIds: string[];
+  nextDeadlineMs: number | null;
+  didReorder: boolean;
+}
+export interface EnvironmentOrderOptionsDto {
+  slowEnterRttMs?: number;
+  slowExitRttMs?: number;
+  promoteDwellMs?: number;
+  demoteDwellMs?: number;
+  coalesceMinAgeMs?: number;
+}
+export declare class EnvironmentOrderStabilizer {
+  slowEnterRttMs: number;
+  slowExitRttMs: number;
+  promoteDwellMs: number;
+  demoteDwellMs: number;
+  coalesceMinAgeMs: number;
+  constructor(opts?: EnvironmentOrderOptionsDto);
+  static rttZone(rttMs: number | null | undefined, enter?: number, exit?: number): number;
+  update(
+    items: EnvironmentOrderItemDto[],
+    nowMs: number,
+    globalConnectivityDown?: boolean,
+    interactionLocked?: boolean
+  ): EnvironmentOrderResultDto;
 }

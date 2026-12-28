@@ -414,9 +414,8 @@ export async function signBatchWithHuks(
     }
 
     if (item.createRootKey) {
-      if (!useE2eKey) {
-        await confirmLocalDeviceOwner(promptTitle);
-      }
+      // Creating the root key itself needs no UserIAM prompt (iOS RootKey.create);
+      // every later use of it is protected by the signing session auth.
       const created = await createFreshRootEcdsaKey(useE2eKey);
       results.push({
         id: item.id,

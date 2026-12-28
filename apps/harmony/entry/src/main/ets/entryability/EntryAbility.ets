@@ -178,7 +178,16 @@ export default class EntryAbility extends UIAbility {
   }
 
   override onDestroy(): void {
-    AppStore.instance.detachEngine();
+    this.windowDestroyed = true;
+    this.unbindWindowListeners();
+    const win = this.mainWindow;
+    this.mainWindow = null;
+    AppStore.instance.detachWindow(win);
+    AppStore.instance.shutdown();
+  }
+
+  override onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    AppStore.instance.onMemoryLevel(level);
   }
 
   override onWindowStageDestroy(): void {

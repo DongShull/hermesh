@@ -22,9 +22,11 @@ import {
   AgentLimitBarDto,
   AgentLimitCardDto,
   ArchiveCheckResultDto,
+  arrivedNeed,
   codingAgentTitle,
   currentBcp47Locale,
   currentLanguage,
+  deckFrontIndex,
   L,
   LinkMapBezierDto,
   LinkMapDto,
@@ -32,6 +34,8 @@ import {
   LinkMapNodeDto,
   MachineDto,
   NeedCardDto,
+  NeedLinkFocusDto,
+  needLinkFocus,
   OverviewNeedsOptionsDto,
   PendingAcceptedShareDto,
   QuestionStepAnswerInputDto,
@@ -593,6 +597,7 @@ export struct DrawerSidebarView {
   private cachedSectionsWorldRef: WorldSnapshotDto | null = null;
   private cachedSectionsStamp: string = '';
   private readonly drawerDataSource: DrawerFlatDataSource = new DrawerFlatDataSource();
+  private gitRefreshRequested: boolean = false;
 
   aboutToAppear(): void {
     const legacyGroup: string = AppStore.instance.getPref('sessions.group', 'status');
@@ -612,14 +617,25 @@ export struct DrawerSidebarView {
     this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
     this.syncStoreState();
     this.refreshDrawerData();
+    this.requestGitRefresh();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.syncStoreState();
       this.refreshDrawerData();
+      this.requestGitRefresh();
     });
+  }
+
+  private requestGitRefresh(): void {
+    if (this.gitRefreshRequested || !this.world.loaded) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.gitRefreshRequested = true;
+    eng.refreshGitStatus().catch(() => {});
   }
 
   private onWorldOrPaletteChanged(): void {
     this.refreshDrawerData();
+    this.requestGitRefresh();
   }
 
   aboutToDisappear(): void {
@@ -1661,6 +1677,24 @@ export struct DrawerSidebarView {
             triggerLightHaptic();
             this.setSortNewestFirst(false);
           })
+
+          if (AppStore.instance.hasCustomSessionOrder()) {
+            Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+
+            Row() {
+              Text(L('Reset Custom Order'))
+                .fontSize(13)
+                .fontColor(this.palette.brandAccent)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .height(30)
+            .onClick(() => {
+              triggerLightHaptic();
+              AppStore.instance.resetCustomSessionOrder();
+              this.refreshDrawerData();
+            })
+          }
         }
 
         Row().width('100%').height(0.5).backgroundColor(this.palette.border)
@@ -3120,6 +3154,8 @@ export struct OverviewPane {
   @State plusMenuOpen: boolean = false;
 
   @State deckIndex: number = 0;
+  @State deckFrontId: string = '';
+  @State linkMapDip: boolean = false;
   @State answeringNeedId: string = '';
 
   @State pickedNodeId: string = '';
@@ -3135,6 +3171,8 @@ export struct OverviewPane {
   private isVisibleNow: boolean = false;
   private cometIntervalId: number = -1;
   private clockIntervalId: number = -1;
+  private deckDipTimer: number = -1;
+  private lastNeedIds: Array<string> = [];
   private unsubscribeStore: (() => void) | null = null;
 
   aboutToAppear(): void {
@@ -3162,6 +3200,10 @@ export struct OverviewPane {
       clearInterval(this.clockIntervalId);
       this.clockIntervalId = -1;
     }
+    if (this.deckDipTimer >= 0) {
+      clearTimeout(this.deckDipTimer);
+      this.deckDipTimer = -1;
+    }
   }
 
   onWorldPropChanged(): void {
@@ -3187,6 +3229,7 @@ export struct OverviewPane {
           if (this.notificationsAllowed !== enabled) {
             this.notificationsAllowed = enabled;
             this.storeRev += 1;
+            this.clampDeckAndPickedNode();
           }
         })
         .catch(() => {
@@ -3264,16 +3307,92 @@ export struct OverviewPane {
   }
 
   private clampDeckAndPickedNode(): void {
-    const needs: Array<NeedCardDto> = this.overviewNeeds();
-    if (this.deckIndex >= needs.length) {
-      this.deckIndex = Math.max(0, needs.length - 1);
-    }
+    this.reconcileNeedsDeck();
     if (this.pickedNodeId.length > 0) {
       const map: LinkMapDto = this.currentLinkMap();
       if (map.pickedNodeId.length === 0) {
         this.pickedNodeId = '';
       }
     }
+  }
+
+  private reconcileNeedsDeck(): void {
+    const needs: Array<NeedCardDto> = this.overviewNeeds();
+    const ids: Array<string> = [];
+    for (let i = 0; i < needs.length; i++) ids.push(needs[i].id);
+    const before: Array<string> = this.lastNeedIds;
+    let changed: boolean = ids.length !== before.length;
+    if (!changed) {
+      for (let i = 0; i < ids.length; i++) {
+        if (ids[i] !== before[i]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    this.lastNeedIds = ids;
+    const arrived: NeedCardDto | null = arrivedNeed(needs, before);
+    if (arrived !== null) {
+      this.selectDeckFront(arrived.id, -1);
+      return;
+    }
+    const idx: number = deckFrontIndex(needs, this.deckFrontId, this.deckIndex);
+    const nextId: string = needs.length > 0 && idx >= 0 && idx < needs.length ? needs[idx].id : '';
+    this.selectDeckFront(nextId, idx);
+  }
+
+  private selectDeckFront(id: string, fallbackIndex: number = -1): void {
+    const needs: Array<NeedCardDto> = this.overviewNeeds();
+    let idx: number = -1;
+    if (id.length > 0) {
+      for (let i = 0; i < needs.length; i++) {
+        if (needs[i].id === id) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0 && needs.length > 0) {
+      idx = fallbackIndex >= 0 ? Math.max(0, Math.min(fallbackIndex, needs.length - 1)) : 0;
+    }
+    if (needs.length === 0) idx = 0;
+    const nextId: string =
+      needs.length > 0 && idx >= 0 && idx < needs.length ? needs[idx].id : '';
+    const prevId: string = this.deckFrontId;
+    this.deckIndex = idx;
+    this.deckFrontId = nextId;
+    if (prevId.length > 0 && nextId.length > 0 && prevId !== nextId) {
+      this.triggerLinkMapDip();
+    }
+  }
+
+  private triggerLinkMapDip(): void {
+    this.linkMapDip = true;
+    if (this.deckDipTimer >= 0) clearTimeout(this.deckDipTimer);
+    this.deckDipTimer = setTimeout(() => {
+      this.deckDipTimer = -1;
+      this.linkMapDip = false;
+      this.drawLinkMapCanvas();
+    }, 900);
+    this.drawLinkMapCanvas();
+  }
+
+  private currentDeckNeed(): NeedCardDto | null {
+    const needs: Array<NeedCardDto> = this.overviewNeeds();
+    for (let i = 0; i < needs.length; i++) {
+      if (needs[i].id === this.deckFrontId) return needs[i];
+    }
+    return needs.length > 0 ? needs[0] : null;
+  }
+
+  private machineConnectionStateForRawId(machineId: string): string {
+    for (let i = 0; i < this.world.machines.length; i++) {
+      if (this.world.machines[i].machineId === machineId) {
+        return AppStore.instance.environmentConnection(this.world.machines[i]).state;
+      }
+    }
+    return 'offline';
   }
 
   private overviewNeeds(): Array<NeedCardDto> {
@@ -3457,7 +3576,8 @@ export struct OverviewPane {
       };
       return emptyMap;
     }
-    return eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId);
+    const focus: NeedLinkFocusDto = eng.getNeedLinkFocus(this.currentDeckNeed());
+    return eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId, focus, this.linkMapDip);
   }
 
   private sessionsThroughPickedNode(map: LinkMapDto): Array<SessionCardDto> {
@@ -3517,7 +3637,7 @@ export struct OverviewPane {
     for (let i: number = 0; i < map.nodes.length; i++) {
       const n: LinkMapNodeDto = map.nodes[i];
       const c: LinkMapBezierDto = n.hubCurve;
-      const baseAlpha: number = 0.13 * (n.lit ? 1.0 : 0.14);
+      const baseAlpha: number = 0.13 * n.baseLinkOpacity;
 
       ctx.save();
       ctx.beginPath();
@@ -3535,7 +3655,7 @@ export struct OverviewPane {
 
       // Weighted active session curve (checks n.activeLit for focused segment opacity matching LinkMapView.swift:114)
       if (n.activeStrokeWidth > 0) {
-        const segOpacity: number = n.activeLit ? 1.0 : 0.14;
+        const segOpacity: number = n.activeSegmentOpacity;
         const segAlpha: number = Math.min(0.8, 0.58 + 0.06 * Math.max(0, n.activeCount - 1));
         ctx.save();
         ctx.beginPath();
@@ -3554,7 +3674,7 @@ export struct OverviewPane {
     let atWorkIdx: number = 0;
     for (let i: number = 0; i < map.edges.length; i++) {
       const edge: LinkMapEdgeDto = map.edges[i];
-      if (!edge.atWork || !edge.lit) {
+      if (!edge.cometVisible) {
         continue;
       }
       const lap: number = 4.2 + atWorkIdx * 0.6;
@@ -3819,10 +3939,12 @@ export struct OverviewPane {
   }
 
   private cycleDeckNext(): void {
-    const count: number = this.overviewNeeds().length;
+    const needs: Array<NeedCardDto> = this.overviewNeeds();
+    const count: number = needs.length;
     if (count > 1) {
       triggerLightHaptic();
-      this.deckIndex = (this.deckIndex + 1) % count;
+      const nextIdx: number = (this.deckIndex + 1) % count;
+      this.selectDeckFront(needs[nextIdx].id, nextIdx);
     }
   }
 
@@ -4302,7 +4424,12 @@ export struct OverviewPane {
         .borderRadius(26)
         .clip(true)
         .onChange((idx: number) => {
-          this.deckIndex = idx;
+          const needs: Array<NeedCardDto> = this.overviewNeeds();
+          if (idx >= 0 && idx < needs.length) {
+            this.selectDeckFront(needs[idx].id, idx);
+          } else {
+            this.deckIndex = idx;
+          }
         })
       }
       .width('100%')
@@ -4722,7 +4849,7 @@ export struct OverviewPane {
             this.renderLinkMapNodeOverlay(node)
           },
           (node: LinkMapNodeDto) =>
-            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
+            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
         )
       }
       .width('100%')
@@ -4808,6 +4935,7 @@ export struct OverviewPane {
               platform: this.machinePlatformForNode(node),
               machineName: node.title,
               online: !node.offline,
+              connectionState: this.machineConnectionStateForRawId(node.rawId),
               sizeVp: 18,
               tiled: false,
               showDot: true,
@@ -4868,7 +4996,7 @@ export struct OverviewPane {
     }
     .width(node.width)
     .height(node.height)
-    .opacity(node.lit ? 1.0 : 0.14)
+    .opacity(node.displayOpacity)
     .offset({ x: node.x, y: node.y })
   }
 

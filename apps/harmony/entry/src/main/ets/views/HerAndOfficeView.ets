@@ -53,6 +53,7 @@ import {
   HerSecureCardDto,
   HerSecureCardFieldDto,
   HerSendMessageOptionsDto,
+  base64Decode,
   HerSkillSegmentDto,
   HerSubscriptionStatusDto,
   HerTeamWorkCardDto,
@@ -3412,6 +3413,21 @@ export struct HerPane {
     this.previewMarkdown = '';
     this.previewLocalBytes = null;
     this.previewSheetOpen = true;
+  }
+
+  private async savePreviewImageToPhotos(): Promise<void> {
+    const b64 = this.previewImageBase64;
+    if (b64.length === 0) return;
+    const mime = this.previewImageMime.toLowerCase();
+    const ext = mime.includes('png')
+      ? 'png'
+      : mime.includes('webp')
+        ? 'webp'
+        : mime.includes('gif')
+          ? 'gif'
+          : 'jpg';
+    const ok = await AppStore.instance.saveImageToPhotos(base64Decode(b64), ext);
+    AppStore.instance.showToast(ok ? L('Saved to Photos') : L('Couldn’t save to Photos'));
   }
 
   private rowSide(kind: string): string {
@@ -7342,6 +7358,24 @@ export struct HerPane {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
+
+            if (this.previewImageBase64.length > 0) {
+              SaveButton({
+                icon: SaveIconStyle.FULL_FILLED,
+                text: SaveDescription.SAVE_IMAGE,
+              })
+                .height(30)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .backgroundColor(this.palette.surfaceElevated)
+                .borderRadius(15)
+                .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+                  if (result === SaveButtonOnClickResult.SUCCESS) {
+                    void this.savePreviewImageToPhotos();
+                  }
+                })
+            }
 
             if (this.previewLocalBytes !== null) {
               Text(L('Save'))

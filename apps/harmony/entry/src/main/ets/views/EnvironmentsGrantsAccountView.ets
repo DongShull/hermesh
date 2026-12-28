@@ -47,6 +47,12 @@ import {
   normalizeNetworkProxyUrl,
   parseProxyBypassEntries,
   ProjectDto,
+  ProviderModelOptionDto,
+  providerEffortAfterModelChange,
+  providerEffortChoices,
+  providerHasEffortPicker,
+  providerModelsStateView,
+  providerModelTitle,
   ProxyTestResultDto,
   SessionCardDto,
   StorageCleanupDto,
@@ -373,6 +379,32 @@ function providerActionText(action: string): string {
   return L('Unknown');
 }
 
+interface NetworkHelpSegment {
+  text: string;
+  bold: boolean;
+}
+
+function parseNetworkHelpSegments(raw: string): Array<NetworkHelpSegment> {
+  const out: Array<NetworkHelpSegment> = [];
+  let idx: number = 0;
+  while (idx < raw.length) {
+    const open: number = raw.indexOf('**', idx);
+    if (open < 0) {
+      if (idx < raw.length) out.push({ text: raw.slice(idx), bold: false });
+      break;
+    }
+    if (open > idx) out.push({ text: raw.slice(idx, open), bold: false });
+    const close: number = raw.indexOf('**', open + 2);
+    if (close < 0) {
+      out.push({ text: raw.slice(open), bold: false });
+      break;
+    }
+    if (close > open + 2) out.push({ text: raw.slice(open + 2, close), bold: true });
+    idx = close + 2;
+  }
+  return out;
+}
+
 function effortLabelText(effort: string): string {
   if (effort === 'off') return L('Off');
   if (effort === 'low') return L('Low');
@@ -460,6 +492,7 @@ struct EnvRouteHeaderBar {
   @Prop title: string = '';
   @Prop forceBack: boolean = false;
   @Prop trailingText: string = '';
+  @Prop trailingSymbol: string = '';
   @Prop trailingDisabled: boolean = false;
   @Prop trailingFilled: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
@@ -552,7 +585,29 @@ struct EnvRouteHeaderBar {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      if (this.trailingText.length > 0) {
+      if (this.trailingSymbol.length > 0) {
+        Stack({ alignContent: Alignment.Center }) {
+          HermeshSymbol({
+            name: this.trailingSymbol,
+            sizeVp: 17,
+            color: this.palette.ink,
+          })
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .opacity(this.trailingDisabled ? 0.4 : 1)
+        .enabled(!this.trailingDisabled)
+        .accessibilityText(this.trailingText.length > 0 ? this.trailingText : this.title)
+        .onClick(() => {
+          if (!this.trailingDisabled) {
+            triggerLightHaptic();
+            this.onTrailingClick();
+          }
+        })
+      } else if (this.trailingText.length > 0) {
         if (this.trailingText === '+') {
           Stack({ alignContent: Alignment.Center }) {
             HermeshSymbol({
@@ -4119,51 +4174,112 @@ struct MachineAgentRouteView {
     return this.smokeResult.reply.length > 0 ? this.smokeResult.reply : L('It didn’t reply.');
   }
 
-  private selectedModelLabel(p: MachineProviderDetailDto): string {
-    if (p.defaultModel.length === 0) {
-      return L('Same as %@', p.title);
+  private speedLabel(speed: string): string {
+    if (speed === 'fast') return L('Fast');
+    if (speed === 'standard') return L('Standard');
+    return '';
+  }
+
+  private sameModelLabel(p: MachineProviderDetailDto): string {
+    const ownName = providerModelTitle(p.ownModel, p.models);
+    return ownName.length > 0
+      ? L('Same as %@ (%@)', p.title, ownName)
+      : L('Same as %@', p.title);
+  }
+
+  private sameEffortLabel(p: MachineProviderDetailDto): string {
+    return p.ownEffort.length > 0
+      ? L('Same as %@ (%@)', p.title, effortLabelText(p.ownEffort))
+      : L('Same as %@', p.title);
+  }
+
+  private sameSpeedLabel(p: MachineProviderDetailDto): string {
+    const ownSpeed = this.speedLabel(p.ownSpeed);
+    return ownSpeed.length > 0
+      ? L('Same as %@ (%@)', p.title, ownSpeed)
+      : L('Same as %@', p.title);
+  }
+
+  private modelEffortChoices(p: MachineProviderDetailDto): string[] {
+    return providerEffortChoices(p);
+  }
+
+  private modelStateCardKind(): string {
+    const p: MachineProviderDetailDto = this.mustProvider();
+    if (p.disabled || !p.available) return '';
+    const view: string = providerModelsStateView(p);
+    return view === 'empty' || view === 'error' || view === 'unsupported' ? view : '';
+  }
+
+  private recheckProvider(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.checkMachineAgents(this.machineId).catch(() => {});
     }
-    return p.defaultModel;
+  }
+
+  private selectedModelLabel(p: MachineProviderDetailDto): string {
+    if (p.defaultModel.length > 0) {
+      return providerModelTitle(p.defaultModel, p.models);
+    }
+    const ownName = providerModelTitle(p.ownModel, p.models);
+    return ownName.length > 0
+      ? L('Same as %@ (%@)', p.title, ownName)
+      : L('Same as %@', p.title);
   }
 
   private selectedEffortLabel(p: MachineProviderDetailDto): string {
-    if (p.defaultEffort.length === 0) {
-      return L('Same as %@', p.title);
+    if (p.defaultEffort.length > 0) {
+      return effortLabelText(p.defaultEffort);
     }
-    return effortLabelText(p.defaultEffort);
+    return p.ownEffort.length > 0
+      ? L('Same as %@ (%@)', p.title, effortLabelText(p.ownEffort))
+      : L('Same as %@', p.title);
   }
 
   private selectedSpeedLabel(p: MachineProviderDetailDto): string {
-    if (p.defaultSpeed === 'fast') return L('Fast');
-    if (p.defaultSpeed === 'standard') return L('Standard');
-    return L('Same as %@', p.title);
+    if (p.defaultSpeed.length > 0) return this.speedLabel(p.defaultSpeed);
+    const ownSpeed = this.speedLabel(p.ownSpeed);
+    return ownSpeed.length > 0
+      ? L('Same as %@ (%@)', p.title, ownSpeed)
+      : L('Same as %@', p.title);
   }
 
   @Builder
   renderModelMenu() {
     Menu() {
       if (this.findProvider(this.getDetail()) !== null) {
-        MenuItem({ content: L('Same as %@', this.mustProvider().title) })
+        MenuItem({ content: this.sameModelLabel(this.mustProvider()) })
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
               triggerLightHaptic();
-              this.saveDefaults(p, '', p.defaultEffort, p.defaultSpeed);
+              this.saveDefaults(
+                p,
+                '',
+                providerEffortAfterModelChange(p, ''),
+                p.defaultSpeed
+              );
             }
           })
         ForEach(
           this.mustProvider().models,
-          (mod: string) => {
-            MenuItem({ content: mod })
+          (mod: ProviderModelOptionDto) => {
+            MenuItem({ content: mod.name.length > 0 ? mod.name : mod.id })
               .onClick(() => {
                 const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
                 if (p !== null) {
                   triggerLightHaptic();
-                  this.saveDefaults(p, mod, p.defaultEffort, p.defaultSpeed);
+                  this.saveDefaults(
+                    p,
+                    mod.id,
+                    providerEffortAfterModelChange(p, mod.id),
+                    p.defaultSpeed
+                  );
                 }
               })
           },
-          (mod: string) => `mod-mi-${mod}`
+          (mod: ProviderModelOptionDto) => `mod-mi-${mod.id}-${mod.name}`
         )
       }
     }
@@ -4173,7 +4289,7 @@ struct MachineAgentRouteView {
   renderEffortMenu() {
     Menu() {
       if (this.findProvider(this.getDetail()) !== null) {
-        MenuItem({ content: L('Same as %@', this.mustProvider().title) })
+        MenuItem({ content: this.sameEffortLabel(this.mustProvider()) })
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
@@ -4182,7 +4298,7 @@ struct MachineAgentRouteView {
             }
           })
         ForEach(
-          this.mustProvider().efforts,
+          this.modelEffortChoices(this.mustProvider()),
           (eff: string) => {
             MenuItem({ content: effortLabelText(eff) })
               .onClick(() => {
@@ -4203,7 +4319,7 @@ struct MachineAgentRouteView {
   renderSpeedMenu() {
     Menu() {
       if (this.findProvider(this.getDetail()) !== null) {
-        MenuItem({ content: L('Same as %@', this.mustProvider().title) })
+        MenuItem({ content: this.sameSpeedLabel(this.mustProvider()) })
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
@@ -4531,6 +4647,95 @@ struct MachineAgentRouteView {
           .border({ width: 0.5, color: this.palette.indicatorOrange })
         }
 
+        // Default Model empty/error/unsupported states (iOS MachineAgentView.swift:205-224)
+        if (this.modelStateCardKind().length > 0) {
+          Column({ space: 8 }) {
+            Text(L('Default Model'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .padding({ left: 4, right: 4 })
+              .width('100%')
+
+            Column({ space: 10 }) {
+              if (this.modelStateCardKind() === 'empty') {
+                Row({ space: 8 }) {
+                  HermeshSymbol({
+                    name: 'exclamationmark.triangle',
+                    sizeVp: 16,
+                    color: this.palette.indicatorOrange,
+                  })
+                  Text(L('No available models for this account'))
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1)
+                }
+                .width('100%')
+                Text(
+                  L(
+                    'Check your plan or credits, or configure an available model in %@, then check again.',
+                    this.mustProvider().title
+                  )
+                )
+                  .fontSize(13)
+                  .fontColor(this.palette.inkSecondary)
+                  .width('100%')
+                Button(L('Check Again'))
+                  .width('100%')
+                  .height(40)
+                  .fontWeight(FontWeight.Medium)
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .fontColor(this.palette.ink)
+                  .borderRadius(14)
+                  .enabled(this.findMachine()?.online === true)
+                  .onClick(() => {
+                    triggerLightHaptic();
+                    this.recheckProvider();
+                  })
+              } else if (this.modelStateCardKind() === 'error') {
+                Text(
+                  L(
+                    'Couldn’t read the models %@ offers; the next check tries again. Its sessions use its own settings.',
+                    this.mustProvider().title
+                  )
+                )
+                  .fontSize(13)
+                  .fontColor(this.palette.inkSecondary)
+                  .width('100%')
+                Button(L('Check Again'))
+                  .width('100%')
+                  .height(40)
+                  .fontWeight(FontWeight.Medium)
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .fontColor(this.palette.ink)
+                  .borderRadius(14)
+                  .enabled(this.findMachine()?.online === true)
+                  .onClick(() => {
+                    triggerLightHaptic();
+                    this.recheckProvider();
+                  })
+              } else {
+                Text(
+                  L(
+                    '%@ offers no choice of model; its sessions use its own settings.',
+                    this.mustProvider().title
+                  )
+                )
+                  .fontSize(13)
+                  .fontColor(this.palette.inkSecondary)
+                  .width('100%')
+              }
+            }
+            .width('100%')
+            .padding(16)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.palette.borderSubtle })
+          }
+          .width('100%')
+        }
+
         // Default Model / Reasoning Effort / Codex Speed Inset-Grouped Card
         if (!this.mustProvider().disabled && this.mustProvider().available && this.mustProvider().models.length > 0) {
           Column({ space: 8 }) {
@@ -4564,7 +4769,7 @@ struct MachineAgentRouteView {
               .enabled(this.findMachine()?.online === true)
               .bindMenu(this.renderModelMenu())
 
-              if (this.mustProvider().efforts.length > 0) {
+              if (providerHasEffortPicker(this.mustProvider())) {
                 Row()
                   .width('100%')
                   .height(0.5)
@@ -5399,6 +5604,7 @@ struct NetworkRouteView {
   @State probeMs: number = -1;
   @State probeErr: string = '';
 
+  @State showNetworkHelp: boolean = false;
   @State showAddExceptionPicker: boolean = false;
   @State editingExceptionAgent: string = '';
   @State exUrl: string = 'socks5://127.0.0.1:7895';
@@ -5816,7 +6022,12 @@ struct NetworkRouteView {
         EnvRouteHeaderBar({
           title: L('Network'),
           forceBack: true,
+          trailingText: L('About Network'),
+          trailingSymbol: 'questionmark.circle',
           palette: this.palette,
+          onTrailingClick: () => {
+            this.showNetworkHelp = true;
+          },
         })
 
         if (needsUpdate([], '', this.updateError)) {
@@ -5828,6 +6039,10 @@ struct NetworkRouteView {
       .width('100%')
       .height('100%')
 
+      if (this.showNetworkHelp) {
+        this.renderNetworkHelpModal()
+      }
+
       if (this.showAddExceptionPicker) {
         this.renderAddExceptionModal()
       }
@@ -5835,6 +6050,109 @@ struct NetworkRouteView {
       if (this.editingExceptionAgent.length > 0) {
         this.renderEditExceptionModal()
       }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  renderNetworkHelpLine(raw: string, keyPrefix: string) {
+    Text() {
+      ForEach(
+        parseNetworkHelpSegments(raw),
+        (seg: NetworkHelpSegment, idx: number) => {
+          Span(seg.text)
+            .fontWeight(seg.bold ? FontWeight.Bold : FontWeight.Regular)
+        },
+        (seg: NetworkHelpSegment, idx: number) => `${keyPrefix}-${idx}-${seg.bold}-${seg.text}`
+      )
+    }
+    .fontSize(12.5)
+    .lineHeight(18)
+    .fontColor(this.palette.inkSecondary)
+    .width('100%')
+  }
+
+  @Builder
+  renderNetworkHelpModal() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.showNetworkHelp = false;
+        })
+
+      Column({ space: 14 }) {
+        Row() {
+          Text(L('About Network'))
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+          Button(L('Done'))
+            .height(32)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              triggerLightHaptic();
+              this.showNetworkHelp = false;
+            })
+        }
+        .width('100%')
+
+        Column({ space: 12 }) {
+          Row({ space: 8 }) {
+            Text(L('Exceptions'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.inkSecondary)
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(6)
+            HermeshSymbol({
+              name: 'chevron.right',
+              sizeVp: 12,
+              color: this.palette.inkTertiary,
+            })
+            Text(L('Default'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.inkSecondary)
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(6)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+
+          this.renderNetworkHelpLine(
+            L('**Priority** Provider exceptions always win, even when Default is System or Direct.'),
+            'priority'
+          )
+          this.renderNetworkHelpLine(
+            L('**SOCKS5** Automatically bridged locally to HTTP for Claude Code compatibility.'),
+            'socks'
+          )
+          this.renderNetworkHelpLine(
+            L('**Safe link** Never affects Hermesh’s own encrypted relay connection to this environment.'),
+            'safe'
+          )
+        }
+        .width('100%')
+        .padding(14)
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(14)
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 380 })
+      .padding(18)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(20)
+      .border({ width: 0.5, color: this.palette.borderSubtle })
     }
     .width('100%')
     .height('100%')

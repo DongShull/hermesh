@@ -13,13 +13,17 @@ import { common, Want } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { fileIo, picker } from '@kit.CoreFileKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { connection, http } from '@kit.NetworkKit';
 import { generateBarcode, scanBarcode, scanCore } from '@kit.ScanKit';
 import { filePreview } from '@kit.PreviewKit';
+import { trimRenderMemory } from '../render/RenderEngines';
+import { systemShare } from '@kit.ShareKit';
+import { uniformTypeDescriptor } from '@kit.ArkData';
 import * as napi from 'libhermesh_napi.so';
 import {
   AttachmentRefDto,
@@ -44,6 +48,8 @@ import {
   parseHermeshDeepLink,
   QuestionStepAnswerInputDto,
   resolveConnectUrlFromWellKnown,
+  EnvironmentConnectionDto,
+  resolveEnvironmentConnectionState,
   SessionCardDto,
   SessionSectionDto,
   SessionTreeRowDto,
@@ -340,6 +346,14 @@ class HarmonyHerFileCacheHost implements HerFileCacheHost {
   }
 }
 
+export function harmonyDeviceDisplayName(): string {
+  const market = (deviceInfo.marketName ?? '').trim();
+  if (market.length > 0) return market;
+  const model = (deviceInfo.productModel ?? '').trim();
+  if (model.length > 0) return model;
+  return 'HarmonyOS';
+}
+
 export class AppStore {
   static readonly instance: AppStore = new AppStore();
 
@@ -448,6 +462,8 @@ export class AppStore {
   private dismissedPairingCodes: Set<string> = new Set<string>();
   private readonly listeners: Set<() => void> = new Set<() => void>();
   private readonly herFileCacheHost: HerFileCacheHost = new HarmonyHerFileCacheHost();
+  private leavingOwner: boolean = false;
+  private privacyReasons: Set<string> = new Set<string>();
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -505,7 +521,7 @@ export class AppStore {
 
   attachWindow(win: window.Window): void {
     this.mainWindow = win;
-    if (this.signingBatch !== null || this.joinMatchOverlay !== null) this.setPrivacyScreen(true);
+    if (this.privacyReasons.size > 0) void this.applyPrivacyScreen();
     this.updateSystemBars();
   }
 
@@ -530,7 +546,8 @@ export class AppStore {
     }
   }
 
-  async setPrivacyScreen(enabled: boolean): Promise<boolean> {
+  private async applyPrivacyScreen(): Promise<boolean> {
+    const enabled: boolean = this.privacyReasons.size > 0;
     const win = this.mainWindow;
     if (win === null) return false;
     try {
@@ -540,6 +557,30 @@ export class AppStore {
       hilog.warn(0, 'Hermesh', 'Window privacy update failed');
       return false;
     }
+  }
+
+  async retainPrivacyScreen(reason: string): Promise<boolean> {
+    this.privacyReasons.add(reason);
+    return this.applyPrivacyScreen();
+  }
+
+  releasePrivacyScreen(reason: string): void {
+    if (!this.privacyReasons.delete(reason)) return;
+    void this.applyPrivacyScreen();
+  }
+
+  clearPrivacyScreen(): void {
+    this.privacyReasons.clear();
+    void this.applyPrivacyScreen();
+  }
+
+  async setPrivacyScreen(enabled: boolean): Promise<boolean> {
+    if (enabled) {
+      this.privacyReasons.add('signing');
+    } else {
+      this.privacyReasons.delete('signing');
+    }
+    return this.applyPrivacyScreen();
   }
 
   setKeepScreenOn(enabled: boolean): void {
@@ -626,6 +667,57 @@ export class AppStore {
       this.guideStep = value;
     }
     this.persistPrefs();
+  }
+
+  hasCustomSessionOrder(): boolean {
+    const orders = this.sessionOrders();
+    const keys = Object.keys(orders);
+    for (let i = 0; i < keys.length; i++) {
+      const ids = orders[keys[i]];
+      if (Array.isArray(ids) && ids.length > 0) return true;
+    }
+    return false;
+  }
+
+  resetCustomSessionOrder(): void {
+    this.prefsMap['session.order.' + this.world.status.ownerId] = '{}';
+    this.persistPrefs();
+    this.notify();
+  }
+
+  isWatchedLive(): boolean {
+    return this.watchedLive;
+  }
+
+  getNetworkKind(): string {
+    return this.networkKind;
+  }
+
+  isNetworkOffline(): boolean {
+    return this.networkKind === 'offline';
+  }
+
+  environmentConnection(m: MachineDto): EnvironmentConnectionDto {
+    const st = this.world.status;
+    const relayDown = this.relayDownSinceMs > 0 && Date.now() - this.relayDownSinceMs > 10000;
+    return resolveEnvironmentConnectionState(
+      {
+        local: m.local,
+        online: m.online,
+        paused: m.paused,
+        syncing: m.syncing,
+        unreachable: m.unreachableError.length > 0,
+        tunnelPhase: m.tunnelPhase,
+        tunnelRttMs: m.tunnelRttMs,
+        runningSessions: m.runningSessions,
+      },
+      {
+        networkOffline: this.networkKind === 'offline',
+        watched: this.watchedLive,
+        relayConnected: st.relayConnected,
+        relayReconnecting: st.relayRetryCount > 0 || relayDown,
+      }
+    );
   }
 
   getBoolPref(key: string, fallback: boolean = false): boolean {
@@ -1350,7 +1442,7 @@ export class AppStore {
           const ticket = await this.engine.startJoinExisting(
             params.e2eJoinRelay,
             params.e2eJoinOwner,
-            'HUAWEI HarmonyOS'
+            harmonyDeviceDisplayName()
           );
           this.saveDebugJoinTicket(JSON.stringify(ticket));
         }
@@ -1437,6 +1529,8 @@ export class AppStore {
     this.signingBusy = false;
     this.signingError = '';
     this.dismissJoinMatchOverlay();
+    this.releasePrivacyScreen('signing');
+    this.releasePrivacyScreen('joinMatch');
   }
 
   detachEngine(): void {
@@ -1620,7 +1714,12 @@ export class AppStore {
     this.signingBatch = batch;
     this.signingError = '';
     this.setPrivacyScreen(true);
-    if (batch.deleteOnly === true || (DEBUG && this.e2eAllowNoPin) || batch.expected === true) {
+    if (
+      batch.deleteOnly === true ||
+      batch.createRootOnly === true ||
+      (DEBUG && this.e2eAllowNoPin) ||
+      batch.expected === true
+    ) {
       this.approveCurrentSigningBatch();
       return;
     }
@@ -1899,6 +1998,11 @@ export class AppStore {
         this.onboardingOAuthRelay = relay;
         this.notify();
       }
+      return;
+    }
+
+    if (parsed.kind === 'unknown') {
+      this.showToast(L('That isn’t a Hermesh code.'));
     }
   }
 
@@ -2354,6 +2458,99 @@ export class AppStore {
     return out;
   }
 
+  private async presentSystemShare(record: systemShare.SharedRecord): Promise<boolean> {
+    const ctx = this.abilityCtx;
+    if (ctx === null) return false;
+    try {
+      const data = new systemShare.SharedData(record);
+      const controller = new systemShare.ShareController(data);
+      const options: systemShare.ShareControllerOptions = {
+        previewMode: systemShare.SharePreviewMode.DETAIL,
+      };
+      await controller.show(ctx, options);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async shareText(text: string, title: string = ''): Promise<boolean> {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return false;
+    const isUrl = /^https?:\/\//i.test(trimmed);
+    const record: systemShare.SharedRecord = {
+      utd: isUrl
+        ? uniformTypeDescriptor.UniformDataType.HYPERLINK
+        : uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+      content: text,
+    };
+    if (title.length > 0) record.title = title;
+    return this.presentSystemShare(record);
+  }
+
+  async shareUrl(url: string, title: string = ''): Promise<boolean> {
+    return this.shareText(url, title);
+  }
+
+  async shareFile(localPath: string, mimeType: string = '', title: string = ''): Promise<boolean> {
+    if (localPath.length === 0) return false;
+    let uri = localPath;
+    try {
+      uri = localPath.startsWith('file://') ? localPath : fileUri.getUriFromPath(localPath);
+    } catch {
+      uri = localPath.startsWith('file://') ? localPath : `file://${localPath}`;
+    }
+    const name = title.length > 0 ? title : localPath.slice(localPath.lastIndexOf('/') + 1);
+    const mime = mimeType.length > 0 ? mimeType : guessMimeFromName(name);
+    let utd = uniformTypeDescriptor.UniformDataType.FILE;
+    if (mime === 'image/png') utd = uniformTypeDescriptor.UniformDataType.PNG;
+    else if (mime === 'image/jpeg') utd = uniformTypeDescriptor.UniformDataType.JPEG;
+    else if (mime === 'application/pdf') utd = uniformTypeDescriptor.UniformDataType.PDF;
+    const record: systemShare.SharedRecord = { utd, uri };
+    if (name.length > 0) record.title = name;
+    return this.presentSystemShare(record);
+  }
+
+  async shareBytes(name: string, bytes: Uint8Array, mimeType: string = ''): Promise<boolean> {
+    const safeName = name.length > 0 ? name : `file-${Date.now()}`;
+    const dir = `${this.tempDir}/shared`;
+    try {
+      fileIo.mkdirSync(dir, true);
+    } catch {
+      // Existing directory
+    }
+    const localPath = `${dir}/${Date.now()}-${safeName.replace(/[^A-Za-z0-9._\-\u4e00-\u9fa5]/g, '_')}`;
+    try {
+      writeBinaryFileAtomic(localPath, bytes);
+    } catch {
+      return false;
+    }
+    return this.shareFile(localPath, mimeType, safeName);
+  }
+
+  async saveImageToPhotos(bytes: Uint8Array, extension: string = 'png'): Promise<boolean> {
+    const ctx = this.abilityCtx;
+    if (ctx === null || bytes.length === 0) return false;
+    let ext = extension.toLowerCase().replace(/^\./, '');
+    if (ext === 'jpeg') ext = 'jpg';
+    if (!['png', 'jpg', 'webp', 'gif', 'bmp', 'heic'].includes(ext)) ext = 'png';
+    try {
+      const helper = photoAccessHelper.getPhotoAccessHelper(ctx);
+      const uri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, ext, {
+        title: `Hermesh_${Date.now()}`,
+      });
+      const dst = fileIo.openSync(uri, fileIo.OpenMode.WRITE_ONLY);
+      try {
+        fileIo.writeSync(dst.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      } finally {
+        fileIo.closeSync(dst);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async saveBytesWithDocumentPicker(suggestedName: string, bytes: Uint8Array): Promise<boolean> {
     try {
       const docPicker = new picker.DocumentViewPicker();
@@ -2502,6 +2699,7 @@ export class AppStore {
     if (!this.isBackgroundPaused) {
       this.isBackgroundPaused = true;
       if (this.engine !== null) {
+        this.engine.pauseWatch();
         this.engine.her.pause();
       }
       if (!this.isDemo) {
@@ -2524,6 +2722,7 @@ export class AppStore {
     if (this.isDemo) {
       this.isBackgroundPaused = false;
       if (this.engine !== null) {
+        this.engine.resumeWatch();
         this.engine.her.resume();
       }
       this.notify();
@@ -2561,21 +2760,139 @@ export class AppStore {
     if (netRes.action === 'networkChanged') {
       napi.coreNetworkChanged();
     }
-    napi.coreResume();
-    this.isBackgroundPaused = false;
-    if (this.engine !== null) {
-      this.engine.her.resume();
-      this.engine.setForegroundState(true);
-      if (netRes.wakeHerRetries) {
-        this.engine.her.wakeRetries();
+    const resumePromise = napi.coreResume();
+    void Promise.resolve(resumePromise).then(() => {
+      if (this.isBackgrounded) return;
+      this.isBackgroundPaused = false;
+      if (this.engine !== null) {
+        this.engine.resumeWatch();
+        this.engine.her.resume();
+        this.engine.setForegroundState(true);
+        if (netRes.wakeHerRetries) {
+          this.engine.her.wakeRetries();
+        }
+        this.scheduleTidy();
+        if (this.phase === 'Ready') {
+          this.refreshPushRegistration();
+          this.reconcileActivityHeartbeat();
+        }
       }
-      this.scheduleTidy();
-      if (this.phase === 'Ready') {
-        this.refreshPushRegistration();
-        this.reconcileActivityHeartbeat();
+      this.notify();
+    });
+  }
+
+  /** Signed out, left or erased: forget the owner's world and show onboarding (iOS ownerGone). */
+  async ownerGone(keepOwnerPrefs: boolean = false): Promise<void> {
+    if (this.leavingOwner) return;
+    this.leavingOwner = true;
+    try {
+      this.resetSigning();
+      this.clearPrivacyScreen();
+      this.stopActivityHeartbeat();
+      if (this.tidyTimer >= 0) {
+        clearTimeout(this.tidyTimer);
+        this.tidyTimer = -1;
       }
+      if (this.worldSaveTimer >= 0) {
+        clearTimeout(this.worldSaveTimer);
+        this.worldSaveTimer = -1;
+      }
+      this.clearSyncBannerImmediate();
+      this.resetOwnerNotificationState(keepOwnerPrefs);
+      this.knownHerSessionIds.clear();
+      this.lastKnownOwnerId = '';
+      this.lastKnownMachineSig = '';
+      this.pendingWorldToSave = null;
+      this.world = createEmptyWorldSnapshot();
+      this.herState = emptyHerMainState();
+      this.forgetCachedWorld();
+      if (!keepOwnerPrefs) {
+        this.draftsMap = {};
+        this.persistDrafts();
+        const keys = Object.keys(this.prefsMap);
+        const keptPrefs: Record<string, string> = {};
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (
+            k !== 'guide' &&
+            k !== 'guide.step' &&
+            k !== 'sessions.readState' &&
+            k !== 'her-env' &&
+            !k.startsWith('session.order.') &&
+            !k.startsWith('publish.capturedAt.')
+          ) {
+            keptPrefs[k] = this.prefsMap[k];
+          }
+        }
+        this.prefsMap = keptPrefs;
+        this.guideState = 'done';
+        this.guideStep = '';
+        this.persistPrefs();
+      }
+      this.drawerOpen = false;
+      this.routeStack = [];
+      this.activeSheet = null;
+      this.sheetBackHandler = null;
+      this.accountSheetOpen = false;
+      this.accountRouteStack = [];
+      this.selectedSessionId = '';
+      this.rootSessionId = '';
+      this.rootMachineId = '';
+      this.root = 'Her';
+      this.activeTab = 'Her';
+      this.phase = 'Onboarding';
+      this.isBackgroundPaused = false;
+      if (!this.isDemo && this.coreToken.length > 0) {
+        try {
+          await napi.coreResume();
+        } catch {
+          // Core resume is best-effort; Watch also reconnects on its own
+        }
+      }
+      if (this.engine !== null) {
+        this.engine.resumeWatch();
+        this.engine.her.resume();
+      }
+      this.notify();
+    } finally {
+      this.leavingOwner = false;
     }
-    this.notify();
+  }
+
+  /** Releases all transient caches and streams when the ability is destroyed. */
+  shutdown(): void {
+    this.stopActivityHeartbeat();
+    if (this.tidyTimer >= 0) {
+      clearTimeout(this.tidyTimer);
+      this.tidyTimer = -1;
+    }
+    if (this.worldSaveTimer >= 0) {
+      clearTimeout(this.worldSaveTimer);
+      this.worldSaveTimer = -1;
+    }
+    if (this.toastTimer >= 0) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = -1;
+    }
+    this.clearSyncBannerImmediate();
+    this.endBackgroundSuspendDelay();
+    if (this.pauseGraceTimer >= 0) {
+      clearTimeout(this.pauseGraceTimer);
+      this.pauseGraceTimer = -1;
+    }
+    this.detachEngine();
+  }
+
+  /** Releases render caches when the system reports memory pressure. */
+  onMemoryLevel(level: number): void {
+    if (level >= 1) {
+      trimRenderMemory();
+    }
+    if (level >= 2) {
+      this.signingQueue = [];
+      this.dismissedPairingCodes.clear();
+      this.knownHerSessionIds.clear();
+    }
   }
 
   onBackground(): void {
