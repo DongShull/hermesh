@@ -842,6 +842,36 @@ func TestAgyUsage(t *testing.T) {
 	}
 }
 
+func TestAgyUsageFromACPText(t *testing.T) {
+	at := func(s string) time.Time {
+		v, _ := time.ParseInLocation("2006-01-02 15:04", s, time.Local)
+		return v
+	}
+	text := "### Session\n" +
+		"- Context: 0 / 1048576 tokens (0%)\n\n" +
+		"### Quota\n" +
+		"- **Gemini Models**\n" +
+		"  - Weekly Limit Remaining: 65% (resets 2027-01-04 10:55 CST)\n" +
+		"  - Five Hour Limit Remaining: 59% (resets 2026-12-28 23:54 CST)\n" +
+		"- **Claude and GPT models**\n" +
+		"  - Weekly Limit Remaining: 100%\n" +
+		"  - Five Hour Limit Remaining: 100%\n"
+	want := []runtime.LimitWindow{
+		{Minutes: 300, UsedPercent: 41, ResetsAt: at("2026-12-28 23:54"), Group: "Gemini Models"},
+		{Minutes: 10080, UsedPercent: 35, ResetsAt: at("2027-01-04 10:55"), Group: "Gemini Models"},
+		{Minutes: 300, UsedPercent: 0, Group: "Claude and GPT models"},
+		{Minutes: 10080, UsedPercent: 0, Group: "Claude and GPT models"},
+	}
+	if got := usageFromACPText(text); got == nil || !slices.Equal(got.Windows, want) {
+		t.Fatalf("ACP usage limits: %+v", got)
+	}
+	for _, bad := range []string{"", "### Session\n- Total tokens: 0", "- **Gemini Models**\n  - Weekly Limit Remaining: nope%"} {
+		if got := usageFromACPText(bad); got != nil {
+			t.Fatalf("bad ACP usage %q: %+v", bad, got)
+		}
+	}
+}
+
 func TestInProgressAsyncLaunchPollsTaskLogImmediately(t *testing.T) {
 	tmp := t.TempDir()
 	tasksDir := filepath.Join(tmp, ".system_generated", "tasks")
@@ -991,6 +1021,26 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	if subcmd, legacy := countUsageCalls(); subcmd != 4 || legacy != 1 {
 		t.Fatalf("after api-key failure, usage calls = %d/%d, want 4/1", subcmd, legacy)
 	}
+
+	// When the CLI refuses (e.g. agy 1.6.4's location eligibility check),
+	// `/usage` over ACP still answers with the current quota.
+	setFakeFile(t, binDir, "fakeacp.usage_text", "- **Gemini Models**\n"+
+		"  - Weekly Limit Remaining: 65% (resets 2027-01-04 10:55 CST)\n"+
+		"  - Five Hour Limit Remaining: 59% (resets 2026-12-28 23:54 CST)\n"+
+		"- **Claude and GPT models**\n"+
+		"  - Weekly Limit Remaining: 100%\n"+
+		"  - Five Hour Limit Remaining: 100%\n")
+	now = now.Add(61 * time.Second)
+	if fallback, err := p.ReadLimits(context.Background()); err != nil || fallback == nil || len(fallback.Windows) != 4 ||
+		fallback.Windows[0].Group != "Gemini Models" || fallback.Windows[0].Minutes != 300 || fallback.Windows[0].UsedPercent != 41 ||
+		fallback.Windows[1].Minutes != 10080 || fallback.Windows[1].UsedPercent != 35 ||
+		fallback.Windows[2].Group != "Claude and GPT models" || fallback.Windows[2].UsedPercent != 0 {
+		t.Fatalf("ACP /usage fallback ReadLimits = %+v, %v", fallback, err)
+	}
+	if subcmd, legacy := countUsageCalls(); subcmd != 5 || legacy != 1 {
+		t.Fatalf("after ACP fallback, usage calls = %d/%d, want 5/1", subcmd, legacy)
+	}
+	setFakeFile(t, binDir, "fakeacp.usage_text", "")
 
 	// Non-antigravity and standalone ACP servers never invoke usage queries.
 	other := &Provider{Agent: Agent{Name: "gemini", Command: "gemini", Args: []string{"--acp"}}, PathEnv: binDir}
