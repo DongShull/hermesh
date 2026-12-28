@@ -121,7 +121,7 @@ import {
   type ForkSessionRequest,
   type RespondRuntimeRequestRequest,
 } from "@hermesh/proto/session";
-import { AgentLimitsSchema, AgentModelSchema, AgentStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
+import { AgentLimitsSchema, AgentModelSchema, AgentStatusSchema, HerStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
 import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, ResponseSchema as HerProtoResponseSchema } from "@hermesh/proto/her";
 import { fromBinary } from "@bufbuild/protobuf";
@@ -146,6 +146,14 @@ import {
   herReadPercent,
   parseHerModelReference,
   herThinkingForModel,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
+  browserInstallProgressText,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
+  screenLinkTransition,
+  screenResumeAllowed,
   HARMONY_BEARER_CELLULAR,
   HARMONY_BEARER_ETHERNET,
   HARMONY_BEARER_VPN,
@@ -6754,5 +6762,271 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
     const controller = read("../../../../sdk/herController.ts");
     assert.ok(controller.includes("cancelProviderOAuth(kind: string)"));
     assert.ok(controller.includes("this.canceledOAuthKinds.has(\"chatgpt\")"));
+  });
+});
+
+describe("High-Priority Group I: mid-priority gaps 17-22 regression contracts", () => {
+  const read = (rel: string): string => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const ab = (bytes: Uint8Array): ArrayBuffer =>
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+
+  test("17. channel state lines, details/loading and connector wizard/list contracts", async () => {
+    useLanguage(["en"]);
+    const channels: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          return ab(toBinary(HerProtoCallResponseSchema, create(HerProtoCallResponseSchema, {
+            response: create(HerProtoResponseSchema, {
+              result: new TextEncoder().encode(JSON.stringify({
+                accounts: [
+                  { id: "a1", kind: "feishu", name: "Feishu Bot", status: { state: "connecting" }, problem: "", places: 0, claimed: false },
+                  { id: "a2", kind: "weixin", name: "WeChat Bot", status: { state: "connected" }, problem: "unauthorized", places: 2, claimed: true, username: "wx" },
+                  { id: "a3", kind: "telegram", name: "TG", status: { state: "failed", reason: "bad token" }, problem: "failed", places: 0, claimed: false },
+                ],
+                kinds: ["feishu", "weixin", "telegram"],
+              })),
+            }),
+          })));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(channels);
+    try {
+      const ctrl = eng.her;
+      (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+      const list = await ctrl.loadChannels();
+      assert.equal(list.accounts[0]?.look, "connecting");
+      assert.equal(list.accounts[0]?.warns, false);
+      assert.equal(list.accounts[1]?.look, "unauthorized");
+      assert.equal(list.accounts[1]?.warns, true);
+      assert.equal(list.accounts[2]?.look, "failed");
+      assert.equal(list.accounts[2]?.reason, "bad token");
+      assert.equal(herChannelStateText("connecting", ""), "Connecting…");
+      assert.equal(herChannelStateText("claim", ""), "Waiting to Be Claimed");
+      assert.equal(herChannelStateText("unauthorized", ""), "Credentials No Longer Valid");
+      assert.equal(herChannelStateText("failed", "bad token"), "bad token");
+      assert.equal(herChannelStateText("failed", ""), "Can’t Connect");
+      assert.equal(herChannelAccountLine(list.accounts[1]!, false), "Credentials No Longer Valid");
+      assert.equal(herChannelAccountLine(list.accounts[0]!, false), "Connecting…");
+      assert.equal(herChannelAccountLine({ ...list.accounts[2]!, claimed: false }, false), "bad token");
+      const placeLine = herChannelPlaceLine({
+        id: "p1", name: "Group", isGroup: true, isMain: false, conversationId: "", paused: true, gone: true, updatedText: "", people: [],
+      });
+      assert.ok(placeLine.includes("No Longer in the Group"));
+      assert.ok(placeLine.includes("Paused"));
+      const mainLine = herChannelPlaceLine({
+        id: "p2", name: "Me", isGroup: false, isMain: true, conversationId: "", paused: false, gone: false, updatedText: "", people: [],
+      });
+      assert.equal(mainLine, "Direct Chat · Main Conversation");
+    } finally {
+      eng.stop();
+    }
+
+    const sub = read("views/HerSubPagesView.ets");
+    for (const token of [
+      "renderMadeAccountBody", "Not Ready Yet", "an administrator approves the app",
+      "Scan Again", "The WeChat sign-in has expired", "herChannelAccountLine",
+      "herChannelPlaceLine", "@State loaded: boolean = false", "This place no longer exists.",
+      "Her is no longer in this group. The conversation is kept until you clear it.",
+      "pollTimer = setInterval", "The app was created. Once the problem is solved",
+      "renderConnectorPoints", "This connector isn’t one Her offers. Only add services you trust",
+      "Connect with a Token Instead", "connectWay() === 'account'",
+      "isConnectorsOffline", "fixConnector", "signInConnector", "L('Sign In')", "L('Retry')",
+      "This is how things were last; changes can be made once it is back.",
+    ]) assert.ok(sub.includes(token), token);
+    assert.ok(read("../../../../sdk/herController.ts").includes("signInConnector("));
+  });
+
+  test("18. live browser frame/timeout/retry/done, browser Linux/install progress and console window.open", async () => {
+    useLanguage(["en"]);
+    const frame = { sessionId: "s1", tab: "1", jpegBase64: "abc", width: 1, height: 1, url: "https://x", title: "" };
+    assert.equal(liveBrowserFrameMatches(null, "s1", "1"), false);
+    assert.equal(liveBrowserFrameMatches({ ...frame }, "s1", "1"), true);
+    assert.equal(liveBrowserFrameMatches({ ...frame }, "s2", "1"), false);
+    assert.equal(liveBrowserFrameMatches({ ...frame }, "s1", "2"), false);
+    assert.equal(liveBrowserFrameMatches({ ...frame, jpegBase64: "" }, "s1", "1"), false);
+    assert.equal(isHeadlessLinuxBrowser("linux", false, "", "off"), true);
+    assert.equal(isHeadlessLinuxBrowser("linux", true, "", "off"), false);
+    assert.equal(isHeadlessLinuxBrowser("linux", false, "/usr/bin/chrome", "off"), false);
+    assert.equal(isHeadlessLinuxBrowser("linux", false, "", "ready"), false);
+    assert.equal(isHeadlessLinuxBrowser("macos", false, "", "off"), false);
+    assert.equal(browserInstallProgressText(2 * 1048576, 10 * 1048576), "Installing… 2 / 10 MB");
+    assert.equal(browserInstallProgressText(1572864, 0), "Installing… 1 MB");
+
+    let failStop = false;
+    const stopTransport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          if (failStop) throw new Error("connection lost");
+          return ab(toBinary(HerProtoCallResponseSchema, create(HerProtoCallResponseSchema, {
+            response: create(HerProtoResponseSchema, { result: new TextEncoder().encode("{}") }),
+          })));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const stopEngine = HermeshEngine.createLive(stopTransport);
+    try {
+      const ctrl = stopEngine.her;
+      (ctrl as unknown as { selectedMachineId: string; envConnectionId: string }).selectedMachineId = "m1";
+      (ctrl as unknown as { selectedMachineId: string; envConnectionId: string }).envConnectionId = "env-1";
+      assert.equal(await ctrl.stopLiveBrowser("s1", "1"), true);
+      failStop = true;
+      assert.equal(await ctrl.stopLiveBrowser("s1", "1"), false);
+    } finally {
+      stopEngine.stop();
+    }
+
+    const sub = read("views/HerSubPagesView.ets");
+    for (const token of [
+      "finishLiveBrowser", "await eng.her.stopLiveBrowser", "15000", "Connection lost",
+      "L('Retry')", "liveBrowserFrameMatches", "isHeadlessLinuxBrowser",
+      "browserInstallProgressText", "installPollTimer", "Installing…",
+      "multiWindowAccess(true)", "onWindowNew", "setWebController",
+    ]) assert.ok(sub.includes(token), token);
+    assert.ok(sub.includes("this.frameTimer = setTimeout"));
+  });
+
+  test("19. remote screen first frame, SPS rebuild, per-session throttle and link haptics", () => {
+    assert.deepEqual(screenLinkTransition("connected", "failed", true, false), { haptic: "error", lost: true });
+    assert.deepEqual(screenLinkTransition("connected", "reconnecting", true, false), { haptic: "warning", lost: true });
+    assert.deepEqual(screenLinkTransition("reconnecting", "reconnecting", true, true), { haptic: "", lost: true });
+    assert.deepEqual(screenLinkTransition("reconnecting", "connected", true, true), { haptic: "success", lost: false });
+    assert.deepEqual(screenLinkTransition("connecting", "connected", false, false), { haptic: "", lost: false });
+    assert.equal(screenResumeAllowed(""), true);
+    assert.equal(screenResumeAllowed("the connection to the machine was lost"), false);
+
+    const js = read("views/ScreenAndSigningOverlays.ets");
+    assert.ok(js.includes("screenLinkTransition"));
+    assert.ok(js.includes("screenResumeAllowed"));
+    assert.ok(js.includes("phase === 'first_frame'"));
+    assert.ok(js.includes("triggerHaptic('error')"));
+    assert.ok(js.includes("triggerHaptic('warning')"));
+    assert.ok(js.includes("triggerHaptic('success')"));
+    const cpp = read("../cpp/screen_napi.cpp");
+    assert.ok(cpp.includes("first_frame"));
+    assert.ok(cpp.includes("onFirstFrame"));
+    assert.ok(cpp.includes("self->onFirstFrame()"));
+    assert.ok(cpp.includes("if (onFirstFrame) onFirstFrame();"));
+    assert.ok(cpp.includes("std::chrono::steady_clock::time_point lastKfReq{}"));
+    assert.ok(cpp.includes("s->lastKfReq"));
+    assert.ok(!cpp.includes("static auto lastKfReq"));
+    assert.ok(cpp.includes("sps != lastSps"));
+  });
+
+  test("20. environment badge states/devices and background-paused animations", () => {
+    const theme = read("design/Theme.ets");
+    assert.ok(theme.includes("import { AppStore } from '../model/AppModel'"));
+    assert.ok(theme.includes("AppStore.instance.isBackgrounded"));
+    assert.ok(theme.includes("private startTimer(): void"));
+    assert.ok(theme.includes("private stopDotTimer(): void"));
+    assert.ok(theme.includes("private syncDotTimer(): void"));
+    for (const token of [
+      "linux_ubuntu", "linux_debian", "linux_arch", "linux_nixos",
+      "mac_studio", "mac_mini", "mac_pro", "kind === 'desktop'",
+      "state === 'online'", "state === 'slow' || state === 'paused'",
+      "state === 'connecting'", "state === 'unreachable'", "dotPhase",
+      "// A bright pulse runs along each beam", "// Beams light up in turn",
+      "// Waiting: the beams hover apart", "this.elapsedMs += 45",
+    ]) assert.ok(theme.includes(token), token);
+    assert.ok(theme.includes("Canvas(this.ctx)"));
+  });
+
+  test("21. localization keys and hardcoded Plan/Code copy", () => {
+    const harmony = JSON.parse(fs.readFileSync(harmonyJsonPath, "utf8")) as Record<string, Record<string, string>>;
+    for (const key of ["Delete Session", "Join Session", "Waiting to start"]) {
+      for (const lang of ["en", "zh-Hans", "ja", "ko", "de"]) {
+        assert.ok(typeof harmony[key]?.[lang] === "string" && harmony[key][lang].length > 0, `${key}/${lang}`);
+      }
+    }
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok(detail.includes("Text(L('Plan'))"));
+    assert.ok(detail.includes("Text(L('Code'))"));
+    assert.ok(!detail.includes("Text('Plan')"));
+    assert.ok(!detail.includes("Text('Code')"));
+    const onboarding = read("views/OnboardingView.ets");
+    const account = read("views/AccountSettingsAndSheetsView.ets");
+    const iphoneKeys = new Set<string>();
+    for (const src of [onboarding, account]) {
+      const re = /\b(L|herL)\(\s*(["'])((?:\\.|(?!\2).)*)\2/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(src)) !== null) {
+        const raw = m[3] ?? "";
+        if (raw.includes("iPhone")) iphoneKeys.add(unescapeJsStringLiteral(raw));
+      }
+    }
+    assert.ok(iphoneKeys.size >= 10);
+    for (const key of iphoneKeys) {
+      assert.ok(harmony[key], `missing harmony override: ${key}`);
+      for (const lang of ["en", "zh-Hans", "ja", "ko", "de"]) {
+        assert.ok(harmony[key]![lang] && !LEAKED_APPLE_TERMS_RE.test(harmony[key]![lang]!), `${key}/${lang}`);
+      }
+    }
+  });
+
+  test("22. Her lacksGrant mapping, SetHer grant entry and Demo read-only settings", () => {
+    const transport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [
+          create(MachineSchema, {
+            machineId: "m-grant", machineName: "Studio", online: true,
+            status: create(MachineStatusSchema, {
+              her: create(HerStatusSchema, {
+                enabled: true, running: true, mesh: false,
+                clientPublicKey: new Uint8Array([1, 2, 3]),
+              }),
+            }),
+          }),
+          create(MachineSchema, {
+            machineId: "m-mesh", machineName: "Mesh", online: true,
+            status: create(MachineStatusSchema, {
+              her: create(HerStatusSchema, {
+                enabled: true, running: true, mesh: true,
+                clientPublicKey: new Uint8Array([1, 2, 3]),
+              }),
+            }),
+          }),
+          create(MachineSchema, {
+            machineId: "m-off", machineName: "Off", online: true,
+            status: create(MachineStatusSchema, {
+              her: create(HerStatusSchema, { enabled: false, running: false, mesh: false }),
+            }),
+          }),
+        ],
+      }));
+      const world = eng.snapshot();
+      assert.equal(world.machines.find((m) => m.machineId === "m-grant")?.herLacksGrant, true);
+      assert.equal(world.machines.find((m) => m.machineId === "m-mesh")?.herLacksGrant, false);
+      assert.equal(world.machines.find((m) => m.machineId === "m-off")?.herLacksGrant, false);
+    } finally {
+      eng.stop();
+    }
+
+    const sub = read("views/HerSubPagesView.ets");
+    for (const token of [
+      "activeMachineLacksGrant", "allowHerMesh", "enableHerOnMachine",
+      "Let Her use your computers", "Her can use all your computers: start coding agents",
+      "renderDemoReadOnlySettings", "Demo Mode",
+      "Her uses preset sample tasks in this demo. No model, account, computer or service is connected.",
+      "In your own workspace, Her can use memory, files, scheduled tasks and connected tools on your Mac or Linux computer. Exit the demo to configure them.",
+    ]) assert.ok(sub.includes(token), token);
+    assert.ok(read("../../../../sdk/index.ts").includes("herLacksGrant:"));
+    assert.ok(read("../../../../sdk/localApi.ts").includes("SIGNING_TYPES.ADMIN_COMMAND, SIGNING_TYPES.GRANT"));
   });
 });

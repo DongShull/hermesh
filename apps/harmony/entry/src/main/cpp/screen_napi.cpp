@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <pthread.h>
 #include <sstream>
@@ -113,6 +114,7 @@ struct AvcDecoder {
     OH_AVBuffer *output = nullptr;
     uint32_t outputIndex = 0;
     ScreenParts parts;
+    std::function<void()> onFirstFrame;
 
     static std::vector<uint8_t> extractSps(const uint8_t *data, size_t len) {
         std::vector<uint8_t> sps;
@@ -167,6 +169,7 @@ struct AvcDecoder {
         auto *self = static_cast<AvcDecoder *>(context);
         if (!self->partsMode) {
             OH_VideoDecoder_RenderOutputBuffer(codec, index);
+            if (self->onFirstFrame) self->onFirstFrame();
             return;
         }
         // Only one picture is submitted at a time. The worker must apply its
@@ -269,8 +272,24 @@ struct AvcDecoder {
         }
         if (*msg != 'p') return true;
         bool key = size > 17 && (msg[17] & 31) == 7;
-        if (!running && (!key || !start(true))) return false;
-        if (!partsMode || !feed(msg + 13, size - 13, key)) return false;
+        // A new SPS means the stream/resolution changed: rebuild the decoder before feeding the keyframe.
+        if (key) {
+            auto sps = extractSps(msg + 13, size - 13);
+            if (!sps.empty()) {
+                if (running && !lastSps.empty() && sps != lastSps) {
+                    stop();
+                }
+                lastSps = std::move(sps);
+            }
+        }
+        if (!running) {
+            if (!key || !start(true)) return false;
+        }
+        if (!partsMode || !feed(msg + 13, size - 13, key)) {
+            stop();
+            lastSps.clear();
+            return false;
+        }
         std::unique_lock<std::mutex> lock(qMu);
         if (!qCv.wait_for(lock, std::chrono::milliseconds(800), [&] { return output != nullptr; })) return false;
         auto *buf = output;
@@ -290,7 +309,11 @@ struct AvcDecoder {
         bool ok = format == AV_PIXEL_FORMAT_NV12 && parts.update(mask, OH_AVBuffer_GetAddr(buf),
             OH_AVBuffer_GetCapacity(buf), w, h, stride, slice);
         OH_VideoDecoder_FreeOutputBuffer(dec, index);
-        return ok && presentParts(parts);
+        if (ok && presentParts(parts)) {
+            if (onFirstFrame) onFirstFrame();
+            return true;
+        }
+        return false;
     }
 
     void stop() {
@@ -299,6 +322,7 @@ struct AvcDecoder {
             running = false;
             qCv.notify_all();
         }
+        onFirstFrame = nullptr;
         if (dec) {
             OH_VideoDecoder_Stop(dec);
             OH_VideoDecoder_Destroy(dec);
@@ -331,6 +355,8 @@ struct ScreenSessionHandle {
     std::string deviceName;
     bool pointer = false;
     bool flow = false;
+    std::atomic<bool> firstFrameSent{false};
+    std::chrono::steady_clock::time_point lastKfReq{};
 
     int fd = -1;
     std::mutex writeMu;
@@ -500,6 +526,11 @@ static void *ScreenWorkerThread(void *arg) {
     bool upgraded = false;
     std::string failReason;
     AvcDecoder decoder;
+    decoder.onFirstFrame = [s]() {
+        if (!s->firstFrameSent.exchange(true)) {
+            s->emitStatus(R"({"phase":"first_frame"})");
+        }
+    };
     bool decoderStarted = false;
 
     while (!s->closed.load()) {
@@ -554,11 +585,10 @@ static void *ScreenWorkerThread(void *arg) {
                     if (*payload == 'p' || *payload == 'r') s->emitEvent(payload, 13, true);
                 } else if (kind == 0x76) { // 'v': [1B flags + 8B ts + Annex-B H.264]
                     if (plen > 9) {
-                        static auto lastKfReq = std::chrono::steady_clock::time_point{};
                         auto requestKeyframeThrottled = [&]() {
                             auto now = std::chrono::steady_clock::now();
-                            if (now - lastKfReq >= std::chrono::milliseconds(250)) {
-                                lastKfReq = now;
+                            if (now - s->lastKfReq >= std::chrono::milliseconds(250)) {
+                                s->lastKfReq = now;
                                 s->sendFrame(0x6B, nullptr, 0);
                             }
                         };

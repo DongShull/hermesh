@@ -133,6 +133,12 @@ import {
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
+  browserInstallProgressText,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
   herReadPercent,
   herReadingKey,
   herThinkingForModel,
@@ -219,6 +225,11 @@ import {
   type WorkbookTileDto,
 } from "./herController.ts";
 import { hostedAccountDeletionBrowserUrl } from "./hostedDeletion.ts";
+export {
+  screenLinkTransition,
+  screenResumeAllowed,
+  type ScreenLinkTransitionDto,
+} from "./screenState.ts";
 export {
   connectionNoticeFor,
   formatStepClock,
@@ -734,6 +745,7 @@ export interface MachineDto {
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herLacksGrant: boolean;
   herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
@@ -1706,6 +1718,10 @@ function mapMachine(m: Machine): MachineDto {
     version: m.version || m.status?.version || "",
     diskFreeGb,
     herEnabled: m.her?.enabled === true || m.status?.her?.enabled === true,
+    herLacksGrant:
+      (m.her?.enabled === true || m.status?.her?.enabled === true) &&
+      (m.status?.her?.mesh ?? m.her?.mesh ?? false) !== true &&
+      ((m.status?.her?.clientPublicKey?.length ?? m.her?.clientPublicKey?.length ?? 0) > 0),
     methods: [...(m.status?.methods ?? [])],
     herMethods: [...((m.status?.her ?? m.her)?.methods ?? [])],
     canAskHer: canAskHerToInstall(m),
@@ -6041,6 +6057,12 @@ export {
   createDemoController,
   // Controllers & Constants
   HerController,
+  browserInstallProgressText,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
   herReadPercent,
   herReadingKey,
   herThinkingForModel,

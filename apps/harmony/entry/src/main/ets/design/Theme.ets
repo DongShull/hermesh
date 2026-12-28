@@ -3,6 +3,7 @@
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
+import { AppStore } from '../model/AppModel';
 
 export interface HermeshPalette {
   isDark: boolean;
@@ -427,22 +428,37 @@ export struct MovingMarkView {
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private ready: boolean = false;
   private timerId: number = -1;
-  private phaseRad: number = 0;
+  private elapsedMs: number = 0;
+  private backgroundPaused: boolean = false;
+  private storeUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
-    this.startTimer();
+    this.backgroundPaused = AppStore.instance.isBackgrounded;
+    if (!this.backgroundPaused) this.startTimer();
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      const paused = AppStore.instance.isBackgrounded;
+      if (paused === this.backgroundPaused) return;
+      this.backgroundPaused = paused;
+      if (paused) this.stopTimer();
+      else this.startTimer();
+    });
   }
 
   aboutToDisappear(): void {
     this.stopTimer();
+    if (this.storeUnsub !== null) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
   }
 
   private startTimer(): void {
     this.stopTimer();
+    if (this.backgroundPaused) return;
     this.timerId = setInterval(() => {
-      this.phaseRad += 0.16;
-      if (this.phaseRad > Math.PI * 200) {
-        this.phaseRad = 0;
+      this.elapsedMs += 45;
+      if (this.elapsedMs > 600000) {
+        this.elapsedMs = 0;
       }
       if (this.ready) {
         this.drawMoving();
@@ -463,6 +479,52 @@ export struct MovingMarkView {
     }
   }
 
+  private ease(x: number): number {
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  private strokeBeam(
+    dx: number,
+    dy: number,
+    nx: number,
+    ny: number,
+    from: number,
+    to: number,
+    opacity: number,
+    shift: number
+  ): void {
+    const mx: number = nx * (10.0 + shift);
+    const my: number = ny * (10.0 + shift);
+    const x0: number = mx - dx * 37.0;
+    const y0: number = my - dy * 37.0;
+    const x1: number = mx + dx * 37.0;
+    const y1: number = my + dy * 37.0;
+    const sx: number = x0 + (x1 - x0) * from;
+    const sy: number = y0 + (y1 - y0) * from;
+    const ex: number = x0 + (x1 - x0) * to;
+    const ey: number = y0 + (y1 - y0) * to;
+    this.ctx.globalAlpha = opacity;
+    if (this.mono) {
+      this.ctx.strokeStyle = this.monoHex;
+    } else {
+      const g = this.ctx.createLinearGradient(sx, sy, ex, ey);
+      if (this.isDark) {
+        g.addColorStop(0, '#22E1C9');
+        g.addColorStop(0.5, '#3E7BFF');
+        g.addColorStop(1, '#7B61FF');
+      } else {
+        g.addColorStop(0, '#0891B2');
+        g.addColorStop(0.5, '#2F6BF0');
+        g.addColorStop(1, '#6D3CF0');
+      }
+      this.ctx.strokeStyle = g;
+    }
+    this.ctx.beginPath();
+    this.ctx.moveTo(sx, sy);
+    this.ctx.lineTo(ex, ey);
+    this.ctx.stroke();
+  }
+
   private drawMoving(): void {
     const s: number = Math.max(10, this.sizeVp);
     this.ctx.clearRect(0, 0, s, s);
@@ -472,6 +534,9 @@ export struct MovingMarkView {
     this.ctx.scale(k, k);
     this.ctx.lineCap = 'round';
     this.ctx.lineWidth = 12.0;
+    const base: number = this.mono ? 1.0 : this.isDark ? 0.6 : 0.72;
+    const t: number = this.elapsedMs / 1000.0;
+    const mode: string = this.motion === 'seq' || this.motion === 'wait' ? this.motion : 'pulse';
 
     for (let i = 0; i < 3; i++) {
       const a: number = (i * Math.PI) / 3.0;
@@ -479,39 +544,30 @@ export struct MovingMarkView {
       const dy: number = Math.sin(a);
       const nx: number = -dy;
       const ny: number = dx;
-      const mx: number = nx * 10.0;
-      const my: number = ny * 10.0;
-
-      const wave: number = 0.5 + 0.5 * Math.sin(this.phaseRad - i * 1.05);
-      const halfLen: number = this.motion === 'pulse' ? 27.0 + 10.0 * wave : 24.0 + 13.0 * wave;
-      const x0: number = mx - dx * halfLen;
-      const y0: number = my - dy * halfLen;
-      const x1: number = mx + dx * halfLen;
-      const y1: number = my + dy * halfLen;
-
-      if (this.mono) {
-        this.ctx.strokeStyle = this.monoHex;
-        this.ctx.globalAlpha = 0.35 + 0.55 * wave;
+      if (mode === 'pulse') {
+        // A bright pulse runs along each beam over 1.6 s.
+        this.strokeBeam(dx, dy, nx, ny, 0, 1, this.mono ? 0.28 : 0.26, 0);
+        const p: number = (t / 1.6) % 1;
+        const start: number = -0.28 + 1.3 * this.ease(p);
+        const from: number = Math.max(0, start);
+        const to: number = Math.min(1, start + 0.26);
+        if (to > from) this.strokeBeam(dx, dy, nx, ny, from, to, 1, 0);
+      } else if (mode === 'seq') {
+        // Beams light up in turn over 1.2 s.
+        let p: number = ((t - 0.4 * i) / 1.2) % 1;
+        if (p < 0) p += 1;
+        const lit: number = p < 0.3 ? p / 0.3 : p < 0.6 ? (0.6 - p) / 0.3 : 0;
+        const opacity: number = (0.28 + 0.72 * Math.max(0, lit)) * (this.mono ? 1 : base / 0.72);
+        this.strokeBeam(dx, dy, nx, ny, 0, 1, opacity, 0);
       } else {
-        const g = this.ctx.createLinearGradient(x0, y0, x1, y1);
-        if (this.isDark) {
-          g.addColorStop(0, '#22E1C9');
-          g.addColorStop(0.5, '#3E7BFF');
-          g.addColorStop(1, '#7B61FF');
-        } else {
-          g.addColorStop(0, '#0891B2');
-          g.addColorStop(0.5, '#2F6BF0');
-          g.addColorStop(1, '#6D3CF0');
-        }
-        this.ctx.strokeStyle = g;
-        this.ctx.globalAlpha = 0.38 + 0.52 * wave;
+        // Waiting: the beams hover apart and breathe over 4.8 s.
+        let p: number = (t / 2.4) % 2;
+        if (p > 1) p = 2 - p;
+        const e: number = this.ease(p);
+        const opacity: number = base * (0.6 + 0.4 * e);
+        this.strokeBeam(dx, dy, nx, ny, 0, 1, opacity, 9 * (1 - 0.65 * e));
       }
-      this.ctx.beginPath();
-      this.ctx.moveTo(x0, y0);
-      this.ctx.lineTo(x1, y1);
-      this.ctx.stroke();
     }
-
     this.ctx.restore();
   }
 
@@ -750,32 +806,85 @@ export struct EnvironmentBadgeView {
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private ready: boolean = false;
+  private dotTimerId: number = -1;
+  private dotPhase: number = 0;
+  private backgroundPaused: boolean = false;
+  private storeUnsub: (() => void) | null = null;
+
+  aboutToAppear(): void {
+    this.backgroundPaused = AppStore.instance.isBackgrounded;
+    this.syncDotTimer();
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      const paused = AppStore.instance.isBackgrounded;
+      if (paused === this.backgroundPaused) return;
+      this.backgroundPaused = paused;
+      this.syncDotTimer();
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.stopDotTimer();
+    if (this.storeUnsub !== null) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
+  }
 
   redraw(): void {
     if (this.ready) {
       this.drawBadge();
+      this.syncDotTimer();
     }
+  }
+
+  private stopDotTimer(): void {
+    if (this.dotTimerId !== -1) {
+      clearInterval(this.dotTimerId);
+      this.dotTimerId = -1;
+    }
+  }
+
+  private syncDotTimer(): void {
+    const shouldPulse = this.visualState() === 'connecting' && !this.backgroundPaused && this.showDot;
+    if (!shouldPulse) {
+      this.stopDotTimer();
+      if (this.ready) this.drawBadge();
+      return;
+    }
+    if (this.dotTimerId !== -1) return;
+    this.dotTimerId = setInterval(() => {
+      this.dotPhase = (this.dotPhase + 0.11) % (Math.PI * 2);
+      if (this.ready) this.drawBadge();
+    }, 40);
   }
 
   private detectKind(): string {
     const plat: string = this.platform.trim().toLowerCase();
     const name: string = this.machineName.trim().toLowerCase();
     const combined: string = `${plat} ${name}`;
-    if (name.includes('windows') || plat === 'windows' || plat === 'win32' || plat === 'win') {
+    if (name.includes('windows') || plat === 'windows' || plat === 'win32' || plat === 'win' || plat === 'win64') {
       return 'windows';
     }
     if (
       combined.includes('linux') ||
       combined.includes('ubuntu') ||
       combined.includes('debian') ||
+      combined.includes('arch') ||
+      combined.includes('nix') ||
       combined.includes('server') ||
       combined.includes('vps') ||
       combined.includes('cloud')
     ) {
+      if (combined.includes('ubuntu')) return 'linux_ubuntu';
+      if (combined.includes('debian')) return 'linux_debian';
+      if (combined.includes('nixos') || combined.includes('nix')) return 'linux_nixos';
+      if (combined.includes('archlinux') || combined.includes('arch')) return 'linux_arch';
       return 'linux';
     }
-    if (name.includes('studio') || name.includes('mini')) return 'mac_studio';
-    if (name.includes('imac') || (name.includes('pro') && name.includes('desk'))) return 'desktop';
+    if (name.includes('studio') || plat === 'macstudio') return 'mac_studio';
+    if (name.includes('mini') || plat === 'macmini') return 'mac_mini';
+    if (name.includes('mac pro') || name.includes('macpro') || name.includes('mac_pro') || plat === 'macpro') return 'mac_pro';
+    if (name.includes('imac') || name.includes('desktop') || plat === 'desktop' || (name.includes('pro') && name.includes('desk'))) return 'desktop';
     return 'macbook';
   }
 
@@ -797,6 +906,8 @@ export struct EnvironmentBadgeView {
     this.ctx.scale(k, k);
     const lit: boolean = this.isLitVisual();
     const state: string = this.visualState();
+    const oldAlpha: number = this.ctx.globalAlpha;
+    if (state === 'connecting' || state === 'paused') this.ctx.globalAlpha = 0.9;
 
     const tileBgCutout: string = this.isDark ? '#17171A' : '#FFFFFF';
     if (this.tiled) {
@@ -835,16 +946,80 @@ export struct EnvironmentBadgeView {
     this.ctx.lineJoin = 'round';
 
     const kind: string = this.detectKind();
-    if (kind === 'linux') {
-      // Stacked dual server chassis
+    if (kind === 'linux_ubuntu') {
+      this.ctx.fillStyle = lit ? '#E95420' : (this.isDark ? '#3D3D44' : '#C9C9D1');
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
+      this.ctx.lineWidth = 1.7;
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 7.0, 0, Math.PI * 2);
+      this.ctx.stroke();
+      this.ctx.fillStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
+        this.ctx.beginPath();
+        this.ctx.arc(18.0 + Math.cos(a) * 7.0, 18.0 + Math.sin(a) * 7.0, 1.8, 0, Math.PI * 2);
+        this.ctx.fill();
+      }
+    } else if (kind === 'linux_debian') {
+      this.ctx.fillStyle = lit ? '#D70A53' : (this.isDark ? '#3D3D44' : '#C9C9D1');
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
+      this.ctx.lineWidth = 1.8;
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 6.4, -Math.PI * 0.85, Math.PI * 0.85);
+      this.ctx.stroke();
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 3.2, Math.PI * 0.1, Math.PI * 1.5);
+      this.ctx.stroke();
+    } else if (kind === 'linux_arch') {
+      this.ctx.fillStyle = lit ? '#1793D1' : (this.isDark ? '#3D3D44' : '#C9C9D1');
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.fillStyle = lit ? '#FFFFFF' : (this.isDark ? '#A6A6AE' : '#F3F3F7');
+      this.ctx.beginPath();
+      this.ctx.moveTo(18.0, 9.6);
+      this.ctx.lineTo(26.0, 26.0);
+      this.ctx.lineTo(20.8, 23.4);
+      this.ctx.lineTo(18.0, 26.8);
+      this.ctx.lineTo(15.2, 23.4);
+      this.ctx.lineTo(10.0, 26.0);
+      this.ctx.closePath();
+      this.ctx.fill();
+    } else if (kind === 'linux_nixos') {
+      this.ctx.fillStyle = lit ? '#5277C3' : (this.isDark ? '#3D3D44' : '#C9C9D1');
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#A6A6AE' : '#F3F3F7');
+      this.ctx.lineWidth = 1.8;
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3 + Math.PI / 6;
+        this.ctx.beginPath();
+        this.ctx.moveTo(18.0 - Math.cos(a) * 7.0, 18.0 - Math.sin(a) * 7.0);
+        this.ctx.lineTo(18.0 + Math.cos(a) * 7.0, 18.0 + Math.sin(a) * 7.0);
+        this.ctx.stroke();
+      }
+    } else if (kind === 'linux') {
+      // Stacked dual server chassis with lit/unlit LEDs.
       drawRoundedRectPath(this.ctx, 8.5, 9.5, 19.0, 7.2, 2.2);
       this.ctx.stroke();
       drawRoundedRectPath(this.ctx, 8.5, 19.3, 19.0, 7.2, 2.2);
       this.ctx.stroke();
+      this.ctx.fillStyle = lit ? '#22C55E' : fg;
       this.ctx.beginPath();
       this.ctx.arc(12.2, 13.1, 1.1, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.fillStyle = lit ? '#22D3EE' : fg;
+      this.ctx.beginPath();
       this.ctx.arc(12.2, 22.9, 1.1, 0, Math.PI * 2);
       this.ctx.fill();
+      this.ctx.strokeStyle = fg;
       this.ctx.beginPath();
       this.ctx.moveTo(20.5, 13.1);
       this.ctx.lineTo(24.2, 13.1);
@@ -852,7 +1027,7 @@ export struct EnvironmentBadgeView {
       this.ctx.lineTo(24.2, 22.9);
       this.ctx.stroke();
     } else if (kind === 'windows') {
-      // Monitor with 4-pane window grid
+      // Monitor with 4-pane window grid.
       drawRoundedRectPath(this.ctx, 8.5, 9.0, 19.0, 13.5, 2.2);
       this.ctx.stroke();
       this.ctx.lineWidth = 1.2;
@@ -870,18 +1045,61 @@ export struct EnvironmentBadgeView {
       this.ctx.lineTo(22.5, 26.2);
       this.ctx.stroke();
     } else if (kind === 'mac_studio') {
-      // Sleek aluminum Mac Studio / Mac mini chassis + front slot & status LED
-      drawRoundedRectPath(this.ctx, 7.8, 13.0, 20.4, 10.0, 3.2);
+      // Sleek aluminum Mac Studio chassis + front slot & status LED.
+      drawRoundedRectPath(this.ctx, 7.4, 12.2, 21.2, 11.2, 3.2);
       this.ctx.stroke();
       this.ctx.beginPath();
-      this.ctx.moveTo(11.5, 18.2);
-      this.ctx.lineTo(16.5, 18.2);
+      this.ctx.moveTo(11.0, 17.8);
+      this.ctx.lineTo(16.2, 17.8);
       this.ctx.stroke();
+      this.ctx.fillStyle = lit ? '#22C55E' : fg;
       this.ctx.beginPath();
-      this.ctx.arc(23.6, 18.2, 1.1, 0, Math.PI * 2);
+      this.ctx.arc(23.8, 17.8, 1.15, 0, Math.PI * 2);
       this.ctx.fill();
+    } else if (kind === 'mac_mini') {
+      // Compact square Mac mini with top light and front LED.
+      drawRoundedRectPath(this.ctx, 8.6, 12.8, 18.8, 10.4, 2.4);
+      this.ctx.stroke();
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 16.4, 1.6, 0, Math.PI * 2);
+      this.ctx.stroke();
+      this.ctx.fillStyle = lit ? '#22C55E' : fg;
+      this.ctx.beginPath();
+      this.ctx.arc(24.2, 19.6, 0.95, 0, Math.PI * 2);
+      this.ctx.fill();
+    } else if (kind === 'mac_pro') {
+      // Mac Pro tower with cheese-grater grid and top LED.
+      drawRoundedRectPath(this.ctx, 10.4, 7.2, 15.2, 21.6, 3.0);
+      this.ctx.stroke();
+      this.ctx.lineWidth = 1.05;
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 2; c++) {
+          this.ctx.beginPath();
+          this.ctx.arc(15.2 + c * 5.6, 14.0 + r * 4.2, 1.35, 0, Math.PI * 2);
+          this.ctx.stroke();
+        }
+      }
+      this.ctx.fillStyle = lit ? '#22C55E' : fg;
+      this.ctx.beginPath();
+      this.ctx.arc(18.0, 10.0, 1.0, 0, Math.PI * 2);
+      this.ctx.fill();
+    } else if (kind === 'desktop') {
+      // iMac / desktop display with lit screen and stand.
+      this.ctx.save();
+      this.ctx.fillStyle = lit ? screenFill : 'transparent';
+      drawRoundedRectPath(this.ctx, 9.2, 8.2, 17.6, 12.0, 2.2);
+      this.ctx.fill();
+      this.ctx.restore();
+      drawRoundedRectPath(this.ctx, 8.6, 7.6, 18.8, 13.2, 2.4);
+      this.ctx.stroke();
+      this.ctx.beginPath();
+      this.ctx.moveTo(18.0, 20.8);
+      this.ctx.lineTo(18.0, 24.6);
+      this.ctx.moveTo(13.4, 24.8);
+      this.ctx.lineTo(22.6, 24.8);
+      this.ctx.stroke();
     } else {
-      // Default MacBook silhouette
+      // Default MacBook silhouette with lit screen.
       if (lit && this.tiled) {
         this.ctx.save();
         this.ctx.globalAlpha = this.isDark ? 0.25 : 0.14;
@@ -897,6 +1115,7 @@ export struct EnvironmentBadgeView {
       this.ctx.lineTo(29.6, 24.4);
       this.ctx.stroke();
     }
+    this.ctx.globalAlpha = oldAlpha;
 
     if (this.showDot) {
       const cx: number = this.tiled ? 30.2 : 29.5;
@@ -918,15 +1137,20 @@ export struct EnvironmentBadgeView {
         this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
         this.ctx.fill();
       } else if (state === 'connecting') {
-        this.ctx.strokeStyle = '#F59E0B';
-        this.ctx.lineWidth = 1.6;
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
-        this.ctx.stroke();
+        // Pulsing connecting dot (halo grows and fades; core breathes), paused with the app.
+        const pulse: number = this.backgroundPaused ? 0.5 : (0.5 + 0.5 * Math.sin(this.dotPhase));
+        const haloR: number = 3.6 * (1.0 + 0.715 * pulse);
+        this.ctx.save();
+        this.ctx.globalAlpha = 0.34 * (1.0 - pulse);
         this.ctx.fillStyle = '#F59E0B';
         this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
+        this.ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
         this.ctx.fill();
+        this.ctx.globalAlpha = 0.48 + 0.52 * pulse;
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.restore();
       } else if (state === 'unreachable') {
         this.ctx.fillStyle = '#DC2626';
         this.ctx.beginPath();
@@ -951,6 +1175,7 @@ export struct EnvironmentBadgeView {
       .onReady(() => {
         this.ready = true;
         this.drawBadge();
+        this.syncDotTimer();
       })
   }
 }
@@ -1408,9 +1633,32 @@ export struct RunningWaveDotsView {
   private ready: boolean = false;
   private timerId: number = -1;
   private phase: number = 0;
+  private backgroundPaused: boolean = false;
+  private storeUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
+    this.backgroundPaused = AppStore.instance.isBackgrounded;
+    if (!this.backgroundPaused) this.startTimer();
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      const paused = AppStore.instance.isBackgrounded;
+      if (paused === this.backgroundPaused) return;
+      this.backgroundPaused = paused;
+      if (paused) this.stopTimer();
+      else this.startTimer();
+    });
+  }
+
+  aboutToDisappear(): void {
     this.stopTimer();
+    if (this.storeUnsub !== null) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
+  }
+
+  private startTimer(): void {
+    this.stopTimer();
+    if (this.backgroundPaused) return;
     this.timerId = setInterval(() => {
       this.phase += 0.24;
       if (this.phase > Math.PI * 200) {
@@ -1420,10 +1668,6 @@ export struct RunningWaveDotsView {
         this.drawDots();
       }
     }, 45);
-  }
-
-  aboutToDisappear(): void {
-    this.stopTimer();
   }
 
   private stopTimer(): void {

@@ -85,6 +85,7 @@ export interface MachineDto {
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herLacksGrant: boolean;
   herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
@@ -2970,6 +2971,7 @@ export declare class HerController {
   answerSecureCard(cardId: string, decision: string, fieldValues?: Record<string, string>): Promise<void>;
   setOnboardingApiKey(provider: string, apiKey: string): Promise<HerApiKeyVerifiedDto>;
   startProviderOAuth(kind: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
+  signInConnector(name: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
   cancelProviderOAuth(kind: string): void;
   clearConversation(): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
@@ -3036,7 +3038,7 @@ export declare class HerController {
   installBuiltinBrowser(): Promise<void>;
   startLiveBrowser(sessionId: string, tab?: string): Promise<HerLiveBrowserStartDto>;
   sendLiveBrowserInput(event: HerLiveBrowserInputDto): Promise<void>;
-  stopLiveBrowser(sessionId: string, tab?: string): Promise<void>;
+  stopLiveBrowser(sessionId: string, tab?: string): Promise<boolean>;
   loadStorageUsage(): Promise<HerStorageUsageDto>;
   openOfficeDocument(
     sessionId: string,
@@ -3987,3 +3989,18 @@ export interface HerThinkingFallbackDto {
   changed: boolean;
 }
 export declare function herThinkingForModel(modelId: string, current: string, groups: HerModelGroupDto[]): HerThinkingFallbackDto;
+
+export declare function herChannelStateText(look: string, reason: string): string;
+export declare function herChannelAccountLine(a: HerChannelAccountDto, handle: boolean): string;
+export declare function herChannelPlaceLine(p: HerChannelPlaceDto): string;
+
+export declare function liveBrowserFrameMatches(frame: HerLiveBrowserFrameDto | null, sessionId: string, activeTab: string): boolean;
+export declare function isHeadlessLinuxBrowser(os: string, showWindow: boolean, systemProgram: string, yoursState: string): boolean;
+export declare function browserInstallProgressText(receivedBytes: number, totalBytes: number): string;
+
+export interface ScreenLinkTransitionDto {
+  haptic: string;
+  lost: boolean;
+}
+export declare function screenLinkTransition(prevPhase: string, phase: string, live: boolean, lost: boolean): ScreenLinkTransitionDto;
+export declare function screenResumeAllowed(endedReason: string): boolean;

@@ -46,8 +46,11 @@ import {
   PairingDto,
   ProjectDto,
   ScreenEventDto,
+  ScreenLinkTransitionDto,
   ScreenRectDto,
   ScreenTyping,
+  screenLinkTransition,
+  screenResumeAllowed,
   screenKeyBarInsertDelta,
   screenViewportFraction,
   SigningBatchDto,
@@ -598,6 +601,7 @@ export struct ScreenControlOverlay {
   private marksCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.marksSettings);
   private storeUnsub: (() => void) | null = null;
   private pausedForBackground: boolean = false;
+  private linkLost: boolean = false;
 
   aboutToAppear(): void {
     AppStore.instance.setKeepScreenOn(true);
@@ -616,11 +620,15 @@ export struct ScreenControlOverlay {
     this.recomputeViewportLayout();
     this.storeUnsub = AppStore.instance.subscribe(() => {
       if (AppStore.instance.isBackgrounded && !this.pausedForBackground) {
-        this.pausedForBackground = true;
-        this.stopSession();
+        if (screenResumeAllowed(this.endedReason)) {
+          this.pausedForBackground = true;
+          this.stopSession();
+        }
       } else if (!AppStore.instance.isBackgrounded && this.pausedForBackground) {
         this.pausedForBackground = false;
-        this.startStreamingSession();
+        if (screenResumeAllowed(this.endedReason)) {
+          this.startStreamingSession();
+        }
       }
     });
   }
@@ -1115,6 +1123,7 @@ export struct ScreenControlOverlay {
     }
     this.live = false;
     this.linkPhase = 'connecting';
+    this.linkLost = false;
     const machine = AppStore.instance.world.machines.find((m: MachineDto) => m.machineId === this.config.machineId);
     const flow = allowFlow && AppStore.instance.getBoolPref('screen-slow-networks', false) &&
       (machine?.platform.toLowerCase().startsWith('darwin') ?? false);
@@ -1166,15 +1175,25 @@ export struct ScreenControlOverlay {
         this.startStreamingSession(false);
         return;
       }
+      if (phase === 'first_frame') {
+        this.live = true;
+        return;
+      }
       if (phase === 'failed') {
+        const transition = screenLinkTransition(this.linkPhase, 'failed', this.live, this.linkLost);
         this.linkPhase = 'failed';
+        this.linkLost = transition.lost;
         this.endedReason = st.error ?? '';
         this.showKeyboardBar = false;
         this.endTyping();
-        triggerHaptic('warning');
+        if (transition.haptic === 'error') triggerHaptic('error');
         return;
       }
-      const wasLive = this.live;
+      const prevPhase = this.linkPhase;
+      const transition = screenLinkTransition(prevPhase, phase, this.live, this.linkLost);
+      this.linkLost = transition.lost;
+      if (transition.haptic === 'warning') triggerHaptic('warning');
+      else if (transition.haptic === 'success') triggerHaptic('success');
       this.linkPhase = phase;
       if (st.path !== undefined) {
         this.linkPath = st.path;
@@ -1184,12 +1203,6 @@ export struct ScreenControlOverlay {
         this.linkRttMs = rtt;
       }
       this.linkNearby = st.nearby === true;
-      if (phase === 'connected') {
-        this.live = true;
-        if (!wasLive) {
-          triggerHaptic('success');
-        }
-      }
       if (st.width !== undefined && st.height !== undefined && st.width > 0 && st.height > 0) {
         this.updateRemoteFormat(st.width, st.height);
       }
@@ -1204,7 +1217,6 @@ export struct ScreenControlOverlay {
       if (ev.kind === 'format') {
         if (ev.width > 0 && ev.height > 0) {
           this.updateRemoteFormat(ev.width, ev.height);
-          this.live = true;
         }
       } else if (ev.kind === 'state') {
         this.machineError = ev.error === 'ended' ? '' : ev.error;

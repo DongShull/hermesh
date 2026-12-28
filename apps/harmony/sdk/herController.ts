@@ -312,6 +312,34 @@ export interface HerLiveBrowserFrameDto {
   title: string;
 }
 
+export function liveBrowserFrameMatches(
+  frame: HerLiveBrowserFrameDto | null,
+  sessionId: string,
+  activeTab: string,
+): boolean {
+  if (frame === null || frame.jpegBase64.length === 0) return false;
+  if (sessionId.length > 0 && frame.sessionId !== sessionId) return false;
+  if (activeTab.length > 0 && frame.tab !== activeTab) return false;
+  return true;
+}
+
+export function isHeadlessLinuxBrowser(
+  os: string,
+  showWindow: boolean,
+  systemProgram: string,
+  yoursState: string,
+): boolean {
+  return os === "linux" && !showWindow && systemProgram.length === 0 && yoursState === "off";
+}
+
+export function browserInstallProgressText(receivedBytes: number, totalBytes: number): string {
+  const mb = Math.floor(Math.max(0, receivedBytes) / 1048576);
+  if (totalBytes > 0) {
+    return herL("Installing… %lld / %lld MB", mb, Math.floor(totalBytes / 1048576));
+  }
+  return herL("Installing… %lld MB", mb);
+}
+
 export interface HerDelegatedTaskRowDto {
   sessionId: string;
   title: string;
@@ -773,6 +801,29 @@ export interface HerChannelAccountDetailDto {
   account: HerChannelAccountDto | null;
   claimCode: string;
   places: HerChannelPlaceDto[];
+}
+
+export function herChannelStateText(look: string, reason: string): string {
+  if (look === "claim") return herL("Waiting to Be Claimed");
+  if (look === "unauthorized") return herL("Credentials No Longer Valid");
+  if (look === "failed") return reason.length > 0 ? reason : herL("Can’t Connect");
+  if (look === "connected") return herL("Connected");
+  return herL("Connecting…");
+}
+
+export function herChannelAccountLine(a: HerChannelAccountDto, handle: boolean): string {
+  const parts: string[] = [herChannelStateText(a.look, a.reason)];
+  if (handle && a.username.length > 0) parts.unshift(`@${a.username}`);
+  if (a.claimed && !a.warns) parts.push(herL("%lld places", a.placesCount));
+  return parts.join(" · ");
+}
+
+export function herChannelPlaceLine(p: HerChannelPlaceDto): string {
+  if (p.isMain) return herL("Direct Chat · Main Conversation");
+  const parts: string[] = [p.isGroup ? herL("Group Chat") : herL("Direct Chat")];
+  if (p.gone) parts.push(herL("No Longer in the Group"));
+  if (p.paused) parts.push(herL("Paused"));
+  return parts.join(" · ");
 }
 
 export interface HerWebSearchSourceDto {
@@ -3736,6 +3787,14 @@ export class HerController {
     return this.startOAuthFlow(kind, consoleFetcher, null);
   }
 
+  /** Signs in to an already added MCP connector in the browser. */
+  async signInConnector(
+    name: string,
+    consoleFetcher?: HerConsoleLoopbackFetcher,
+  ): Promise<HerOAuthResultDto> {
+    return this.startProviderOAuth(`mcp:${name}`, consoleFetcher);
+  }
+
   /** Cancels an in-flight provider OAuth sign-in (ChatGPT loopback sign-in). */
   cancelProviderOAuth(kind: string): void {
     if (kind === "chatgpt") {
@@ -5700,19 +5759,23 @@ export class HerController {
     });
   }
 
-  async stopLiveBrowser(sessionId: string, tab?: string): Promise<void> {
+  async stopLiveBrowser(sessionId: string, tab?: string): Promise<boolean> {
+    let ok = false;
     if (this.envConnectionId) {
       try {
         await this.callHer(this.envConnectionId, "browser/live_stop", {
           session_id: sessionId,
           ...(tab ? { tab } : {}),
         });
+        ok = true;
       } catch {
-        // Ignore teardown race if live browser already stopped
+        // A teardown race means the browser already stopped; Done treats it as lost.
+        ok = false;
       }
     }
     this.latestLiveFrame = null;
     this.emit();
+    return ok;
   }
 
   // 8. Storage Usage

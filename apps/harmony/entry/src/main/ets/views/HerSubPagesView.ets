@@ -61,7 +61,13 @@ import {
   HerDeliverySourceOptionDto,
   HerDeliveryVersionDto,
   herL,
+  browserInstallProgressText,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
   herThinkingForModel,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
   HerLiveBrowserFrameDto,
   HerLiveBrowserInputDto,
   HerMachineOptionDto,
@@ -71,6 +77,7 @@ import {
   HerModelGroupDto,
   HerModelItemDto,
   HerModelsSettingsDto,
+  HerOAuthResultDto,
   HerProbeConnectorParamsDto,
   HerProgressAgentDetailDto,
   HerProgressPostDto,
@@ -4878,6 +4885,7 @@ struct HerSettingsPageView {
   @State totalConnectorsCount: number = 0;
   @State enabledConnectors: Array<HerConnectorItemDto> = [];
   @State connectorsAttentionCount: number = 0;
+  @State grantingHer: boolean = false;
   @State channelsAccounts: Array<HerChannelAccountDto> = [];
   @State channelsAttentionCount: number = 0;
   @State modelGroups: Array<HerModelGroupDto> = [];
@@ -5000,6 +5008,28 @@ struct HerSettingsPageView {
     const m = this.activeMachine();
     if (m === null) return false;
     return !m.local && m.online && m.screenAvailable && !m.screenOff;
+  }
+
+  private activeMachineLacksGrant(): boolean {
+    const m = this.activeMachine();
+    return m !== null && m.herLacksGrant;
+  }
+
+  private async allowHerMesh(): Promise<void> {
+    const m = this.activeMachine();
+    if (m === null || this.grantingHer || !this.isHerMachineOnline()) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.grantingHer = true;
+    triggerLightHaptic();
+    try {
+      await eng.her.enableHerOnMachine(m.machineId);
+      AppStore.instance.showToast(herL('Her can use your computers now'));
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.grantingHer = false;
+    }
   }
 
   private normalizedPermissionMode(): string {
@@ -5145,7 +5175,7 @@ struct HerSettingsPageView {
     Stack() {
       Column() {
         HerSubPageHeader({
-          title: '',
+          title: AppStore.instance.isDemo ? herL('Her') : '',
           trailingIcon: this.canRemoteDesktop() ? 'display' : '',
           trailingLabel: this.canRemoteDesktop() ? L('Remote Desktop') : '',
           palette: this.palette,
@@ -5161,6 +5191,9 @@ struct HerSettingsPageView {
           },
         })
 
+        if (AppStore.instance.isDemo) {
+          this.renderDemoReadOnlySettings()
+        } else {
         Scroll() {
           Column({ space: 16 }) {
             // Avatar Hero (88vp HerAvatar + Name + Lit EnvironmentBadge Runs On Row)
@@ -5238,6 +5271,7 @@ struct HerSettingsPageView {
         .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
+        }
       }
       .width('100%')
       .height('100%')
@@ -5495,6 +5529,56 @@ struct HerSettingsPageView {
       triggerLightHaptic();
       AppStore.instance.pushRoute(createRouteEntry(routeKind));
     })
+  }
+
+  @Builder
+  renderDemoReadOnlySettings() {
+    Scroll() {
+      Column({ space: 16 }) {
+        Column({ space: 10 }) {
+          Text(herL('Demo Mode'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.inkSecondary)
+          Text(herL('Her uses preset sample tasks in this demo. No model, account, computer or service is connected.'))
+            .fontSize(14)
+            .lineHeight(20)
+            .fontColor(this.palette.ink)
+          Button(herL('Progress'))
+            .height(38)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor('#FFFFFF')
+            .borderRadius(12)
+            .onClick(() => {
+              AppStore.instance.pushRoute(createRouteEntry('Progress'));
+            })
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(20)
+        .border({ width: 0.5, color: this.palette.border })
+        .alignItems(HorizontalAlign.Start)
+
+        Text(
+          herL(
+            'In your own workspace, Her can use memory, files, scheduled tasks and connected tools on your Mac or Linux computer. Exit the demo to configure them.'
+          )
+        )
+          .fontSize(13)
+          .lineHeight(19)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+          .padding({ left: 4, right: 4 })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 28 })
+    }
+    .align(Alignment.Top)
+    .layoutWeight(1)
+    .width('100%')
   }
 
   @Builder
@@ -5863,6 +5947,43 @@ struct HerSettingsPageView {
   @Builder
   renderSettingsTab() {
     Column({ space: 14 }) {
+      if (this.activeMachineLacksGrant()) {
+        Column({ space: 8 }) {
+          Button(
+            this.grantingHer
+              ? herL('Checking…')
+              : herL('Let Her use your computers')
+          )
+            .width('100%')
+            .height(42)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.brandAccentSoft)
+            .fontColor(this.palette.accentText)
+            .borderRadius(12)
+            .enabled(!this.grantingHer && this.isHerMachineOnline())
+            .opacity(!this.grantingHer && this.isHerMachineOnline() ? 1 : 0.45)
+            .onClick(() => {
+              this.allowHerMesh();
+            })
+          Text(
+            herL(
+              'Her can use all your computers: start coding agents in any project, read their sessions and answer them. This doesn’t expire. Turn Her off to end it.'
+            )
+          )
+            .fontSize(12.5)
+            .lineHeight(18)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+        }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(20)
+        .border({ width: 0.5, color: this.palette.border })
+        .alignItems(HorizontalAlign.Start)
+      }
+
       Column() {
         // Model Row (cleanly formatted display title)
         Row({ space: 8 }) {
@@ -8897,6 +9018,7 @@ struct HerConnectorConnectModal {
   @Prop tokenPageUrl: string = '';
   @Prop existingNames: Array<string> = [];
   @Prop machineName: string = '';
+  @Prop isCurated: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   onClose: () => void = () => {};
   onSaved: (savedName: string) => void = () => {};
@@ -8907,6 +9029,8 @@ struct HerConnectorConnectModal {
   @State probeRes: HerConnectorProbeSaveResultDto | null = null;
   @State busy: boolean = false;
   @State errorText: string = '';
+  @State tokenWhyChosen: boolean = false;
+  @State lastSaveMode: string = '';
 
   aboutToAppear(): void {
     this.urlInput = this.initialUrl;
@@ -8936,7 +9060,8 @@ struct HerConnectorConnectModal {
         this.errorText = res.errorMessage;
         this.step = 'failed';
       } else {
-        this.step = res.connectWay === 'token' ? 'token' : 'intro';
+        this.tokenWhyChosen = false;
+        this.step = 'intro';
       }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
@@ -8954,6 +9079,7 @@ struct HerConnectorConnectModal {
     this.tokenInput = '';
     if (eng === null || clean.length === 0 || this.busy) return;
     this.busy = true;
+    this.lastSaveMode = mode;
     try {
       const resolvedName =
         this.initialName.length > 0 ? this.initialName : this.probeRes?.suggestedName ?? '';
@@ -8980,6 +9106,109 @@ struct HerConnectorConnectModal {
     } finally {
       this.busy = false;
     }
+  }
+
+  private connectTitleText(): string {
+    return this.initialTitle.length > 0
+      ? this.initialTitle
+      : this.probeRes?.suggestedName ?? herL('Connectors');
+  }
+
+  private connectHost(): string {
+    const clean = this.urlInput.trim();
+    const noScheme = clean.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
+    const slash = noScheme.indexOf('/');
+    return slash >= 0 ? noScheme.slice(0, slash) : noScheme;
+  }
+
+  private connectWay(): string {
+    return this.probeRes?.connectWay ?? 'open';
+  }
+
+  private tokenReasonText(): string {
+    if (this.tokenWhyChosen) return herL('A token can let Her reach less than your account does.');
+    const why = this.probeRes?.tokenReason ?? '';
+    if (why === 'noAccountSignIn') {
+      return herL('%@ offers no sign-in with an account.', this.connectTitleText());
+    }
+    if (why === 'registeredAppsOnly') {
+      return herL(
+        '%@ lets only apps registered with it sign in with an account, and Her isn’t one yet.',
+        this.connectTitleText()
+      );
+    }
+    return '';
+  }
+
+  @Builder
+  renderConnectorPoints() {
+    Column({ space: 14 }) {
+      this.renderConnectPoint(
+        this.connectWay() === 'account'
+          ? 'person.crop.circle'
+          : this.connectWay() === 'token'
+            ? 'key'
+            : 'bolt',
+        this.connectWay() === 'account'
+          ? herL('Her acts as you')
+          : this.connectWay() === 'token'
+            ? herL('Her acts with a token of yours')
+            : herL('No sign-in needed'),
+        this.connectWay() === 'account'
+          ? herL('She can see and do no more there than your account can, and no more than you agree to when you sign in.')
+          : this.connectWay() === 'token'
+            ? herL('She can see and do there what the token allows.')
+            : herL('It is open to anyone: Her uses the tools it offers, with no account of yours.')
+      )
+      this.renderConnectPoint(
+        'arrow.left.arrow.right',
+        herL('Her asks before she changes anything'),
+        herL(
+          'She uses the tools %@ marks as read-only without asking, and asks you before any other.',
+          this.connectTitleText()
+        )
+      )
+      this.renderConnectPoint(
+        this.connectWay() === 'open' ? 'globe' : 'lock',
+        this.connectWay() === 'account'
+          ? herL('The sign-in stays on %@', this.machineName)
+          : this.connectWay() === 'token'
+            ? herL('The token stays on %@', this.machineName)
+            : herL('%@ connects to it', this.machineName),
+        this.connectWay() === 'account'
+          ? herL('You sign in at %@ in this browser. The sign-in is kept on %@, not on this device or Hermesh’s servers.', this.connectHost(), this.machineName)
+          : this.connectWay() === 'token'
+            ? herL('It is sent to %@ and kept on %@, not on this device or Hermesh’s servers.', this.connectHost(), this.machineName)
+            : herL('%@ reaches %@ itself; nothing passes through Hermesh’s servers.', this.machineName, this.connectHost())
+      )
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  renderConnectPoint(iconName: string, title: string, subtitle: string) {
+    Row({ space: 12 }) {
+      HermeshSymbol({
+        name: iconName,
+        sizeVp: 20,
+        color: this.palette.inkSecondary,
+      })
+      Column({ space: 3 }) {
+        Text(title)
+          .fontSize(14.5)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(subtitle)
+          .fontSize(12.5)
+          .lineHeight(17)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
   }
 
   build() {
@@ -9042,19 +9271,31 @@ struct HerConnectorConnectModal {
           }
           .width('100%')
         } else if (this.step === 'intro') {
-          Text(
-            this.initialTitle.length > 0
-              ? this.initialTitle
-              : this.probeRes?.suggestedName ?? herL('Connectors')
-          )
+          Text(this.connectTitleText())
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
 
-          Text(this.urlInput)
+          Text(this.isCurated || this.initialName.length > 0 ? this.urlInput : this.connectHost())
             .fontSize(12)
             .fontFamily('monospace')
             .fontColor(this.palette.inkSecondary)
+
+          this.renderConnectorPoints()
+
+          Text(
+            this.isCurated || this.initialName.length > 0
+              ? herL('You can disconnect it at any time, on its page here.')
+              : herL('This connector isn’t one Her offers. Only add services you trust: Her does what their tools say.')
+          )
+            .fontSize(12.5)
+            .lineHeight(17)
+            .fontColor(
+              this.isCurated || this.initialName.length > 0
+                ? this.palette.inkSecondary
+                : this.palette.indicatorOrange
+            )
+            .width('100%')
 
           Row({ space: 10 }) {
             Button(L('Cancel'))
@@ -9069,9 +9310,11 @@ struct HerConnectorConnectModal {
             Button(
               this.busy
                 ? L('Connecting…')
-                : this.probeRes?.connectWay === 'account'
+                : this.connectWay() === 'account'
                   ? herL('Sign In and Connect')
-                  : L('Connect')
+                  : this.connectWay() === 'token'
+                    ? L('Continue')
+                    : L('Connect')
             )
               .layoutWeight(1)
               .height(40)
@@ -9081,10 +9324,11 @@ struct HerConnectorConnectModal {
               .fontColor('#FFFFFF')
               .borderRadius(20)
               .onClick(() => {
-                const way = this.probeRes?.connectWay ?? 'open';
+                const way = this.connectWay();
                 if (way === 'account') {
                   this.saveWithMode('oauth');
                 } else if (way === 'token') {
+                  this.tokenWhyChosen = false;
                   this.step = 'token';
                 } else {
                   this.saveWithMode('open');
@@ -9093,23 +9337,33 @@ struct HerConnectorConnectModal {
           }
           .width('100%')
 
-          Text(herL('Connect with a Token Instead'))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.accentText)
-            .onClick(() => {
-              this.step = 'token';
-            })
+          if (!this.busy && this.connectWay() === 'account') {
+            Text(herL('Connect with a Token Instead'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.accentText)
+              .onClick(() => {
+                this.tokenWhyChosen = true;
+                this.step = 'token';
+              })
+          }
         } else if (this.step === 'token') {
           Text(
             herL(
               'Connect %@ with a Token',
-              this.initialTitle.length > 0 ? this.initialTitle : this.probeRes?.suggestedName ?? ''
+              this.connectTitleText()
             )
           )
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
+
+          if (this.tokenReasonText().length > 0) {
+            Text(this.tokenReasonText())
+              .fontSize(13)
+              .lineHeight(18)
+              .fontColor(this.palette.inkSecondary)
+          }
 
           TextInput({
             text: this.tokenInput,
@@ -9136,8 +9390,20 @@ struct HerConnectorConnectModal {
               })
           }
 
+          Text(
+            herL(
+              'It is sent to %@ as Authorization: Bearer and kept on %@; the configuration only refers to it.',
+              this.connectHost(),
+              this.machineName
+            )
+          )
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .lineHeight(17)
+            .width('100%')
+
           Row({ space: 10 }) {
-            Button(L('Cancel'))
+            Button(this.tokenWhyChosen ? L('Back') : L('Cancel'))
               .layoutWeight(1)
               .height(40)
               .backgroundColor(this.palette.surfaceElevated)
@@ -9145,7 +9411,12 @@ struct HerConnectorConnectModal {
               .borderRadius(20)
               .onClick(() => {
                 this.tokenInput = '';
-                this.onClose();
+                if (this.tokenWhyChosen) {
+                  this.tokenWhyChosen = false;
+                  this.step = 'intro';
+                } else {
+                  this.onClose();
+                }
               })
             Button(this.busy ? L('Connecting…') : L('Connect'))
               .layoutWeight(1)
@@ -9195,14 +9466,23 @@ struct HerConnectorConnectModal {
             .fontSize(13)
             .fontColor(this.palette.inkSecondary)
           Row({ space: 10 }) {
-            Button(L('Cancel'))
+            Button(
+              this.isCurated || this.initialName.length > 0
+                ? L('Cancel')
+                : herL('Edit the Address')
+            )
               .layoutWeight(1)
               .height(40)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
               .onClick(() => {
-                this.onClose();
+                if (this.isCurated || this.initialName.length > 0) {
+                  this.onClose();
+                } else {
+                  this.probeRes = null;
+                  this.step = 'address';
+                }
               })
             Button(L('Try Again'))
               .layoutWeight(1)
@@ -9212,7 +9492,11 @@ struct HerConnectorConnectModal {
               .fontColor('#FFFFFF')
               .borderRadius(20)
               .onClick(() => {
-                this.step = 'address';
+                if (this.connectWay() === 'token' && this.lastSaveMode === 'token') {
+                  this.step = 'token';
+                } else {
+                  this.runProbeOnly();
+                }
               })
           }
           .width('100%')
@@ -9243,9 +9527,46 @@ struct HerConnectorsPageView {
   @State connectTitle: string = '';
   @State connectUrl: string = '';
   @State connectTokenUrl: string = '';
+  @State connectCurated: boolean = false;
+  @State fixingConnectorName: string = '';
 
   aboutToAppear(): void {
     this.reloadConnectors();
+  }
+
+  private isConnectorsOffline(): boolean {
+    if (this.herState.statusPhase === 'offline') return true;
+    for (let i = 0; i < this.herState.availableMachines.length; i++) {
+      if (this.herState.availableMachines[i].machineId === this.herState.machineId) {
+        return !this.herState.availableMachines[i].online;
+      }
+    }
+    return false;
+  }
+
+  private async fixConnector(c: HerConnectorItemDto): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.fixingConnectorName.length > 0 || this.isConnectorsOffline()) return;
+    this.fixingConnectorName = c.name;
+    triggerLightHaptic();
+    try {
+      if (c.statusLook === 'needsLogin') {
+        const res = await eng.her.signInConnector(c.name, new SubPageConsoleLoopbackFetcher());
+        if (res.state === 'connected') {
+          AppStore.instance.showToast(herL('Signed in to %@', c.title));
+          await eng.her.checkConnector(c.name);
+        } else if (res.state === 'failed' && res.errorMessage.length > 0) {
+          AppStore.instance.showToast(res.errorMessage);
+        }
+      } else {
+        await eng.her.checkConnector(c.name);
+      }
+      await this.reloadConnectors();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.fixingConnectorName = '';
+    }
   }
 
   private async reloadConnectors(): Promise<void> {
@@ -9344,10 +9665,12 @@ struct HerConnectorsPageView {
           trailingIcon: 'plus',
           palette: this.palette,
           onTrailing: () => {
+            if (this.isConnectorsOffline()) return;
             this.connectName = '';
             this.connectTitle = '';
             this.connectUrl = '';
             this.connectTokenUrl = '';
+            this.connectCurated = false;
             this.connectOpen = true;
           },
         })
@@ -9426,6 +9749,7 @@ struct HerConnectorsPageView {
           tokenPageUrl: this.connectTokenUrl,
           existingNames: this.existingNames(),
           machineName: this.herState.machineName,
+          isCurated: this.connectCurated,
           palette: this.palette,
           onClose: () => {
             this.connectOpen = false;
@@ -9456,6 +9780,30 @@ struct HerConnectorsPageView {
   renderConnectorsBody() {
     if (this.data !== null) {
       Column({ space: 18 }) {
+        if (this.isConnectorsOffline()) {
+          Row({ space: 8 }) {
+            HermeshSymbol({
+              name: 'wifi.slash',
+              sizeVp: 15,
+              color: this.palette.inkSecondary,
+            })
+            Text(
+              herL(
+                '%@ is offline. This is how things were last; changes can be made once it is back.',
+                this.herState.machineName
+              )
+            )
+              .fontSize(12.5)
+              .fontColor(this.palette.inkSecondary)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding(12)
+          .backgroundColor(this.palette.surfaceElevated)
+          .borderRadius(12)
+          .alignItems(VerticalAlign.Top)
+        }
+
         if (
           this.query.trim().length > 0 &&
           this.filteredConnected().length === 0 &&
@@ -9543,12 +9891,29 @@ struct HerConnectorsPageView {
                         AppStore.instance.pushRoute(createRouteEntry('HerConnector', c.name));
                       })
 
+                      if (c.enabled && c.needsOwnerAction) {
+                        Text(
+                          this.fixingConnectorName === c.name
+                            ? herL('Checking…')
+                            : c.statusLook === 'needsLogin'
+                              ? L('Sign In')
+                              : L('Retry')
+                        )
+                          .fontSize(12.5)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.warning)
+                          .opacity(this.isConnectorsOffline() ? 0.45 : 1)
+                          .onClick(() => {
+                            if (!this.isConnectorsOffline()) this.fixConnector(c);
+                          })
+                      }
+
                       Toggle({ type: ToggleType.Switch, isOn: c.enabled })
                         .selectedColor(this.palette.brandAccent)
-                        .enabled(c.editable)
+                        .enabled(c.editable && !this.isConnectorsOffline())
                         .onChange((isOn: boolean) => {
                           const eng = AppStore.instance.getEngine();
-                          if (eng !== null && isOn !== c.enabled) {
+                          if (eng !== null && !this.isConnectorsOffline() && isOn !== c.enabled) {
                             eng.her.setConnectorEnabled(c.name, isOn, c.disabledBy).then(() => {
                               this.reloadConnectors();
                             });
@@ -9635,15 +10000,18 @@ struct HerConnectorsPageView {
                           .padding({ left: 11, right: 11, top: 5, bottom: 5 })
                           .backgroundColor(this.palette.brandAccentSoft)
                           .borderRadius(14)
+                          .opacity(this.isConnectorsOffline() ? 0.45 : 1)
                       }
                       .width('100%')
                       .padding(12)
                       .alignItems(VerticalAlign.Center)
                       .onClick(() => {
+                        if (this.isConnectorsOffline()) return;
                         this.connectName = item.id;
                         this.connectTitle = item.name;
                         this.connectUrl = item.url;
                         this.connectTokenUrl = item.tokenPageUrl;
+                        this.connectCurated = true;
                         this.connectOpen = true;
                       })
                     }
@@ -9670,11 +10038,15 @@ struct HerConnectorsPageView {
           .fontColor(this.palette.accentText)
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.border })
+          .enabled(!this.isConnectorsOffline())
+          .opacity(this.isConnectorsOffline() ? 0.45 : 1)
           .onClick(() => {
+            if (this.isConnectorsOffline()) return;
             this.connectName = '';
             this.connectTitle = '';
             this.connectUrl = '';
             this.connectTokenUrl = '';
+            this.connectCurated = false;
             this.connectOpen = true;
           })
       }
@@ -9794,6 +10166,7 @@ struct HerConnectorGroupPageView {
           tokenPageUrl: this.connectEntry.tokenPageUrl,
           existingNames: [],
           machineName: this.herState.machineName,
+          isCurated: true,
           palette: this.palette,
           onClose: () => {
             this.connectOpen = false;
@@ -9998,8 +10371,15 @@ struct HerConnectorDetailPageView {
                   if (eng === null || cur === null) return;
                   if (cur.statusLook === 'needsLogin') {
                     eng.her
-                      .startProviderOAuth(`mcp:${cur.name}`, new SubPageConsoleLoopbackFetcher())
-                      .then(() => this.recheck());
+                      .signInConnector(cur.name, new SubPageConsoleLoopbackFetcher())
+                      .then((res: HerOAuthResultDto) => {
+                        if (res.state === 'connected') {
+                          AppStore.instance.showToast(herL('Signed in to %@', cur.title));
+                          this.recheck();
+                        } else if (res.state === 'failed' && res.errorMessage.length > 0) {
+                          AppStore.instance.showToast(res.errorMessage);
+                        }
+                      });
                   } else {
                     this.recheck();
                   }
@@ -10391,19 +10771,10 @@ struct HerChannelsPageView {
                             .fontSize(15)
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.ink)
-                          Text(
-                            a.look === 'claim'
-                              ? herL('Waiting to Be Claimed')
-                              : a.look === 'unauthorized'
-                                ? herL('Credentials No Longer Valid')
-                                : a.look === 'failed'
-                                  ? a.reason.length > 0
-                                    ? a.reason
-                                    : herL('Can’t Connect')
-                                  : `${L('Connected')} · ${herL('%lld places', a.placesCount)}`
-                          )
+                          Text(herChannelAccountLine(a, true))
                             .fontSize(12)
                             .fontColor(a.warns ? this.palette.warning : this.palette.inkSecondary)
+                            .maxLines(2)
                         }
                         .layoutWeight(1)
                         .alignItems(HorizontalAlign.Start)
@@ -10422,7 +10793,7 @@ struct HerChannelsPageView {
                       })
                     }
                   },
-                  (a: HerChannelAccountDto) => `cha-${a.id}-${a.state}-${a.placesCount}`
+                  (a: HerChannelAccountDto) => `cha-${a.id}-${a.state}-${a.placesCount}-${a.look}-${a.problem}-${a.reason}-${a.username}`
                 )
               }
               .width('100%')
@@ -10558,6 +10929,8 @@ struct HerChannelAddPageView {
   @State manualClaimed: boolean = false;
   @State busy: boolean = false;
   @State errorText: string = '';
+  @State madeAccountId: string = '';
+  @State madeAccount: HerChannelAccountDto | null = null;
 
   private pollTimer: number = -1;
 
@@ -10732,9 +11105,42 @@ struct HerChannelAddPageView {
           clearInterval(this.pollTimer);
           this.pollTimer = -1;
         }
+        if (st.state === 'connected' && st.accountId.length > 0 && this.madeAccountId !== st.accountId) {
+          this.startMadeAccountPolling(st.accountId);
+        }
       }
     } catch {
       // Keep polling
+    }
+  }
+
+  private startMadeAccountPolling(accountId: string): void {
+    this.madeAccountId = accountId;
+    this.madeAccount = null;
+    if (this.pollTimer >= 0) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
+    }
+    void this.pollMadeAccount();
+    this.pollTimer = setInterval(() => {
+      void this.pollMadeAccount();
+    }, 2000);
+  }
+
+  private async pollMadeAccount(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.madeAccountId.length === 0) return;
+    try {
+      const detail = await eng.her.loadChannelAccount(this.madeAccountId);
+      this.madeAccount = detail.account;
+      if (detail.account !== null && detail.account.problem.length === 0 && detail.account.state === 'connected') {
+        if (this.pollTimer >= 0) {
+          clearInterval(this.pollTimer);
+          this.pollTimer = -1;
+        }
+      }
+    } catch {
+      // Keep polling until the new account can be read.
     }
   }
 
@@ -10982,9 +11388,75 @@ struct HerChannelAddPageView {
   }
 
   @Builder
+  renderMadeAccountBody() {
+    if (this.madeAccount === null) {
+      Column({ space: 10 }) {
+        LoadingProgress().width(26).height(26).color(this.palette.brandAccent)
+        Text(herL('Connecting…'))
+          .fontSize(14)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
+      .padding(32)
+      .alignItems(HorizontalAlign.Center)
+    } else if (this.madeAccount.problem.length > 0) {
+      Column({ space: 12 }) {
+        Row() {
+          HermeshSymbol({
+            name: 'clock',
+            sizeVp: 28,
+            color: this.palette.indicatorOrange,
+          })
+        }
+        .width(64)
+        .height(64)
+        .borderRadius(32)
+        .backgroundColor(this.palette.warningSoft)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+
+        Text(herL('Not Ready Yet'))
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(herChannelAccountLine(this.madeAccount, false))
+          .fontSize(13.5)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+        Text(
+          herL(
+            'The app was created. Once the problem is solved (for example, an administrator approves the app), this changes to “Connected” by itself.'
+          )
+        )
+          .fontSize(12.5)
+          .lineHeight(18)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+        Button(L('Later'))
+          .height(40)
+          .fontSize(14)
+          .backgroundColor(this.palette.surfaceElevated)
+          .fontColor(this.palette.ink)
+          .borderRadius(20)
+          .onClick(() => {
+            AppStore.instance.popRoute();
+          })
+      }
+      .width('100%')
+      .padding(24)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(20)
+      .border({ width: 0.5, color: this.palette.border })
+      .alignItems(HorizontalAlign.Center)
+    } else {
+      this.renderWhatsNextSummary(this.madeAccountId.length > 0 ? this.madeAccountId : this.regStatus?.accountId ?? '', false)
+    }
+  }
+
+  @Builder
   renderQrRegistrationBody() {
     if (this.regStatus !== null && this.regStatus.state === 'connected') {
-      this.renderWhatsNextSummary(this.regStatus.accountId, false)
+      this.renderMadeAccountBody()
     } else if (
       this.addKind === 'weixin' &&
       this.regStatus !== null &&
@@ -11425,6 +11897,7 @@ struct HerChannelAccountPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State detail: HerChannelAccountDetailDto | null = null;
+  @State loaded: boolean = false;
   @State confirmRemove: boolean = false;
   private pollTimer: number = -1;
 
@@ -11447,8 +11920,9 @@ struct HerChannelAccountPageView {
     if (eng === null || this.accountId.length === 0) return;
     try {
       this.detail = await eng.her.loadChannelAccount(this.accountId);
+      this.loaded = true;
     } catch {
-      // Poll best-effort
+      // Poll best-effort; keep loading until a read succeeds.
     }
   }
 
@@ -11465,6 +11939,14 @@ struct HerChannelAccountPageView {
 
         if (this.detail !== null && this.detail.account !== null) {
           this.renderAccountContent()
+        } else if (!this.loaded) {
+          Column() {
+            MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
         } else {
           Column() {
             Text(herL('This connection has been removed.'))
@@ -11508,7 +11990,7 @@ struct HerChannelAccountPageView {
                 .fontSize(15.5)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.palette.ink)
-              Text(this.detail.account.claimed ? L('Connected') : herL('Waiting to Be Claimed'))
+              Text(herChannelAccountLine(this.detail.account, false))
                 .fontSize(12.5)
                 .fontColor(this.detail.account.warns ? this.palette.warning : this.palette.inkSecondary)
             }
@@ -11533,6 +12015,32 @@ struct HerChannelAccountPageView {
               .padding(12)
               .backgroundColor(this.palette.warningSoft)
               .borderRadius(14)
+          }
+
+          if (this.detail.account.kind === 'weixin' && this.detail.account.problem === 'unauthorized') {
+            Column({ space: 8 }) {
+              Button(herL('Scan Again'))
+                .width('100%')
+                .height(40)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .backgroundColor(this.palette.brandAccent)
+                .fontColor('#FFFFFF')
+                .borderRadius(12)
+                .onClick(() => {
+                  AppStore.instance.pushRoute(createRouteEntry('HerChannelAdd', 'weixin'));
+                })
+              Text(herL('The WeChat sign-in has expired. Scan again with the same WeChat to restore it; earlier conversations are kept.'))
+                .fontSize(12.5)
+                .lineHeight(18)
+                .fontColor(this.palette.inkSecondary)
+                .width('100%')
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(this.palette.warningSoft)
+            .borderRadius(18)
+            .alignItems(HorizontalAlign.Start)
           }
 
           if (!this.detail.account.claimed && this.detail.claimCode.length > 0) {
@@ -11595,11 +12103,7 @@ struct HerChannelAccountPageView {
                             .fontSize(14.5)
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.ink)
-                          Text(
-                            p.isMain
-                              ? herL('Direct Chat · Main Conversation')
-                              : `${p.isGroup ? herL('Group Chat') : herL('Direct Chat')}${p.paused ? ` · ${L('Paused')}` : ''}`
-                          )
+                          Text(herChannelPlaceLine(p))
                             .fontSize(12)
                             .fontColor(this.palette.inkSecondary)
                         }
@@ -11626,7 +12130,7 @@ struct HerChannelAccountPageView {
                       })
                     }
                   },
-                  (p: HerChannelPlaceDto) => `chp-${p.id}-${p.paused}`
+                  (p: HerChannelPlaceDto) => `chp-${p.id}-${p.paused}-${p.gone}`
                 )
               }
               .width('100%')
@@ -11736,10 +12240,22 @@ struct HerChannelPlacePageView {
 
   @State place: HerChannelPlaceDto | null = null;
   @State accountKind: string = 'feishu';
+  @State loaded: boolean = false;
   @State confirmClear: boolean = false;
+  private pollTimer: number = -1;
 
   aboutToAppear(): void {
     this.loadPlace();
+    this.pollTimer = setInterval(() => {
+      this.loadPlace();
+    }, 2000);
+  }
+
+  aboutToDisappear(): void {
+    if (this.pollTimer >= 0) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
+    }
   }
 
   private async loadPlace(): Promise<void> {
@@ -11750,14 +12266,17 @@ struct HerChannelPlacePageView {
       if (acc.account !== null) {
         this.accountKind = acc.account.kind;
       }
+      let found: HerChannelPlaceDto | null = null;
       for (let i = 0; i < acc.places.length; i++) {
         if (acc.places[i].id === this.placeId) {
-          this.place = acc.places[i];
+          found = acc.places[i];
           break;
         }
       }
+      this.place = found;
+      this.loaded = true;
     } catch {
-      // Ignore
+      // Keep the last known place; poll again.
     }
   }
 
@@ -11781,7 +12300,7 @@ struct HerChannelPlacePageView {
 
         if (this.place !== null) {
           this.renderPlaceBody()
-        } else {
+        } else if (!this.loaded) {
           Column() {
             MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
           }
@@ -11789,6 +12308,15 @@ struct HerChannelPlacePageView {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
+        } else {
+          Column() {
+            Text(herL('This place no longer exists.'))
+              .fontSize(14.5)
+              .fontColor(this.palette.inkSecondary)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
         }
       }
       .width('100%')
@@ -11807,6 +12335,17 @@ struct HerChannelPlacePageView {
     if (this.place !== null) {
       Scroll() {
         Column({ space: 16 }) {
+          if (this.place.gone) {
+            Text(herL('Her is no longer in this group. The conversation is kept until you clear it.'))
+              .fontSize(13.5)
+              .lineHeight(19)
+              .fontColor(this.palette.indicatorOrange)
+              .width('100%')
+              .padding(14)
+              .backgroundColor(this.palette.warningSoft)
+              .borderRadius(14)
+          }
+
           Row() {
             Text(
               this.place.isMain
@@ -12530,7 +13069,7 @@ struct HerLiveBrowserView {
   @Prop initialTab: string = '';
   @Prop titleHint: string = '';
   @Prop approveOnDone: boolean = false;
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onLiveHerStateChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   onClose: () => void = () => {};
 
@@ -12551,13 +13090,40 @@ struct HerLiveBrowserView {
   private lastWheelMs: number = 0;
   private didDrag: boolean = false;
   private stopped: boolean = false;
+  private alive: boolean = false;
+  private finished: boolean = false;
+  private attempt: number = 0;
+  private frameTimer: number = -1;
 
   aboutToAppear(): void {
+    this.alive = true;
     this.startStream();
   }
 
   aboutToDisappear(): void {
-    this.stopStream();
+    this.alive = false;
+    this.attempt += 1;
+    this.clearFrameTimer();
+    if (!this.finished) this.stopStream();
+  }
+
+  private onLiveHerStateChanged(): void {
+    if (this.hasFrame()) this.clearFrameTimer();
+  }
+
+  private clearFrameTimer(): void {
+    if (this.frameTimer >= 0) {
+      clearTimeout(this.frameTimer);
+      this.frameTimer = -1;
+    }
+  }
+
+  private hasFrame(): boolean {
+    return liveBrowserFrameMatches(
+      this.herState.liveBrowserFrame,
+      this.effectiveSessionId(),
+      this.activeTab
+    );
   }
 
   private effectiveSessionId(): string {
@@ -12565,12 +13131,16 @@ struct HerLiveBrowserView {
   }
 
   private controlsInteractive(): boolean {
-    return !this.connecting && this.errorText.length === 0;
+    return !this.connecting && this.errorText.length === 0 && this.hasFrame();
   }
 
   private async startStream(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const attempt = ++this.attempt;
+    this.clearFrameTimer();
+    this.finished = false;
+    this.stopped = false;
     this.connecting = true;
     this.errorText = '';
     try {
@@ -12578,13 +13148,50 @@ struct HerLiveBrowserView {
         this.effectiveSessionId(),
         this.initialTab.length > 0 ? this.initialTab : undefined
       );
+      if (!this.alive || attempt !== this.attempt) {
+        void eng.her.stopLiveBrowser(this.effectiveSessionId(), started.tab);
+        return;
+      }
       this.activeTab = started.tab;
       this.currentUrl = started.url;
-    } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
-    } finally {
       this.connecting = false;
+      this.frameTimer = setTimeout(() => {
+        this.frameTimer = -1;
+        if (this.alive && attempt === this.attempt && !this.hasFrame() && !this.finished) {
+          this.errorText = herL('Connection lost');
+          this.connecting = false;
+        }
+      }, 15000);
+    } catch (err) {
+      if (attempt === this.attempt) {
+        this.errorText = err instanceof Error ? err.message : String(err);
+        this.connecting = false;
+      }
     }
+  }
+
+  private async finishLiveBrowser(): Promise<void> {
+    if (!this.controlsInteractive()) return;
+    const eng = AppStore.instance.getEngine();
+    this.connecting = true;
+    this.clearFrameTimer();
+    if (eng !== null) {
+      const ok = await eng.her.stopLiveBrowser(
+        this.effectiveSessionId(),
+        this.activeTab.length > 0 ? this.activeTab : undefined
+      );
+      if (!ok) {
+        this.errorText = herL('Connection lost');
+        this.connecting = false;
+        return;
+      }
+    }
+    this.finished = true;
+    this.stopped = true;
+    if (this.approveOnDone && eng !== null && this.herState.pendingApproval !== null) {
+      await eng.her.decideApproval('once').catch(() => {});
+    }
+    this.onClose();
   }
 
   private stopStream(): void {
@@ -12755,16 +13362,10 @@ struct HerLiveBrowserView {
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.accentText)
-          .enabled(!this.connecting)
-          .opacity(this.connecting ? 0.45 : 1.0)
+          .enabled(this.controlsInteractive())
+          .opacity(this.controlsInteractive() ? 1.0 : 0.45)
           .onClick(() => {
-            if (this.connecting) return;
-            this.stopStream();
-            const eng = AppStore.instance.getEngine();
-            if (this.approveOnDone && eng !== null && this.herState.pendingApproval !== null) {
-              eng.her.decideApproval('once').catch(() => {});
-            }
-            this.onClose();
+            this.finishLiveBrowser();
           })
       }
       .width('100%')
@@ -12779,7 +13380,9 @@ struct HerLiveBrowserView {
           color: this.palette.inkTertiary,
         })
         Text(
-          this.herState.liveBrowserFrame !== null && this.herState.liveBrowserFrame.url.length > 0
+          this.hasFrame() &&
+            this.herState.liveBrowserFrame !== null &&
+            this.herState.liveBrowserFrame.url.length > 0
             ? this.herState.liveBrowserFrame.url
             : this.currentUrl.length > 0
               ? this.currentUrl
@@ -12813,15 +13416,26 @@ struct HerLiveBrowserView {
       // Touch-Mapped Remote Page JPEG Canvas with 1x..4x PinchGesture Zoom
       Stack() {
         if (this.errorText.length > 0) {
-          Text(this.errorText)
-            .fontSize(13)
-            .fontColor(this.palette.warning)
-            .padding(20)
-            .textAlign(TextAlign.Center)
-        } else if (
-          this.herState.liveBrowserFrame !== null &&
-          this.herState.liveBrowserFrame.jpegBase64.length > 0
-        ) {
+          Column({ space: 12 }) {
+            Text(this.errorText)
+              .fontSize(13)
+              .fontColor(this.palette.warning)
+              .textAlign(TextAlign.Center)
+            Button(L('Retry'))
+              .height(36)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(18)
+              .onClick(() => {
+                this.errorText = '';
+                this.startStream();
+              })
+          }
+          .padding(20)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.hasFrame() && this.herState.liveBrowserFrame !== null) {
           Image(`data:image/jpeg;base64,${this.herState.liveBrowserFrame.jpegBase64}`)
             .width('100%')
             .height('100%')
@@ -12954,12 +13568,90 @@ struct HerBrowserPageView {
   @State newSiteInput: string = '';
   @State newSiteLevel: string = 'act';
   @State liveViewOpen: boolean = false;
+  private installPollTimer: number = -1;
 
   aboutToAppear(): void {
     if (this.route.extra === 'live') {
       this.liveViewOpen = true;
     } else {
       this.loadBrowser();
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopInstallPolling();
+  }
+
+  private stopInstallPolling(): void {
+    if (this.installPollTimer >= 0) {
+      clearInterval(this.installPollTimer);
+      this.installPollTimer = -1;
+    }
+  }
+
+  private isHeadlessLinux(): boolean {
+    const cur = this.settings;
+    if (cur === null) return false;
+    return isHeadlessLinuxBrowser(cur.os, cur.showWindow, cur.systemProgram, cur.yoursState);
+  }
+
+  private browserComputerLabel(): string {
+    const cur = this.settings;
+    return cur !== null && cur.os === 'linux' ? herL('Linux computer') : herL('Mac');
+  }
+
+  private builtinBrowserNote(): string {
+    const cur = this.settings;
+    if (cur === null) return '';
+    const computer = this.browserComputerLabel();
+    if (cur.builtinProgram.length === 0) {
+      return herL(
+        'There is no Chrome on the %@ Her runs on. Install Google Chrome there, and Her finds it.',
+        computer
+      );
+    }
+    if (cur.showWindow) {
+      return herL(
+        'Her opens pages in her own %@ on the %@ she runs on, without your sign-ins, in a window there.',
+        cur.builtinProgram,
+        computer
+      );
+    }
+    return herL(
+      'Her opens pages in her own %@ on the %@ she runs on, without your sign-ins, with no window.',
+      cur.builtinProgram,
+      computer
+    );
+  }
+
+  private installingProgressVisible(): boolean {
+    const cur = this.settings;
+    return cur !== null && (this.installing || cur.installReceivedBytes > 0 || cur.installTotalBytes > 0);
+  }
+
+  private installingProgressLabel(): string {
+    const cur = this.settings;
+    if (cur === null) return herL('Installing…');
+    if (cur.installReceivedBytes <= 0 && cur.installTotalBytes <= 0) return herL('Installing…');
+    return browserInstallProgressText(cur.installReceivedBytes, cur.installTotalBytes);
+  }
+
+  private async startInstallBuiltinBrowser(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.installing) return;
+    this.installing = true;
+    this.stopInstallPolling();
+    this.installPollTimer = setInterval(() => {
+      this.loadBrowser();
+    }, 700);
+    try {
+      await eng.her.installBuiltinBrowser();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.stopInstallPolling();
+      this.installing = false;
+      await this.loadBrowser();
     }
   }
 
@@ -13069,10 +13761,11 @@ struct HerBrowserPageView {
 
           // Lower browser settings dimmed & disabled when `controlling === false`
           Column({ space: 16 }) {
-            // Default Browser & Your Chrome Extension
-            Column({ space: 12 }) {
-              Row() {
-                Text(herL('Default Browser'))
+            // Default Browser & Your Chrome Extension (hidden on a headless Linux browser)
+            if (!this.isHeadlessLinux()) {
+              Column({ space: 12 }) {
+                Row() {
+                  Text(herL('Default Browser'))
                   .fontSize(14.5)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
@@ -13139,6 +13832,7 @@ struct HerBrowserPageView {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
+            }
 
             // Built-in Browser
             Column({ space: 10 }) {
@@ -13147,34 +13841,35 @@ struct HerBrowserPageView {
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.palette.inkSecondary)
 
-              Text(
-                this.settings.builtinProgram.length > 0 ? this.settings.builtinProgram : herL('Install Browser')
-              )
-                .fontSize(14)
-                .fontColor(this.palette.ink)
+              Text(this.builtinBrowserNote())
+                .fontSize(13.5)
+                .lineHeight(19)
+                .fontColor(this.palette.inkSecondary)
 
-              if (this.settings.builtinProgram.length === 0 && this.settings.canInstallBuiltin) {
-                Button(this.installing ? herL('Installing…') : herL('Install Browser'))
+              if (this.settings.builtinProgram.length === 0) {
+                if (this.installingProgressVisible()) {
+                  Row({ space: 10 }) {
+                    LoadingProgress().width(18).height(18).color(this.palette.brandAccent)
+                    Text(this.installingProgressLabel())
+                      .fontSize(13.5)
+                      .fontColor(this.palette.inkSecondary)
+                  }
                   .width('100%')
-                  .height(38)
-                  .fontSize(13.5)
-                  .fontWeight(FontWeight.Medium)
-                  .enabled(!this.installing)
-                  .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
-                  .borderRadius(12)
-                  .onClick(() => {
-                    const eng = AppStore.instance.getEngine();
-                    if (eng !== null) {
-                      this.installing = true;
-                      eng.her
-                        .installBuiltinBrowser()
-                        .then(() => this.loadBrowser())
-                        .finally(() => {
-                          this.installing = false;
-                        });
-                    }
-                  })
+                  .alignItems(VerticalAlign.Center)
+                } else if (this.settings.canInstallBuiltin) {
+                  Button(herL('Install Browser'))
+                    .width('100%')
+                    .height(38)
+                    .fontSize(13.5)
+                    .fontWeight(FontWeight.Medium)
+                    .enabled(!this.installing)
+                    .backgroundColor(this.palette.brandAccent)
+                    .fontColor('#FFFFFF')
+                    .borderRadius(12)
+                    .onClick(() => {
+                      this.startInstallBuiltinBrowser();
+                    })
+                }
               }
             }
             .width('100%')
@@ -14083,6 +14778,15 @@ struct HerConsolePageView {
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .fileAccess(false)
+          .multiWindowAccess(true)
+          .onWindowNew((event) => {
+            if (!event) return;
+            const targetUrl = event.targetUrl;
+            if (targetUrl.startsWith('https://') || targetUrl.startsWith('http://')) {
+              AppStore.instance.openExternalUrl(targetUrl);
+            }
+            event.handler.setWebController(null);
+          })
           .onLoadIntercept((event) => {
             if (!event) return false;
             const reqUrl = event.data.getRequestUrl();

@@ -9027,7 +9027,7 @@ export struct SessionDetailView {
 
           if (this.isPlanModeActive()) {
             Row({ space: 4 }) {
-              Text('Plan')
+              Text(L('Plan'))
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecondary)
@@ -9037,7 +9037,7 @@ export struct SessionDetailView {
                 color: this.palette.inkTertiary,
                 strokeWidth: 2.0,
               })
-              Text('Code')
+              Text(L('Code'))
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecondary)
