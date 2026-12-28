@@ -1674,11 +1674,12 @@ export function encodeScreenKey(
   character: string,
   mods: { command?: boolean; option?: boolean; control?: boolean; shift?: boolean } = {},
   order: number = 0,
+  number: number = 0,
 ): Uint8Array {
   return toBinary(
     InputSchema,
     create(InputSchema, {
-      order,
+      order, number,
       event: {
         case: "key",
         value: create(KeySchema, {
@@ -1694,11 +1695,11 @@ export function encodeScreenKey(
   );
 }
 
-export function encodeScreenText(text: string, terminalPaste: boolean = false, order: number = 0): Uint8Array {
+export function encodeScreenText(text: string, terminalPaste: boolean = false, order: number = 0, number: number = 0): Uint8Array {
   return toBinary(
     InputSchema,
     create(InputSchema, {
-      order,
+      order, number,
       event: {
         case: "text",
         value: create(TextSchema, {

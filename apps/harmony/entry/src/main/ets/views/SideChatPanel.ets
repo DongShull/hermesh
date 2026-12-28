@@ -1,5 +1,5 @@
 // The side session owns its transcript and draft, independently of the session underneath.
-import { HermeshPalette, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
+import { copyTextToClipboard, HermeshPalette, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
 import {
   AttachmentRefDto, L, MessageQuoteDto, RichSessionDetailDto, RichTranscriptStepDto,
   SideChatInfoDto, SideModelDto, StreamHandle,
@@ -15,6 +15,8 @@ export struct SideChatPanel {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Prop mainStatus: string = '';
   close: () => void = () => {};
+  bring: (step: RichTranscriptStepDto, text: string) => void = () => {};
+  openFile: (path: string, line: number, end: number) => void = () => {};
   @State detail: RichSessionDetailDto | null = null;
   @State draft: string = '';
   @State files: Array<AttachmentRefDto> = [];
@@ -45,6 +47,8 @@ export struct SideChatPanel {
   aboutToDisappear(): void {
     this.alive = false;
     this.stream?.close();
+    this.stream = null;
+    this.knownId = '';
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
   }
@@ -58,7 +62,7 @@ export struct SideChatPanel {
   syncParent(): void {
     if (this.info.id === this.knownId) return;
     this.knownId = this.info.id;
-    if (this.sideId !== this.knownId) this.follow(this.knownId);
+    if (!this.stream || this.sideId !== this.knownId) this.follow(this.knownId);
   }
 
   private follow(id: string): void {
@@ -96,9 +100,19 @@ export struct SideChatPanel {
         if (!this.alive) return;
         this.atEnd = true;
         if (this.sideId !== target) this.follow(target);
+        const draftKey = this.parentId + ':side';
+        const sent = AppStore.instance.getComposerDraft(draftKey);
         await eng.sendRichMessage(this.machineId, target, this.draft.trim() || (this.quotes.length ? L('Explain this part.') : ''),
           this.files, this.quotes, undefined, undefined, this.model);
-        if (!this.alive) return;
+        if (!this.alive) {
+          // Closing the sheet during dispatch must not restore an already sent
+          // question or erase a replacement written in the meantime.
+          if (eng === AppStore.instance.getEngine() &&
+            JSON.stringify(AppStore.instance.getComposerDraft(draftKey)) === JSON.stringify(sent)) {
+            AppStore.instance.clearComposerDraft(draftKey);
+          }
+          return;
+        }
         this.draft = '';
         this.quotes = [];
         this.files = [];
@@ -149,6 +163,11 @@ export struct SideChatPanel {
     } else if (step.kind === 'agent') {
       MarkdownView({
         markdown: step.text, streaming: step.streaming, palette: this.palette,
+        allowBring: !this.info.archived,
+        onBring: (text: string) => { this.bring(step, text); },
+        onOpenFileRef: (path: string, line: number | null, end?: number | null) => {
+          this.openFile(path, line ?? 0, end ?? 0);
+        },
         onQuoteReply: (text: string) => {
           if (this.info.archived || this.busy) return;
           const quote: MessageQuoteDto = {
@@ -160,6 +179,17 @@ export struct SideChatPanel {
       })
     } else if (step.stepSummary.length > 0) {
       Text(step.stepSummary).fontSize(13).fontColor(this.palette.inkSecondary)
+    }
+    if ((step.kind === 'agent' || step.kind === 'user') && !step.streaming && step.text.trim()) {
+      Row({ space: 16 }) {
+        Text(L('Copy')).fontColor(this.palette.inkSecondary).fontSize(13)
+          .onClick(() => { copyTextToClipboard(step.text); triggerHaptic('light'); })
+        if (!this.info.archived) {
+          Text(L('Take to Main Chat')).fontColor(this.palette.brandAccent).fontSize(13)
+            .id('side-bring-' + step.id)
+            .onClick(() => { this.bring(step, step.text); })
+        }
+      }.alignSelf(step.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
     }
   }
 
@@ -202,6 +232,18 @@ export struct SideChatPanel {
             Text(L('Ask anything without interrupting')).fontWeight(FontWeight.Bold).fontSize(20).fontColor(this.palette.ink)
             Text(L('The side chat knows where the main conversation stands and can read the project’s files, but it changes nothing.'))
               .fontSize(15).lineHeight(22).fontColor(this.palette.inkSecondary)
+            if (!this.info.archived && !this.quotes.length && !this.files.length && !this.draft && !this.busy && !this.sideId) {
+              ForEach([L('How far along is it now?'), L('What has changed so far?'), L('Anything missed or risky?')],
+                (question: string, index: number) => {
+                  Button(question).id('side-suggestion-' + index).fontSize(14)
+                    .fontColor(this.palette.ink).backgroundColor(this.palette.surface)
+                    .onClick(() => {
+                      this.draft = question;
+                      this.persist();
+                      this.act('send');
+                    })
+                })
+            }
           } else if (this.detail) {
             if (this.detail.hasEarlierItems) {
               Button(L('Load More')).onClick(() => { this.act('earlier'); })

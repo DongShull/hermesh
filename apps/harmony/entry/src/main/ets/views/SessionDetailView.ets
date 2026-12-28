@@ -64,6 +64,7 @@ import {
   SettledQuestionRowDto,
   StartRichSessionParamsDto,
   sideCommand,
+  sideAnswerQuote,
   SideChatInfoDto,
   StreamHandle,
   stripTerminalEscapes,
@@ -1931,6 +1932,19 @@ export struct SessionDetailView {
     }
   }
 
+  private bringToMain(step: RichTranscriptStepDto, text: string): void {
+    if (!text.trim() || this.sideInfo?.archived) return;
+    if (step.kind === 'user') {
+      this.composerText = this.composerText ? this.composerText + '\n' + text : text;
+    } else {
+      const quote = sideAnswerQuote(step.itemId, text, text !== step.text);
+      this.draftQuotes = [...this.draftQuotes, quote];
+    }
+    this.persistDraftToStore();
+    if (!this.sideWide) this.showingSide = false;
+    triggerLightHaptic();
+  }
+
   private askAside(step: RichTranscriptStepDto, text: string): void {
     if (this.showingSide || this.sideInfo?.archived || !this.openSide()) return;
     const key = this.sessionId + ':side';
@@ -1995,6 +2009,7 @@ export struct SessionDetailView {
       partial: this.markTargetQuote.partial,
       note: this.markNoteDraft.trim(),
       mark: true,
+      side: this.markTargetQuote.side,
     };
     const next = this.draftQuotes.slice();
     if (this.markEditIndex >= 0 && this.markEditIndex < next.length) {
@@ -3628,6 +3643,11 @@ export struct SessionDetailView {
     SideChatPanel({
       parentId: this.sessionId, machineId: this.effectiveMachineId(), info: this.sideInfo!,
       palette: this.palette, mainStatus: this.detail?.session?.status ?? '',
+      bring: (step: RichTranscriptStepDto, text: string) => { this.bringToMain(step, text); },
+      openFile: (path: string, line: number, end: number) => {
+        if (!this.sideWide) this.showingSide = false;
+        this.pushFileRoute(path, '', line, end);
+      },
       close: () => { this.showingSide = false; },
     })
   }
@@ -4656,7 +4676,7 @@ export struct SessionDetailView {
                         : (step.isMine ? this.palette.bubbleText : this.palette.brandAccent)
                     )
                   Column({ space: 2 }) {
-                    Text(q.own ? L('You') : this.agentDisplayName())
+                    Text(q.side ? L('From the side chat') : q.own ? L('You') : this.agentDisplayName())
                       .fontSize(11)
                       .fontWeight(FontWeight.Bold)
                       .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
@@ -4682,7 +4702,11 @@ export struct SessionDetailView {
                 .backgroundColor(step.isMine ? 'rgba(255,255,255,0.16)' : this.palette.bg)
                 .borderRadius(9)
                 .onClick(() => {
-                  this.scrollToQuotedItem(q.itemId);
+                  if (q.side) {
+                    if (this.sideInfo?.id) this.openSide();
+                  } else {
+                    this.scrollToQuotedItem(q.itemId);
+                  }
                 })
               },
               (_q: MessageQuoteDto, qIdx: number) => `uq-${step.id}-${qIdx}`
@@ -8365,7 +8389,7 @@ export struct SessionDetailView {
 
         Column({ space: 2 }) {
           Text(
-            this.draftQuotes[0].own
+            this.draftQuotes[0].side ? L('From the side chat') : this.draftQuotes[0].own
               ? L('Quoting your own message')
               : L('Replying to %@', this.agentDisplayName())
           )

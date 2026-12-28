@@ -1488,6 +1488,7 @@ export function projectComposerCatalog(
 // --- 4. Full SessionDetail Projection (projectRichSessionDetail) ---
 
 export interface MessageQuoteDto {
+  side?: boolean;
   itemId: string;
   own: boolean;
   text: string;
@@ -2427,6 +2428,7 @@ export function projectRichSessionDetail(
           partial: q.partial,
           note: q.note,
           mark: q.mark,
+          side: q.side,
         }));
         dto.attachments = (st.attachments ?? []).map((a) => ({
           blobSha256: a.blobSha256,

@@ -1085,7 +1085,10 @@ export interface ComposerCatalogDto {
   providers: ComposerProviderDto[];
 }
 
+export declare function sideAnswerQuote(itemId: string, text: string, partial: boolean): MessageQuoteDto;
+
 export interface MessageQuoteDto {
+  side?: boolean;
   itemId: string;
   own: boolean;
   text: string;
@@ -3489,16 +3492,36 @@ export declare function encodeScreenWheel(
   dy: number,
   order?: number
 ): Uint8Array;
+export interface ScreenEcho {
+  text: string;
+  x: number;
+  y: number;
+  height: number;
+  size: number;
+  cell: number;
+  background: string;
+  ink: string;
+}
+
+export declare class ScreenTyping {
+  echo: ScreenEcho | null;
+  typed(number: number, text: string): void;
+  take(data: ArrayBuffer, width: number, height: number): void;
+  clear(): void;
+}
+
 export declare function encodeScreenKey(
   namedKey: number,
   character: string,
   mods?: KeyMods,
-  order?: number
+  order?: number,
+  number?: number
 ): Uint8Array;
 export declare function encodeScreenText(
   text: string,
   terminalPaste?: boolean,
-  order?: number
+  order?: number,
+  number?: number
 ): Uint8Array;
 export declare function encodeScreenClipboard(
   text: string,

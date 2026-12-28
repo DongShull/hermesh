@@ -5340,6 +5340,8 @@ export function createDemoController(): DemoController {
                 kind: TurnItemKind.USER_MESSAGE,
                 status: "completed",
                 actor: create(ActorSchema, { kind: ActorKind.OWNER, id: "owner" }),
+                quotes: r.quotes,
+                attachments: r.attachments,
                 text: r.text,
                 createdAt: ts(nowSec()),
                 updatedAt: ts(nowSec()),

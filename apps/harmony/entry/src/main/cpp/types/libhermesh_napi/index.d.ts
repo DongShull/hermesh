@@ -45,7 +45,7 @@ export function screenOpen(
   pointer: boolean,
   flow: boolean,
   onStatus: (json: string) => void,
-  onStateEvent: (proto: ArrayBuffer) => void
+  onStateEvent: (proto: ArrayBuffer, preview: boolean) => void
 ): number;
 export function screenSendInput(sessionId: number, kind: number, protoBytes: Uint8Array): void;
 export function screenRequestKeyframe(sessionId: number): void;

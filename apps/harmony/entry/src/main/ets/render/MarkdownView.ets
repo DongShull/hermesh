@@ -488,6 +488,8 @@ export struct MarkdownView {
   @Prop markdown: string = '';
   @Prop streaming: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop allowBring: boolean = false;
+  onBring: (text: string) => void = () => {};
   @Prop allowAside: boolean = false;
   onAskAside: (text: string) => void = () => {};
   onQuoteReply: (selectedText: string, annotate: boolean) => void = () => {};
@@ -564,6 +566,7 @@ export struct MarkdownView {
     const replyId = TextMenuItemId.of('hermesh_quote_reply');
     const markId = TextMenuItemId.of('hermesh_quote_mark');
     const asideId = TextMenuItemId.of('hermesh_ask_aside');
+    const bringId = TextMenuItemId.of('hermesh_bring_to_main');
     const self = this;
     const opts: EditMenuOptions = {
       onCreateMenu(menuItems: Array<TextMenuItem>): Array<TextMenuItem> {
@@ -576,6 +579,7 @@ export struct MarkdownView {
           content: L('Mark'),
         };
         const combined: Array<TextMenuItem> = [replyItem, markItem];
+        if (self.allowBring) combined.push({ id: bringId, content: L('Take to Main Chat') });
         if (self.allowAside) combined.push({ id: asideId, content: L('Ask Aside') });
         for (let i = 0; i < menuItems.length; i++) {
           combined.push(menuItems[i]);
@@ -586,6 +590,10 @@ export struct MarkdownView {
         const start = range.start ?? 0;
         const end = range.end ?? fullPlainText.length;
         const snippet = fullPlainText.slice(Math.max(0, start), Math.max(start, end)).trim();
+        if (menuItem.id.equals(bringId)) {
+          if (snippet) self.onBring(snippet);
+          return true;
+        }
         if (menuItem.id.equals(asideId)) {
           if (snippet) self.onAskAside(snippet);
           return true;

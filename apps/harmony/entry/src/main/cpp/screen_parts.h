@@ -23,19 +23,45 @@ struct ScreenParts {
             pixels.assign(w * h * 3 / 2, 128);
             pages = {};
         }
-        int mid = w * 8 / 15 & ~15;
-        for (int i = 0; i < 24; ++i) {
-            if (!(mask & (1u << i))) continue;
-            int x = i % 2 ? mid : 0;
-            int count = i % 2 ? w - mid : mid;
-            int top = i / 2 * h / 12 & ~15;
-            int end = i >= 22 ? h : ((i / 2 + 1) * h / 12 & ~15);
+        eachTile(mask, [&](int x, int count, int top, int end) {
             for (int y = top; y < end; ++y)
                 memcpy(pixels.data() + y * w + x, src + y * stride + x, count);
             for (int y = top / 2; y < end / 2; ++y)
                 memcpy(pixels.data() + (h + y) * w + x, src + (slice + y) * stride + x, count);
-        }
+        });
         return true;
+    }
+
+    template<class Visit> void eachTile(uint32_t mask, Visit visit) const {
+        int mid = width * 8 / 15 & ~15;
+        for (int i = 0; i < 24; ++i) {
+            if (!(mask & (1u << i))) continue;
+            int x = i % 2 ? mid : 0;
+            int count = i % 2 ? width - mid : mid;
+            int top = i / 2 * height / 12 & ~15;
+            int end = i >= 22 ? height : ((i / 2 + 1) * height / 12 & ~15);
+            visit(x, count, top, end);
+        }
+    }
+
+    bool preview(const uint8_t *body, size_t length, uint32_t held);
+
+    // Words go underneath the tiles already received. Save/restore includes
+    // the preview, but subsequent H.264 pictures always take precedence.
+    void applyPreview(const uint8_t *rgba, uint32_t held) {
+        eachTile(~held, [&](int x, int count, int top, int end) {
+            for (int y = top; y < end; ++y) {
+                for (int col = x; col < x + count; ++col) {
+                    int i = y * width + col;
+                    int r = rgba[i*4], g = rgba[i*4+1], b = rgba[i*4+2];
+                    pixels[i] = 16 + ((47*r + 157*g + 16*b + 128) >> 8);
+                    if ((y | col) & 1) continue;
+                    int uv = (height + y / 2) * width + col;
+                    pixels[uv] = 128 + ((-26*r - 87*g + 113*b + 128) >> 8);
+                    pixels[uv+1] = 128 + ((112*r - 102*g - 10*b + 128) >> 8);
+                }
+            }
+        });
     }
 
     bool page(uint8_t op, uint8_t id) {

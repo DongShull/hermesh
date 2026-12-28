@@ -206,7 +206,10 @@ struct AvcDecoder {
         if (*msg == 's' || *msg == 'r') {
             return size >= 14 && parts.page(*msg, msg[13]) && (*msg == 's' || presentParts(parts));
         }
-        // Optional word/caret previews do not change the H.264 reference chain.
+        uint32_t mask = (uint32_t(msg[10]) << 16) | (uint32_t(msg[11]) << 8) | msg[12];
+        if (*msg == 'w') {
+            return !parts.preview(msg + 13, size - 13, mask) || presentParts(parts);
+        }
         if (*msg != 'p') return true;
         bool key = size > 17 && (msg[17] & 31) == 7;
         if (!running && (!key || !start(true))) return false;
@@ -227,7 +230,6 @@ struct AvcDecoder {
             OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_PIXEL_FORMAT, &format);
             OH_AVFormat_Destroy(fmt);
         }
-        uint32_t mask = (uint32_t(msg[10]) << 16) | (uint32_t(msg[11]) << 8) | msg[12];
         bool ok = format == AV_PIXEL_FORMAT_NV12 && parts.update(mask, OH_AVBuffer_GetAddr(buf),
             OH_AVBuffer_GetCapacity(buf), w, h, stride, slice);
         OH_VideoDecoder_FreeOutputBuffer(dec, index);
@@ -262,7 +264,7 @@ static std::string urlEncode(const std::string &s) {
 }
 
 struct StatusMsg { std::string json; };
-struct EventMsg { std::vector<uint8_t> proto; };
+struct EventMsg { std::vector<uint8_t> proto; bool preview; };
 
 struct ScreenSessionHandle {
     int id = 0;
@@ -288,9 +290,9 @@ struct ScreenSessionHandle {
         }
     }
 
-    void emitEvent(const uint8_t *p, size_t n) {
+    void emitEvent(const uint8_t *p, size_t n, bool preview = false) {
         if (eventTsfn) {
-            auto *m = new EventMsg{std::vector<uint8_t>(p, p + n)};
+            auto *m = new EventMsg{std::vector<uint8_t>(p, p + n), preview};
             if (napi_call_threadsafe_function(eventTsfn, m, napi_tsfn_nonblocking) != napi_ok) {
                 delete m;
             }
@@ -353,7 +355,9 @@ static void EventJsCb(napi_env env, napi_value jsCb, void *, void *data) {
         }
         napi_value undef;
         napi_get_undefined(env, &undef);
-        napi_call_function(env, undef, jsCb, 1, &ab, nullptr);
+        napi_value args[] = {ab, nullptr};
+        napi_get_boolean(env, m->preview, &args[1]);
+        napi_call_function(env, undef, jsCb, 2, args, nullptr);
     }
     delete m;
 }
@@ -487,6 +491,10 @@ static void *ScreenWorkerThread(void *arg) {
                         s->closed.store(true);
                         break;
                     }
+                    // Keep the compressed video on the worker. Only tile timestamps
+                    // and small caret reports cross into the keyboard overlay.
+                    if (*payload == 'c' && plen <= 4096) s->emitEvent(payload, plen, true);
+                    if (*payload == 'p' || *payload == 'r') s->emitEvent(payload, 13, true);
                 } else if (kind == 0x76) { // 'v': [1B flags + 8B ts + Annex-B H.264]
                     if (plen > 9) {
                         if (!decoderStarted) decoderStarted = decoder.start();

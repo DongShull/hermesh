@@ -79,6 +79,7 @@ import {
   HerController,
   HermeshEngine,
   sideCommand,
+  sideAnswerQuote,
   L,
   NamedKey,
   SCRATCH_PROJECT,
@@ -97,6 +98,9 @@ import {
   defaultGrantScope,
   emptyWorld,
   encodeScreenClipboard,
+  encodeScreenKey,
+  encodeScreenText,
+  ScreenTyping,
   encodeScreenShowPointer,
   formatNoticeContent,
   hasHiddenBidiChars,
@@ -796,6 +800,68 @@ describe("Markdown, Math Lifting, Terminal, Deep Links, PKCE & Screen Proto", ()
     assert.equal(isGrantScopeComplete({ ...defaultScope, allProjects: true }), true);
     assert.equal(SCRATCH_PROJECT, "scratch");
     assert.equal(HER_CURATED_CONNECTOR_CATALOG.length, 25);
+  });
+
+  function flow(kind: string, at: number, mask: number, report?: object): ArrayBuffer {
+    const json = new TextEncoder().encode(report ? JSON.stringify(report) : "");
+    const data = new ArrayBuffer(13 + json.length);
+    const view = new DataView(data);
+    view.setUint8(0, kind.charCodeAt(0));
+    view.setBigUint64(1, BigInt(at));
+    view.setUint32(9, mask);
+    new Uint8Array(data, 13).set(json);
+    return data;
+  }
+
+  const caret = {
+    number: 1, ok: true, x: 100, y: 10, height: 16, size: 14, cell: 8,
+    ink: [0, 0, 0], behind: [255, 255, 255],
+  };
+
+  test("keyboard sequence numbers are independent of screen transport order", () => {
+    const key = fromBinary(InputSchema, encodeScreenKey(NamedKey.RETURN, "", {}, 10, 1));
+    const text = fromBinary(InputSchema, encodeScreenText("文", false, 13, 2));
+    assert.deepEqual([key.order, key.number, text.order, text.number], [10, 1, 13, 2]);
+    assert.equal(fromBinary(InputSchema, encodeScreenText("a")).number, 0);
+  });
+
+  test("typing waits for a visible-field acknowledgement and clears when that tile arrives", () => {
+    const typing = new ScreenTyping();
+    const shown = () => typing.echo?.text;
+    const at = 1798400000000000;
+    typing.typed(1, "A");
+    typing.typed(2, "B");
+    assert.equal(shown(), undefined);
+    typing.take(flow("c", at, 0, caret), 480, 384);
+    assert.equal(shown(), "A");
+    typing.take(flow("c", at + 1, 0, { ...caret, number: 2, x: 108 }), 480, 384);
+    assert.equal(shown(), "AB");
+    typing.take(flow("p", at + 5, 2), 480, 384);
+    typing.take(flow("p", at, 1), 480, 384);
+    assert.equal(shown(), "AB");
+    typing.take(flow("p", at + 1, 1), 480, 384);
+    assert.equal(shown(), undefined);
+    typing.typed(3, "文");
+    typing.take(flow("c", at, 0, { ...caret, number: 3 }), 480, 384);
+    assert.equal(shown(), undefined);
+  });
+
+  test("secure fields, bad reports, pastes and interrupted input never echo", () => {
+    for (const report of [{ ok: false }, { ink: [] }, { y: -1 }, { x: 9999 }, { number: 2 }, { cell: -4 }]) {
+      const typing = new ScreenTyping();
+      typing.typed(1, "x");
+      typing.take(flow("c", 1, 0, { ...caret, ...report }), 480, 384);
+      assert.equal(typing.echo, null);
+    }
+    for (const action of ["paste", "click", "restore", "invalid"]) {
+      const typing = new ScreenTyping();
+      typing.typed(1, action === "paste" ? "pasted text" : "x");
+      if (action === "click") typing.clear();
+      if (action === "restore") typing.take(flow("r", 2, 0), 480, 384);
+      if (action === "invalid") typing.take(flow("c", 2, 0), 480, 384);
+      typing.take(flow("c", 3, 0, caret), 480, 384);
+      assert.equal(typing.echo, null);
+    }
   });
 
   test("encodes ShowPointer and decodes ScreenEvent variants to nominal DTO", () => {
@@ -1810,6 +1876,63 @@ describe("Overview and side chat parity", () => {
       assert.equal(engine.sideChatInfo(parent)?.unread, false);
       await engine.sendRichMessage(mid, id, "three");
       assert.equal(engine.sideChatInfo(parent)?.unread, true);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("taking a side answer to the main draft preserves provenance through dispatch and reload", async () => {
+    const engine = await demo();
+    try {
+      const parent = "demo-question-session";
+      const mid = "demo-mac";
+      const id = await engine.openSideChat(parent);
+      await engine.sendRichMessage(mid, id, "review the change");
+      const side = await engine.loadRichSessionDetail(mid, id);
+      const answer = side.steps.find((step) => step.kind === "agent")!;
+      const quote = sideAnswerQuote(answer.itemId, answer.text, false);
+      assert.ok(quote.side && !quote.partial && !quote.own);
+      const excerpt = sideAnswerQuote(answer.itemId, "😀".repeat(2010), false);
+      assert.ok(excerpt.partial);
+      assert.equal(excerpt.text, "😀".repeat(2000));
+      await engine.sendRichMessage(mid, parent, "please apply", [], [quote]);
+      const main = await engine.loadRichSessionDetail(mid, parent);
+      const sent = main.steps.find((step) => step.text === "please apply");
+      assert.deepEqual(sent?.quotes, [quote]);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("side updates retain earlier pages loaded during the subscription", { timeout: 5000 }, async () => {
+    const engine = await demo();
+    try {
+      const mid = "demo-mac";
+      const id = await engine.openSideChat("demo-question-session");
+      await engine.sendRichMessage(mid, id, "earlier");
+      await engine.sendRichMessage(mid, id, "current");
+      const original = engine.client.getSession.bind(engine.client);
+      engine.client.getSession = async (request) => {
+        const result = await original(request);
+        const page = result.projection!;
+        page.items = request.beforeItemSeq ? page.items.slice(0, 2) : page.items.slice(2);
+        page.hasEarlierItems = !request.beforeItemSeq;
+        return result;
+      };
+      let initial!: (seq: string) => void;
+      let updated!: (texts: string[]) => void;
+      const ready = new Promise<string>((resolve) => { initial = resolve; });
+      const fresh = new Promise<string[]>((resolve) => { updated = resolve; });
+      const stream = engine.subscribeRichSessionDetail(mid, id, (detail) => {
+        const texts = detail.steps.map((step) => step.text);
+        if (texts.includes("current")) initial(detail.earliestItemSeq);
+        if (texts.includes("new")) updated(texts);
+      }, () => assert.fail("stream closed"));
+      const page = await engine.loadRichSessionDetail(mid, id, await ready);
+      assert.ok(page.steps.some((step) => step.text === "earlier"));
+      await engine.sendRichMessage(mid, id, "new");
+      assert.ok((await fresh).includes("earlier"));
+      stream.close();
     } finally {
       engine.stop();
     }

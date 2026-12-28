@@ -81,6 +81,7 @@ import {
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
 import { finishedTurns } from "@hermesh/core/unread";
 import { sideChatUnread } from "@hermesh/core/sideChat";
+export { ScreenTyping, type ScreenEcho } from "./screenTyping.ts";
 export { sideCommand } from "@hermesh/core/sideChat";
 import { isProjectGroup } from "@hermesh/core/groups";
 import { addedTo, asksOf, canPublish, newerTurns } from "@hermesh/core/published";
@@ -2218,6 +2219,12 @@ function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boo
 
 // --- High-level Runtime Controller for ArkTS AppModel ---
 
+// MessageQuote is limited to 2000 Unicode characters by the machine.
+export function sideAnswerQuote(itemId: string, text: string, partial: boolean): MessageQuoteDto {
+  const excerpt = Array.from(text).slice(0, 2000).join("");
+  return { itemId, text: excerpt, side: true, own: false, partial: partial || excerpt !== text, note: "", mark: false };
+}
+
 export interface SideModelDto {
   instanceId: string;
   model: string;
@@ -3331,7 +3338,7 @@ export class HermeshEngine {
 
     await this.resolveNewMarkdownFiles(machineId, sessionId, merged, false);
     return projectRichSessionDetail(
-      merged,
+      this.cachedProjections.get(sessionId) ?? merged,
       this.worldState,
       this.cachedProvidersByMachine.get(machineId),
       this.resolvedFilesBySession.get(sessionId),
@@ -3447,7 +3454,8 @@ export class HermeshEngine {
           { machineId, sessionId, afterSeq },
           (ev: SessionEvent) => {
             if (closed) return;
-            currentProj = applySessionEvent(currentProj, ev);
+            // An older page may have been merged while this subscription was live.
+            currentProj = applySessionEvent(this.cachedProjections.get(sessionId) ?? currentProj, ev);
             this.cachedProjections.set(sessionId, currentProj);
             if (ev.session) {
               trackRead();
@@ -3505,6 +3513,7 @@ export class HermeshEngine {
         partial: q.partial,
         note: q.note,
         mark: q.mark,
+        side: q.side === true,
       }),
     );
     await this.client.dispatchMessage({
@@ -4066,6 +4075,8 @@ export class HermeshEngine {
 
   async deleteSession(machineId: string, sessionId: string): Promise<void> {
     await this.client.deleteSession(machineId, sessionId);
+    this.cachedProjections.delete(sessionId);
+    this.resolvedFilesBySession.delete(sessionId);
   }
 
   async loadSessionDiff(machineId: string, sessionId: string): Promise<DiffFile[]> {

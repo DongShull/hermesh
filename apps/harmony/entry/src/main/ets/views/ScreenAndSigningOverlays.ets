@@ -44,6 +44,7 @@ import {
   PairingDto,
   ProjectDto,
   ScreenEventDto,
+  ScreenTyping,
   SigningBatchDto,
   SigningCard,
   SigningCardRow,
@@ -534,6 +535,9 @@ export struct ScreenControlOverlay {
 
   private sessionId: number = 0;
   private inputSeq: number = 1;
+  private keySeq: number = 0;
+  private typing: ScreenTyping | null = null;
+  private echoTimer: number = -1;
   private viewport: ScreenViewport = new ScreenViewport();
   private cursorLoc: Pt = { x: 960, y: 600 };
   private holdRingPoint: Pt | null = null;
@@ -603,7 +607,8 @@ export struct ScreenControlOverlay {
     this.applyWindowImmersiveState(false);
   }
 
-  private nextInputOrder(): number {
+  private nextInputOrder(typing: boolean = false): number {
+    if (!typing && this.typing) this.endTyping();
     const seq = this.inputSeq;
     this.inputSeq += 1;
     return seq;
@@ -873,6 +878,46 @@ export struct ScreenControlOverlay {
     }
   }
 
+  private endTyping(): void {
+    if (this.echoTimer >= 0) clearTimeout(this.echoTimer);
+    this.echoTimer = -1;
+    const visible = this.typing?.echo;
+    this.typing?.clear();
+    if (visible) this.redrawMarks();
+  }
+
+  private textFrame(text: string, single: boolean): Uint8Array {
+    const number = ++this.keySeq;
+    if (this.typing && single && this.canControl) {
+      this.typing.typed(number, text);
+      if (this.echoTimer >= 0) clearTimeout(this.echoTimer);
+      this.echoTimer = setTimeout(() => { this.endTyping(); }, 2000);
+    }
+    return encodeScreenText(text, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder(single), number);
+  }
+
+  private drawTyping(ctx: CanvasRenderingContext2D): void {
+    const echo = this.typing?.echo;
+    if (!echo || !this.canControl || !this.showKeyboardBar) return;
+    const p = this.viewport.onScreen({ x: echo.x, y: echo.y });
+    const scale = this.viewport.scale;
+    const height = echo.height * scale;
+    ctx.save();
+    try {
+      ctx.font = (Math.min(echo.size, echo.height) * scale) + 'px ' + (echo.cell > 0 ? 'monospace' : 'sans-serif');
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      const width = Math.min(echo.x * scale, ctx.measureText(echo.text).width);
+      ctx.fillStyle = echo.background;
+      ctx.fillRect(p.x - width, p.y, width, height);
+      ctx.fillStyle = echo.ink;
+      ctx.fillText(echo.text, p.x, p.y + height / 2, width);
+      ctx.fillRect(p.x, p.y, Math.max(1, scale), height);
+    } finally {
+      ctx.restore();
+    }
+  }
+
   private redrawMarks(): void {
     const ctx = this.marksCtx;
     const w = this.surfaceWidthVp;
@@ -882,6 +927,8 @@ export struct ScreenControlOverlay {
     }
     try {
       ctx.clearRect(0, 0, w, h);
+
+      this.drawTyping(ctx);
 
       // 420ms stationary hold / drag ring
       if (this.holdRingPoint !== null) {
@@ -938,6 +985,9 @@ export struct ScreenControlOverlay {
   }
 
   private stopSession(): void {
+    this.endTyping();
+    this.typing = null;
+    this.keySeq = 0;
     if (this.sessionId > 0) {
       napi.screenClose(this.sessionId);
       this.sessionId = 0;
@@ -965,6 +1015,7 @@ export struct ScreenControlOverlay {
     const machine = AppStore.instance.world.machines.find((m: MachineDto) => m.machineId === this.config.machineId);
     const flow = allowFlow && AppStore.instance.getBoolPref('screen-slow-networks', false) &&
       (machine?.platform.toLowerCase().startsWith('darwin') ?? false);
+    if (flow) this.typing = new ScreenTyping();
     const opened: number = napi.screenOpen(
       AppStore.instance.screenSocket,
       AppStore.instance.coreToken,
@@ -975,8 +1026,15 @@ export struct ScreenControlOverlay {
       (json: string) => {
         if (this.sessionId === opened) this.handleStatusJson(json);
       },
-      (proto: ArrayBuffer) => {
-        if (this.sessionId === opened) this.handleScreenEvent(proto);
+      (proto: ArrayBuffer, preview: boolean) => {
+        if (this.sessionId !== opened) return;
+        if (!preview) {
+          this.handleScreenEvent(proto);
+        } else if (this.typing && this.showKeyboardBar && this.canControl) {
+          const before = this.typing.echo;
+          this.typing.take(proto, this.viewport.contentWidth, this.viewport.contentHeight);
+          if (before !== this.typing.echo) this.redrawMarks();
+        }
       }
     );
     this.sessionId = opened;
@@ -994,6 +1052,7 @@ export struct ScreenControlOverlay {
         this.linkPhase = 'failed';
         this.endedReason = st.error ?? '';
         this.showKeyboardBar = false;
+        this.endTyping();
         return;
       }
       this.linkPhase = phase;
@@ -1028,6 +1087,7 @@ export struct ScreenControlOverlay {
         this.machineError = ev.error === 'ended' ? '' : ev.error;
         this.machineDetail = ev.detail;
         this.canControl = ev.canControl;
+        if (!ev.canControl || ev.error) this.endTyping();
       } else if (ev.kind === 'clipboard') {
         if (ev.clipboardText.length > 0) {
           copyTextToClipboard(ev.clipboardText);
@@ -1043,6 +1103,7 @@ export struct ScreenControlOverlay {
     const changed = width !== this.viewport.contentWidth || height !== this.viewport.contentHeight;
     this.viewport.setContentSize(width, height);
     if (changed) {
+      this.endTyping();
       this.cursorLoc = { x: width / 2, y: height / 2 };
     }
     this.recomputeViewportLayout();
@@ -1492,7 +1553,7 @@ export struct ScreenControlOverlay {
   private pressNamedKey(namedKey: number): void {
     triggerLightHaptic();
     const mods = this.takeStickyModifiers();
-    this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(namedKey, '', mods, this.nextInputOrder()));
+    this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(namedKey, '', mods, this.nextInputOrder(), ++this.keySeq));
   }
 
   private sendSingleCharInput(ch: string): void {
@@ -1505,12 +1566,9 @@ export struct ScreenControlOverlay {
     }
     if (this.hasActiveModifiers()) {
       const mods = this.takeStickyModifiers();
-      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder()));
+      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder(), ++this.keySeq));
     } else {
-      this.sendFrame(
-        FRAME_KIND_INPUT,
-        encodeScreenText(ch, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder())
-      );
+      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(ch, true));
     }
   }
 
@@ -1581,12 +1639,9 @@ export struct ScreenControlOverlay {
     if (this.hasActiveModifiers()) {
       const mods = this.takeStickyModifiers();
       const ch = pending.slice(0, 1);
-      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder()));
+      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder(), ++this.keySeq));
     } else {
-      this.sendFrame(
-        FRAME_KIND_INPUT,
-        encodeScreenText(pending, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder())
-      );
+      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(pending, false));
     }
   }
 
@@ -2451,6 +2506,7 @@ export struct ScreenControlOverlay {
     .onClick(() => {
       triggerLightHaptic();
       this.showKeyboardBar = !this.showKeyboardBar;
+      this.endTyping();
       this.showPasteMenu = false;
       this.recomputeViewportLayout();
     })
@@ -2594,6 +2650,7 @@ export struct ScreenControlOverlay {
           .onClick(() => {
             triggerLightHaptic();
             this.showKeyboardBar = false;
+            this.endTyping();
             this.showPasteMenu = false;
             this.recomputeViewportLayout();
           })
