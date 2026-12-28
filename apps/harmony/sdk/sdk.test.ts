@@ -22,6 +22,7 @@ import {
   OwnerDeviceCertSchema,
   PairingKind,
   PairingRequestSchema,
+  ProjectGroupMemberSchema,
   RootCertSchema,
   RootKeySchema,
   RuntimeMode,
@@ -29,6 +30,7 @@ import {
   ShareSchema,
   TaskVisibility,
   UpdateMachineSchema,
+  Workspace,
 } from "@hermesh/proto/identity";
 import {
   ClientSchema,
@@ -47,12 +49,16 @@ import {
   ProjectRefSchema,
   ProjectSchema,
   PublishedSessionsSchema,
+  QueryWorkResponseSchema,
+  TurnCountSchema,
+  WorkGroupSchema,
   SharedSessionSchema,
   SharingSchema,
   SigningRequestSchema,
   WatchResponseSchema,
   type SigningRequest,
 } from "@hermesh/proto/local";
+import { PublishedSessionSchema, PublishMode } from "@hermesh/proto/publish";
 import {
   ClipboardSchema,
   FormatSchema,
@@ -64,7 +70,22 @@ import {
 import {
   ActorKind,
   ActorSchema,
+  AttachmentRefSchema,
   DiffStatSchema,
+  DispatchIntent,
+  DispatchMessageRequestSchema,
+  DispatchMessageResponseSchema,
+  InteractionMode,
+  InterruptSessionRequestSchema,
+  InterruptSessionResponseSchema,
+  MemberWorktreeSchema,
+  MessageProposalSchema,
+  MessageQuoteSchema,
+  ModelSelectionSchema,
+  ProposalStatus,
+  UpdateSessionRequestSchema,
+  UpdateSessionResponseSchema,
+  WorkspaceStrategySchema,
   FailureKind,
   FailureSchema,
   ForkSessionRequestSchema,
@@ -107,6 +128,24 @@ import { fromBinary } from "@bufbuild/protobuf";
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HARMONY_BEARER_BLUETOOTH,
+  projectUsageView,
+  gitHttpsUrl,
+  gitRepoBaseUrl,
+  gitEncodeRefPath,
+  gitOpenBranchUrl,
+  gitCompareUrl,
+  resolveRelativeSessionAssetPath,
+  relativeAssetRequestPath,
+  referencedRelativeAssetPaths,
+  assetMimeType,
+  connectionNoticeFor,
+  isRetryingConnectionNotice,
+  shouldShowStepWait,
+  formatStepClock,
+  herReadingKey,
+  herReadPercent,
+  parseHerModelReference,
+  herThinkingForModel,
   HARMONY_BEARER_CELLULAR,
   HARMONY_BEARER_ETHERNET,
   HARMONY_BEARER_VPN,
@@ -6154,5 +6193,566 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
     } finally {
       eng.stop();
     }
+  });
+});
+
+describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", () => {
+  const read = (rel: string): string => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const ab = (bytes: Uint8Array): ArrayBuffer =>
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+
+  test("9. archived search status filter, usage folded parts and Demo simulated pairing", async () => {
+    loadAllSyncedStringTables();
+    useLanguage(["en"]);
+
+    // Archived search count honors the status facet.
+    const archiveTransport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const archiveEngine = HermeshEngine.createLive(archiveTransport);
+    try {
+      archiveEngine.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+        sessions: [
+          create(SessionSchema, {
+            sessionId: "arch-failed", machineId: "m1", projectId: "p", title: "Archived Match",
+            status: SessionStatus.ARCHIVED,
+            progress: create(SessionProgressSchema, {
+              lastFailure: create(FailureSchema, { kind: FailureKind.AGENT_CRASHED, message: "boom" }),
+            }),
+          }),
+          create(SessionSchema, {
+            sessionId: "arch-idle", machineId: "m1", projectId: "p", title: "Archived Match",
+            status: SessionStatus.ARCHIVED,
+          }),
+        ],
+      }));
+      assert.equal(archiveEngine.countArchivedSearchMatches("Archived Match", "", "", ""), 2);
+      assert.equal(archiveEngine.countArchivedSearchMatches("Archived Match", "", "", "", "failed"), 0);
+      assert.equal(archiveEngine.countArchivedSearchMatches("Archived Match", "", "", "", "waiting"), 0);
+      assert.equal(archiveEngine.countArchivedSearchMatches("Archived Match", "", "", "", "archived"), 2);
+    } finally {
+      archiveEngine.stop();
+    }
+
+    // Usage exposes every folded part and the folded count alongside the visible slices.
+    const agents = ["claude", "codex", "antigravity", "cursor", "opencode", "gemini", "aider"];
+    const page = create(QueryWorkResponseSchema, {
+      rangeTurns: agents.map((agent, idx) => create(TurnCountSchema, {
+        bucket: 0,
+        group: create(WorkGroupSchema, { client: "", agent, machineId: "m1", projectId: "p" }),
+        turns: 1,
+        inputTokens: BigInt(100 + idx),
+        outputTokens: 10n,
+      })),
+    });
+    const usage = projectUsageView(page, null, null, "week", "agent", { agent: "", machineId: "", projectId: "", client: "" }, {}, {});
+    for (const measure of [usage.sessionsMeasure, usage.tokensMeasure]) {
+      assert.equal(measure.allParts.length, 7);
+      assert.equal(measure.foldedCount, 2);
+      assert.ok(measure.parts.some((p) => p.isOther));
+      assert.equal(measure.parts.length, 6);
+    }
+
+    // Demo simulated pairing broadcasts a pairing request and returns its code.
+    const demo = HermeshEngine.createDemo();
+    try {
+      await new Promise<void>((resolve) => {
+        demo.startWatching((w) => { if (w.loaded) resolve(); }, () => {});
+      });
+      const code = await demo.simulateDemoPairing("device");
+      assert.ok(code.length > 0);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(demo.snapshot().pairings.some((p) => p.code === code && p.kind === "device"));
+    } finally {
+      demo.stop();
+    }
+
+    const hub = read("views/SessionsHubAndNewView.ets");
+    assert.ok(hub.includes("bindContextMenu(this.renderSearchHitMenu(hit"));
+    assert.ok(hub.includes("facetStatusCount"));
+    assert.match(hub, /countArchivedSearchMatches\(\s*this\.query,[\s\S]*?this\.statusFilter/);
+    const overview = read("views/OverviewAndSessionsView.ets");
+    assert.ok(overview.includes("foldedPartsFor"));
+    assert.ok(overview.includes("PanGesture"));
+    assert.ok(overview.includes("bucketIndexForChartX"));
+    const account = read("views/AccountSettingsAndSheetsView.ets");
+    assert.ok(account.includes("simulateDemoPairing"));
+    assert.ok(account.includes("demoPreparing"));
+    assert.ok(read("../../../../sdk/linksAndStats.ts").includes("allParts: UsagePartDto[]"));
+  });
+
+  test("10. rich send intent, force interrupt, repository add and project-group addable IDs", async () => {
+    const captured: {
+      dispatch: Array<ReturnType<typeof fromBinary<typeof DispatchMessageRequestSchema>>>;
+      interrupts: Array<ReturnType<typeof fromBinary<typeof InterruptSessionRequestSchema>>>;
+      updates: Array<ReturnType<typeof fromBinary<typeof UpdateSessionRequestSchema>>>;
+    } = { dispatch: [], interrupts: [], updates: [] };
+    const transport: FfiTransport = {
+      async unary(method: string, body: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("DispatchMessage")) {
+          captured.dispatch.push(fromBinary(DispatchMessageRequestSchema, body));
+          return ab(toBinary(DispatchMessageResponseSchema, create(DispatchMessageResponseSchema, {})));
+        }
+        if (method.endsWith("InterruptSession")) {
+          captured.interrupts.push(fromBinary(InterruptSessionRequestSchema, body));
+          return ab(toBinary(InterruptSessionResponseSchema, create(InterruptSessionResponseSchema, {})));
+        }
+        if (method.endsWith("UpdateSession")) {
+          captured.updates.push(fromBinary(UpdateSessionRequestSchema, body));
+          return ab(toBinary(UpdateSessionResponseSchema, create(UpdateSessionResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      await eng.sendRichMessage("m1", "s1", "hello", [], [], "code", "auto", undefined, "steer");
+      await eng.sendRichMessage("m1", "s1", "later", [], [], "code", "auto", undefined, "fresh_context");
+      assert.equal(captured.dispatch[0]?.intent, DispatchIntent.STEER);
+      assert.equal(captured.dispatch[1]?.intent, DispatchIntent.FRESH_CONTEXT);
+
+      await eng.interruptSession("m1", "s1");
+      await eng.interruptSession("m1", "s1", true);
+      assert.equal(captured.interrupts[0]?.force, false);
+      assert.equal(captured.interrupts[1]?.force, true);
+
+      await eng.addSessionRepository("m1", "s1", "p2");
+      assert.deepEqual(captured.updates[0]?.addMemberProjectIds, ["p2"]);
+
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+        projects: [
+          create(ProjectSchema, {
+            machineId: "m1", projectId: "group", path: "/group", members: [
+              create(ProjectGroupMemberSchema, { projectId: "p1" }),
+              create(ProjectGroupMemberSchema, { projectId: "p2" }),
+              create(ProjectGroupMemberSchema, { projectId: "p3" }),
+            ],
+          }),
+        ],
+        sessions: [create(SessionSchema, {
+          sessionId: "s-group", machineId: "m1", projectId: "group", title: "Group Task",
+          workspaceStrategy: create(WorkspaceStrategySchema, {
+            mode: Workspace.WORKTREE,
+            members: [create(MemberWorktreeSchema, { projectId: "p1", mount: "p1" })],
+          }),
+        })],
+      }));
+      assert.deepEqual(eng.getSessionAddableProjectIds("m1", "group", "s-group"), ["p2", "p3"]);
+    } finally {
+      eng.stop();
+    }
+
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok(detail.includes("renderSendAltMenu"));
+    assert.ok(detail.includes("sendComposerMessage('queue')"));
+    assert.ok(detail.includes("sendComposerMessage('steer')"));
+    assert.ok(detail.includes("eng.interruptSession(this.effectiveMachineId(), this.sessionId, force)"));
+    assert.ok(detail.includes("addSessionRepository"));
+    assert.ok(detail.includes("getSessionAddableProjectIds"));
+    assert.ok(read("../../../../sdk/index.ts").includes("addMemberProjectIds: [projectId]"));
+  });
+
+  test("11. side subscription errors, SideChat not_found and wide multi-tab panel contracts", async () => {
+    // sideClosed receives the stream error text.
+    let endStream: ((err: string) => void) | null = null;
+    const transport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetSession")) {
+          return ab(toBinary(GetSessionResponseSchema, create(GetSessionResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(method: string, _body, _onFrame, onEnd): number {
+        if (method.endsWith("SubscribeSession")) endStream = onEnd;
+        return 1;
+      },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      const closed = new Promise<string | undefined>((resolve) => {
+        const h = eng.subscribeRichSessionDetail("m1", "s-side", () => {}, (err?: string) => resolve(err));
+        void h;
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      const end = endStream as ((err: string) => void) | null;
+      assert.ok(end !== null);
+      end("not_found");
+      assert.equal(await closed, "not_found");
+    } finally {
+      eng.stop();
+    }
+
+    const side = read("views/SideChatPanel.ets");
+    assert.ok(side.includes("sideUnavailable"));
+    assert.ok(side.includes("not_found"));
+    assert.ok(side.includes("openAttachment"));
+    assert.ok(side.includes("unsubscribeStore"));
+    assert.ok(side.includes("backgroundPaused"));
+    assert.ok(side.includes("warningSoft"));
+    const detail = read("views/SessionDetailView.ets");
+    for (const token of [
+      "sidePanelTabs", "sidePanelOpen", "renderWideSidePanelBody", "renderSideFilesPanel",
+      "sidePanelTabTitle", "openWideSidePanel", "selectSidePanelTab", "closeSidePanelTab",
+      "SessionChangesSheetView", "sidebar.right",
+    ]) assert.ok(detail.includes(token), token);
+  });
+
+  test("12. proposal quotes/attachments/model/mode/intent and publish capturedAt map through", () => {
+    const nowSec = create(TimestampSchema, { seconds: 1750000000n });
+    const proj = create(SessionProjectionSchema, {
+      session: create(SessionSchema, {
+        sessionId: "s-prop", machineId: "m1", projectId: "p", title: "Proposal Task",
+        status: SessionStatus.IDLE,
+      }),
+      items: [],
+      proposals: [create(MessageProposalSchema, {
+        proposalId: "prop-1",
+        sessionId: "s-prop",
+        revision: 2,
+        author: create(ActorSchema, { kind: ActorKind.OWNER, id: "owner", label: "Yi" }),
+        text: "Proposed message",
+        status: ProposalStatus.PENDING,
+        attachments: [create(AttachmentRefSchema, { blobSha256: "abc", name: "shot.png", mimeType: "image/png", sizeBytes: 12n })],
+        quotes: [create(MessageQuoteSchema, { itemId: "it-1", text: "quoted", own: false, partial: true, note: "note", mark: true })],
+        intent: DispatchIntent.QUEUE,
+        interactionMode: InteractionMode.PLAN,
+        modelSelection: create(ModelSelectionSchema, { instanceId: "codex", model: "gpt-5" }),
+        createdAt: nowSec,
+        updatedAt: nowSec,
+      })],
+    });
+    const world = {
+      ...emptyWorld,
+      loaded: true,
+      status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+      machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+      published: create(PublishedSessionsSchema, {
+        available: true,
+        sessions: [create(PublishedSessionSchema, {
+          sessionId: "s-prop", publishId: "pub-1", url: "https://share.example/x",
+          mode: PublishMode.PEOPLE, capturedAt: create(TimestampSchema, { seconds: 1750000123n }), turnCount: 1,
+        })],
+      }),
+    };
+    const dto = projectRichSessionDetail(proj, world);
+    const prop = dto.proposals[0]!;
+    assert.equal(prop.attachments.length, 1);
+    assert.equal(prop.attachments[0]?.name, "shot.png");
+    assert.equal(prop.quotes.length, 1);
+    assert.equal(prop.quotes[0]?.text, "quoted");
+    assert.equal(prop.quotes[0]?.mark, true);
+    assert.equal(prop.intent, "queue");
+    assert.equal(prop.interactionMode, "plan");
+    assert.equal(prop.modelInstanceId, "codex");
+    assert.equal(prop.model, "gpt-5");
+    assert.equal(prop.updatedAtSec, 1750000000);
+    assert.equal(dto.publishInfo.capturedAtSec, 1750000123);
+
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok(detail.includes("proposalBadges"));
+    assert.ok(detail.includes("prop.attachments"));
+    assert.ok(detail.includes("prop.quotes"));
+    assert.ok(detail.includes("this.detail.publishInfo.canPublish"));
+    const sheets = read("views/SessionMigrationAndShareSheets.ets");
+    assert.ok(sheets.includes("pub.capturedAtSec"));
+  });
+
+  test("13. Git link/asset helpers, on-demand inspect RPC and Git capsule contracts", async () => {
+    assert.equal(gitHttpsUrl("http://example.com/x"), "");
+    assert.equal(gitRepoBaseUrl("https://github.com/acme/app/", ""), "https://github.com/acme/app");
+    assert.equal(gitRepoBaseUrl("", "https://github.com/acme/app/pull/7"), "https://github.com/acme/app");
+    assert.equal(gitEncodeRefPath("feat/a b"), "feat/a%20b");
+    assert.equal(gitOpenBranchUrl("https://github.com/acme/app", "", "feat/x", "pushed", 0, ""), "https://github.com/acme/app/tree/feat/x");
+    assert.equal(gitOpenBranchUrl("https://github.com/acme/app", "", "feat/x", "dirty", 0, ""), "");
+    assert.equal(gitCompareUrl("https://github.com/acme/app", "", "feat/x", "pushed", 0), "https://github.com/acme/app/compare/feat/x?expand=1");
+    assert.equal(gitCompareUrl("https://github.com/acme/app", "", "main", "pushed", 0), "");
+    assert.equal(gitCompareUrl("https://github.com/acme/app", "", "feat/x", "pushed", 3), "");
+    assert.equal(resolveRelativeSessionAssetPath("docs/page.html", "../style.css"), "style.css");
+    assert.equal(resolveRelativeSessionAssetPath("docs/page.html", "https://example.com/a.css"), "");
+    assert.equal(relativeAssetRequestPath("../style.css"), "/style.css");
+    assert.deepEqual(
+      referencedRelativeAssetPaths('<link href="a.css"><script src="/b.js"></script><img src="https://x/y.png">'),
+      ["a.css", "/b.js"],
+    );
+    assert.equal(assetMimeType("font.WOFF2"), "font/woff2");
+
+    const requests: Array<ReturnType<typeof fromBinary<typeof RefreshGitStatusRequestSchema>>> = [];
+    const updated = create(SessionSchema, {
+      sessionId: "s-git", machineId: "m1", projectId: "p", agent: "codex", status: SessionStatus.IDLE,
+      gitStatus: create(GitStatusSchema, { state: GitState.PUSHED, branch: "feat/inspected", repoUrl: "https://github.com/acme/app" }),
+    });
+    const transport: FfiTransport = {
+      async unary(method: string, body: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("RefreshGitStatus")) {
+          requests.push(fromBinary(RefreshGitStatusRequestSchema, body));
+          return ab(toBinary(RefreshGitStatusResponseSchema, create(RefreshGitStatusResponseSchema, { sessions: [updated] })));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      const base = create(SessionSchema, {
+        sessionId: "s-git", machineId: "m1", projectId: "p", agent: "codex", status: SessionStatus.IDLE,
+        gitStatus: create(GitStatusSchema, { state: GitState.UNSPECIFIED, branch: "old" }),
+      });
+      (eng as unknown as { worldState: typeof emptyWorld }).worldState = {
+        ...emptyWorld,
+        loaded: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+        sessions: [base],
+      };
+      await eng.inspectSessionsGit(["s-git"], true);
+      assert.equal(requests.length, 1);
+      assert.deepEqual(requests[0]?.sessionIds, ["s-git"]);
+      assert.equal(requests[0]?.force, true);
+      assert.equal(eng.getWorld().sessions.find((s) => s.sessionId === "s-git")?.gitStatus?.branch, "feat/inspected");
+    } finally {
+      eng.stop();
+    }
+
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok(detail.includes("inspectSessionsGit([this.sessionId])"));
+    assert.ok(detail.includes("renderGitCapsuleContextMenu"));
+    assert.ok(detail.includes("gitQuickActions"));
+    assert.ok(detail.includes("preferredGitQuickActionId"));
+    assert.ok(detail.includes("rememberGitQuickAction"));
+    assert.ok(detail.includes("gitCompareUrl("));
+    assert.ok(detail.includes("gitOpenBranchUrl("));
+    assert.ok(detail.includes("Create Pull Request on GitHub"));
+    assert.ok(detail.includes("gitState === 'unpushed'"));
+    assert.ok(detail.includes("loadWebPreviewAssets"));
+    assert.ok(detail.includes("buildSandboxedWebIntercept"));
+    assert.ok(detail.includes("this.webPreviewAssets"));
+  });
+
+  test("14. session boundary helpers and projected archived/steered/quiet fields", () => {
+    assert.equal(connectionNoticeFor({
+      noNetwork: false, relayUp: true, relayDownFor: 0, machineLocal: false,
+      machineOnline: true, machineUnreachable: false, linkUp: true, linkDownFor: 20,
+    }), "");
+    assert.equal(connectionNoticeFor({
+      noNetwork: true, relayUp: true, relayDownFor: 0, machineLocal: false,
+      machineOnline: true, machineUnreachable: false, linkUp: false, linkDownFor: 20,
+    }), "no_network");
+    assert.equal(connectionNoticeFor({
+      noNetwork: false, relayUp: true, relayDownFor: 0, machineLocal: false,
+      machineOnline: false, machineUnreachable: false, linkUp: false, linkDownFor: 20,
+    }), "offline");
+    assert.equal(connectionNoticeFor({
+      noNetwork: false, relayUp: true, relayDownFor: 0, machineLocal: false,
+      machineOnline: true, machineUnreachable: false, linkUp: false, linkDownFor: 20,
+    }), "not_responding");
+    assert.equal(connectionNoticeFor({
+      noNetwork: false, relayUp: true, relayDownFor: 0, machineLocal: false,
+      machineOnline: true, machineUnreachable: true, linkUp: false, linkDownFor: 2,
+    }), "not_responding");
+    assert.equal(isRetryingConnectionNotice("connecting"), true);
+    assert.equal(isRetryingConnectionNotice("offline"), false);
+    assert.equal(shouldShowStepWait(100, 120, 200), 80);
+    assert.equal(shouldShowStepWait(100, 110, 200), 0);
+    assert.equal(shouldShowStepWait(100, 180, 200), 0);
+    assert.equal(formatStepClock(65), "1:05");
+    assert.equal(formatStepClock(3661), "1:01:01");
+
+    const proj = create(SessionProjectionSchema, {
+      session: create(SessionSchema, {
+        sessionId: "s-bound", machineId: "m1", projectId: "p", title: "Bound Task",
+        status: SessionStatus.ARCHIVED,
+        workspaceStrategy: create(WorkspaceStrategySchema, {
+          mode: Workspace.WORKTREE,
+          archivedUncommittedFiles: 2,
+          worktreeKept: true,
+          archiveCleanupPending: false,
+        }),
+        progress: create(SessionProgressSchema, {
+          quietSince: create(TimestampSchema, { seconds: 1750000050n }),
+          turnStartedAt: create(TimestampSchema, { seconds: 1750000000n }),
+        }),
+      }),
+      items: [create(TurnItemSchema, {
+        itemId: "it-steer", sessionId: "s-bound", runId: "r1", seq: 1n,
+        kind: TurnItemKind.USER_MESSAGE, status: "steered", text: "joined live",
+        actor: create(ActorSchema, { kind: ActorKind.OWNER, id: "owner" }),
+      })],
+    });
+    const world = {
+      ...emptyWorld,
+      loaded: true,
+      status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+      machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+    };
+    const dto = projectRichSessionDetail(proj, world);
+    assert.equal(dto.session?.workspaceMode, "worktree");
+    assert.equal(dto.session?.archivedUncommittedFiles, 2);
+    assert.equal(dto.session?.worktreeKept, true);
+    assert.equal(dto.session?.archiveCleanupPending, false);
+    assert.equal(dto.quietSinceSec, 1750000050);
+    assert.equal(dto.steps.find((st) => st.kind === "user")?.steered, true);
+
+    const detail = read("views/SessionDetailView.ets");
+    for (const token of [
+      "archivedBannerText", "files were not committed; unarchive to restore them.",
+      "Local files kept.", "All code is on the branch.", "renderSharedGoneView",
+      "shareGoneName", "markSharedGone", "Joined this turn", "Delivered when %@ is back",
+      "discardOfflineQueuedSession", "connectionNoticeKind", "shouldShowStepWait",
+      "Generating content (step %@)…", "Analyzing results (step %@)…", "Waiting for model response (step %@)…",
+    ]) assert.ok(detail.includes(token), token);
+  });
+
+  test("15. Her retry/edit/reading/reveal/swipe and source contracts", async () => {
+    assert.equal(herReadingKey("a.md", "abc"), "sha256:abc");
+    assert.equal(herReadingKey("a.md", ""), "path:a.md");
+    assert.equal(herReadPercent(4200), 42);
+    assert.equal(herReadPercent(0), 0);
+    assert.equal(herReadPercent(10000), 0);
+
+    let callCount = 0;
+    const readingTransport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          callCount++;
+          return ab(toBinary(HerProtoCallResponseSchema, create(HerProtoCallResponseSchema, {
+            response: create(HerProtoResponseSchema, {
+              result: new TextEncoder().encode(JSON.stringify({
+                places: [
+                  { path: "a.md", sha256: "abc", at: 4200 },
+                  { path: "b.md", at: 700 },
+                ],
+              })),
+            }),
+          })));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    };
+    const readingEngine = HermeshEngine.createLive(readingTransport);
+    try {
+      const ctrl = readingEngine.her;
+      (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+      const places = await ctrl.loadReadingPlaces("bot-1");
+      assert.ok(callCount >= 1);
+      assert.equal(places["sha256:abc"], 4200);
+      assert.equal(places["path:b.md"], 700);
+    } finally {
+      readingEngine.stop();
+    }
+
+    const editEngine = HermeshEngine.createLive(readingTransport);
+    try {
+      const ctrl = editEngine.her;
+      const sending = ctrl as unknown as {
+        sendingList: Array<{
+          id: string; text: string; files: string[]; localPaths: string[];
+          images: Array<{ mimeType: string; base64Data: string }>;
+          pictures: Array<{ name: string; data: Uint8Array }>;
+          replies: Array<{ ref: string; own: boolean; text: string; partial: boolean; note: string; mark: boolean }>;
+          ts: number; delivered: boolean; error: string;
+        }>;
+      };
+      const draft = {
+        id: "hw_1", text: "fix it", files: ["a.txt"], localPaths: ["/tmp/a.txt"],
+        images: [], pictures: [{ name: "p.png", data: new Uint8Array([1, 2]) }],
+        replies: [{ ref: "r1", own: false, text: "quote", partial: true, note: "", mark: false }],
+        ts: 1, delivered: false, error: "boom",
+      };
+      sending.sendingList = [draft];
+      let retriedText = "";
+      let retriedPaths: string[] = [];
+      (ctrl as unknown as {
+        sendMessage: (text: string, options?: { localPaths?: string[] }) => Promise<boolean>;
+      }).sendMessage = async (text: string, options?: { localPaths?: string[] }) => {
+        retriedText = text;
+        retriedPaths = options?.localPaths ?? [];
+        return true;
+      };
+      assert.equal(await ctrl.retrySending("hw_1"), true);
+      assert.equal(retriedText, "fix it");
+      assert.deepEqual(retriedPaths, ["/tmp/a.txt"]);
+      assert.equal(sending.sendingList.length, 0);
+
+      sending.sendingList = [{ ...draft, id: "hw_2" }];
+      const edit = ctrl.editSending("hw_2");
+      assert.equal(edit?.text, "fix it");
+      assert.deepEqual(edit?.options.localPaths, ["/tmp/a.txt"]);
+      assert.equal(edit?.options.pictures?.[0]?.name, "p.png");
+      assert.equal(edit?.options.quotes?.[0]?.text, "quote");
+      assert.equal(sending.sendingList.length, 0);
+    } finally {
+      editEngine.stop();
+    }
+
+    const her = read("views/HerAndOfficeView.ets");
+    for (const token of [
+      "retryFailedHerRow", "editFailedHerRow", "Try Again", "L('Edit')",
+      "loadReadingPlaces", "herReadPercent", "Read %lld%%", "herRevealRunId",
+      "herRevealMessageKey", "consumePendingReveal", "revealTargetKey",
+      "PanDirection.Left", "GestureGroup", "copyOption(CopyOptions.LocalDevice)",
+    ]) assert.ok(her.includes(token), token);
+    const subpages = read("views/HerSubPagesView.ets");
+    assert.ok(subpages.includes("revealHerRun(this.detail?.runId ?? '')"));
+    assert.ok(subpages.includes("revealHerMessage(ver.callId)"));
+    assert.ok(subpages.includes("Show in Conversation"));
+    assert.ok(subpages.includes("renderDeliverableContextMenu"));
+    assert.ok(read("model/AppModel.ets").includes("herRevealRunId"));
+    assert.ok(read("model/AppModel.ets").includes("revealHerRun(runId: string)"));
+  });
+
+  test("16. Her consent Provider/Model, dynamic onboarding, thinking fallback and menu contracts", () => {
+    assert.deepEqual(parseHerModelReference("openai/gpt-5"), { providerId: "openai", modelSlug: "gpt-5" });
+    assert.deepEqual(parseHerModelReference("gpt-5"), { providerId: "", modelSlug: "gpt-5" });
+    const groups = [{
+      providerId: "openai",
+      providerName: "OpenAI",
+      models: [
+        { id: "openai/gpt-5", name: "GPT-5", providerId: "openai", providerName: "OpenAI", available: true, shown: true, thinkingLevels: ["off", "low", "high"], defaultThinking: "off" },
+        { id: "openai/gpt-5-mini", name: "GPT-5 mini", providerId: "openai", providerName: "OpenAI", available: true, shown: true, thinkingLevels: ["high"], defaultThinking: "high" },
+      ],
+    }];
+    assert.deepEqual(herThinkingForModel("openai/gpt-5", "medium", groups), { thinking: "off", changed: true });
+    assert.deepEqual(herThinkingForModel("openai/gpt-5", "high", groups), { thinking: "high", changed: false });
+    assert.deepEqual(herThinkingForModel("openai/gpt-5", "default", groups), { thinking: "off", changed: true });
+    assert.deepEqual(herThinkingForModel("openai/gpt-5-mini", "off", groups), { thinking: "default", changed: true });
+
+    const her = read("views/HerAndOfficeView.ets");
+    for (const token of [
+      "consentDisclosureText", "consentProviderLabel", "consentModelLabel",
+      "Provider: %@", "startSendWithConsent", "dispatchPendingPayload",
+      "retryId: rowKey", "currentPlanSpecs", "currentKeySpecs",
+      "specFromProviderRow", "loadModelsAndProviders", "cancelProviderOAuth('chatgpt')",
+      "oauthGeneration", "Continue On", "openContinueOnBoundSession",
+      "boundIsChannelPlace", "Clear Conversation", "Clear the conversation in “%@”?",
+    ]) assert.ok(her.includes(token), token);
+    const subpages = read("views/HerSubPagesView.ets");
+    for (const token of [
+      "pendingThinking", "Turn on thinking?", "Turn On Anyway",
+      "For better results and faster responses, turning on thinking isn’t recommended.",
+      "applyThinking", "herThinkingForModel", "%@ has no “%@” level; thinking is now “%@”",
+      "oauthBusyKind", "cancelChatGptSignIn", "cancelProviderOAuth",
+    ]) assert.ok(subpages.includes(token), token);
+    const controller = read("../../../../sdk/herController.ts");
+    assert.ok(controller.includes("cancelProviderOAuth(kind: string)"));
+    assert.ok(controller.includes("this.canceledOAuthKinds.has(\"chatgpt\")"));
   });
 });

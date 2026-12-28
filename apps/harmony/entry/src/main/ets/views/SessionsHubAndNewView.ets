@@ -13,6 +13,7 @@ import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteD
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import {
   AgentLogoView,
+  copyTextToClipboard,
   EnvironmentBadgeView,
   FolderBadgeIconView,
   HermeshMarkView,
@@ -52,6 +53,7 @@ import {
   PendingAcceptedShareDto,
   ProjectDto,
   SCRATCH_PROJECT,
+  SessionCardDto,
   SessionListOptionsDto,
   SessionSearchHitDto,
   SessionSectionDto,
@@ -6927,6 +6929,7 @@ export struct SessionSearchSheetView {
 
   // '' | 'project' | 'agent' | 'status' | 'machine'
   @State activeFacetModal: string = '';
+  @State deleteHit: SessionSearchHitDto | null = null;
 
   private debounceTimer: number = -1;
   private searchSeq: number = 0;
@@ -7052,7 +7055,8 @@ export struct SessionSearchSheetView {
                 this.query,
                 this.projectFilter,
                 this.agentFilter,
-                this.machineFilter
+                this.machineFilter,
+                this.statusFilter
               )
             : 0;
         }
@@ -7348,6 +7352,56 @@ export struct SessionSearchSheetView {
     return L('Environment');
   }
 
+  private facetCountSessions(): Array<SessionCardDto> {
+    const out: Array<SessionCardDto> = [];
+    for (let i = 0; i < this.world.sessions.length; i++) {
+      const s = this.world.sessions[i];
+      if (s.status === 'archived' && !this.includeArchived) continue;
+      out.push(s);
+    }
+    return out;
+  }
+
+  private facetProjectCount(pid: string): number {
+    let count = 0;
+    const list = this.facetCountSessions();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].projectId === pid) count += 1;
+    }
+    return count;
+  }
+
+  private facetAgentCount(ag: string): number {
+    let count = 0;
+    const list = this.facetCountSessions();
+    for (let i = 0; i < list.length; i++) {
+      if ((list[i].isHer ? 'her' : list[i].agent) === ag) count += 1;
+    }
+    return count;
+  }
+
+  private facetStatusCount(stId: string): number {
+    let count = 0;
+    const list = this.facetCountSessions();
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (stId === 'waiting' && s.status === 'waiting') count += 1;
+      else if (stId === 'active' && s.status === 'running') count += 1;
+      else if (stId === 'failed' && s.status === 'failed') count += 1;
+      else if (stId === 'done' && s.status === 'idle') count += 1;
+    }
+    return count;
+  }
+
+  private facetMachineCount(mid: string): number {
+    let count = 0;
+    const list = this.facetCountSessions();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].machineId === mid) count += 1;
+    }
+    return count;
+  }
+
   private facetOptionSpecs(): Array<FacetOptionSpecDto> {
     const out: Array<FacetOptionSpecDto> = [];
     if (this.activeFacetModal === 'project') {
@@ -7370,7 +7424,7 @@ export struct SessionSearchSheetView {
         const pid = projects[i];
         const projOpt: FacetOptionSpecDto = {
           id: pid,
-          label: projectDisplayTitle(pid),
+          label: `${projectDisplayTitle(pid)} (${this.facetProjectCount(pid)})`,
           selected: this.projectFilter === pid,
           dotColor: '',
           agentId: '',
@@ -7403,7 +7457,7 @@ export struct SessionSearchSheetView {
         const ag = agents[i];
         const agOpt: FacetOptionSpecDto = {
           id: ag,
-          label: this.agentFilterDisplay(ag),
+          label: `${this.agentFilterDisplay(ag)} (${this.facetAgentCount(ag)})`,
           selected: this.agentFilter === ag,
           dotColor: '',
           agentId: ag,
@@ -7421,7 +7475,9 @@ export struct SessionSearchSheetView {
         const st = SEARCH_STATUS_FILTERS[i];
         const stOpt: FacetOptionSpecDto = {
           id: st.id,
-          label: this.statusLabel(st),
+          label: st.id === 'all'
+            ? this.statusLabel(st)
+            : `${this.statusLabel(st)} (${this.facetStatusCount(st.id)})`,
           selected: this.statusFilter === st.id,
           dotColor: this.statusFilterDotColor(st.id),
           agentId: '',
@@ -7453,7 +7509,7 @@ export struct SessionSearchSheetView {
         const m = this.world.machines[i];
         const machOpt: FacetOptionSpecDto = {
           id: m.machineId,
-          label: m.name,
+          label: `${m.name} (${this.facetMachineCount(m.machineId)})`,
           selected: this.machineFilter === m.machineId,
           dotColor: '',
           agentId: '',
@@ -7802,6 +7858,10 @@ export struct SessionSearchSheetView {
       if (this.activeFacetModal.length > 0) {
         this.renderFacetPickerModal()
       }
+
+      if (this.deleteHit !== null) {
+        this.renderSearchDeleteModal()
+      }
     }
     .width('100%')
     .height('100%')
@@ -7988,6 +8048,78 @@ export struct SessionSearchSheetView {
     .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 
+  private async toggleSearchHitPin(hit: SessionSearchHitDto): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.setSessionPinned(hit.machineId, hit.sessionId, !hit.pinned);
+      this.runSearchImmediate();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async toggleSearchHitArchive(hit: SessionSearchHitDto): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.setSessionArchived(hit.machineId, hit.sessionId, hit.status !== 'archived');
+      this.runSearchImmediate();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async confirmDeleteSearchHit(): Promise<void> {
+    const hit = this.deleteHit;
+    this.deleteHit = null;
+    if (hit === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.deleteSession(hit.machineId, hit.sessionId);
+      this.runSearchImmediate();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  @Builder
+  renderSearchHitMenu(hit: SessionSearchHitDto) {
+    Menu() {
+      MenuItem({ content: L('Open') })
+        .onClick(() => {
+          this.openHit(hit);
+        })
+      if (hit.status !== 'archived') {
+        MenuItem({ content: hit.pinned ? L('Unpin') : L('Pin') })
+          .onClick(() => {
+            this.toggleSearchHitPin(hit);
+          })
+      }
+      MenuItem({ content: hit.status === 'archived' ? L('Unarchive') : L('Archive') })
+        .onClick(() => {
+          this.toggleSearchHitArchive(hit);
+        })
+      if (hit.branch.length > 0) {
+        MenuItem({ content: L('Copy Branch Name') })
+          .onClick(() => {
+            copyTextToClipboard(hit.branch);
+            triggerLightHaptic();
+            AppStore.instance.showToast(L('Copied'));
+          })
+      }
+      MenuItem({ content: L('Delete…') })
+        .onClick(() => {
+          triggerLightHaptic();
+          this.deleteHit = hit;
+        })
+    }
+  }
+
   @Builder
   renderSearchHitRow(hit: SessionSearchHitDto) {
     Row({ space: 12 }) {
@@ -8081,9 +8213,65 @@ export struct SessionSearchSheetView {
     .alignItems(VerticalAlign.Top)
     .padding({ left: 10, right: 10, top: 10, bottom: 10 })
     .borderRadius(12)
+    .bindContextMenu(this.renderSearchHitMenu(hit), ResponseType.LongPress)
     .onClick(() => {
       this.openHit(hit);
     })
+  }
+
+  @Builder
+  renderSearchDeleteModal() {
+    if (this.deleteHit !== null) {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#66000000')
+          .onClick(() => {
+            this.deleteHit = null;
+          })
+        Column({ space: 12 }) {
+          Text(L('Delete Session?'))
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .width('100%')
+          Text(this.deleteHit.title)
+            .fontSize(14)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+          Row({ space: 10 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(40)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(12)
+              .onClick(() => {
+                this.deleteHit = null;
+              })
+            Button(L('Delete'))
+              .layoutWeight(1)
+              .height(40)
+              .backgroundColor(this.palette.danger)
+              .fontColor('#FFFFFF')
+              .borderRadius(12)
+              .onClick(() => {
+                this.confirmDeleteSearchHit();
+              })
+          }
+          .width('100%')
+        }
+        .width('86%')
+        .constraintSize({ maxWidth: 360 })
+        .padding(20)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(20)
+        .border({ width: 0.5, color: this.palette.border })
+      }
+      .width('100%')
+      .height('100%')
+    }
   }
 
   @Builder

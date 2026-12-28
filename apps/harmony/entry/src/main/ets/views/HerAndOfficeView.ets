@@ -42,6 +42,7 @@ import {
   HerDelegatedTaskRowDto,
   HerInlineImageDto,
   herL,
+  parseHerModelReference,
   HerMachineOptionDto,
   HerMainStateDto,
   HerPictureInputDto,
@@ -58,6 +59,8 @@ import {
   HerSubscriptionStatusDto,
   HerTeamWorkCardDto,
   herFilePreviewKind,
+  herReadPercent,
+  herReadingKey,
   L,
   MachineDto,
   MessageQuoteDto,
@@ -114,6 +117,7 @@ function createDefaultHerMainState(): HerMainStateDto {
     currentThinking: '',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
   };
@@ -266,6 +270,8 @@ interface StagedComposerFile {
 interface PendingSendPayload {
   text: string;
   options: HerSendMessageOptionsDto;
+  fromComposer: boolean;
+  retryId: string;
 }
 
 interface KeyframeStop {
@@ -1521,8 +1527,11 @@ struct HerOnboardingCardView {
   @State busy: boolean = false;
   @State errorMessage: string = '';
   @State openCodeStatus: HerSubscriptionStatusDto | null = null;
+  @State livePlanSpecs: Array<OnboardingProviderSpec> = [];
+  @State liveKeySpecs: Array<OnboardingProviderSpec> = [];
   private openCodePollTimer: number = -1;
   private openCodePolling: boolean = false;
+  private oauthGeneration: number = 0;
 
   aboutToAppear(): void {
     this.loadLiveProviderKeyUrls();
@@ -1643,6 +1652,58 @@ struct HerOnboardingCardView {
     }
   }
 
+  private specFromProviderRow(
+    row: HerProviderRowDto,
+    fallback: Array<OnboardingProviderSpec>,
+    isPlan: boolean
+  ): OnboardingProviderSpec {
+    let known: OnboardingProviderSpec | null = null;
+    for (let i = 0; i < fallback.length; i++) {
+      if (fallback[i].id === row.id) {
+        known = fallback[i];
+        break;
+      }
+    }
+    if (known !== null) {
+      return {
+        id: row.id,
+        titleKey: known.titleKey,
+        noteKey: known.noteKey,
+        isPlan: known.isPlan,
+        useOpenCodeOAuth: row.id === 'opencode-go' || known.useOpenCodeOAuth,
+        defaultKeyUrl: row.keyUrl.length > 0 ? row.keyUrl : known.defaultKeyUrl,
+      };
+    }
+    return {
+      id: row.id,
+      titleKey: row.name.length > 0 ? row.name : row.id,
+      noteKey: isPlan ? 'Token Plan' : 'API Key',
+      isPlan: isPlan,
+      useOpenCodeOAuth: row.id === 'opencode-go',
+      defaultKeyUrl: row.keyUrl,
+    };
+  }
+
+  private buildProviderSpecs(rows: Array<HerProviderRowDto>, fallback: Array<OnboardingProviderSpec>, isPlan: boolean): Array<OnboardingProviderSpec> {
+    const out: Array<OnboardingProviderSpec> = [];
+    const seen: Array<string> = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.id.length === 0 || seen.includes(row.id)) continue;
+      seen.push(row.id);
+      out.push(this.specFromProviderRow(row, fallback, isPlan));
+    }
+    return out;
+  }
+
+  private currentPlanSpecs(): Array<OnboardingProviderSpec> {
+    return this.livePlanSpecs.length > 0 ? this.livePlanSpecs : ONBOARDING_PLAN_SPECS;
+  }
+
+  private currentKeySpecs(): Array<OnboardingProviderSpec> {
+    return this.liveKeySpecs.length > 0 ? this.liveKeySpecs : ONBOARDING_KEY_SPECS;
+  }
+
   private async loadLiveProviderKeyUrls(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
@@ -1660,8 +1721,12 @@ struct HerOnboardingCardView {
         }
       }
       this.liveKeyUrls = map;
+      const planRows = m.availablePlans.length > 0 ? m.availablePlans : m.addedPlans;
+      const keyRows = m.availableKeyProviders.length > 0 ? m.availableKeyProviders : m.configuredProviders;
+      this.livePlanSpecs = this.buildProviderSpecs(planRows, ONBOARDING_PLAN_SPECS, true);
+      this.liveKeySpecs = this.buildProviderSpecs(keyRows, ONBOARDING_KEY_SPECS, false);
     } catch {
-      // Fall back to static catalog key URLs
+      // Fall back to static catalog key URLs and provider lists
     }
   }
 
@@ -1675,11 +1740,13 @@ struct HerOnboardingCardView {
 
   private chooseAnotherWay(): void {
     triggerLightHaptic();
+    this.oauthGeneration += 1;
     const pendingLogin = this.openCodeStatus;
     this.stopOpenCodePolling();
-    if (pendingLogin !== null && pendingLogin.pending && pendingLogin.loginId.length > 0) {
-      const eng = AppStore.instance.getEngine();
-      if (eng !== null) {
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.her.cancelProviderOAuth('chatgpt');
+      if (pendingLogin !== null && pendingLogin.pending && pendingLogin.loginId.length > 0) {
         eng.her.cancelOpenCodeLogin(pendingLogin.loginId).catch(() => {});
       }
     }
@@ -1694,13 +1761,21 @@ struct HerOnboardingCardView {
   private async startChatGptSignIn(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
+    const generation = ++this.oauthGeneration;
     this.mode = 'chatgpt';
     this.busy = true;
     this.errorMessage = '';
     triggerLightHaptic();
     try {
       const res = await eng.her.startProviderOAuth('chatgpt', new PaneConsoleLoopbackFetcher());
-      if (res.state === 'failed') {
+      if (generation !== this.oauthGeneration) return;
+      if (res.state === 'connected') {
+        this.mode = 'ways';
+        AppStore.instance.showToast(herL('Connected to ChatGPT'));
+      } else if (res.state === 'cancelled') {
+        this.errorMessage = herL('Sign-in cancelled. You can try again, or pick another way.');
+        this.mode = 'ways';
+      } else if (res.state === 'failed') {
         this.errorMessage =
           res.errorMessage.length > 0
             ? res.errorMessage
@@ -1708,10 +1783,14 @@ struct HerOnboardingCardView {
         this.mode = 'ways';
       }
     } catch (err) {
-      this.errorMessage = err instanceof Error ? err.message : String(err);
-      this.mode = 'ways';
+      if (generation === this.oauthGeneration) {
+        this.errorMessage = err instanceof Error ? err.message : String(err);
+        this.mode = 'ways';
+      }
     } finally {
-      this.busy = false;
+      if (generation === this.oauthGeneration) {
+        this.busy = false;
+      }
     }
   }
 
@@ -1827,17 +1906,19 @@ struct HerOnboardingCardView {
               this.startChatGptSignIn();
             }
           )
-          this.renderChoiceRow(
-            herL('Connect a Token Plan'),
-            herL('A model plan you subscribe to, such as Bailian, Volcengine Ark or GLM'),
-            false,
-            true,
-            () => {
-              triggerLightHaptic();
-              this.errorMessage = '';
-              this.mode = 'plans';
-            }
-          )
+          if (this.currentPlanSpecs().length > 0) {
+            this.renderChoiceRow(
+              herL('Connect a Token Plan'),
+              herL('A model plan you subscribe to, such as Bailian, Volcengine Ark or GLM'),
+              false,
+              true,
+              () => {
+                triggerLightHaptic();
+                this.errorMessage = '';
+                this.mode = 'plans';
+              }
+            )
+          }
           this.renderChoiceRow(
             herL('Enter an API Key'),
             herL('A key from DeepSeek, OpenAI, Anthropic and others'),
@@ -1965,13 +2046,13 @@ struct HerOnboardingCardView {
         Column({ space: 8 }) {
           Column() {
             ForEach(
-              ONBOARDING_PLAN_SPECS,
+              this.currentPlanSpecs(),
               (spec: OnboardingProviderSpec, idx: number) => {
                 this.renderChoiceRow(
                   herL(spec.titleKey),
                   herL(spec.noteKey),
                   spec.id === this.selectedProviderId,
-                  idx < ONBOARDING_PLAN_SPECS.length - 1,
+                  idx < this.currentPlanSpecs().length - 1,
                   () => {
                     this.pickPlanOrProvider(spec);
                   }
@@ -2004,13 +2085,13 @@ struct HerOnboardingCardView {
         Column({ space: 8 }) {
           Column() {
             ForEach(
-              ONBOARDING_KEY_SPECS,
+              this.currentKeySpecs(),
               (spec: OnboardingProviderSpec, idx: number) => {
                 this.renderChoiceRow(
-                  spec.titleKey,
+                  herL(spec.titleKey),
                   herL(spec.noteKey),
                   spec.id === this.selectedProviderId,
-                  idx < ONBOARDING_KEY_SPECS.length - 1,
+                  idx < this.currentKeySpecs().length - 1,
                   () => {
                     this.pickPlanOrProvider(spec);
                   }
@@ -2221,6 +2302,8 @@ export struct HerPane {
   @State quickConnectors: Array<HerConnectorItemDto> = [];
   @State aiConsentDialogOpen: boolean = false;
   @State pendingConsentPayload: PendingSendPayload | null = null;
+  @State consentProviderLabel: string = '';
+  @State consentModelLabel: string = '';
 
   @State composerText: string = '';
   @State suppressNextPasteCheck: boolean = false;
@@ -2238,6 +2321,7 @@ export struct HerPane {
   @State capsuleJumpBanner: string = '';
   @State highlightedRowKey: string = '';
   @State activeActionRowKey: string = '';
+  @State readingPlaces: Record<string, number> = {};
 
   private readonly previewScroll: Scroller = new Scroller();
   private previewHeight: number = 0;
@@ -2280,6 +2364,10 @@ export struct HerPane {
   private lastRowScrollSig: string = '';
   private scrollTimer: number = -1;
   private delegatedClockTimer: number = -1;
+  private revealTimer: number = -1;
+  private revealRetryCount: number = 0;
+  private readingPlacesAttemptStamp: string = '';
+  private readingPlacesLoading: boolean = false;
 
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   private alive: boolean = false;
@@ -2329,9 +2417,14 @@ export struct HerPane {
     }
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
+    this.refreshReadingPlaces(false);
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.restoreStoredHerDraft(false);
+      this.consumePendingReveal();
     });
+    setTimeout(() => {
+      if (this.alive) this.consumePendingReveal();
+    }, 350);
   }
 
   aboutToDisappear(): void {
@@ -2354,6 +2447,10 @@ export struct HerPane {
     if (this.scrollTimer >= 0) {
       clearTimeout(this.scrollTimer);
       this.scrollTimer = -1;
+    }
+    if (this.revealTimer >= 0) {
+      clearTimeout(this.revealTimer);
+      this.revealTimer = -1;
     }
     if (this.delegatedClockTimer >= 0) {
       clearInterval(this.delegatedClockTimer);
@@ -2461,6 +2558,8 @@ export struct HerPane {
   }
 
   private onHerStateChanged(): void {
+    this.refreshReadingPlaces(false);
+    this.consumePendingReveal();
     const rows = this.herState.rows;
     const last = rows.length > 0 ? rows[rows.length - 1] : null;
     const sig = `${rows.length}|${last !== null ? last.key : ''}|${last !== null ? last.text.length : 0}|${this.herState.busyText}`;
@@ -2471,6 +2570,149 @@ export struct HerPane {
         this.scheduleScrollToEnd();
       }
     }
+  }
+
+  private async refreshReadingPlaces(force: boolean): Promise<void> {
+    if (AppStore.instance.isDemo) return;
+    const eng = AppStore.instance.getEngine();
+    const bot = this.herState.botId;
+    if (eng === null || bot.length === 0) return;
+    const stamp = `${bot}:${this.herState.botReadingLatest}`;
+    if (!force && stamp === this.readingPlacesAttemptStamp) return;
+    if (this.readingPlacesLoading) return;
+    this.readingPlacesLoading = true;
+    this.readingPlacesAttemptStamp = stamp;
+    try {
+      const places = await eng.her.loadReadingPlaces(bot);
+      if (this.alive && this.herState.botId === bot) {
+        this.readingPlaces = places;
+      }
+    } catch {
+      // Reading places are optional; file rows fall back to their size.
+    } finally {
+      this.readingPlacesLoading = false;
+    }
+  }
+
+  private fileReadingPercent(file: HerAttachmentFileDto): number {
+    const key = herReadingKey(file.path, file.sha256);
+    const at = this.readingPlaces[key];
+    return at === undefined ? 0 : herReadPercent(at);
+  }
+
+  private updateReadingPlaceLocal(file: HerAttachmentFileDto, at: number): void {
+    const key = herReadingKey(file.path, file.sha256);
+    const next: Record<string, number> = {};
+    const keys = Object.keys(this.readingPlaces);
+    for (let i = 0; i < keys.length; i++) {
+      next[keys[i]] = this.readingPlaces[keys[i]];
+    }
+    next[key] = at;
+    this.readingPlaces = next;
+  }
+
+  private revealTargetKey(): string {
+    const runId = AppStore.instance.herRevealRunId;
+    const messageKey = AppStore.instance.herRevealMessageKey;
+    if (runId.length > 0) {
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        const r = this.herState.rows[i];
+        if (r.routineSource !== null && r.routineSource.runId === runId) return r.key;
+      }
+      return '';
+    }
+    if (messageKey.length > 0) {
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        if (this.herState.rows[i].key === messageKey) return messageKey;
+      }
+      return '';
+    }
+    return '';
+  }
+
+  private consumePendingReveal(): void {
+    if (!this.alive) return;
+    const runId = AppStore.instance.herRevealRunId;
+    const messageKey = AppStore.instance.herRevealMessageKey;
+    if (runId.length === 0 && messageKey.length === 0) {
+      this.revealRetryCount = 0;
+      return;
+    }
+    const target = this.revealTargetKey();
+    if (target.length === 0) {
+      if (this.herState.hasMoreHistory && !this.herState.loadingHistory && this.revealRetryCount < 10) {
+        this.revealRetryCount += 1;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null) eng.her.loadEarlierHistory().catch(() => {});
+        if (this.revealTimer >= 0) clearTimeout(this.revealTimer);
+        this.revealTimer = setTimeout(() => {
+          this.revealTimer = -1;
+          this.consumePendingReveal();
+        }, 400);
+        return;
+      }
+      this.revealRetryCount = 0;
+      AppStore.instance.consumeHerReveal();
+      if (messageKey.length > 0) {
+        AppStore.instance.showToast(L('The message this replies to isn’t here anymore'));
+      }
+      return;
+    }
+    this.revealRetryCount = 0;
+    AppStore.instance.consumeHerReveal();
+    this.followEnd = false;
+    setTimeout(() => {
+      if (this.alive) this.scrollToRowKey(target);
+    }, 320);
+  }
+
+  private retryFailedHerRow(rowKey: string): void {
+    this.startSendWithConsent({
+      text: '',
+      options: {},
+      fromComposer: false,
+      retryId: rowKey,
+    });
+  }
+
+  private editFailedHerRow(rowKey: string): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const edit = eng.her.editSending(rowKey);
+    if (edit === null) return;
+    triggerLightHaptic();
+    this.composerText = edit.text;
+    const opts = edit.options;
+    const quotes = opts.quotes ?? [];
+    this.stagedQuotes = quotes.slice();
+    const files: Array<StagedComposerFile> = [];
+    const paths = opts.localPaths ?? [];
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      const slash = p.lastIndexOf('/');
+      files.push({
+        id: `fi-edit-${Date.now()}-${i}`,
+        name: slash >= 0 ? p.slice(slash + 1) : p,
+        localPath: p,
+        isPasted: false,
+        pastedLength: 0,
+      });
+    }
+    this.stagedFiles = files;
+    const photos: Array<StagedComposerPhoto> = [];
+    const helper = new util.Base64Helper();
+    const pics = opts.pictures ?? [];
+    for (let i = 0; i < pics.length; i++) {
+      const pic = pics[i];
+      photos.push({
+        id: `ph-edit-${Date.now()}-${i}`,
+        name: pic.name,
+        base64Data: helper.encodeToStringSync(pic.data),
+        bytes: pic.data,
+      });
+    }
+    this.stagedPhotos = photos;
+    this.followEnd = true;
   }
 
   private currentChatYOffset(): number {
@@ -2526,6 +2768,21 @@ export struct HerPane {
       quotes: quotes,
       attachments: [],
     });
+  }
+
+  private openContinueOnBoundSession(): void {
+    const card = this.boundSessionCard();
+    if (card === null) return;
+    triggerLightHaptic();
+    const s = createSheetEntry('MigrateSession', card.sessionId, '');
+    s.sessionId = card.sessionId;
+    s.extra = '';
+    AppStore.instance.openSheet(s);
+  }
+
+  private boundIsChannelPlace(): boolean {
+    const card = this.boundSessionCard();
+    return card !== null && card.isChannelPlace;
   }
 
   private async togglePinSession(): Promise<void> {
@@ -3051,8 +3308,7 @@ export struct HerPane {
     );
   }
 
-  private requestSendComposer(): void {
-    if (!this.canSendComposer()) return;
+  private buildComposerPayload(): PendingSendPayload {
     const localPaths: Array<string> = [];
     for (let i = 0; i < this.stagedFiles.length; i++) {
       localPaths.push(this.stagedFiles[i].localPath);
@@ -3072,24 +3328,80 @@ export struct HerPane {
       pictures: pictures,
       quotes: quotes,
     };
-    const payload: PendingSendPayload = {
+    return {
       text: this.composerText.trim(),
       options: opts,
+      fromComposer: true,
+      retryId: '',
     };
+  }
 
+  private requestSendComposer(): void {
+    if (!this.canSendComposer()) return;
+    this.startSendWithConsent(this.buildComposerPayload());
+  }
+
+  private async loadConsentModelIdentity(): Promise<void> {
+    const ref = parseHerModelReference(this.herState.currentModel);
+    this.consentProviderLabel = ref.providerId;
+    this.consentModelLabel = ref.modelSlug;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      const settings = await eng.her.loadModelsAndProviders();
+      const modelRef = settings.currentModel.length > 0 ? settings.currentModel : this.herState.currentModel;
+      const parsed = parseHerModelReference(modelRef);
+      let providerLabel = parsed.providerId;
+      let modelLabel = parsed.modelSlug;
+      const allRows: Array<HerProviderRowDto> = settings.availablePlans
+        .concat(settings.addedPlans)
+        .concat(settings.availableKeyProviders)
+        .concat(settings.configuredProviders);
+      for (let i = 0; i < allRows.length; i++) {
+        if (allRows[i].id === parsed.providerId && allRows[i].name.length > 0) {
+          providerLabel = allRows[i].name;
+          break;
+        }
+      }
+      for (let g = 0; g < settings.menuGroups.length; g++) {
+        const grp = settings.menuGroups[g];
+        for (let m = 0; m < grp.models.length; m++) {
+          if (grp.models[m].id === modelRef) {
+            modelLabel = grp.models[m].name.length > 0 ? grp.models[m].name : modelLabel;
+            if (providerLabel.length === 0 && grp.providerName.length > 0) providerLabel = grp.providerName;
+            break;
+          }
+        }
+      }
+      if (this.aiConsentDialogOpen) {
+        this.consentProviderLabel = providerLabel;
+        this.consentModelLabel = modelLabel;
+      }
+    } catch {
+      // Keep the raw provider/model parts when model settings are unavailable.
+    }
+  }
+
+  private startSendWithConsent(payload: PendingSendPayload): void {
     if (!AppStore.instance.isDemo && !AppStore.instance.getBoolPref('her-ai-consent', false)) {
       this.pendingConsentPayload = payload;
       this.aiConsentDialogOpen = true;
+      void this.loadConsentModelIdentity();
       return;
     }
+    this.dispatchPendingPayload(payload);
+  }
 
-    this.composerText = '';
-    this.stagedPhotos = [];
-    this.stagedFiles = [];
-    this.stagedQuotes = [];
-    this.lastSavedDraftText = '';
-    AppStore.instance.clearComposerDraft(this.activeDraftKey);
-    this.followEnd = true;
+  private dispatchPendingPayload(payload: PendingSendPayload): void {
+    if (payload.fromComposer) {
+      this.composerText = '';
+      this.stagedPhotos = [];
+      this.stagedFiles = [];
+      this.stagedQuotes = [];
+      this.lastSavedDraftText = '';
+      AppStore.instance.clearComposerDraft(this.activeDraftKey);
+      this.followEnd = true;
+    }
     this.executeSendPayload(payload);
   }
 
@@ -3098,7 +3410,11 @@ export struct HerPane {
     if (eng === null) return;
     triggerLightHaptic();
     try {
-      await eng.her.sendMessage(payload.text, payload.options);
+      if (payload.retryId.length > 0) {
+        await eng.her.retrySending(payload.retryId);
+      } else {
+        await eng.her.sendMessage(payload.text, payload.options);
+      }
       try {
         this.chatScroller.scrollEdge(Edge.Bottom);
       } catch {
@@ -3107,6 +3423,21 @@ export struct HerPane {
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  private consentDisclosureText(): string {
+    if (this.consentProviderLabel.length > 0 || this.consentModelLabel.length > 0) {
+      const provider = this.consentProviderLabel.length > 0 ? this.consentProviderLabel : 'AI';
+      const model = this.consentModelLabel.length > 0 ? this.consentModelLabel : '—';
+      return L(
+        'Provider: %@\nModel: %@\n\nData: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.',
+        provider,
+        model
+      );
+    }
+    return L(
+      'Data: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.'
+    );
   }
 
   private openInlineFileRef(rawPath: string): void {
@@ -3198,6 +3529,7 @@ export struct HerPane {
       this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
         ? Math.max(1, Math.min(99, Math.round(at / 100)))
         : 0;
+      this.updateReadingPlaceLocal(file, at);
       void AppStore.instance.getEngine()?.her.leavePlace(this.previewBot, file.path, file.sha256, at);
       return at;
     }
@@ -3246,6 +3578,7 @@ export struct HerPane {
         this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
           ? Math.max(1, Math.min(99, Math.round(at / 100)))
           : 0;
+        this.updateReadingPlaceLocal(file, at);
         this.alignPreview();
       }).catch(() => {});
     }
@@ -4876,6 +5209,7 @@ export struct HerPane {
             .lineHeight(21)
             .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
             .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
               if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
             })
@@ -4883,11 +5217,12 @@ export struct HerPane {
             Text(row.text)
               .fontSize(15)
               .lineHeight(21)
-            .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-              if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
-            })
+              .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+              .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+                if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
+              })
               .fontColor(this.palette.bubbleText)
           }
           if (this.longMessages.includes(row.key)) {
@@ -4923,12 +5258,24 @@ export struct HerPane {
           }
         })
         .gesture(
-          LongPressGesture().onAction(() => {
-            if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
-              triggerLightHaptic();
-              this.activeActionRowKey = row.key;
-            }
-          })
+          GestureGroup(
+            GestureMode.Exclusive,
+            LongPressGesture().onAction(() => {
+              if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
+                triggerLightHaptic();
+                this.activeActionRowKey = row.key;
+              }
+            }),
+            PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+              .onActionEnd((ev: GestureEvent) => {
+                if (ev.offsetX < -30) {
+                  const text = row.channel !== null ? row.channel.text : row.text;
+                  if (text.trim().length > 0) {
+                    this.stageQuoteFromRow(row.key, true, text, '', false);
+                  }
+                }
+              })
+          )
         )
 
         this.renderBubbleActionBar(row.key, row.channel !== null ? row.channel.text : row.text, true)
@@ -5008,6 +5355,20 @@ export struct HerPane {
               .fontSize(11.5)
               .fontColor(this.palette.danger)
               .maxLines(2)
+            Text(L('Try Again'))
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .onClick(() => {
+                this.retryFailedHerRow(row.key);
+              })
+            Text(L('Edit'))
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .onClick(() => {
+                this.editFailedHerRow(row.key);
+              })
             Text(L('Discard'))
               .fontSize(11.5)
               .fontWeight(FontWeight.Bold)
@@ -5065,12 +5426,21 @@ export struct HerPane {
       .padding({ right: 28 })
       .alignItems(HorizontalAlign.Start)
       .gesture(
-        LongPressGesture().onAction(() => {
-          if (row.text.trim().length > 0) {
-            triggerLightHaptic();
-            this.activeActionRowKey = row.key;
-          }
-        })
+        GestureGroup(
+          GestureMode.Exclusive,
+          LongPressGesture().onAction(() => {
+            if (row.text.trim().length > 0) {
+              triggerLightHaptic();
+              this.activeActionRowKey = row.key;
+            }
+          }),
+          PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+            .onActionEnd((ev: GestureEvent) => {
+              if (ev.offsetX < -30 && row.text.trim().length > 0) {
+                this.stageQuoteFromRow(row.key, false, row.text, '', false);
+              }
+            })
+        )
       )
 
       this.renderBubbleActionBar(row.key, row.text, false)
@@ -5137,7 +5507,11 @@ export struct HerPane {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
                       .maxLines(1)
-                    Text(formatByteCount(file.sizeBytes))
+                    Text(
+                      this.fileReadingPercent(file) > 0
+                        ? herL('%@ · Read %lld%%', formatByteCount(file.sizeBytes), this.fileReadingPercent(file))
+                        : formatByteCount(file.sizeBytes)
+                    )
                       .fontSize(12)
                       .fontColor(this.palette.inkSecondary)
                   }
@@ -6454,6 +6828,30 @@ export struct HerPane {
 
       Column() {
         if (this.boundSessionCard() !== null) {
+          if (this.boundSessionCard()?.status !== 'archived') {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'arrow.left.arrow.right',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(L('Continue On'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .onClick(() => {
+              this.moreMenuOpen = false;
+              this.openContinueOnBoundSession();
+            })
+
+            Divider()
+              .color(this.palette.borderSubtle)
+              .strokeWidth(0.5)
+          }
+
           Row({ space: 11 }) {
             HermeshSymbol({
               name: 'pencil',
@@ -6528,7 +6926,7 @@ export struct HerPane {
               sizeVp: 17,
               color: this.palette.danger,
             })
-            Text(L('Delete'))
+            Text(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
               .fontSize(14.5)
               .fontColor(this.palette.danger)
               .layoutWeight(1)
@@ -6711,16 +7109,22 @@ export struct HerPane {
         })
 
       Column({ space: 14 }) {
-        Text(L('Delete Session'))
+        Text(
+          this.boundIsChannelPlace()
+            ? L('Clear the conversation in “%@”?', this.boundSessionCard()?.title ?? '')
+            : L('Delete Session')
+        )
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
           .width('100%')
 
-        Text(this.boundSessionCard()?.title ?? '')
-          .fontSize(14)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
+        if (!this.boundIsChannelPlace()) {
+          Text(this.boundSessionCard()?.title ?? '')
+            .fontSize(14)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+        }
 
         Row({ space: 10 }) {
           Button(L('Cancel'))
@@ -6732,7 +7136,7 @@ export struct HerPane {
             .onClick(() => {
               this.deleteConfirmOpen = false;
             })
-          Button(L('Delete'))
+          Button(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
             .layoutWeight(1)
             .height(40)
             .backgroundColor(this.palette.danger)
@@ -7168,11 +7572,7 @@ export struct HerPane {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
 
-        Text(
-          L(
-            'Data: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.'
-          )
-        )
+        Text(this.consentDisclosureText())
           .fontSize(13)
           .lineHeight(19)
           .fontColor(this.palette.inkSecondary)
@@ -7204,11 +7604,7 @@ export struct HerPane {
               const pending = this.pendingConsentPayload;
               this.pendingConsentPayload = null;
               if (pending !== null) {
-                this.composerText = '';
-                this.stagedPhotos = [];
-                this.stagedFiles = [];
-                this.stagedQuotes = [];
-                this.executeSendPayload(pending);
+                this.dispatchPendingPayload(pending);
               }
             })
         }

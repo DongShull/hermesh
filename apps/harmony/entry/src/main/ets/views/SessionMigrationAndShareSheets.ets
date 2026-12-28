@@ -6950,6 +6950,9 @@ export struct PublishSessionSheetView {
       this.detail = d;
       if (d.publishInfo.published) {
         this.localPublished = d.publishInfo;
+        if (d.publishInfo.capturedAtSec > 0) {
+          this.capturedAtSec = d.publishInfo.capturedAtSec;
+        }
       }
     });
   }
@@ -7020,6 +7023,9 @@ export struct PublishSessionSheetView {
     if (pub === null || !pub.published) {
       return '';
     }
+    if (pub.capturedAtSec > 0) {
+      return formatDateTime(pub.capturedAtSec);
+    }
     if (this.capturedAtSec > 0) {
       return formatDateTime(this.capturedAtSec);
     }
@@ -7077,8 +7083,8 @@ export struct PublishSessionSheetView {
       if (res !== null) {
         this.localPublished = res;
         const nowSec = Math.floor(Date.now() / 1000);
-        this.capturedAtSec = nowSec;
-        AppStore.instance.setPref(`publish.capturedAt.${this.sessionId}`, `${nowSec}`);
+        this.capturedAtSec = res.capturedAtSec > 0 ? res.capturedAtSec : nowSec;
+        AppStore.instance.setPref(`publish.capturedAt.${this.sessionId}`, `${this.capturedAtSec}`);
         if (!wasPublished && res.url.length > 0) {
           copyTextToClipboard(res.url);
           AppStore.instance.showToast(L('Link created and copied'));
@@ -7118,6 +7124,7 @@ export struct PublishSessionSheetView {
         url: base.url,
         publishId: base.publishId,
         mode: toPublic ? 'public' : 'people',
+        capturedAtSec: base.capturedAtSec,
         newerTurns: base.newerTurns,
         asks: toPublic ? [] : base.asks,
         viewers: base.viewers,

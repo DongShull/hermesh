@@ -5298,13 +5298,65 @@ struct TwoStepEraseRoutePane {
 
 @Component
 export struct ManagementSheetDispatcherView {
-  @Prop sheet: AppSheetEntry = createSheetEntry('AddMachine');
+  @Prop @Watch('onDemoSheetChanged') sheet: AppSheetEntry = createSheetEntry('AddMachine');
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @State demoPreparing: boolean = false;
+
+  aboutToAppear(): void {
+    this.maybeStartDemoPairing();
+  }
+
+  private onDemoSheetChanged(): void {
+    this.maybeStartDemoPairing();
+  }
+
+  private isDemoPairingSheet(): boolean {
+    return (
+      AppStore.instance.isDemo &&
+      (this.sheet.kind === 'AddMachine' ||
+        this.sheet.kind === 'Scan' ||
+        this.sheet.kind === 'AddDevice' ||
+        this.sheet.kind === 'ConnectAgent')
+    );
+  }
+
+  private maybeStartDemoPairing(): void {
+    if (!this.isDemoPairingSheet() || this.demoPreparing) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.demoPreparing = true;
+    const kind: string =
+      this.sheet.kind === 'ConnectAgent' ? 'client' : this.sheet.kind === 'AddDevice' ? 'device' : 'machine';
+    eng
+      .simulateDemoPairing(kind)
+      .then((code: string) => {
+        this.demoPreparing = false;
+        if (code.length > 0) {
+          AppStore.instance.openSheet(createSheetEntry('Pairing', code));
+        }
+      })
+      .catch(() => {
+        this.demoPreparing = false;
+      });
+  }
 
   build() {
     Column() {
-      if (this.sheet.kind === 'AddMachine') {
+      if (this.isDemoPairingSheet()) {
+        Column({ space: 12 }) {
+          LoadingProgress()
+            .width(28)
+            .height(28)
+            .color(this.palette.inkSecondary)
+          Text(L('Preparing a simulated request…'))
+            .fontSize(14)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .width('100%')
+        .padding(36)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.sheet.kind === 'AddMachine') {
         AddMachineSheetPane({
           world: this.world,
           palette: this.palette,

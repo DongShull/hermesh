@@ -1734,6 +1734,8 @@ export interface UsageMeasureDto {
   nowBucketIndex: number;
   buckets: UsageBucketDto[];
   parts: UsagePartDto[];
+  allParts: UsagePartDto[];
+  foldedCount: number;
   facts: UsageFactDto[];
 }
 
@@ -1912,26 +1914,26 @@ export function projectUsageView(
     }
   };
 
-  const mappedParts: UsagePartDto[] = rawParts
-    ? rawParts.parts.map((p) => {
-        const colors = resolvePartColors(p.color);
-        return {
-          id: p.id,
-          name: resolvePartName(p.id, rawParts.by),
-          colorIndex: p.color,
-          lightHex: colors.lightHex,
-          darkHex: colors.darkHex,
-          isOther: p.id === "",
-          sessions: p.sessions,
-          tokens: p.tokens,
-          tokensText: tokensText(p.tokens, lang),
-          sessionsSharePercent: page.sessions > 0 ? Math.round((p.sessions / page.sessions) * 100) : 0,
-          tokensSharePercent: totalTokens > 0 ? Math.round((p.tokens / totalTokens) * 100) : 0,
-          bucketSessions: p.buckets.map((b) => b.sessions),
-          bucketTokens: p.buckets.map((b) => b.tokens),
-        };
-      })
-    : [];
+  const mapUsagePart = (p: NonNullable<typeof rawParts>["parts"][number]): UsagePartDto => {
+    const colors = resolvePartColors(p.color);
+    return {
+      id: p.id,
+      name: resolvePartName(p.id, rawParts!.by),
+      colorIndex: p.color,
+      lightHex: colors.lightHex,
+      darkHex: colors.darkHex,
+      isOther: p.id === "",
+      sessions: p.sessions,
+      tokens: p.tokens,
+      tokensText: tokensText(p.tokens, lang),
+      sessionsSharePercent: page.sessions > 0 ? Math.round((p.sessions / page.sessions) * 100) : 0,
+      tokensSharePercent: totalTokens > 0 ? Math.round((p.tokens / totalTokens) * 100) : 0,
+      bucketSessions: p.buckets.map((b) => b.sessions),
+      bucketTokens: p.buckets.map((b) => b.tokens),
+    };
+  };
+  const mappedParts: UsagePartDto[] = rawParts ? rawParts.parts.map(mapUsagePart) : [];
+  const mappedAllParts: UsagePartDto[] = rawParts ? rawParts.allParts.map(mapUsagePart) : [];
 
   const sessionsMeasure: UsageMeasureDto = {
     kind: "sessions",
@@ -1944,6 +1946,8 @@ export function projectUsageView(
     nowBucketIndex: page.now,
     buckets,
     parts: mappedParts,
+    allParts: mappedAllParts,
+    foldedCount: rawParts?.foldedCount ?? 0,
     facts: [
       { label: L("Done"), value: String(page.done) },
       { label: L("Failed"), value: L("%lld turns", page.failedTurns) },
@@ -1962,6 +1966,8 @@ export function projectUsageView(
     nowBucketIndex: page.now,
     buckets,
     parts: mappedParts,
+    allParts: mappedAllParts,
+    foldedCount: rawParts?.foldedCount ?? 0,
     facts: [
       { label: L("Input"), value: tokensText(page.inputTokens, lang) },
       { label: L("Output"), value: tokensText(page.outputTokens, lang) },

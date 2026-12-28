@@ -292,6 +292,7 @@ function emptyHerMainState(): HerMainStateDto {
     currentThinking: '',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
   };
@@ -387,6 +388,8 @@ export class AppStore {
   newSessionTargetProjectId: string = '';
   newSessionTargetAgent: string = '';
   newSessionRoleIsHer: boolean = false;
+  herRevealRunId: string = '';
+  herRevealMessageKey: string = '';
 
   routeStack: Array<AppRouteEntry> = [];
   activeSheet: AppSheetEntry | null = null;
@@ -887,6 +890,25 @@ export class AppStore {
   }
 
   // --- Navigation Actions (Root / Route Stack / Sheets / Drawer / Back) ---
+
+  revealHerRun(runId: string): void {
+    this.herRevealRunId = runId;
+    this.herRevealMessageKey = '';
+    this.notify();
+  }
+
+  revealHerMessage(messageKey: string): void {
+    this.herRevealMessageKey = messageKey;
+    this.herRevealRunId = '';
+    this.notify();
+  }
+
+  consumeHerReveal(): void {
+    if (this.herRevealRunId.length === 0 && this.herRevealMessageKey.length === 0) return;
+    this.herRevealRunId = '';
+    this.herRevealMessageKey = '';
+    this.notify();
+  }
 
   openRoot(
     rootName: string,

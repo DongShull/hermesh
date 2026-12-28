@@ -61,6 +61,7 @@ import {
   HerDeliverySourceOptionDto,
   HerDeliveryVersionDto,
   herL,
+  herThinkingForModel,
   HerLiveBrowserFrameDto,
   HerLiveBrowserInputDto,
   HerMachineOptionDto,
@@ -240,6 +241,7 @@ function emptySubHerState(): HerMainStateDto {
     currentThinking: 'default',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
   };
@@ -3532,6 +3534,7 @@ struct HerRoutineRunPageView {
                 .fontColor(this.palette.accentText)
                 .borderRadius(10)
                 .onClick(() => {
+                  AppStore.instance.revealHerRun(this.detail?.runId ?? '');
                   AppStore.instance.openRoot('Her');
                 })
             }
@@ -3910,6 +3913,15 @@ struct HerFilesPageView {
     } finally {
       this.loading = false;
     }
+  }
+
+  private showDeliverableInConversation(item: HerDeliverableItemDto, verIdx: number): void {
+    const ver: HerDeliveryVersionDto | undefined = item.versions[verIdx];
+    if (ver === undefined || ver.callId.length === 0) return;
+    triggerLightHaptic();
+    this.selectedFile = null;
+    AppStore.instance.revealHerMessage(ver.callId);
+    AppStore.instance.openRoot('Her');
   }
 
   private openOfficeOrWorkbookForDeliverable(item: HerDeliverableItemDto, verIdx: number): void {
@@ -4351,6 +4363,7 @@ struct HerFilesPageView {
                               this.openDeliverableModal(f, 0);
                             }
                           })
+                          .bindContextMenu(this.renderDeliverableContextMenu(f), ResponseType.LongPress)
 
                           if (f.isLiveOfficeDoc || f.isLiveWorkbook) {
                             Row({ space: 14 }) {
@@ -4579,6 +4592,15 @@ struct HerFilesPageView {
   }
 
   @Builder
+  renderDeliverableContextMenu(item: HerDeliverableItemDto) {
+    Menu() {
+      MenuItem({ content: herL('Show in Conversation') }).onClick(() => {
+        this.showDeliverableInConversation(item, 0);
+      })
+    }
+  }
+
+  @Builder
   renderVersionPreviewModal() {
     if (this.selectedFile !== null) {
       Stack() {
@@ -4598,6 +4620,15 @@ struct HerFilesPageView {
               .fontColor(this.palette.ink)
               .maxLines(1)
               .layoutWeight(1)
+
+            Text(herL('Show in Conversation'))
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.accentText)
+              .onClick(() => {
+                const f = this.selectedFile;
+                if (f !== null) this.showDeliverableInConversation(f, this.selectedVersionIdx);
+              })
 
             Text(L('Reply'))
               .fontSize(13.5)
@@ -6029,6 +6060,8 @@ struct HerModelPageView {
   @State loading: boolean = true;
   @State errorText: string = '';
   @State oauthBusy: boolean = false;
+  @State oauthBusyKind: string = '';
+  @State pendingThinking: string = '';
 
   @State confirmForgetChatGpt: boolean = false;
   @State confirmDisconnectOpenCode: boolean = false;
@@ -6048,6 +6081,10 @@ struct HerModelPageView {
 
   aboutToDisappear(): void {
     this.stopOpenCodePolling();
+    if (this.oauthBusyKind === 'chatgpt') {
+      const eng = AppStore.instance.getEngine();
+      if (eng !== null) eng.her.cancelProviderOAuth('chatgpt');
+    }
   }
 
   private stopOpenCodePolling(): void {
@@ -6169,10 +6206,25 @@ struct HerModelPageView {
     return ['default', 'off', 'low', 'medium', 'high'];
   }
 
+  private cancelChatGptSignIn(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) eng.her.cancelProviderOAuth('chatgpt');
+  }
+
+  private applyThinking(lv: string): void {
+    const eng = AppStore.instance.getEngine();
+    const cur = this.settings;
+    if (eng === null || cur === null || lv === cur.currentThinking) return;
+    eng.her.setModelAndThinking(cur.currentModel, lv).then(() => {
+      this.reloadModels();
+    });
+  }
+
   private async signInSubscription(kind: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.oauthBusy) return;
     this.oauthBusy = true;
+    this.oauthBusyKind = kind;
     try {
       const res = await eng.her.startProviderOAuth(kind, new SubPageConsoleLoopbackFetcher());
       if (kind === 'opencode') {
@@ -6197,6 +6249,7 @@ struct HerModelPageView {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
       this.oauthBusy = false;
+      if (this.oauthBusyKind === kind) this.oauthBusyKind = '';
     }
   }
 
@@ -6394,6 +6447,63 @@ struct HerModelPageView {
         .width('100%')
         .height('100%')
       }
+
+      if (this.pendingThinking.length > 0) {
+        Stack() {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#66000000')
+            .onClick(() => {
+              this.pendingThinking = '';
+            })
+
+          Column({ space: 14 }) {
+            Text(herL('Turn on thinking?'))
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+
+            Text(herL('For better results and faster responses, turning on thinking isn’t recommended.'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+
+            Row({ space: 10 }) {
+              Button(L('Cancel'))
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .backgroundColor(this.palette.surfaceElevated)
+                .fontColor(this.palette.ink)
+                .borderRadius(10)
+                .onClick(() => {
+                  this.pendingThinking = '';
+                })
+              Button(herL('Turn On Anyway'))
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .backgroundColor(this.palette.brandAccent)
+                .fontColor('#FFFFFF')
+                .borderRadius(10)
+                .onClick(() => {
+                  const lv = this.pendingThinking;
+                  this.pendingThinking = '';
+                  this.applyThinking(lv);
+                })
+            }
+            .width('100%')
+          }
+          .width('86%')
+          .constraintSize({ maxWidth: 380 })
+          .padding(20)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(18)
+          .border({ width: 0.5, color: this.palette.border })
+        }
+        .width('100%')
+        .height('100%')
+      }
     }
     .width('100%')
     .height('100%')
@@ -6456,13 +6566,13 @@ struct HerModelPageView {
                         .borderRadius(14)
                         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                         .onClick(() => {
-                          const eng = AppStore.instance.getEngine();
                           const cur = this.settings;
-                          if (eng !== null && cur !== null && lv !== cur.currentThinking) {
-                            eng.her.setModelAndThinking(cur.currentModel, lv).then(() => {
-                              this.reloadModels();
-                            });
+                          if (cur === null || lv === cur.currentThinking) return;
+                          if (cur.currentThinking === 'off' && lv !== 'off') {
+                            this.pendingThinking = lv;
+                            return;
                           }
+                          this.applyThinking(lv);
                         })
                     },
                     (lv: string) => `thk-${lv}-${this.settings?.currentThinking ?? ''}`
@@ -6518,7 +6628,17 @@ struct HerModelPageView {
                 .layoutWeight(1)
                 .alignItems(HorizontalAlign.Start)
 
-                if (this.settings.chatGpt.ready) {
+                if (this.oauthBusyKind === 'chatgpt') {
+                  Button(L('Cancel'))
+                    .height(32)
+                    .fontSize(12.5)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .fontColor(this.palette.ink)
+                    .borderRadius(16)
+                    .onClick(() => {
+                      this.cancelChatGptSignIn();
+                    })
+                } else if (this.settings.chatGpt.ready) {
                   Button(herL('Forget Account'))
                     .height(32)
                     .fontSize(12.5)
@@ -6970,7 +7090,9 @@ struct HerModelChoicePageView {
 
   @State query: string = '';
   @State groups: Array<HerModelGroupDto> = [];
+  @State allGroups: Array<HerModelGroupDto> = [];
   @State currentModel: string = '';
+  @State currentThinking: string = 'default';
 
   aboutToAppear(): void {
     this.loadChoices();
@@ -6982,7 +7104,9 @@ struct HerModelChoicePageView {
     try {
       const s = await eng.her.loadModelsAndProviders(this.query);
       this.groups = visibleModelGroups(s.menuGroups);
+      this.allGroups = s.menuGroups;
       this.currentModel = s.currentModel;
+      this.currentThinking = s.currentThinking.length > 0 ? s.currentThinking : this.herState.currentThinking;
     } catch {
       // Best-effort
     }
@@ -7102,7 +7226,21 @@ struct HerModelChoicePageView {
                           const eng = AppStore.instance.getEngine();
                           if (eng !== null) {
                             triggerLightHaptic();
-                            eng.her.setModelAndThinking(m.id, this.herState.currentThinking).then(() => {
+                            const prevThinking = this.currentThinking.length > 0
+                              ? this.currentThinking
+                              : this.herState.currentThinking;
+                            const after = herThinkingForModel(m.id, prevThinking, this.allGroups);
+                            if (prevThinking !== 'default' && after.changed) {
+                              AppStore.instance.showToast(
+                                herL(
+                                  '%@ has no “%@” level; thinking is now “%@”',
+                                  m.name.length > 0 ? m.name : m.id,
+                                  thinkingLevelLabel(prevThinking),
+                                  thinkingLevelLabel(after.thinking)
+                                )
+                              );
+                            }
+                            eng.her.setModelAndThinking(m.id, after.thinking).then(() => {
                               AppStore.instance.popRoute();
                             });
                           }

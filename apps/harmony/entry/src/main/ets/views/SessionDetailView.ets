@@ -37,6 +37,19 @@ import {
   DiffHunk,
   DiffLine,
   FailedWorkspaceSwitchDto,
+  FileEntryDto,
+  HermeshEngine,
+  connectionNoticeFor,
+  formatStepClock,
+  isRetryingConnectionNotice,
+  shouldShowStepWait,
+  SessionConnectionFactsDto,
+  assetMimeType,
+  gitCompareUrl,
+  gitOpenBranchUrl,
+  referencedRelativeAssetPaths,
+  relativeAssetRequestPath,
+  resolveRelativeSessionAssetPath,
   kitL,
   L,
   maskSecrets,
@@ -88,6 +101,7 @@ import {
 } from '../model/AppModel';
 import { GripHoldManager } from '../model/GripHoldManager';
 import { SideChatPanel } from './SideChatPanel';
+import { SessionChangesSheetView } from './SessionMigrationAndShareSheets';
 import { applyAlphaToHex, AnsiTerminalTextView, BlockRun } from '../render/InlineTerminalDrawer';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
@@ -339,7 +353,9 @@ function formatElapsedDurationSec(totalSec: number): string {
 function buildSandboxedWebIntercept(
   event: OnInterceptRequestEvent | undefined,
   bodyText: string,
-  isSvg: boolean
+  isSvg: boolean,
+  assets?: Map<string, ArrayBuffer>,
+  mimes?: Map<string, string>
 ): WebResourceResponse | null {
   if (!event) {
     return null;
@@ -353,6 +369,23 @@ function buildSandboxedWebIntercept(
     resp.setResponseCode(200);
     resp.setReasonMessage('OK');
     return resp;
+  }
+  if (assets !== undefined && reqUrl.startsWith('https://sandbox.invalid/')) {
+    let rest = reqUrl.slice('https://sandbox.invalid'.length);
+    const q = rest.indexOf('?');
+    if (q >= 0) rest = rest.slice(0, q);
+    const h = rest.indexOf('#');
+    if (h >= 0) rest = rest.slice(0, h);
+    const pathname = rest.startsWith('/') ? rest : `/${rest}`;
+    const data = pathname.length > 0 ? assets.get(pathname) : undefined;
+    if (data !== undefined) {
+      const resp = new WebResourceResponse();
+      resp.setResponseData(data);
+      resp.setResponseMimeType(mimes?.get(pathname) ?? assetMimeType(pathname));
+      resp.setResponseCode(200);
+      resp.setReasonMessage('OK');
+      return resp;
+    }
   }
   const blocked = new WebResourceResponse();
   blocked.setResponseData('');
@@ -698,6 +731,7 @@ export struct SessionDetailView {
   @State editingQueueRunId: string = '';
   @State editingQueueText: string = '';
   @State queueBusy: boolean = false;
+  private stopTapSessionId: string = '';
 
   // Collaborator Proposals state
   @State expandedProposalId: string = '';
@@ -736,13 +770,25 @@ export struct SessionDetailView {
   private storeUnsub: (() => void) | null = null;
   private liveClockTimer: number = -1;
   private boundSessionId: string = '';
+  private wasSharedWithMe: boolean = false;
+  private sharedByWas: string = '';
+  private linkDownSinceMs: number = 0;
+  private relayDownSinceMs: number = 0;
   private catalogLoadedForKey: string = '';
   private runtimeModeUserPicked: boolean = false;
   @State sideInfo: SideChatInfoDto | null = null;
+  @State shareGoneName: string = '';
   @State showingSide: boolean = false;
   @State sideWide: boolean = false;
   @State sidePanelMax: boolean = false;
   @State sidePanelNewMenuOpen: boolean = false;
+  @State sidePanelOpen: boolean = false;
+  @State sidePanelTabs: Array<string> = ['side', 'changes', 'files'];
+  @State sidePanelActiveTab: string = 'side';
+  @State sideFilesDir: string = '';
+  @State sideFilesEntries: Array<FileEntryDto> = [];
+  @State sideFilesLoading: boolean = false;
+  @State sideFilesError: string = '';
   @State followEnd: boolean = true;
   private followTimer: number = -1;
   private firstVisibleStepId: string = '';
@@ -752,8 +798,9 @@ export struct SessionDetailView {
   private lastProviderVersionsStamp: string = '';
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private readonly closeSessionOverlay = (): boolean => {
-    if (this.showingSide) {
+    if (this.showingSide || this.sidePanelOpen) {
       this.showingSide = false;
+      this.sidePanelOpen = false;
       this.sidePanelMax = false;
       this.sidePanelNewMenuOpen = false;
       return true;
@@ -803,7 +850,14 @@ export struct SessionDetailView {
       this.syncFromAppStore();
     });
     this.liveClockTimer = setInterval(() => {
-      if (this.isSessionRunning() || this.bgSheetOpen || Array.from(this.blockRuns.values()).some((run: BlockRun) => run.shellRunning)) {
+      this.updateConnectionTimers();
+      if (
+        this.isSessionRunning() ||
+        this.linkDownSinceMs > 0 ||
+        this.relayDownSinceMs > 0 ||
+        this.bgSheetOpen ||
+        Array.from(this.blockRuns.values()).some((run: BlockRun) => run.shellRunning)
+      ) {
         this.liveNowSec = Math.floor(Date.now() / 1000);
       }
     }, 1000);
@@ -854,8 +908,18 @@ export struct SessionDetailView {
       return;
     }
     this.showingSide = false;
+    this.sidePanelOpen = false;
     this.sidePanelMax = false;
     this.sidePanelNewMenuOpen = false;
+    this.sideFilesDir = '';
+    this.sideFilesEntries = [];
+    this.sideFilesError = '';
+    this.sidePanelActiveTab = 'side';
+    this.shareGoneName = '';
+    this.wasSharedWithMe = false;
+    this.sharedByWas = '';
+    this.linkDownSinceMs = 0;
+    this.relayDownSinceMs = 0;
     this.firstVisibleStepId = '';
     this.backgroundScrollStepId = '';
     this.lastProviderVersionsStamp = '';
@@ -914,7 +978,12 @@ export struct SessionDetailView {
   private syncSideInfo(): void {
     const eng = AppStore.instance.getEngine();
     this.sideInfo = eng ? eng.sideChatInfo(this.sessionId) : null;
-    if (!this.sideInfo) this.showingSide = false;
+    if (!this.sideInfo) {
+      this.showingSide = false;
+      if (this.sidePanelOpen && this.sidePanelActiveTab === 'side') {
+        this.sidePanelActiveTab = 'changes';
+      }
+    }
   }
 
   private openSide(): boolean {
@@ -926,7 +995,85 @@ export struct SessionDetailView {
       return false;
     }
     this.showingSide = true;
+    if (this.sideWide) {
+      this.ensureSidePanelTab('side');
+      this.sidePanelOpen = true;
+      this.sidePanelActiveTab = 'side';
+    }
     return true;
+  }
+
+  private ensureSidePanelTab(tabId: string): void {
+    if (!this.sidePanelTabs.includes(tabId)) {
+      this.sidePanelTabs = this.sidePanelTabs.concat([tabId]);
+    }
+  }
+
+  private sidePanelTabTitle(tabId: string): string {
+    if (tabId === 'side') return L('Side Chat');
+    if (tabId === 'changes') return L('Changes');
+    return L('Project Files');
+  }
+
+  private sidePanelTabIcon(tabId: string): string {
+    if (tabId === 'side') return 'bubble.left';
+    if (tabId === 'changes') return 'plusminus';
+    return 'folder';
+  }
+
+  private openWideSidePanel(tabId: string): void {
+    this.ensureSidePanelTab(tabId);
+    this.sidePanelOpen = true;
+    this.sidePanelActiveTab = tabId;
+    if (tabId === 'files' && this.sideFilesEntries.length === 0 && !this.sideFilesLoading) {
+      this.loadSideFiles(this.sideFilesDir);
+    }
+    if (tabId === 'side') {
+      this.syncSideInfo();
+    }
+  }
+
+  private selectSidePanelTab(tabId: string): void {
+    triggerLightHaptic();
+    this.sidePanelActiveTab = tabId;
+    if (tabId === 'files' && this.sideFilesEntries.length === 0 && !this.sideFilesLoading) {
+      this.loadSideFiles(this.sideFilesDir);
+    } else if (tabId === 'side') {
+      this.syncSideInfo();
+    }
+  }
+
+  private closeSidePanelTab(tabId: string): void {
+    this.sidePanelTabs = this.sidePanelTabs.filter((id: string) => id !== tabId);
+    if (this.sidePanelTabs.length === 0) {
+      this.sidePanelOpen = false;
+      this.showingSide = false;
+      this.sidePanelMax = false;
+      return;
+    }
+    if (this.sidePanelActiveTab === tabId) {
+      this.sidePanelActiveTab = this.sidePanelTabs[this.sidePanelTabs.length - 1];
+    }
+  }
+
+  private async loadSideFiles(dir: string): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.sideFilesDir = dir;
+    this.sideFilesLoading = true;
+    this.sideFilesError = '';
+    try {
+      this.sideFilesEntries = await eng.listWorkspaceFiles(
+        this.effectiveMachineId(),
+        this.sessionId,
+        dir
+      );
+    } catch (err) {
+      this.sideFilesEntries = [];
+      this.sideFilesError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.sideFilesLoading = false;
+    }
   }
 
   private currentMachineProviderVersionsStamp(): string {
@@ -970,8 +1117,142 @@ export struct SessionDetailView {
     }
   }
 
+  private isStillSharedWithMe(sid: string): boolean {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return false;
+    const shared = eng.getSharingOverview().sharedWithMe;
+    for (let i = 0; i < shared.length; i++) {
+      if (shared[i].sessionId === sid) return true;
+    }
+    return false;
+  }
+
+  private markSharedGone(): void {
+    if (this.shareGoneName.length > 0) return;
+    const name = this.sharedByWas.length > 0
+      ? this.sharedByWas
+      : (this.detail?.shareInfo.sharedByName ?? L('Owner'));
+    this.shareGoneName = name.length > 0 ? name : L('Owner');
+    this.detail = null;
+    this.deferredTailProjection = null;
+    this.showingSide = false;
+    this.sidePanelOpen = false;
+    this.sidePanelMax = false;
+    if (this.subHandle !== null) {
+      this.subHandle.close();
+      this.subHandle = null;
+    }
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.stopViewingSession();
+    }
+    AppStore.instance.clearComposerDraft(this.sessionId);
+  }
+
+  private connectionLinkUp(): boolean {
+    const st = AppStore.instance.world.status;
+    if (this.isDemoMode) return true;
+    if (!AppStore.instance.isNetworkOffline() && st.relayConnected && this.detail !== null && this.detail.session !== null) {
+      return this.isSessionMachineOnline(this.detail.session);
+    }
+    return true;
+  }
+
+  private connectionFactsNow(): SessionConnectionFactsDto {
+    const sess = this.detail?.session ?? null;
+    const mid = sess?.machineId ?? this.effectiveMachineId();
+    const world = AppStore.instance.world;
+    let machineLocal = false;
+    let machineOnline = true;
+    let machineUnreachable = false;
+    for (let i = 0; i < world.machines.length; i++) {
+      if (world.machines[i].machineId === mid) {
+        machineLocal = world.machines[i].local;
+        machineOnline = world.machines[i].online || world.machines[i].local;
+        machineUnreachable = world.machines[i].unreachableError.length > 0;
+        break;
+      }
+    }
+    if (sess !== null && this.detail !== null && this.detail.shareInfo.isSharedWithMe) {
+      machineOnline = this.isSessionMachineOnline(sess);
+    }
+    const now = Date.now();
+    const relayUp = this.isDemoMode ? true : world.status.relayConnected;
+    const linkUp = this.isDemoMode ? true : (AppStore.instance.isNetworkOffline() ? false : (
+      machineLocal ? true : (relayUp && machineOnline)
+    ));
+    return {
+      noNetwork: !this.isDemoMode && AppStore.instance.isNetworkOffline(),
+      relayUp,
+      relayDownFor: this.relayDownSinceMs > 0 ? (now - this.relayDownSinceMs) / 1000 : 0,
+      machineLocal,
+      machineOnline,
+      machineUnreachable,
+      linkUp,
+      linkDownFor: this.linkDownSinceMs > 0 ? (now - this.linkDownSinceMs) / 1000 : 0,
+    };
+  }
+
+  private connectionNoticeKind(): string {
+    return connectionNoticeFor(this.connectionFactsNow());
+  }
+
+  private connectionNoticeWords(notice: string): string {
+    const machineName = this.detail?.session?.machineName ?? '';
+    if (notice === 'no_network') return L('No network connection');
+    if (notice === 'connecting') {
+      return machineName.length > 0
+        ? L('Connecting to %@…', machineName)
+        : L('Connecting to Hermesh…');
+    }
+    if (notice === 'cant_reach_hermesh') return L('Can’t reach Hermesh · Retrying');
+    if (notice === 'offline') {
+      return machineName.length > 0
+        ? L('%@ is offline · messages wait until it’s back', machineName)
+        : L('Offline · messages wait until it’s back');
+    }
+    if (notice === 'not_responding') {
+      return machineName.length > 0
+        ? L('%@ isn’t responding · Retrying', machineName)
+        : L('Not responding · Retrying');
+    }
+    return '';
+  }
+
+  private connectionLineText(): string {
+    const notice = this.connectionNoticeKind();
+    const words = this.connectionNoticeWords(notice);
+    if (notice.length === 0) return '';
+    if (this.isSessionRunning() && isRetryingConnectionNotice(notice)) {
+      let work = this.activeWorkHeadline();
+      if (work.endsWith('…')) work = work.slice(0, -1);
+      else if (work.endsWith('...')) work = work.slice(0, -3);
+      return `${work} · ${words}`;
+    }
+    return words;
+  }
+
+  private updateConnectionTimers(): void {
+    if (this.isDemoMode) {
+      this.relayDownSinceMs = 0;
+      this.linkDownSinceMs = 0;
+      return;
+    }
+    const now = Date.now();
+    const st = AppStore.instance.world.status;
+    const linkUp = this.connectionFactsNow().linkUp;
+    if (st.relayConnected) this.relayDownSinceMs = 0;
+    else if (this.relayDownSinceMs === 0) this.relayDownSinceMs = now;
+    if (linkUp) this.linkDownSinceMs = 0;
+    else if (this.linkDownSinceMs === 0) this.linkDownSinceMs = now;
+  }
+
   private syncFromAppStore(): void {
     this.syncSideInfo();
+    this.updateConnectionTimers();
+    if (this.wasSharedWithMe && this.sessionId.length > 0 && !this.isStillSharedWithMe(this.sessionId)) {
+      this.markSharedGone();
+    }
     this.syncText = AppStore.instance.syncText;
     this.syncOffline = AppStore.instance.syncOffline;
     this.sidebarExpanded = AppStore.instance.isSidebarExpanded();
@@ -1033,6 +1314,9 @@ export struct SessionDetailView {
     this.followEnd = true;
     this.visibleStepLimit = 24;
     this.boundSessionId = this.sessionId;
+    this.shareGoneName = '';
+    this.wasSharedWithMe = false;
+    this.sharedByWas = '';
     this.loadDraftFromStore(this.sessionId);
     this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
 
@@ -1050,6 +1334,15 @@ export struct SessionDetailView {
       }
       if (d.session !== null && d.session.isHer) {
         AppStore.instance.promoteSessionToHer(d.session.sessionId);
+        return;
+      }
+      if (d.shareInfo.isSharedWithMe) {
+        this.wasSharedWithMe = true;
+        if (d.shareInfo.sharedByName.length > 0) {
+          this.sharedByWas = d.shareInfo.sharedByName;
+        }
+      } else if (this.wasSharedWithMe) {
+        this.markSharedGone();
         return;
       }
       receivedSync = true;
@@ -1520,6 +1813,10 @@ export struct SessionDetailView {
     this.failureDetailsExpanded = false;
     triggerLightHaptic();
     this.noteInteraction();
+    if (this.sideWide) {
+      this.openWideSidePanel('changes');
+      return;
+    }
     const s = createSheetEntry('SessionChanges', this.sessionId, this.effectiveMachineId());
     s.sessionId = this.sessionId;
     s.turn = turn;
@@ -1572,6 +1869,12 @@ export struct SessionDetailView {
     this.moreMenuOpen = false;
     triggerLightHaptic();
     this.noteInteraction();
+    if (this.sideWide) {
+      this.sideFilesDir = dir;
+      this.sideFilesEntries = [];
+      this.openWideSidePanel('files');
+      return;
+    }
     const r = createRouteEntry('SessionFolder', dir, this.effectiveMachineId());
     r.sessionId = this.sessionId;
     r.path = dir;
@@ -3030,12 +3333,72 @@ export struct SessionDetailView {
     );
   }
 
+  private sessionSupportsLiveSteer(): boolean {
+    return this.catalog !== null && this.catalog.supportsLiveSteer;
+  }
+
+  private isSelectedMachineOnline(): boolean {
+    const mid: string = this.effectiveMachineId();
+    const machines = AppStore.instance.world.machines;
+    for (let i = 0; i < machines.length; i++) {
+      if (machines[i].machineId === mid) {
+        return machines[i].online || machines[i].local;
+      }
+    }
+    return true;
+  }
+
+  private canAltSendComposer(): boolean {
+    return (
+      this.canSendComposer() &&
+      this.isSelectedMachineOnline() &&
+      !this.isDirectShellDraft() &&
+      this.isSessionRunning() &&
+      this.detail?.session?.status !== 'waiting'
+    );
+  }
+
+  private addableProjectIds(): Array<string> {
+    const sess = this.detail?.session ?? null;
+    if (sess === null || sess.isHer || sess.status === 'archived') return [];
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return [];
+    return eng.getSessionAddableProjectIds(
+      sess.machineId.length > 0 ? sess.machineId : this.effectiveMachineId(),
+      sess.projectId,
+      sess.sessionId
+    );
+  }
+
+  private addRepositoryToSession(projectId: string): void {
+    this.moreMenuOpen = false;
+    const sid: string = this.detail?.session?.sessionId ?? this.sessionId;
+    if (this.isSessionRunning() || this.detail?.session?.status === 'waiting') {
+      AppStore.instance.showToast(L('Once the session is idle'));
+      return;
+    }
+    if (!this.isSelectedMachineOnline()) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    eng
+      .addSessionRepository(this.effectiveMachineId(), sid, projectId)
+      .then(() => {
+        AppStore.instance.showToast(
+          L('Added %@; the agent hears of it on the next turn', projectId)
+        );
+      })
+      .catch((err: Error) => {
+        AppStore.instance.showToast(err.message);
+      });
+  }
+
   private isDirectShellDraft(): boolean {
     const trimmed = this.composerText.replace(/^[ \t]+/, '');
     return trimmed.startsWith('!');
   }
 
-  private async sendComposerMessage(): Promise<void> {
+  private async sendComposerMessage(explicitIntent: string = ''): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.canSendComposer()) {
       return;
@@ -3080,6 +3443,12 @@ export struct SessionDetailView {
     }
     const interaction = this.planMode ? 'plan' : 'code';
     const rMode = this.detail?.shareInfo.isSharedWithMe ? undefined : this.runtimeMode;
+    const waitingInput: boolean = this.detail?.session?.status === 'waiting';
+    const queueByDefault: boolean =
+      !this.isSelectedMachineOnline() ||
+      (this.isSessionRunning() && !waitingInput && !this.sessionSupportsLiveSteer());
+    const intent: string =
+      explicitIntent.length > 0 ? explicitIntent : queueByDefault ? 'queue' : 'auto';
 
     this.sendingMessage = true;
     this.composerText = '';
@@ -3097,7 +3466,9 @@ export struct SessionDetailView {
         atts,
         quotes,
         interaction,
-        rMode
+        rMode,
+        undefined,
+        intent
       );
       triggerHaptic('success');
       setTimeout(() => {
@@ -3182,9 +3553,47 @@ export struct SessionDetailView {
     return `${offset + visibleIdx + 1}/${total}`;
   }
 
+  private archivedBannerText(): string {
+    if (this.detail === null || this.detail.session === null) return L('Archived: read-only.');
+    const sess = this.detail.session;
+    if (this.detail.shareInfo.isSharedWithMe) {
+      const name = this.detail.shareInfo.sharedByName.length > 0
+        ? this.detail.shareInfo.sharedByName
+        : L('Owner');
+      return L('%@ archived this session. It’s read-only.', name);
+    }
+    const parts: Array<string> = [L('Archived: read-only.')];
+    if (sess.workspaceMode === 'worktree' && !sess.archiveCleanupPending) {
+      if (sess.archivedUncommittedFiles > 0) {
+        parts.push(L('%lld files were not committed; unarchive to restore them.', sess.archivedUncommittedFiles));
+      }
+      if (sess.worktreeKept) {
+        parts.push(L('Local files kept.'));
+      } else if (sess.archivedUncommittedFiles === 0) {
+        parts.push(L('All code is on the branch.'));
+      }
+    }
+    return parts.join(' ');
+  }
+
   private activeWorkHeadline(): string {
     if (this.detail === null) {
       return L('Working…');
+    }
+    const waitSecs = shouldShowStepWait(
+      this.currentTurnStartedAtSec(),
+      this.detail.quietSinceSec,
+      this.liveNowSec
+    );
+    if (waitSecs > 0) {
+      const clock = formatStepClock(waitSecs);
+      if (this.detail.waitKind === 'generating_content') {
+        return L('Generating content (step %@)…', clock);
+      }
+      if (this.detail.waitKind === 'analyzing_results') {
+        return L('Analyzing results (step %@)…', clock);
+      }
+      return L('Waiting for model response (step %@)…', clock);
     }
     if (this.detail.focusText.length > 0) {
       return this.detail.focusText;
@@ -3265,17 +3674,19 @@ export struct SessionDetailView {
   private gitGlyphState(sess: SessionTreeRowDto): string {
     if (sess.gitPrNumber > 0) {
       const st = sess.gitPrState.trim().toLowerCase();
-      if (st === 'merged') return 'merged';
+      if (st === 'merged' || (sess.gitState === 'merged' && st !== 'closed')) return 'merged';
       if (st === 'closed') return 'closed';
       return 'pr_open';
     }
-    if (this.sessionHasChanges(sess) && sess.gitMarkKind.length === 0) {
-      return 'branch';
+    if (sess.gitState === 'unpushed' || sess.gitState === 'dirty') {
+      return 'unpushed';
     }
     return 'branch';
   }
 
   private gitToneHex(sess: SessionTreeRowDto): string {
+    if (sess.gitState === 'dirty') return this.palette.gitDirty;
+    if (sess.gitState === 'unpushed') return this.palette.brandAccent;
     if (sess.gitPrNumber > 0) {
       const st = sess.gitPrState.trim().toLowerCase();
       if (st === 'merged') return this.palette.gitMerged;
@@ -3283,6 +3694,8 @@ export struct SessionDetailView {
       if (st === 'draft') return this.palette.inkSecondary;
       return this.palette.gitAdd;
     }
+    if (sess.gitState === 'pushed') return this.palette.gitAdd;
+    if (sess.gitState === 'merged') return this.palette.gitMerged;
     if (this.sessionHasChanges(sess)) {
       return this.palette.gitDirty;
     }
@@ -3364,11 +3777,12 @@ export struct SessionDetailView {
       return [];
     }
     const prSt = sess.gitPrState.trim().toLowerCase();
-    if (prSt === 'merged') {
+    if (prSt === 'merged' || sess.gitState === 'merged') {
       return [];
     }
     const hasOpenPr = sess.gitPrNumber > 0 && prSt !== 'closed';
-    if (this.sessionHasChanges(sess)) {
+    const dirty = sess.gitState === 'dirty' || (sess.gitState.length === 0 && this.sessionHasChanges(sess));
+    if (dirty) {
       if (hasOpenPr) {
         return [
           {
@@ -3406,7 +3820,50 @@ export struct SessionDetailView {
         },
       ];
     }
-    if (!hasOpenPr) {
+    if (sess.gitState === 'unpushed') {
+      if (hasOpenPr) {
+        return [
+          {
+            id: 'push',
+            titleKey: 'Push',
+            askKey: 'Push the local commits',
+          },
+        ];
+      }
+      return [
+        {
+          id: 'pushPr',
+          titleKey: 'Push & Create PR',
+          askKey: 'Push the local commits, then open a pull request',
+        },
+        {
+          id: 'pushDraft',
+          titleKey: 'Push & Create Draft PR',
+          askKey: 'Push the local commits, then open a draft pull request',
+        },
+        {
+          id: 'push',
+          titleKey: 'Push',
+          askKey: 'Push the local commits',
+        },
+      ];
+    }
+    if (sess.gitState === 'pushed') {
+      if (hasOpenPr) return [];
+      return [
+        {
+          id: 'createPr',
+          titleKey: 'Create PR',
+          askKey: 'Open a pull request for this branch',
+        },
+        {
+          id: 'createDraft',
+          titleKey: 'Create Draft PR',
+          askKey: 'Open a draft pull request for this branch',
+        },
+      ];
+    }
+    if (!hasOpenPr && !this.sessionHasChanges(sess)) {
       return [
         {
           id: 'createPr',
@@ -3421,6 +3878,91 @@ export struct SessionDetailView {
       ];
     }
     return [];
+  }
+
+  private gitQuickActionSlot(sess: SessionTreeRowDto): string {
+    const hasOpenPr = sess.gitPrNumber > 0 && sess.gitPrState.trim().toLowerCase() !== 'closed';
+    const dirty = sess.gitState === 'dirty' || (sess.gitState.length === 0 && this.sessionHasChanges(sess));
+    if (dirty) return hasOpenPr ? 'dirtyPr' : 'dirty';
+    if (sess.gitState === 'unpushed') return hasOpenPr ? 'unpushedPr' : 'unpushed';
+    if (sess.gitState === 'pushed') return 'pushed';
+    return '';
+  }
+
+  private preferredGitQuickActionId(sess: SessionTreeRowDto): string {
+    const actions = this.availableGitQuickActions(sess);
+    if (actions.length === 0) return '';
+    const slot = this.gitQuickActionSlot(sess);
+    if (slot.length > 0) {
+      try {
+        const raw = AppStore.instance.getPref('gitQuickActions', '');
+        if (raw.length > 0) {
+          const parsed = JSON.parse(raw) as Record<string, string>;
+          const picked = parsed[slot] ?? '';
+          if (actions.some((a: GitQuickActionSpec) => a.id === picked)) return picked;
+        }
+      } catch {
+        // Corrupt preference falls back to the default primary action.
+      }
+    }
+    return actions[0].id;
+  }
+
+  private primaryGitQuickAction(sess: SessionTreeRowDto): GitQuickActionSpec {
+    const actions = this.availableGitQuickActions(sess);
+    const id = this.preferredGitQuickActionId(sess);
+    for (let i = 0; i < actions.length; i++) {
+      if (actions[i].id === id) return actions[i];
+    }
+    if (actions.length > 0) return actions[0];
+    return { id: '', titleKey: '', askKey: '' };
+  }
+
+  private rememberGitQuickAction(sess: SessionTreeRowDto, actionId: string): void {
+    const slot = this.gitQuickActionSlot(sess);
+    if (slot.length === 0) return;
+    let map: Record<string, string> = {};
+    try {
+      const raw = AppStore.instance.getPref('gitQuickActions', '');
+      if (raw.length > 0) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed !== null && typeof parsed === 'object') map = parsed;
+      }
+    } catch {
+      map = {};
+    }
+    map[slot] = actionId;
+    AppStore.instance.setPref('gitQuickActions', JSON.stringify(map));
+  }
+
+  private gitGithubUrl(sess: SessionTreeRowDto): string {
+    if (
+      sess.gitPrNumber > 0 &&
+      sess.pullRequests.length <= 1 &&
+      sess.gitPrUrl.startsWith('https://')
+    ) {
+      return sess.gitPrUrl;
+    }
+    return gitOpenBranchUrl(
+      sess.gitRepoUrl,
+      sess.gitPrUrl,
+      sess.branch,
+      sess.gitState,
+      sess.gitPrNumber,
+      sess.gitPrState
+    );
+  }
+
+  private gitGithubLabel(sess: SessionTreeRowDto): string {
+    if (sess.gitPrNumber > 0 && sess.pullRequests.length <= 1) {
+      return L('Open PR #%lld on GitHub', sess.gitPrNumber);
+    }
+    return L('Open Branch on GitHub');
+  }
+
+  private gitCompareUrlFor(sess: SessionTreeRowDto): string {
+    const activePr = sess.gitPrNumber > 0 && sess.gitPrState.trim().toLowerCase() !== 'closed' ? sess.gitPrNumber : 0;
+    return gitCompareUrl(sess.gitRepoUrl, sess.gitPrUrl, sess.branch, sess.gitState, activePr);
   }
 
   private handleMoreRemoteDesktop(): void {
@@ -3454,7 +3996,9 @@ export struct SessionDetailView {
   private handleInterruptCurrentSession(): void {
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
-      eng.interruptSession(this.effectiveMachineId(), this.sessionId);
+      const force: boolean = this.stopTapSessionId === this.sessionId;
+      this.stopTapSessionId = this.sessionId;
+      eng.interruptSession(this.effectiveMachineId(), this.sessionId, force).catch(() => {});
     }
   }
 
@@ -3634,7 +4178,8 @@ export struct SessionDetailView {
   }
 
   private openCurrentGitPrUrl(): void {
-    const url = this.detail?.session?.gitPrUrl ?? '';
+    const sess = this.detail?.session ?? null;
+    const url = sess !== null ? this.gitGithubUrl(sess) : '';
     if (url.length > 0) {
       this.gitPopoverOpen = false;
       AppStore.instance.openExternalUrl(url);
@@ -3644,11 +4189,49 @@ export struct SessionDetailView {
   private triggerPrimaryGitDeliveryAction(): void {
     const sess = this.detail?.session ?? null;
     if (sess !== null) {
-      const acts = this.availableGitQuickActions(sess);
-      if (acts.length > 0) {
-        this.sendQuickPrompt(L(acts[0].askKey));
+      const primary = this.primaryGitQuickAction(sess);
+      if (primary.id.length > 0) {
+        this.sendQuickPrompt(L(primary.askKey));
       }
     }
+  }
+
+  private async discardOfflineQueuedSession(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.deleteSession(this.effectiveMachineId(), this.sessionId);
+      AppStore.instance.clearComposerDraft(this.sessionId);
+      AppStore.instance.closeSession();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private currentPreferredGitQuickActionId(): string {
+    const sess = this.detail?.session ?? null;
+    return sess !== null ? this.preferredGitQuickActionId(sess) : '';
+  }
+
+  private rememberCurrentGitQuickAction(actionId: string): void {
+    const sess = this.detail?.session ?? null;
+    if (sess !== null) this.rememberGitQuickAction(sess, actionId);
+  }
+
+  private currentGitGithubLabel(): string {
+    const sess = this.detail?.session ?? null;
+    return sess !== null ? this.gitGithubLabel(sess) : '';
+  }
+
+  private currentGitCompareUrl(): string {
+    const sess = this.detail?.session ?? null;
+    return sess !== null ? this.gitCompareUrlFor(sess) : '';
+  }
+
+  private currentGitPrStateLabel(pr: SessionPullRequestDto): string {
+    const sess = this.detail?.session ?? null;
+    return sess !== null ? this.gitPrStateLabel(pr, sess) : '';
   }
 
   private confirmPendingProviderSwitch(): void {
@@ -3661,17 +4244,21 @@ export struct SessionDetailView {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Row() {
-        if (!(this.showingSide && this.sideWide && this.sidePanelMax && this.sideInfo !== null)) {
+        if (!(this.sidePanelOpen && this.sideWide && this.sidePanelMax)) {
           Column() {
-            this.mainSession()
+            if (this.shareGoneName.length > 0) {
+              this.renderSharedGoneView()
+            } else {
+              this.mainSession()
+            }
           }.layoutWeight(1).height('100%')
         }
-        if (this.showingSide && this.sideWide && this.sideInfo !== null) {
+        if (this.sidePanelOpen && this.sideWide) {
           Stack({ alignContent: Alignment.TopEnd }) {
             Column() {
               this.renderWideSidePanelStrip()
               Column() {
-                this.sidePanel()
+                this.renderWideSidePanelBody()
               }.layoutWeight(1).width('100%')
             }
             .width('100%')
@@ -3690,13 +4277,14 @@ export struct SessionDetailView {
                 Column() {
                   this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
                     this.sidePanelNewMenuOpen = false;
-                    this.openSessionChangesSheet(0);
+                    this.openWideSidePanel('changes');
                   })
                   if (!(this.detail?.shareInfo.isSharedWithMe ?? false)) {
                     Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
                     this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
                       this.sidePanelNewMenuOpen = false;
-                      this.pushFolderRoute('');
+                      this.sideFilesEntries = [];
+                      this.openWideSidePanel('files');
                     })
                   }
                 }
@@ -3729,6 +4317,7 @@ export struct SessionDetailView {
       if (!this.sideWide) {
         this.sidePanelMax = false;
         this.sidePanelNewMenuOpen = false;
+        this.sidePanelOpen = false;
       }
     })
   }
@@ -3736,25 +4325,63 @@ export struct SessionDetailView {
   @Builder
   renderWideSidePanelStrip() {
     Row({ space: 6 }) {
-      Row({ space: 6 }) {
-        HermeshSymbol({
-          name: 'bubble.left',
-          sizeVp: 14,
-          color: this.palette.brandAccent,
-        })
-        Text(L('Side Chat'))
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
+      Scroll() {
+        Row({ space: 6 }) {
+          ForEach(
+            this.sidePanelTabs,
+            (tabId: string) => {
+              Row({ space: 5 }) {
+                HermeshSymbol({
+                  name: this.sidePanelTabIcon(tabId),
+                  sizeVp: 14,
+                  color: this.sidePanelActiveTab === tabId ? this.palette.brandAccent : this.palette.inkSecondary,
+                })
+                Text(this.sidePanelTabTitle(tabId))
+                  .fontSize(13)
+                  .fontWeight(this.sidePanelActiveTab === tabId ? FontWeight.Medium : FontWeight.Regular)
+                  .fontColor(this.sidePanelActiveTab === tabId ? this.palette.ink : this.palette.inkSecondary)
+                  .maxLines(1)
+                if (this.sidePanelActiveTab === tabId) {
+                  Row() {
+                    HermeshSymbol({
+                      name: 'xmark',
+                      sizeVp: 10,
+                      color: this.palette.inkSecondary,
+                      strokeWidth: 2.1,
+                    })
+                  }
+                  .width(20)
+                  .height(20)
+                  .borderRadius(10)
+                  .justifyContent(FlexAlign.Center)
+                  .accessibilityText(L('Close'))
+                  .onClick(() => {
+                    triggerLightHaptic();
+                    this.closeSidePanelTab(tabId);
+                  })
+                }
+              }
+              .height(34)
+              .padding({ left: 11, right: this.sidePanelActiveTab === tabId ? 4 : 11 })
+              .backgroundColor(
+                this.sidePanelActiveTab === tabId ? this.palette.surface : this.palette.surfaceElevated
+              )
+              .borderRadius(17)
+              .border({
+                width: 0.5,
+                color: this.sidePanelActiveTab === tabId ? this.palette.brandAccent : this.palette.border,
+              })
+              .onClick(() => {
+                this.selectSidePanelTab(tabId);
+              })
+            },
+            (tabId: string) => `side-tab-${tabId}-${this.sidePanelActiveTab}`
+          )
+        }
       }
-      .height(34)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(17)
-      .border({ width: 0.5, color: this.palette.border })
-
-      Blank()
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .layoutWeight(1)
 
       // Trailing compact capsule (＋, Enlarge/Shrink, Hide) matching iOS SessionSidePanel.swift:296-322
       Row({ space: 2 }) {
@@ -3812,6 +4439,7 @@ export struct SessionDetailView {
         .accessibilityText(L('Hide Side Panel'))
         .onClick(() => {
           triggerLightHaptic();
+          this.sidePanelOpen = false;
           this.showingSide = false;
           this.sidePanelMax = false;
           this.sidePanelNewMenuOpen = false;
@@ -3830,6 +4458,170 @@ export struct SessionDetailView {
   }
 
   @Builder
+  renderWideSidePanelBody() {
+    if (this.sidePanelActiveTab === 'side') {
+      if (this.sideInfo !== null) {
+        this.sidePanel()
+      } else {
+        Column({ space: 10 }) {
+          HermeshSymbol({
+            name: 'bubble.left',
+            sizeVp: 26,
+            color: this.palette.inkTertiary,
+          })
+          Text(L('Side Chat'))
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+          Text(L('Hermesh on %@ needs an update before it can have side chats', this.detail?.session?.machineName ?? this.effectiveMachineId()))
+            .fontSize(12.5)
+            .fontColor(this.palette.inkSecondary)
+            .textAlign(TextAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .padding(24)
+        .justifyContent(FlexAlign.Center)
+      }
+    } else if (this.sidePanelActiveTab === 'changes') {
+      SessionChangesSheetView({
+        sessionId: this.sessionId,
+        machineId: this.effectiveMachineId(),
+        turnOrdinal: 0,
+        palette: this.palette,
+      })
+    } else {
+      this.renderSideFilesPanel()
+    }
+  }
+
+  @Builder
+  renderSideFilesPanel() {
+    Column({ space: 0 }) {
+      Row({ space: 8 }) {
+        if (this.sideFilesDir.length > 0) {
+          Row() {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 14,
+              color: this.palette.ink,
+              strokeWidth: 2.0,
+            })
+          }
+          .width(28)
+          .height(28)
+          .borderRadius(14)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette.surfaceElevated)
+          .onClick(() => {
+            const idx: number = this.sideFilesDir.lastIndexOf('/');
+            this.loadSideFiles(idx > 0 ? this.sideFilesDir.slice(0, idx) : '');
+          })
+        }
+        Text(this.sideFilesDir.length > 0 ? fileBaseNameOf(this.sideFilesDir) : L('Project Files'))
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Row() {
+          HermeshSymbol({
+            name: 'arrow.clockwise',
+            sizeVp: 13,
+            color: this.palette.inkSecondary,
+            strokeWidth: 2.0,
+          })
+        }
+        .width(28)
+        .height(28)
+        .borderRadius(14)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette.surfaceElevated)
+        .onClick(() => {
+          this.loadSideFiles(this.sideFilesDir);
+        })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
+
+      if (this.sideFilesLoading) {
+        Column({ space: 8 }) {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color(this.palette.inkSecondary)
+          Text(L('Reading the session…'))
+            .fontSize(12.5)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .width('100%')
+        .padding(24)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.sideFilesError.length > 0) {
+        Text(this.sideFilesError)
+          .fontSize(13)
+          .fontColor(this.palette.danger)
+          .padding(20)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+      } else if (this.sideFilesEntries.length === 0) {
+        Text(L('No projects yet'))
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+          .padding(20)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+      } else {
+        List({ space: 0 }) {
+          ForEach(
+            this.sideFilesEntries,
+            (entry: FileEntryDto) => {
+              ListItem() {
+                Row({ space: 10 }) {
+                  HermeshSymbol({
+                    name: entry.isDir ? 'folder' : 'doc',
+                    sizeVp: 16,
+                    color: entry.isDir ? this.palette.brandAccent : this.palette.inkSecondary,
+                  })
+                  Text(entry.name)
+                    .fontSize(14)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                  if (!entry.isDir) {
+                    Text(formatByteCount(entry.sizeBytes))
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkTertiary)
+                  }
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .onClick(() => {
+                  triggerLightHaptic();
+                  if (entry.isDir) {
+                    this.loadSideFiles(entry.path);
+                  } else {
+                    this.pushFileRoute(entry.path, '', 0, 0);
+                  }
+                })
+              }
+            },
+            (entry: FileEntryDto) => `side-file-${entry.path}-${entry.isDir ? 'd' : 'f'}`
+          )
+        }
+        .width('100%')
+        .layoutWeight(1)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+  }
+
+  @Builder
   sidePanel() {
     SideChatPanel({
       parentId: this.sessionId, machineId: this.effectiveMachineId(), info: this.sideInfo!,
@@ -3839,8 +4631,55 @@ export struct SessionDetailView {
         if (!this.sideWide) this.showingSide = false;
         this.pushFileRoute(path, '', line, end);
       },
-      close: () => { this.showingSide = false; },
+      openAttachment: (att: AttachmentRefDto) => {
+        if (!this.sideWide) this.showingSide = false;
+        this.pushAttachmentRoute(att);
+      },
+      close: () => {
+        if (this.sideWide) {
+          this.closeSidePanelTab('side');
+        } else {
+          this.showingSide = false;
+        }
+      },
     })
+  }
+
+  @Builder
+  renderSharedGoneView() {
+    Column({ space: 14 }) {
+      HermeshSymbol({
+        name: 'link',
+        sizeVp: 44,
+        color: this.palette.inkSecondary,
+      })
+      Text(L('%@ stopped sharing this session', this.shareGoneName))
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.palette.ink)
+        .textAlign(TextAlign.Center)
+      Text(L('What this device saved of it is cleared. To see it again, %@ needs to invite you again.', this.shareGoneName))
+        .fontSize(14)
+        .fontColor(this.palette.inkSecondary)
+        .textAlign(TextAlign.Center)
+      Button(L('OK'))
+        .width(220)
+        .height(46)
+        .fontSize(15)
+        .fontWeight(FontWeight.Bold)
+        .fontColor('#FFFFFF')
+        .backgroundColor(this.palette.brandAccent)
+        .borderRadius(14)
+        .onClick(() => {
+          triggerLightHaptic();
+          AppStore.instance.closeSession();
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .padding(32)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.palette.bg)
   }
 
   @Builder
@@ -4049,6 +4888,35 @@ export struct SessionDetailView {
         Row({ space: 6 }) {
           if (this.detail !== null && this.detail.presence.length > 0 && !this.isObserverOnly()) {
             this.renderPresenceCircles()
+          }
+
+          if (this.sideWide && !this.sidePanelOpen) {
+            Row() {
+              HermeshSymbol({
+                name: 'sidebar.right',
+                sizeVp: 18,
+                color: this.palette.ink,
+                strokeWidth: 1.9,
+              })
+            }
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .shadow({
+              radius: 6,
+              color: this.palette.isDark ? '#26000000' : '#0D000000',
+              offsetX: 0,
+              offsetY: 2,
+            })
+            .id('session-side-panel-toggle')
+            .accessibilityText(L('Show Side Panel'))
+            .onClick(() => {
+              triggerLightHaptic();
+              this.openWideSidePanel(this.sideInfo !== null ? 'side' : 'changes');
+            })
           }
 
           Row() {
@@ -4357,9 +5225,11 @@ export struct SessionDetailView {
                 })
               }
 
-              this.renderMoreMenuRow('square.and.arrow.up', L('Share…'), '', false, () => {
-                this.openPublishWebSheet();
-              })
+              if (this.detail.publishInfo.canPublish) {
+                this.renderMoreMenuRow('square.and.arrow.up', L('Share…'), '', false, () => {
+                  this.openPublishWebSheet();
+                })
+              }
 
               if (this.sessionTurnCount() > 0 && this.isSessionMachineOnline(this.detail.session)) {
                 this.renderMoreMenuRow('git.branch', L('Fork Session'), '', false, () => {
@@ -4371,6 +5241,26 @@ export struct SessionDetailView {
                 this.renderMoreMenuRow('arrow.left.arrow.right', L('Continue On'), '', false, () => {
                   this.openMigrateSessionSheet();
                 })
+              }
+
+              if (this.addableProjectIds().length > 0) {
+                ForEach(
+                  this.addableProjectIds(),
+                  (repoId: string) => {
+                    this.renderMoreMenuRow(
+                      'folder.badge.plus',
+                      L('Add Repository'),
+                      this.isSessionRunning() || this.detail?.session?.status === 'waiting'
+                        ? `${repoId} · ${L('Once the session is idle')}`
+                        : repoId,
+                      false,
+                      () => {
+                        this.addRepositoryToSession(repoId);
+                      }
+                    )
+                  },
+                  (repoId: string) => `add-repo-${repoId}`
+                )
               }
             }
 
@@ -4509,7 +5399,7 @@ export struct SessionDetailView {
                 sizeVp: 15,
                 color: this.palette.inkSecondary,
               })
-              Text(L('Archived: read-only.'))
+              Text(this.archivedBannerText())
                 .fontSize(12.5)
                 .fontColor(this.palette.inkSecondary)
                 .layoutWeight(1)
@@ -4963,6 +5853,26 @@ export struct SessionDetailView {
         .borderRadius(18)
         .alignItems(HorizontalAlign.Start)
         .bindContextMenu(this.renderUserBubbleContextMenu(step), ResponseType.LongPress)
+      }
+      if (this.detail !== null && this.detail.session !== null && this.detail.session.offlineQueued && step.isMine) {
+        Row({ space: 8 }) {
+          Text(L('Delivered when %@ is back', this.detail.session.machineName))
+            .fontSize(11.5)
+            .fontColor(this.palette.inkTertiary)
+          Text(L('Discard'))
+            .fontSize(11.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.inkSecondary)
+            .onClick(() => {
+              this.discardOfflineQueuedSession();
+            })
+        }
+        .padding({ top: 2, right: 4 })
+      } else if (step.steered) {
+        Text(L('Joined this turn'))
+          .fontSize(11.5)
+          .fontColor(this.palette.inkTertiary)
+          .padding({ top: 2, right: 4 })
       }
     }
     .width('100%')
@@ -5979,8 +6889,61 @@ export struct SessionDetailView {
           .padding({ top: 2 })
         }
 
+        // Inline connection line (ConnectionCapsule.swift parity): what the page's connection says while down.
+        if (this.connectionNoticeKind().length > 0) {
+          Row({ space: 8 }) {
+            if (this.connectionNoticeKind() === 'no_network') {
+              HermeshSymbol({
+                name: 'wifi.slash',
+                sizeVp: 14,
+                color: this.palette.indicatorOrange,
+                strokeWidth: 2.0,
+              })
+            } else if (this.connectionNoticeKind() === 'cant_reach_hermesh') {
+              HermeshSymbol({
+                name: 'icloud.slash',
+                sizeVp: 14,
+                color: this.palette.indicatorOrange,
+                strokeWidth: 2.0,
+              })
+            } else if (this.connectionNoticeKind() === 'offline') {
+              Row()
+                .width(8)
+                .height(8)
+                .borderRadius(4)
+                .border({ width: 1.5, color: this.palette.inkSecondary })
+            } else {
+              MovingMarkView({
+                sizeVp: 18,
+                motion: 'wait',
+                mono: true,
+                monoHex: this.palette.inkSecondary,
+                isDark: this.palette.isDark,
+              })
+            }
+            Text(this.connectionLineText())
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            HermeshSymbol({
+              name: 'chevron.right',
+              sizeVp: 10.5,
+              color: this.palette.inkTertiary,
+              strokeWidth: 2.0,
+            })
+          }
+          .width('100%')
+          .padding({ top: 2, bottom: 2 })
+          .onClick(() => {
+            triggerLightHaptic();
+            AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
+          })
+        }
+
         // De-boxed Working line with 3-Beam MovingMarkView + borderless liveThinking below
-        if (this.isSessionRunning() || this.detail.reasoningText.trim().length > 0) {
+        if ((this.isSessionRunning() && this.connectionNoticeKind().length === 0) || this.detail.reasoningText.trim().length > 0) {
           Column({ space: 5 }) {
             Row({ space: 9 }) {
               if (this.isSessionRunning()) {
@@ -6373,6 +7336,13 @@ export struct SessionDetailView {
               .constraintSize({ maxWidth: 216 })
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.detail.session.gitState === 'unpushed') {
+              Row()
+                .width(6)
+                .height(6)
+                .borderRadius(3)
+                .backgroundColor(this.palette.brandAccent)
+            }
           } else {
             HermeshSymbol({
               name: 'folder',
@@ -6400,10 +7370,17 @@ export struct SessionDetailView {
               this.pushFolderRoute('');
             }
           } else {
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null && this.sessionId.length > 0) {
+              eng.inspectSessionsGit([this.sessionId]).catch(() => {
+                // Opening the card still works with the cached status if inspection fails.
+              });
+            }
             this.gitActionsExpanded = false;
             this.gitPopoverOpen = true;
           }
         })
+        .bindContextMenu(this.renderGitCapsuleContextMenu(), ResponseType.LongPress)
 
         // Right segment (only when hasChanges): +ins (gitAdd) −del (gitDel) -> SessionChanges
         if (this.sessionHasChanges(this.detail.session)) {
@@ -6450,6 +7427,36 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.fill)
       .borderRadius(17)
       .border({ width: 0.5, color: this.palette.border })
+    }
+  }
+
+  @Builder
+  renderGitCapsuleContextMenu() {
+    if (this.detail !== null && this.detail.session !== null) {
+      Menu() {
+        if (this.availableGitQuickActions(this.detail.session).length > 0) {
+          ForEach(
+            this.availableGitQuickActions(this.detail.session),
+            (act: GitQuickActionSpec) => {
+              MenuItem({
+                content:
+                  (act.id === this.currentPreferredGitQuickActionId() ? '✓ ' : '') +
+                  L(act.titleKey),
+              }).onClick(() => {
+                this.rememberCurrentGitQuickAction(act.id);
+                triggerLightHaptic();
+                this.sendQuickPrompt(L(act.askKey));
+              })
+            },
+            (act: GitQuickActionSpec) => `git-ctx-${act.id}`
+          )
+        }
+        if (this.detail.session.branch.length > 0) {
+          MenuItem({ content: L('Copy Branch Name') }).onClick(() => {
+            this.copyCurrentGitBranch();
+          })
+        }
+      }
     }
   }
 
@@ -6711,6 +7718,29 @@ export struct SessionDetailView {
     }
   }
 
+  private proposalBadges(prop: MessageProposalDto): Array<string> {
+    const out: Array<string> = [];
+    const curAgent: string = this.detail?.session?.agent ?? '';
+    const curModel: string = this.detail?.session?.model ?? '';
+    if (prop.modelInstanceId.length > 0 || prop.model.length > 0) {
+      if (prop.modelInstanceId.length > 0 && prop.modelInstanceId !== curAgent) {
+        const title: string = codingAgentTitle(prop.modelInstanceId);
+        out.push(prop.model.length > 0 ? `${title} · ${prop.model}` : title);
+      } else if (prop.model.length > 0 && prop.model !== curModel) {
+        out.push(L('Model %@', prop.model));
+      }
+    }
+    if (prop.interactionMode.length > 0 && prop.interactionMode !== 'unspecified') {
+      out.push(prop.interactionMode === 'plan' ? L('Plan') : L('Code'));
+    }
+    if (prop.intent === 'steer') {
+      out.push(L('Steer'));
+    } else if (prop.intent === 'fresh_context') {
+      out.push(L('Fresh context'));
+    }
+    return out;
+  }
+
   @Builder
   renderProposalsCard() {
     if (this.detail !== null) {
@@ -6825,6 +7855,53 @@ export struct SessionDetailView {
                       .width('100%')
                       .padding({ left: 28 })
                     } else {
+                      if (prop.quotes.length > 0) {
+                        Column({ space: 4 }) {
+                          ForEach(
+                            prop.quotes,
+                            (q: MessageQuoteDto, qIdx: number) => {
+                              Row({ space: 7 }) {
+                                Column()
+                                  .width(2.5)
+                                  .borderRadius(1.5)
+                                  .alignSelf(ItemAlign.Stretch)
+                                  .backgroundColor(
+                                    q.mark
+                                      ? (this.palette.isDark ? '#FFC400' : '#E8A000')
+                                      : this.palette.brandAccent
+                                  )
+                                Column({ space: 2 }) {
+                                  Text(q.own ? L('You') : this.agentDisplayName())
+                                    .fontSize(10.5)
+                                    .fontWeight(FontWeight.Bold)
+                                    .fontColor(this.palette.inkSecondary)
+                                  Text(`“${q.text}”`)
+                                    .fontSize(12)
+                                    .fontColor(this.palette.inkSecondary)
+                                    .maxLines(2)
+                                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                  if (q.note.length > 0) {
+                                    Text(q.note)
+                                      .fontSize(12)
+                                      .fontWeight(FontWeight.Medium)
+                                      .fontColor(this.palette.ink)
+                                  }
+                                }
+                                .layoutWeight(1)
+                                .alignItems(HorizontalAlign.Start)
+                              }
+                              .width('100%')
+                              .padding(6)
+                              .backgroundColor(this.palette.surface)
+                              .borderRadius(8)
+                            },
+                            (q: MessageQuoteDto, qIdx: number) => `pq-${prop.proposalId}-${qIdx}`
+                          )
+                        }
+                        .width('100%')
+                        .padding({ left: 28 })
+                      }
+
                       Text(prop.text.trim().length > 0 ? prop.text : this.proposalOneLinePreview(prop))
                         .fontSize(13.5)
                         .lineHeight(19.5)
@@ -6832,6 +7909,51 @@ export struct SessionDetailView {
                         .width('100%')
                         .padding({ left: 28 })
                         .copyOption(CopyOptions.LocalDevice)
+
+                      if (prop.attachments.length > 0 || this.proposalBadges(prop).length > 0) {
+                        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
+                          ForEach(
+                            prop.attachments,
+                            (att: AttachmentRefDto) => {
+                              Row({ space: 4 }) {
+                                HermeshSymbol({
+                                  name: 'doc',
+                                  sizeVp: 12,
+                                  color: this.palette.inkSecondary,
+                                })
+                                Text(fileBaseNameOf(att.name))
+                                  .fontSize(11.5)
+                                  .fontColor(this.palette.ink)
+                                  .maxLines(1)
+                                  .constraintSize({ maxWidth: 150 })
+                                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              }
+                              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                              .backgroundColor(this.palette.surface)
+                              .borderRadius(10)
+                              .onClick(() => {
+                                this.pushAttachmentRoute(att);
+                              })
+                            },
+                            (att: AttachmentRefDto) => `patt-${prop.proposalId}-${att.blobSha256}`
+                          )
+                          ForEach(
+                            this.proposalBadges(prop),
+                            (tag: string) => {
+                              Text(tag)
+                                .fontSize(11)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.palette.inkSecondary)
+                                .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                                .backgroundColor(this.palette.fill2)
+                                .borderRadius(999)
+                            },
+                            (tag: string) => `ptag-${prop.proposalId}-${tag}`
+                          )
+                        }
+                        .width('100%')
+                        .padding({ left: 28 })
+                      }
 
                       Row({ space: 8 }) {
                         Text(
@@ -8572,6 +9694,7 @@ export struct SessionDetailView {
                 .justifyContent(FlexAlign.Center)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .enabled(this.canSendComposer())
+                .bindContextMenu(this.renderSendAltMenu(), ResponseType.LongPress)
                 .onClick(() => {
                   this.sendComposerMessage();
                 })
@@ -8595,6 +9718,27 @@ export struct SessionDetailView {
         .width('100%')
         .padding({ left: 12, right: 12, top: 4, bottom: 8 })
         .alignItems(HorizontalAlign.Center)
+      }
+    }
+  }
+
+  @Builder
+  renderSendAltMenu() {
+    Menu() {
+      if (this.canAltSendComposer()) {
+        if (this.sessionSupportsLiveSteer()) {
+          MenuItem({ content: L('Queue for Next Turn') })
+            .onClick(() => {
+              triggerLightHaptic();
+              this.sendComposerMessage('queue');
+            })
+        } else {
+          MenuItem({ content: L('Interrupt & Send Now') })
+            .onClick(() => {
+              triggerLightHaptic();
+              this.sendComposerMessage('steer');
+            })
+        }
       }
     }
   }
@@ -9705,8 +10849,7 @@ export struct SessionDetailView {
               }
 
               if (
-                this.detail.session.pullRequests.length <= 1 &&
-                this.detail.session.gitPrUrl.startsWith('http') &&
+                this.gitGithubUrl(this.detail.session).length > 0 &&
                 !this.isObserverOnly() &&
                 this.isSessionMachineOnline(this.detail.session) &&
                 this.detail.session.status !== 'archived' &&
@@ -9724,7 +10867,7 @@ export struct SessionDetailView {
                 .height(28)
                 .borderRadius(14)
                 .justifyContent(FlexAlign.Center)
-                .accessibilityText(L('Open PR #%lld on GitHub', this.detail.session.gitPrNumber))
+                .accessibilityText(this.currentGitGithubLabel())
                 .onClick(() => {
                   this.openCurrentGitPrUrl();
                 })
@@ -9744,7 +10887,7 @@ export struct SessionDetailView {
                         color: this.gitPrStateColor(pr.state),
                         isDark: this.palette.isDark,
                       })
-                      Text(this.gitPrStateLabel(pr, this.detail!.session!))
+                      Text(this.currentGitPrStateLabel(pr))
                         .fontSize(13)
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.gitPrStateColor(pr.state))
@@ -9871,14 +11014,19 @@ export struct SessionDetailView {
                 Row({ space: 7 }) {
                   SharedGitDeliveryGlyphView({
                     state:
-                      this.availableGitQuickActions(this.detail.session)[0].id === 'commitPush'
+                      this.primaryGitQuickAction(this.detail.session).id === 'commitPush' ||
+                      this.primaryGitQuickAction(this.detail.session).id === 'push' ||
+                      this.primaryGitQuickAction(this.detail.session).id === 'pushPr' ||
+                      this.primaryGitQuickAction(this.detail.session).id === 'pushDraft'
                         ? 'unpushed'
-                        : 'pr_open',
+                        : this.primaryGitQuickAction(this.detail.session).id === 'commitOnly'
+                          ? 'dirty'
+                          : 'pr_open',
                     sizeVp: 15,
                     color: this.gitToneHex(this.detail.session),
                     isDark: this.palette.isDark,
                   })
-                  Text(L(this.availableGitQuickActions(this.detail.session)[0].titleKey))
+                  Text(L(this.primaryGitQuickAction(this.detail.session).titleKey))
                     .fontSize(13.5)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.palette.ink)
@@ -9893,7 +11041,7 @@ export struct SessionDetailView {
                   this.triggerPrimaryGitDeliveryAction();
                 })
 
-                if (this.availableGitQuickActions(this.detail.session).length > 1) {
+                if (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0) {
                   Row()
                     .width(0.5)
                     .height(40)
@@ -9924,10 +11072,10 @@ export struct SessionDetailView {
               .clip(true)
               .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
 
-              if (this.gitActionsExpanded && this.availableGitQuickActions(this.detail.session).length > 1) {
+              if (this.gitActionsExpanded && (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0)) {
                 Column() {
                   ForEach(
-                    this.availableGitQuickActions(this.detail.session).slice(1),
+                    this.availableGitQuickActions(this.detail.session),
                     (act: GitQuickActionSpec, aIdx: number) => {
                       Column() {
                         if (aIdx > 0) {
@@ -9937,12 +11085,21 @@ export struct SessionDetailView {
                         }
                         Row({ space: 8 }) {
                           SharedGitDeliveryGlyphView({
-                            state: act.id === 'commitOnly' || act.id === 'commitPush' ? 'unpushed' : 'pr_open',
+                            state:
+                              act.id === 'commitPushPr' ||
+                              act.id === 'commitPushDraft' ||
+                              act.id === 'createPr' ||
+                              act.id === 'createDraft'
+                                ? 'pr_open'
+                                : 'unpushed',
                             sizeVp: 14,
                             color: this.palette.inkSecondary,
                             isDark: this.palette.isDark,
                           })
-                          Text(L(act.titleKey))
+                          Text(
+                            (act.id === this.currentPreferredGitQuickActionId() ? '✓ ' : '') +
+                              L(act.titleKey)
+                          )
                             .fontSize(13)
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.ink)
@@ -9952,22 +11109,45 @@ export struct SessionDetailView {
                         .padding({ left: 10, right: 10, top: 9, bottom: 9 })
                         .onClick(() => {
                           this.gitActionsExpanded = false;
+                          this.rememberCurrentGitQuickAction(act.id);
                           this.sendQuickPrompt(L(act.askKey));
                         })
                       }
                     },
                     (act: GitQuickActionSpec) => `gqa-${act.id}`
                   )
+                  if (this.gitCompareUrlFor(this.detail.session).length > 0) {
+                    Divider()
+                      .color(this.palette.borderSubtle)
+                      .strokeWidth(0.5)
+                    Row({ space: 8 }) {
+                      HermeshSymbol({
+                        name: 'arrow.up.right',
+                        sizeVp: 13.5,
+                        color: this.palette.inkSecondary,
+                        strokeWidth: 2.0,
+                      })
+                      Text(L('Create Pull Request on GitHub'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+                    .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+                    .onClick(() => {
+                      const url = this.currentGitCompareUrl();
+                      this.gitActionsExpanded = false;
+                      this.gitPopoverOpen = false;
+                      if (url.length > 0) AppStore.instance.openExternalUrl(url);
+                    })
+                  }
                 }
                 .width('100%')
               }
-            } else if (this.detail.session.pullRequests.length <= 1 && this.detail.session.gitPrUrl.startsWith('http')) {
+            } else if (this.gitGithubUrl(this.detail.session).length > 0) {
               Row({ space: 6 }) {
-                Text(
-                  this.detail.session.gitPrNumber > 0
-                    ? L('Open PR #%lld on GitHub', this.detail.session.gitPrNumber)
-                    : L('Open Branch on GitHub')
-                )
+                Text(this.gitGithubLabel(this.detail.session))
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.palette.ink)
@@ -10536,7 +11716,10 @@ export struct SessionFileRouteView {
   @State zoomScale: number = 1.0;
   @State exporting: boolean = false;
   @State codeLines: Array<NumberedCodeLine> = [];
+  @State webPreviewReady: boolean = false;
 
+  private readonly webPreviewAssets: Map<string, ArrayBuffer> = new Map();
+  private readonly webPreviewMimes: Map<string, string> = new Map();
   private readonly codeScroller: Scroller = new Scroller();
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
   private pinchStartScale: number = 1.0;
@@ -10600,18 +11783,52 @@ export struct SessionFileRouteView {
     this.errorText = '';
     this.imagePixelMap = null;
     this.codeLines = [];
+    this.webPreviewReady = false;
+    this.webPreviewAssets.clear();
+    this.webPreviewMimes.clear();
     try {
       const detail = await eng.readSessionFileDetail(mid, sid, turnRunId, path);
       this.fileDetail = detail;
       if (detail.imageBase64.length > 0) {
         await this.decodeBase64Image(detail.imageBase64);
       } else if (detail.kind === 'text') {
-        this.prepareCodeLines(detail.text, detail.path);
+        if (isHtmlPathOrMime(detail.path, '') || isSvgPathOrMime(detail.path, '')) {
+          await this.loadWebPreviewAssets(eng, mid, sid, turnRunId, detail);
+          this.webPreviewReady = true;
+        } else {
+          this.prepareCodeLines(detail.text, detail.path);
+        }
       }
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.loading = false;
+    }
+  }
+
+  private async loadWebPreviewAssets(
+    eng: HermeshEngine,
+    mid: string,
+    sid: string,
+    turnRunId: string,
+    detail: SessionFileDetailDto
+  ): Promise<void> {
+    if (detail.text.length === 0) return;
+    const refs = referencedRelativeAssetPaths(detail.text);
+    let loaded = 0;
+    for (let i = 0; i < refs.length && loaded < 32; i++) {
+      const assetPath = resolveRelativeSessionAssetPath(detail.path, refs[i]);
+      const reqPath = relativeAssetRequestPath(refs[i]);
+      if (assetPath.length === 0 || reqPath.length === 0 || this.webPreviewAssets.has(reqPath)) continue;
+      try {
+        const bytes = await eng.readWholeSessionFileBytes(mid, sid, turnRunId, assetPath);
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        this.webPreviewAssets.set(reqPath, buffer);
+        this.webPreviewMimes.set(reqPath, assetMimeType(assetPath));
+        loaded += 1;
+      } catch {
+        // Missing or forbidden relative asset: keep the 403 sandbox response for that request.
+      }
     }
   }
 
@@ -11166,19 +12383,36 @@ export struct SessionFileRouteView {
         this.route.line <= 0
       ) {
         // Sandboxed live Web preview for HTML / SVG files (zero external network access)
-        Web({ src: 'https://sandbox.invalid/preview', controller: this.webPreviewCtrl })
-          .javaScriptAccess(!isSvgPathOrMime(this.fileDetail.path, ''))
-          .fileAccess(false)
-          .domStorageAccess(false)
-          .onInterceptRequest((event: OnInterceptRequestEvent | undefined) => {
-            return buildSandboxedWebIntercept(
-              event,
-              this.fileDetail?.text ?? '',
-              isSvgPathOrMime(this.fileDetail?.path ?? '', '')
-            );
-          })
+        if (!this.webPreviewReady) {
+          Column({ space: 10 }) {
+            LoadingProgress()
+              .width(28)
+              .height(28)
+              .color(this.palette.brandAccent)
+            Text(L('Reading the session…'))
+              .fontSize(12.5)
+              .fontColor(this.palette.inkSecondary)
+          }
           .width('100%')
           .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          Web({ src: 'https://sandbox.invalid/preview', controller: this.webPreviewCtrl })
+            .javaScriptAccess(!isSvgPathOrMime(this.fileDetail.path, ''))
+            .fileAccess(false)
+            .domStorageAccess(false)
+            .onInterceptRequest((event: OnInterceptRequestEvent | undefined) => {
+              return buildSandboxedWebIntercept(
+                event,
+                this.fileDetail?.text ?? '',
+                isSvgPathOrMime(this.fileDetail?.path ?? '', ''),
+                this.webPreviewAssets,
+                this.webPreviewMimes
+              );
+            })
+            .width('100%')
+            .layoutWeight(1)
+        }
       } else if (
         this.fileDetail.kind === 'binary' ||
         this.fileDetail.kind === 'too_large' ||

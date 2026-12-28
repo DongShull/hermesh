@@ -5251,6 +5251,7 @@ export struct UsageLimitsSheetView {
   @State loadingUsage: boolean = false;
   @State usageFailed: boolean = false;
   @State soloPartId: string = '';
+  @State openedOtherCard: string = '';
   @State pickedSessionsBucketIdx: number = -1;
   @State pickedTokensBucketIdx: number = -1;
   @State heatmapWidthVp: number = 320;
@@ -5496,6 +5497,61 @@ export struct UsageLimitsSheetView {
   private toggleSoloPart(partId: string): void {
     triggerLightHaptic();
     this.soloPartId = this.soloPartId === partId ? '' : partId;
+  }
+
+  private otherCardKey(isTokensCard: boolean): string {
+    return isTokensCard ? 'tokens' : 'sessions';
+  }
+
+  private toggleOtherParts(isTokensCard: boolean): void {
+    triggerLightHaptic();
+    const key: string = this.otherCardKey(isTokensCard);
+    this.openedOtherCard = this.openedOtherCard === key ? '' : key;
+  }
+
+  private foldedPartsFor(measure: UsageMeasureDto): Array<UsagePartDto> {
+    const out: Array<UsagePartDto> = [];
+    if (measure.allParts.length === 0 || measure.foldedCount <= 0) return out;
+    for (let i = 0; i < measure.allParts.length; i++) {
+      const candidate: UsagePartDto = measure.allParts[i];
+      let shown: boolean = false;
+      for (let j = 0; j < measure.parts.length; j++) {
+        if (measure.parts[j].id === candidate.id) {
+          shown = true;
+          break;
+        }
+      }
+      if (!shown) out.push(candidate);
+    }
+    return out;
+  }
+
+  private foldedPartValueText(measure: UsageMeasureDto, pt: UsagePartDto): string {
+    return measure.kind === 'tokens' ? pt.tokensText : `${pt.sessions}`;
+  }
+
+  private foldedPartShareText(measure: UsageMeasureDto, pt: UsagePartDto): string {
+    const value: number = measure.kind === 'tokens' ? pt.tokens : pt.sessions;
+    const total: number = measure.totalValue;
+    return `${total > 0 ? Math.round((value / total) * 100) : 0}%`;
+  }
+
+  private bucketIndexForChartX(x: number, measure: UsageMeasureDto): number {
+    const count: number = measure.buckets.length;
+    if (count <= 0 || this.chartWidthVp <= 0) return -1;
+    const raw: number = Math.floor((x / this.chartWidthVp) * count);
+    const idx: number = Math.max(0, Math.min(count - 1, raw));
+    if (measure.buckets[idx].isFuture || idx > measure.nowBucketIndex) return -1;
+    return idx;
+  }
+
+  private setPickedBucketForCard(isTokensCard: boolean, idx: number): void {
+    if (idx < 0) return;
+    if (isTokensCard) {
+      this.pickedTokensBucketIdx = idx;
+    } else {
+      this.pickedSessionsBucketIdx = idx;
+    }
   }
 
   private partHexColor(part: UsagePartDto): string {
@@ -6578,47 +6634,110 @@ export struct UsageLimitsSheetView {
             ForEach(
               this.measureForCard(isTokensCard).parts,
               (pt: UsagePartDto) => {
-                Row({ space: 8 }) {
-                  Row()
-                    .width(9)
-                    .height(9)
-                    .borderRadius(2.5)
-                    .backgroundColor(this.partHexColor(pt))
+                Column({ space: 2 }) {
+                  Row({ space: 8 }) {
+                    Row()
+                      .width(9)
+                      .height(9)
+                      .borderRadius(2.5)
+                      .backgroundColor(this.partHexColor(pt))
 
-                  Text(pt.name)
-                    .fontSize(13.5)
-                    .fontWeight(this.soloPartId === pt.id ? FontWeight.Bold : FontWeight.Regular)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
+                    Text(pt.name)
+                      .fontSize(13.5)
+                      .fontWeight(
+                        !pt.isOther && this.soloPartId === pt.id ? FontWeight.Bold : FontWeight.Regular
+                      )
+                      .fontColor(this.palette.ink)
+                      .layoutWeight(1)
 
-                  Text(isTokensCard ? pt.tokensText : `${pt.sessions}`)
-                    .fontSize(13.5)
-                    .fontWeight(FontWeight.Bold)
-                    .fontFeature('"tnum" 1')
-                    .fontColor(this.palette.ink)
+                    Text(isTokensCard ? pt.tokensText : `${pt.sessions}`)
+                      .fontSize(13.5)
+                      .fontWeight(FontWeight.Bold)
+                      .fontFeature('"tnum" 1')
+                      .fontColor(this.palette.ink)
 
-                  Text(
-                    `${isTokensCard ? pt.tokensSharePercent : pt.sessionsSharePercent}%`
+                    Text(
+                      `${isTokensCard ? pt.tokensSharePercent : pt.sessionsSharePercent}%`
+                    )
+                      .fontSize(12)
+                      .fontFeature('"tnum" 1')
+                      .fontColor(this.palette.inkSecondary)
+                      .width(38)
+                      .textAlign(TextAlign.End)
+
+                    if (pt.isOther) {
+                      HermeshSymbol({
+                        name:
+                          this.openedOtherCard === this.otherCardKey(isTokensCard)
+                            ? 'chevron.up'
+                            : 'chevron.down',
+                        sizeVp: 10.5,
+                        color: this.palette.inkTertiary,
+                        strokeWidth: 2.0,
+                      })
+                    }
+                  }
+                  .width('100%')
+                  .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                  .backgroundColor(
+                    (pt.isOther && this.openedOtherCard === this.otherCardKey(isTokensCard)) ||
+                      (!pt.isOther && this.soloPartId === pt.id)
+                      ? this.palette.surfaceElevated
+                      : 'transparent'
                   )
-                    .fontSize(12)
-                    .fontFeature('"tnum" 1')
-                    .fontColor(this.palette.inkSecondary)
-                    .width(38)
-                    .textAlign(TextAlign.End)
+                  .borderRadius(10)
+                  .opacity(this.soloPartId.length > 0 && this.soloPartId !== pt.id ? 0.4 : 1.0)
+                  .onClick(() => {
+                    if (pt.isOther) {
+                      this.toggleOtherParts(isTokensCard);
+                    } else {
+                      this.toggleSoloPart(pt.id);
+                    }
+                  })
+
+                  if (pt.isOther && this.openedOtherCard === this.otherCardKey(isTokensCard)) {
+                    Column({ space: 0 }) {
+                      ForEach(
+                        this.foldedPartsFor(this.measureForCard(isTokensCard)),
+                        (folded: UsagePartDto) => {
+                          Row({ space: 8 }) {
+                            Row()
+                              .width(8)
+                              .height(8)
+                              .borderRadius(2)
+                              .backgroundColor(this.partHexColor(folded))
+                            Text(folded.name)
+                              .fontSize(12.5)
+                              .fontColor(this.palette.ink)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .layoutWeight(1)
+                            Text(this.foldedPartValueText(this.measureForCard(isTokensCard), folded))
+                              .fontSize(12.5)
+                              .fontWeight(FontWeight.Medium)
+                              .fontFeature('"tnum" 1')
+                              .fontColor(this.palette.ink)
+                            Text(this.foldedPartShareText(this.measureForCard(isTokensCard), folded))
+                              .fontSize(11.5)
+                              .fontFeature('"tnum" 1')
+                              .fontColor(this.palette.inkSecondary)
+                              .width(38)
+                              .textAlign(TextAlign.End)
+                          }
+                          .width('100%')
+                          .padding({ left: 22, right: 8, top: 4, bottom: 4 })
+                        },
+                        (folded: UsagePartDto) =>
+                          `fold-${isTokensCard ? 'tok' : 'ses'}-${folded.id}-${folded.tokens}-${folded.sessions}`
+                      )
+                    }
+                    .width('100%')
+                  }
                 }
                 .width('100%')
-                .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-                .backgroundColor(
-                  this.soloPartId === pt.id ? this.palette.surfaceElevated : 'transparent'
-                )
-                .borderRadius(10)
-                .opacity(this.soloPartId.length > 0 && this.soloPartId !== pt.id ? 0.4 : 1.0)
-                .onClick(() => {
-                  this.toggleSoloPart(pt.id);
-                })
               },
               (pt: UsagePartDto) =>
-                `leg-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${pt.tokens}-${pt.sessions}-${this.soloPartId}`
+                `leg-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${pt.tokens}-${pt.sessions}-${this.soloPartId}-${this.openedOtherCard}`
             )
           }
           .width('100%')
@@ -6787,6 +6906,27 @@ export struct UsageLimitsSheetView {
         .onAreaChange((_oldArea: Area, newArea: Area) => {
           this.handleChartAreaChange(newArea);
         })
+        .gesture(
+          PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 1 })
+            .onActionStart((event: GestureEvent) => {
+              if (event.fingerList.length > 0) {
+                const idx: number = this.bucketIndexForChartX(
+                  event.fingerList[0].localX,
+                  this.measureForCard(isTokensCard)
+                );
+                this.setPickedBucketForCard(isTokensCard, idx);
+              }
+            })
+            .onActionUpdate((event: GestureEvent) => {
+              if (event.fingerList.length > 0) {
+                const idx: number = this.bucketIndexForChartX(
+                  event.fingerList[0].localX,
+                  this.measureForCard(isTokensCard)
+                );
+                this.setPickedBucketForCard(isTokensCard, idx);
+              }
+            })
+        )
 
         // Axis labels under 72vp chart: dynamic 24h HourAxis or month+day DayAxis with brandAccent 'Now' / 'Today'
         if (this.usageRange === 'today') {

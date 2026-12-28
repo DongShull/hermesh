@@ -186,7 +186,15 @@ export function usagePage(res: QueryWorkResponse | null | undefined, range: Usag
 /** A part of the page's bars: what it is, its colour (0 to 5; -1 for Other), its whole in the range and its share of each bucket. */
 export type UsagePart = { id: string; color: number; sessions: number; tokens: number; buckets: { sessions: number; tokens: number }[] };
 /** What the bars are in parts of: agents, machines, or one machine's projects (its id in machineId). */
-export type UsageParts = { by: "agent" | "machine" | "project"; machineId: string; parts: UsagePart[] };
+export type UsageParts = {
+  by: "agent" | "machine" | "project";
+  machineId: string;
+  parts: UsagePart[];
+  /** Every part before the least busy were folded into Other. */
+  allParts: UsagePart[];
+  /** How many parts Other folds. */
+  foldedCount: number;
+};
 
 /** The colours a page's parts are told apart by; past them the least busy are one part, Other. */
 export const usagePartColors = 6;
@@ -238,16 +246,17 @@ export function usageParts(
   const inOrder = [...shown].sort((a, b) => place(a.id) - place(b.id) || a.id.localeCompare(b.id));
   const fits = shown.every((p) => place(p.id) < usagePartColors);
   for (const p of shown) p.color = fits ? place(p.id) : inOrder.indexOf(p);
-  if (shown.length < parts.length) {
+  const folded = parts.slice(shown.length);
+  if (folded.length > 0) {
     const other = { id: "", color: -1, sessions: 0, tokens: 0, buckets: Array.from({ length: n }, () => ({ sessions: 0, tokens: 0 })) };
-    for (const p of parts.slice(shown.length)) {
+    for (const p of folded) {
       other.sessions += p.sessions;
       other.tokens += p.tokens;
       p.buckets.forEach((b, i) => ((other.buckets[i].sessions += b.sessions), (other.buckets[i].tokens += b.tokens)));
     }
     shown.push(other);
   }
-  return { by, machineId, parts: shown };
+  return { by, machineId, parts: shown, allParts: parts, foldedCount: folded.length };
 }
 
 /** A choice of a filter's menu: what it is, and its sessions and tokens in the range under the other filters. */

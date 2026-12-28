@@ -856,6 +856,7 @@ function buildProviderCatalog(withHer: boolean = false): ProviderInstance[] {
 export interface DemoController {
   transport: FfiTransport;
   runDemoTask(): string;
+  pairing(kind: string): string;
   stop(): void;
 }
 
@@ -1117,6 +1118,27 @@ export function createDemoController(): DemoController {
       expiresAt: ts(now + 86400),
     }),
   ];
+  let demoPairingSeq = 1;
+  function pairing(kind: string): string {
+    const pairKind: PairingKind =
+      kind === "device" ? PairingKind.DEVICE : kind === "machine" ? PairingKind.MACHINE : PairingKind.CLIENT;
+    const code = String(482914 + demoPairingSeq++);
+    const label = pairKind === PairingKind.DEVICE ? "Demo iPad" : pairKind === PairingKind.MACHINE ? "Demo MacBook" : "Claude";
+    const platform = pairKind === PairingKind.DEVICE ? "harmonyos" : "macos";
+    const next = create(PairingDetailsSchema, {
+      kind: pairKind,
+      code,
+      verificationCode: "7H4K-9M2P-3X8Q",
+      subjectId: `demo-${kind || "client"}-${code}`,
+      confirmed: false,
+      label,
+      platform,
+      expiresAt: ts(nowSec() + 86400),
+    });
+    pairings.push(next);
+    broadcastWorld();
+    return code;
+  }
 
   const sampleQuestion: Question = create(QuestionSchema, {
     questionId: "demo-question",
@@ -6869,6 +6891,7 @@ export function createDemoController(): DemoController {
   return {
     transport,
     runDemoTask,
+    pairing,
     stop() {
       for (const t of timers) clearTimeout(t);
       timers.clear();

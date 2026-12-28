@@ -51,6 +51,7 @@ import { NamedKey } from "@hermesh/proto/screen";
 import {
   ApprovalDecision,
   AttachmentRefSchema,
+  DispatchIntent,
   FailureKind,
   FileContentKind,
   FileNow,
@@ -100,6 +101,7 @@ import {
   displayTitle,
   herChildren,
   herParentOf,
+  isChannelPlace,
   isHerConversation,
   mergeSessions,
   updatedDate,
@@ -131,10 +133,19 @@ import {
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
+  herReadPercent,
+  herReadingKey,
+  herThinkingForModel,
+  parseHerModelReference,
   visibleModelGroups,
   type HerApprovalCardDto,
   type HerApprovalDiffLineDto,
   type HerAttachmentFileDto,
+  type HerEditMessageDto,
+  type HerPictureInputDto,
+  type HerSendMessageOptionsDto,
+  type HerModelRefDto,
+  type HerThinkingFallbackDto,
   type HerBrowserSettingsDto,
   type HerBrowserSiteExceptionDto,
   type HerCatalogConnectorDto,
@@ -208,6 +219,26 @@ import {
   type WorkbookTileDto,
 } from "./herController.ts";
 import { hostedAccountDeletionBrowserUrl } from "./hostedDeletion.ts";
+export {
+  connectionNoticeFor,
+  formatStepClock,
+  isRetryingConnectionNotice,
+  shouldShowStepWait,
+  STEP_WAIT_MIN_SEC,
+  STEP_WAIT_TURN_GAP_SEC,
+  type SessionConnectionFactsDto,
+} from "./sessionStatus.ts";
+export {
+  assetMimeType,
+  gitCompareUrl,
+  gitEncodeRefPath,
+  gitHttpsUrl,
+  gitOpenBranchUrl,
+  gitRepoBaseUrl,
+  referencedRelativeAssetPaths,
+  relativeAssetRequestPath,
+  resolveRelativeSessionAssetPath,
+} from "./gitLinks.ts";
 import type { ProviderModelOptionDto } from "./providerDefaults.ts";
 import {
   EnvironmentOrderStabilizer,
@@ -823,6 +854,7 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  isChannelPlace: boolean;
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
@@ -1834,6 +1866,7 @@ function mapSession(
     pendingSummary: pendingQ,
     pinned: s.pinned,
     isHer: her,
+    isChannelPlace: isChannelPlace(s),
     providerSessionRef: s.providerSessionRef ?? "",
     offlineQueued: s.offlineQueued === true,
     createdBy: s.createdBy ?? "",
@@ -1911,6 +1944,7 @@ function emptySessionCard(): SessionCardDto {
     pendingSummary: "",
     pinned: false,
     isHer: false,
+    isChannelPlace: false,
     providerSessionRef: "",
     offlineQueued: false,
     createdBy: "",
@@ -2224,6 +2258,7 @@ function mapPublishedSessionDto(page: PublishedSession | undefined, world: World
         : page.mode === PublishMode.PEOPLE
           ? "people"
           : "",
+    capturedAtSec: Number(page.capturedAt?.seconds ?? 0n),
     newerTurns: sess ? (newerTurns(page, sess) ?? null) : null,
     asks: asksOf(page).map(mapPublishedViewerDto),
     viewers: addedTo(page).map(mapPublishedViewerDto),
@@ -2541,6 +2576,20 @@ export class HermeshEngine {
 
   runDemoTask(): string {
     return this.demoCtrl?.runDemoTask() ?? "";
+  }
+
+  /** Demo mode: simulate the other end asking to connect, as iOS DemoPairingSheet. */
+  async simulateDemoPairing(kind: string): Promise<string> {
+    if (!this.isDemo || this.demoCtrl === null) return "";
+    const code = this.demoCtrl.pairing(kind);
+    try {
+      const res = await this.client.listPairingRequests();
+      this.worldState = { ...this.worldState, pairings: res.pairings };
+      this.onWorldListener?.(this.snapshot());
+    } catch {
+      // Watch still delivers the broadcast pairing.
+    }
+    return code;
   }
 
   private signingHints(): SigningHints {
@@ -3045,6 +3094,13 @@ export class HermeshEngine {
     await this.ensureGitScheduler().sweep({ force, resetCooldown: force });
   }
 
+  /** High-priority on-demand refresh for actively inspected session(s). */
+  async inspectSessionsGit(ids: string | string[], force: boolean = false): Promise<void> {
+    const list = typeof ids === "string" ? [ids] : ids;
+    if (list.length === 0) return;
+    await this.ensureGitScheduler().inspect(list, { force });
+  }
+
   getAgentLimits(): AgentLimitCardDto[] {
     return computeAgentLimits(this.worldState.machines);
   }
@@ -3498,8 +3554,10 @@ export class HermeshEngine {
     projectId: string,
     agent: string,
     machineId: string,
+    statusFilter?: string,
   ): number {
     return countArchivedSearchMatches(this.worldState, query, {
+      status: statusFilter,
       projectId,
       agent,
       machineId,
@@ -3847,7 +3905,7 @@ export class HermeshEngine {
     machineId: string,
     sessionId: string,
     onUpdate: (detail: RichSessionDetailDto) => void,
-    sideClosed?: () => void,
+    sideClosed?: (error?: string) => void,
   ): StreamHandle {
     let closed = false;
     const memCached = this.cachedProjections.get(sessionId);
@@ -4073,13 +4131,13 @@ export class HermeshEngine {
               }
             }
           },
-          () => {
-            if (!closed) sideClosed?.();
+          (err: string) => {
+            if (!closed) sideClosed?.(err);
           },
         );
       } catch (err: unknown) {
-        if (!closed) sideClosed?.();
-        void err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!closed) sideClosed?.(msg);
       }
     })();
 
@@ -4110,7 +4168,15 @@ export class HermeshEngine {
     interactionMode?: string,
     runtimeMode?: string,
     sideModel?: SideModelDto,
+    intent?: string,
   ): Promise<void> {
+    let dispatchIntent = DispatchIntent.UNSPECIFIED;
+    const normIntent = (intent ?? "").trim().toLowerCase();
+    if (normIntent === "queue") dispatchIntent = DispatchIntent.QUEUE;
+    else if (normIntent === "steer") dispatchIntent = DispatchIntent.STEER;
+    else if (normIntent === "fresh_context") dispatchIntent = DispatchIntent.FRESH_CONTEXT;
+    else if (normIntent === "start") dispatchIntent = DispatchIntent.START;
+    else if (normIntent === "auto") dispatchIntent = DispatchIntent.AUTO;
     const protoAtts = (attachments ?? []).map((a) =>
       create(AttachmentRefSchema, {
         blobSha256: a.blobSha256,
@@ -4139,6 +4205,7 @@ export class HermeshEngine {
       quotes: protoQuotes,
       interactionMode: parseInteractionModeString(interactionMode),
       runtimeMode: parseRuntimeModeString(runtimeMode),
+      ...(dispatchIntent !== DispatchIntent.UNSPECIFIED ? { intent: dispatchIntent } : {}),
     });
   }
 
@@ -4422,6 +4489,7 @@ export class HermeshEngine {
     modelSlug?: string,
     reasoningEffort?: string,
     runtimeMode?: string,
+    addMemberProjectIds?: string[],
   ): Promise<void> {
     let modelSelection: ReturnType<typeof create<typeof ModelSelectionSchema>> | undefined;
     if ((providerId && providerId.length > 0) || (modelSlug && modelSlug.length > 0)) {
@@ -4444,6 +4512,7 @@ export class HermeshEngine {
       ...(title !== undefined ? { title } : {}),
       ...(modelSelection ? { modelSelection } : {}),
       ...(rm !== RuntimeMode.UNSPECIFIED ? { runtimeMode: rm } : {}),
+      ...(addMemberProjectIds && addMemberProjectIds.length > 0 ? { addMemberProjectIds } : {}),
     });
   }
 
@@ -4640,8 +4709,27 @@ export class HermeshEngine {
     await this.client.dispatchMessage({ machineId, sessionId, text });
   }
 
-  async interruptSession(machineId: string, sessionId: string): Promise<void> {
-    await this.client.interruptSession({ machineId, sessionId });
+  async interruptSession(machineId: string, sessionId: string, force: boolean = false): Promise<void> {
+    await this.client.interruptSession({ machineId, sessionId, force });
+  }
+
+  async addSessionRepository(machineId: string, sessionId: string, projectId: string): Promise<void> {
+    await this.client.updateSession({
+      machineId,
+      sessionId,
+      addMemberProjectIds: [projectId],
+    });
+  }
+
+  getSessionAddableProjectIds(machineId: string, projectId: string, sessionId: string): string[] {
+    const session = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!session) return [];
+    const have = new Set<string>((session.workspaceStrategy?.members ?? []).map((m) => m.projectId));
+    const group = this.worldState.projects.find(
+      (p) => p.machineId === machineId && p.projectId === projectId && isProjectGroup(p),
+    );
+    if (!group) return [];
+    return group.members.map((m) => m.projectId).filter((id) => id.length > 0 && !have.has(id));
   }
 
   async answerQuestion(
@@ -5953,6 +6041,10 @@ export {
   createDemoController,
   // Controllers & Constants
   HerController,
+  herReadPercent,
+  herReadingKey,
+  herThinkingForModel,
+  parseHerModelReference,
   HER_CURATED_CONNECTOR_CATALOG,
   SessionReadTracker,
   SCRATCH_PROJECT,
@@ -6191,6 +6283,11 @@ export {
   type HerRoutineEventDto,
   type HerRoutineSourceDto,
   type HerConversationRowDto,
+  type HerEditMessageDto,
+  type HerPictureInputDto,
+  type HerSendMessageOptionsDto,
+  type HerModelRefDto,
+  type HerThinkingFallbackDto,
   type HerApprovalDiffLineDto,
   type HerApprovalCardDto,
   type HerLiveBrowserFrameDto,

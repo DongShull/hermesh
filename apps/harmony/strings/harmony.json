@@ -948,5 +948,33 @@
     "ja": "アーカイブ済みを含める",
     "ko": "보관된 항목 포함",
     "de": "Archivierte einbeziehen"
+  },
+  "%@ is offline · messages wait until it’s back": {
+    "en": "%@ is offline · messages wait until it’s back",
+    "zh-Hans": "%@ 离线中 · 消息会等它上线后再发送",
+    "ja": "%@ はオフラインです · メッセージはオンライン復帰まで待機します",
+    "ko": "%@ 님이 오프라인입니다 · 메시지는 다시 연결될 때까지 대기합니다",
+    "de": "%@ ist offline · Nachrichten warten, bis es wieder online ist"
+  },
+  "%@ isn’t responding · Retrying": {
+    "en": "%@ isn’t responding · Retrying",
+    "zh-Hans": "%@ 没有响应 · 正在重试",
+    "ja": "%@ が応答していません · 再試行中",
+    "ko": "%@ 님이 응답하지 않습니다 · 다시 시도 중",
+    "de": "%@ antwortet nicht · Erneuter Versuch"
+  },
+  "Not responding · Retrying": {
+    "en": "Not responding · Retrying",
+    "zh-Hans": "没有响应 · 正在重试",
+    "ja": "応答していません · 再試行中",
+    "ko": "응답하지 않음 · 다시 시도 중",
+    "de": "Keine Antwort · Erneuter Versuch"
+  },
+  "Connected to ChatGPT": {
+    "en": "Connected to ChatGPT",
+    "zh-Hans": "已连接 ChatGPT",
+    "ja": "ChatGPT に接続しました",
+    "ko": "ChatGPT에 연결됨",
+    "de": "Mit ChatGPT verbunden"
   }
 }

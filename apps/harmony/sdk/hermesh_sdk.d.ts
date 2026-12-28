@@ -205,6 +205,7 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  isChannelPlace: boolean;
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
@@ -826,6 +827,8 @@ export interface UsageMeasureDto {
   nowBucketIndex: number;
   buckets: UsageBucketDto[];
   parts: UsagePartDto[];
+  allParts: UsagePartDto[];
+  foldedCount: number;
   facts: UsageFactDto[];
 }
 
@@ -976,6 +979,12 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: string;
+  gitState: string;
+  gitRepoUrl: string;
+  workspaceMode: string;
+  archivedUncommittedFiles: number;
+  worktreeKept: boolean;
+  archiveCleanupPending: boolean;
   gitPrNumber: number;
   gitPrState: string;
   gitPrUrl: string;
@@ -1240,6 +1249,7 @@ export interface RichTranscriptStepDto {
   isMine: boolean;
   person: string;
   approved: boolean;
+  steered: boolean;
   wakeReason: string;
   text: string;
   streaming: boolean;
@@ -1417,9 +1427,16 @@ export interface MessageProposalDto {
   acknowledged: boolean;
   requestId: string;
   approvePlan: boolean;
+  attachments: AttachmentRefDto[];
+  quotes: MessageQuoteDto[];
   attachmentsCount: number;
   quotesCount: number;
+  intent: string;
+  interactionMode: string;
+  modelInstanceId: string;
+  model: string;
   createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface RichCheckpointDto {
@@ -1512,6 +1529,7 @@ export interface SessionPublishInfoDto {
   url: string;
   publishId: string;
   mode: string;
+  capturedAtSec: number;
   newerTurns: number | null;
   asks: PublishedViewerDto[];
   viewers: PublishedViewerDto[];
@@ -1552,6 +1570,7 @@ export interface RichSessionDetailDto {
   earliestItemSeq: string;
   workState: string;
   waitKind: string;
+  quietSinceSec: number;
   focusText: string;
   reasoningText: string;
   todos: TodoStepView[];
@@ -2267,6 +2286,7 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  botReadingLatest: number;
   routinesDot: string;
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
 }
@@ -2939,6 +2959,9 @@ export declare class HerController {
   stop(): void;
   getState(): HerMainStateDto;
   sendMessage(text: string, options?: HerSendMessageOptionsDto): Promise<boolean>;
+  retrySending(id: string): Promise<boolean>;
+  editSending(id: string): HerEditMessageDto | null;
+  loadReadingPlaces(bot: string): Promise<Record<string, number>>;
   discardWaiting(id: string): Promise<void>;
   loadEarlierHistory(agentId?: string): Promise<void>;
   answerQuickQuestion(label: string): Promise<boolean>;
@@ -2947,6 +2970,7 @@ export declare class HerController {
   answerSecureCard(cardId: string, decision: string, fieldValues?: Record<string, string>): Promise<void>;
   setOnboardingApiKey(provider: string, apiKey: string): Promise<HerApiKeyVerifiedDto>;
   startProviderOAuth(kind: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
+  cancelProviderOAuth(kind: string): void;
   clearConversation(): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
   hasConversationSnapshot(): boolean;
@@ -3126,6 +3150,7 @@ export declare class HermeshEngine {
 
   // Overview, Guide, LinkMap & UsageLimits
   runDemoTask(): string;
+  simulateDemoPairing(kind: string): Promise<string>;
   getOverviewNeeds(opts: OverviewNeedsOptionsDto): NeedCardDto[];
   getNextGuideStep(): GuideStepDto | null;
   getLinkMap(
@@ -3137,6 +3162,7 @@ export declare class HermeshEngine {
   getNeedLinkFocus(need: NeedCardDto | null): NeedLinkFocusDto;
   setVisibleSessions(ids: string[]): void;
   refreshGitStatus(force?: boolean): Promise<void>;
+  inspectSessionsGit(ids: string | string[], force?: boolean): Promise<void>;
   getAgentLimits(): AgentLimitCardDto[];
   refreshAgentLimits(): Promise<void>;
   queryUsageView(
@@ -3215,7 +3241,8 @@ export declare class HermeshEngine {
     query: string,
     projectId: string,
     agent: string,
-    machineId: string
+    machineId: string,
+    statusFilter?: string
   ): number;
   checkSessionArchive(machineId: string, sessionId: string): Promise<ArchiveCheckResultDto>;
   archiveSessionTree(
@@ -3249,7 +3276,7 @@ export declare class HermeshEngine {
     machineId: string,
     sessionId: string,
     onUpdate: (detail: RichSessionDetailDto) => void,
-    sideClosed?: () => void
+    sideClosed?: (error?: string) => void
   ): StreamHandle;
   sendRichMessage(
     machineId: string,
@@ -3259,7 +3286,8 @@ export declare class HermeshEngine {
     quotes?: MessageQuoteDto[],
     interactionMode?: string,
     runtimeMode?: string,
-    sideModel?: SideModelDto
+    sideModel?: SideModelDto,
+    intent?: string
   ): Promise<void>;
   downloadBlobBytes(machineId: string, sessionId: string, blobSha256: string): Promise<Uint8Array>;
   readWholeSessionFileBytes(
@@ -3317,7 +3345,8 @@ export declare class HermeshEngine {
     providerId?: string,
     modelSlug?: string,
     reasoningEffort?: string,
-    runtimeMode?: string
+    runtimeMode?: string,
+    addMemberProjectIds?: string[]
   ): Promise<void>;
   rewindToCheckpoint(
     machineId: string,
@@ -3357,7 +3386,9 @@ export declare class HermeshEngine {
     prompt: string
   ): Promise<SessionCardDto>;
   sendMessage(machineId: string, sessionId: string, text: string): Promise<void>;
-  interruptSession(machineId: string, sessionId: string): Promise<void>;
+  interruptSession(machineId: string, sessionId: string, force?: boolean): Promise<void>;
+  addSessionRepository(machineId: string, sessionId: string, projectId: string): Promise<void>;
+  getSessionAddableProjectIds(machineId: string, projectId: string, sessionId: string): string[];
   answerQuestion(
     machineId: string,
     sessionId: string,
@@ -3896,3 +3927,63 @@ export declare class EnvironmentOrderStabilizer {
     interactionLocked?: boolean
   ): EnvironmentOrderResultDto;
 }
+
+
+// Git delivery URLs & sandboxed HTML asset references
+export declare function gitHttpsUrl(raw: string): string;
+export declare function gitRepoBaseUrl(repoUrl: string, prUrl?: string): string;
+export declare function gitEncodeRefPath(ref: string): string;
+export declare function gitOpenBranchUrl(
+  repoUrl: string,
+  prUrl: string,
+  branch: string,
+  gitState: string,
+  prNumber: number,
+  prState: string
+): string;
+export declare function gitCompareUrl(
+  repoUrl: string,
+  prUrl: string,
+  branch: string,
+  gitState: string,
+  activePrNumber: number
+): string;
+export declare function resolveRelativeSessionAssetPath(baseFilePath: string, reference: string): string;
+export declare function relativeAssetRequestPath(reference: string): string;
+export declare function referencedRelativeAssetPaths(html: string): string[];
+export declare function assetMimeType(path: string): string;
+
+export interface SessionConnectionFactsDto {
+  noNetwork: boolean;
+  relayUp: boolean;
+  relayDownFor: number;
+  machineLocal: boolean;
+  machineOnline: boolean;
+  machineUnreachable: boolean;
+  linkUp: boolean;
+  linkDownFor: number;
+}
+export declare function connectionNoticeFor(facts: SessionConnectionFactsDto): string;
+export declare function isRetryingConnectionNotice(notice: string): boolean;
+export declare const STEP_WAIT_TURN_GAP_SEC: number;
+export declare const STEP_WAIT_MIN_SEC: number;
+export declare function shouldShowStepWait(turnSinceSec: number, quietSinceSec: number, nowSec: number): number;
+export declare function formatStepClock(totalSeconds: number): string;
+
+export interface HerEditMessageDto {
+  text: string;
+  options: HerSendMessageOptionsDto;
+}
+export declare function herReadingKey(path: string, sha256: string): string;
+export declare function herReadPercent(at: number): number;
+
+export interface HerModelRefDto {
+  providerId: string;
+  modelSlug: string;
+}
+export declare function parseHerModelReference(ref: string): HerModelRefDto;
+export interface HerThinkingFallbackDto {
+  thinking: string;
+  changed: boolean;
+}
+export declare function herThinkingForModel(modelId: string, current: string, groups: HerModelGroupDto[]): HerThinkingFallbackDto;

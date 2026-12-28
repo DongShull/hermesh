@@ -12,7 +12,10 @@ import {
   ApprovalDecision,
   BackgroundTaskKind,
   BackgroundTaskStatus,
+  DispatchIntent,
   FailureKind,
+  GitState,
+  InteractionMode,
   OptionDescriptorType,
   ProposalStatus,
   PullRequestState,
@@ -406,6 +409,12 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: "" | "pr" | "branch";
+  gitState: string;
+  gitRepoUrl: string;
+  workspaceMode: string;
+  archivedUncommittedFiles: number;
+  worktreeKept: boolean;
+  archiveCleanupPending: boolean;
   gitPrNumber: number;
   gitPrState: string;
   gitPrUrl: string;
@@ -434,6 +443,22 @@ export interface SessionSectionDto {
   targetProjectId: string;
   targetAgent: string;
   rows: SessionTreeRowDto[];
+}
+
+function mapGitStateValue(state: GitState | undefined): string {
+  switch (state ?? GitState.UNSPECIFIED) {
+    case GitState.DIRTY:
+      return "dirty";
+    case GitState.UNPUSHED:
+      return "unpushed";
+    case GitState.PUSHED:
+      return "pushed";
+    case GitState.MERGED:
+      return "merged";
+    case GitState.CLEAN:
+    case GitState.UNSPECIFIED:
+      return "";
+  }
 }
 
 function mapPullRequestState(state: PullRequestState): string {
@@ -546,6 +571,17 @@ function buildSessionTreeRow(
     isArchivable: isTreeArchivable(s, opts.allChildren),
     pendingProposals: s.pendingProposals,
     gitMarkKind,
+    gitState: mapGitStateValue(s.gitStatus?.state),
+    gitRepoUrl: s.gitStatus?.repoUrl ?? "",
+    workspaceMode:
+      s.workspaceStrategy?.mode === Workspace.WORKTREE
+        ? "worktree"
+        : s.workspaceStrategy?.mode === Workspace.IN_PLACE
+          ? "in_place"
+          : "",
+    archivedUncommittedFiles: s.workspaceStrategy?.archivedUncommittedFiles ?? 0,
+    worktreeKept: s.workspaceStrategy?.worktreeKept === true,
+    archiveCleanupPending: s.workspaceStrategy?.archiveCleanupPending === true,
     cloud: !!machine && !machine.local,
     pullRequests: prs.map(pr => ({ number: pr.number, state: mapPullRequestState(pr.state), url: pr.url })),
     gitPrNumber: primaryPr && !untrackedBranch ? primaryPr.number : 0,
@@ -799,8 +835,9 @@ export function countArchivedSearchMatches(
       s.gitStatus?.branch || s.branch,
       s.progress?.lastMessageExcerpt ?? "",
     ].join(" ");
+  const statusFilter = filter.status;
   return searchSessions(knownSessions, query, sf, searchableText).filter(
-    (s) => s.status === SessionStatus.ARCHIVED,
+    (s) => s.status === SessionStatus.ARCHIVED && matchesStatusFilter(s, statusFilter, true),
   ).length;
 }
 
@@ -1606,6 +1643,7 @@ export interface RichTranscriptStepDto {
   isMine: boolean;
   person: string;
   approved: boolean;
+  steered: boolean;
   wakeReason: string;
   text: string;
   streaming: boolean;
@@ -1783,9 +1821,16 @@ export interface MessageProposalDto {
   acknowledged: boolean;
   requestId: string;
   approvePlan: boolean;
+  attachments: AttachmentRefDto[];
+  quotes: MessageQuoteDto[];
   attachmentsCount: number;
   quotesCount: number;
+  intent: string;
+  interactionMode: string;
+  modelInstanceId: string;
+  model: string;
   createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface RichCheckpointDto {
@@ -1880,6 +1925,7 @@ export interface SessionPublishInfoDto {
   url: string;
   publishId: string;
   mode: "" | "people" | "public";
+  capturedAtSec: number;
   newerTurns: number | null;
   asks: PublishedViewerDto[];
   viewers: PublishedViewerDto[];
@@ -1919,6 +1965,7 @@ export interface RichSessionDetailDto {
   earliestItemSeq: string;
   workState: "tool" | "thinking" | "replying" | "waiting" | "working";
   waitKind: "first_response" | "analyzing_results" | "generating_content";
+  quietSinceSec: number;
   focusText: string;
   reasoningText: string;
   todos: TodoStepView[];
@@ -1955,6 +2002,7 @@ function emptyRichStep(id: string, seq: bigint, kind: RichTranscriptStepKind): R
     isMine: false,
     person: "",
     approved: false,
+    steered: false,
     wakeReason: "",
     text: "",
     streaming: false,
@@ -2245,7 +2293,52 @@ function mapProposalStatus(st: ProposalStatus): MessageProposalDto["status"] {
   }
 }
 
+function mapProposalIntent(intent: DispatchIntent): string {
+  switch (intent) {
+    case DispatchIntent.AUTO:
+      return "auto";
+    case DispatchIntent.START:
+      return "start";
+    case DispatchIntent.STEER:
+      return "steer";
+    case DispatchIntent.QUEUE:
+      return "queue";
+    case DispatchIntent.FRESH_CONTEXT:
+      return "fresh_context";
+    case DispatchIntent.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
+function mapProposalInteractionMode(mode: InteractionMode): string {
+  switch (mode) {
+    case InteractionMode.PLAN:
+      return "plan";
+    case InteractionMode.CODE:
+      return "code";
+    case InteractionMode.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
 function mapProposal(p: MessageProposal): MessageProposalDto {
+  const attachments: AttachmentRefDto[] = p.attachments.map((a) => ({
+    blobSha256: a.blobSha256,
+    name: a.name,
+    mimeType: a.mimeType,
+    sizeBytes: Number(a.sizeBytes),
+  }));
+  const quotes: MessageQuoteDto[] = p.quotes.map((q) => ({
+    side: q.side === true,
+    itemId: q.itemId,
+    own: q.own,
+    text: q.text,
+    partial: q.partial,
+    note: q.note,
+    mark: q.mark,
+  }));
   return {
     proposalId: p.proposalId,
     revision: p.revision,
@@ -2256,9 +2349,16 @@ function mapProposal(p: MessageProposal): MessageProposalDto {
     acknowledged: p.acknowledged,
     requestId: p.requestId,
     approvePlan: p.approvePlan,
-    attachmentsCount: p.attachments.length,
-    quotesCount: p.quotes.length,
+    attachments,
+    quotes,
+    attachmentsCount: attachments.length,
+    quotesCount: quotes.length,
+    intent: mapProposalIntent(p.intent),
+    interactionMode: mapProposalInteractionMode(p.interactionMode),
+    modelInstanceId: p.modelSelection?.instanceId ?? "",
+    model: p.modelSelection?.model ?? "",
     createdAtSec: Number(p.createdAt?.seconds ?? 0n),
+    updatedAtSec: Number(p.updatedAt?.seconds ?? 0n),
   };
 }
 
@@ -2453,6 +2553,7 @@ export function projectRichSessionDetail(
         dto.actorKind = st.actorKind ?? (!st.person && st.asker === "owner" ? "owner" : "");
         dto.person = st.person ?? "";
         dto.approved = st.approved === true;
+        dto.steered = st.steered === true;
         dto.actorLabel = st.person || st.actorLabel || resolveSenderName(world, st.asker);
         dto.isMine = dto.actorKind === "owner" && !isSharedWithMe;
         dto.text = st.text;
@@ -2829,6 +2930,7 @@ export function projectRichSessionDetail(
         : pubPage?.mode === PublishMode.PEOPLE
           ? "people"
           : "",
+    capturedAtSec: Number(pubPage?.capturedAt?.seconds ?? 0n),
     newerTurns: pubPage && sess ? (newerTurns(pubPage, sess) ?? null) : null,
     asks: asksOf(pubPage).map(mapPublishedViewer),
     viewers: pubPage ? addedTo(pubPage).map(mapPublishedViewer) : [],
@@ -2914,6 +3016,7 @@ export function projectRichSessionDetail(
     earliestItemSeq: proj.items[0] ? proj.items[0].seq.toString() : "0",
     workState,
     waitKind,
+    quietSinceSec: Number(sess?.progress?.quietSince?.seconds ?? 0n),
     focusText,
     reasoningText,
     todos,

@@ -348,6 +348,7 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  botReadingLatest: number;
   routinesDot: "" | "failed" | "running";
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
 }
@@ -1508,11 +1509,83 @@ interface OutgoingMessageDraft {
   id: string;
   text: string;
   files: string[];
+  localPaths: string[];
   images: HerInlineImageDto[];
+  pictures: Array<{ name: string; data: Uint8Array }>;
   replies: HerReplyQuoteDto[];
   ts: number;
   delivered: boolean;
   error: string;
+}
+
+export interface HerPictureInputDto {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface HerSendMessageOptionsDto {
+  localPaths?: string[];
+  pictures?: HerPictureInputDto[];
+  quotes?: HerReplyQuoteDto[];
+}
+
+export interface HerEditMessageDto {
+  text: string;
+  options: HerSendMessageOptionsDto;
+}
+
+export interface HerModelRefDto {
+  providerId: string;
+  modelSlug: string;
+}
+
+export function parseHerModelReference(ref: string): HerModelRefDto {
+  const clean = ref.trim();
+  if (clean.length === 0) return { providerId: "", modelSlug: "" };
+  const slash = clean.indexOf("/");
+  if (slash > 0) {
+    return { providerId: clean.slice(0, slash), modelSlug: clean.slice(slash + 1) };
+  }
+  return { providerId: "", modelSlug: clean };
+}
+
+export interface HerThinkingFallbackDto {
+  thinking: string;
+  changed: boolean;
+}
+
+/** The thinking level that goes with a model, and whether it changed from the current one. */
+export function herThinkingForModel(
+  modelId: string,
+  current: string,
+  groups: HerModelGroupDto[],
+): HerThinkingFallbackDto {
+  let levels: string[] = [];
+  for (let g = 0; g < groups.length; g++) {
+    const grp = groups[g];
+    for (let m = 0; m < grp.models.length; m++) {
+      if (grp.models[m].id === modelId) {
+        levels = grp.models[m].thinkingLevels;
+        break;
+      }
+    }
+    if (levels.length > 0) break;
+  }
+  let next = "default";
+  if (current !== "default" && levels.includes(current)) next = current;
+  else if (levels.includes("off")) next = "off";
+  return { thinking: next, changed: next !== current };
+}
+
+export function herReadingKey(path: string, sha256: string): string {
+  return sha256.length > 0 ? `sha256:${sha256}` : `path:${path}`;
+}
+
+/** A whole percentage of a place for a file row: 0 when not begun or read to its end. */
+export function herReadPercent(at: number): number {
+  if (!Number.isFinite(at) || at <= 0) return 0;
+  const pct = Math.round(at / 100);
+  return pct > 0 && pct < 100 ? pct : 0;
 }
 
 /** The model picker shows only available models whose switch is on. */
@@ -1569,6 +1642,8 @@ export class HerController {
   private convFailures: number = 0;
   private streamEpoch: number = 0;
   private convEpoch: number = 0;
+  private activeChatGptLoginId: string = "";
+  private readonly canceledOAuthKinds: Set<string> = new Set<string>();
   private awaitingConversationRef: boolean = false;
   private boundHerSessionId: string = "";
 
@@ -2410,6 +2485,22 @@ export class HerController {
     return 0;
   }
 
+  async loadReadingPlaces(bot: string): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    if (!bot) return out;
+    const list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
+    const places = asArray(list?.places);
+    for (let i = places.length - 1; i >= 0; i--) {
+      const p = asRecord(places[i]);
+      if (!p) continue;
+      const path = asString(p.path);
+      const at = asNumber(p.at);
+      if (!path && !asString(p.sha256)) continue;
+      out[herReadingKey(path, asString(p.sha256))] = Math.min(10000, Math.max(0, at));
+    }
+    return out;
+  }
+
   async leavePlace(bot: string, path: string, sha: string, at: number): Promise<void> {
     const key = this.placeKey(bot, path, sha);
     this.pendingPlaces.set(key, at);
@@ -2623,6 +2714,7 @@ export class HerController {
       currentThinking: view?.info.thinking ?? "default",
       permissionMode: view?.info.permission_mode ?? "auto",
       newDeliveriesCount: bot?.new_deliveries ?? 0,
+      botReadingLatest: Number(bot?.reading_latest ?? 0),
       routinesDot: dot ?? "",
       liveBrowserFrame: this.latestLiveFrame,
     };
@@ -3296,7 +3388,9 @@ export class HerController {
       id: msgId,
       text: text.trim(),
       files: localPaths.map(baseName),
+      localPaths: [...localPaths],
       images: pictures.map((p) => ({ mimeType: "image/jpeg", base64Data: base64Encode(p.data) })),
+      pictures: pictures.map((p) => ({ name: p.name, data: p.data })),
       replies: quotes,
       ts: Date.now(),
       delivered: false,
@@ -3357,6 +3451,33 @@ export class HerController {
       this.emit();
       return false;
     }
+  }
+
+  async retrySending(id: string): Promise<boolean> {
+    const draft = this.sendingList.find((m) => m.id === id);
+    if (!draft) return false;
+    this.sendingList = this.sendingList.filter((m) => m.id !== id);
+    this.emit();
+    return await this.sendMessage(draft.text, {
+      localPaths: draft.localPaths,
+      pictures: draft.pictures,
+      quotes: draft.replies,
+    });
+  }
+
+  editSending(id: string): HerEditMessageDto | null {
+    const draft = this.sendingList.find((m) => m.id === id);
+    if (!draft) return null;
+    this.sendingList = this.sendingList.filter((m) => m.id !== id);
+    this.emit();
+    return {
+      text: draft.text,
+      options: {
+        localPaths: draft.localPaths,
+        pictures: draft.pictures,
+        quotes: draft.replies,
+      },
+    };
   }
 
   async discardWaiting(id: string): Promise<void> {
@@ -3615,11 +3736,28 @@ export class HerController {
     return this.startOAuthFlow(kind, consoleFetcher, null);
   }
 
+  /** Cancels an in-flight provider OAuth sign-in (ChatGPT loopback sign-in). */
+  cancelProviderOAuth(kind: string): void {
+    if (kind === "chatgpt") {
+      this.canceledOAuthKinds.add("chatgpt");
+      const loginId = this.activeChatGptLoginId;
+      if (loginId.length > 0) {
+        void this.callHer("", "chatgpt/cancel", { login_id: loginId }).catch(() => {
+          // Best-effort cancellation; the polling loop still stops when the flow notices the flag.
+        });
+      }
+    }
+  }
+
   private async startOAuthFlow(
     kind: string,
     consoleFetcher?: HerConsoleLoopbackFetcher,
     server?: JsonRecord | null,
   ): Promise<HerOAuthResultDto> {
+    if (kind === "chatgpt") {
+      this.canceledOAuthKinds.delete("chatgpt");
+      this.activeChatGptLoginId = "";
+    }
     if (kind === "opencode") {
       const raw = asRecord(await this.callEnvOrAlone("opencode/login", {}));
       const authorizeUrl = asString(raw?.authorize_url);
@@ -3691,11 +3829,17 @@ export class HerController {
       };
     }
 
+    if (isChatGpt) this.activeChatGptLoginId = loginId;
     await consoleFetcher.openExternalUrl(authorizeUrl);
 
     // Poll loopback catcher for redirect code
     let caught: JsonRecord | null = null;
+    let cancelled = false;
     for (let attempt = 0; attempt < 180; attempt++) {
+      if (isChatGpt && this.canceledOAuthKinds.has("chatgpt")) {
+        cancelled = true;
+        break;
+      }
       const pollRes = await consoleFetcher.request(`${baseUrl}signin/${catcherId}`, "GET");
       if (pollRes.status !== 200) {
         await delayMs(1000);
@@ -3709,6 +3853,26 @@ export class HerController {
       await delayMs(1000);
     }
 
+    if (cancelled) {
+      try {
+        if (isChatGpt) await this.callHer("", "chatgpt/cancel", { login_id: loginId });
+      } catch {
+        // Ignore cancellation cleanup failure
+      }
+      if (isChatGpt) {
+        this.activeChatGptLoginId = "";
+        this.canceledOAuthKinds.delete("chatgpt");
+      }
+      return {
+        state: "cancelled",
+        account: "",
+        authorizeUrl,
+        userCode: "",
+        loginId,
+        errorMessage: "",
+      };
+    }
+
     if (!caught || asString(caught.error)) {
       try {
         await this.callHer(
@@ -3718,6 +3882,10 @@ export class HerController {
         );
       } catch {
         // Ignore cancellation cleanup failure
+      }
+      if (isChatGpt) {
+        this.activeChatGptLoginId = "";
+        this.canceledOAuthKinds.delete("chatgpt");
       }
       return {
         state: "failed",
@@ -3738,6 +3906,8 @@ export class HerController {
           client_id: caught.client_id,
         }),
       );
+      this.activeChatGptLoginId = "";
+      this.canceledOAuthKinds.delete("chatgpt");
       await this.refreshEnvModels();
       if (this.noModelState) {
         this.noModelState = false;
