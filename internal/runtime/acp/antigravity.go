@@ -92,17 +92,18 @@ func (p *Provider) usageWait() time.Duration {
 // ReadLimits asks the official unmodified agy CLI for its account's quota
 // (`agy usage --json`, falling back to `agy -p /usage --output-format json` on
 // older CLI versions), only when the owner opens Limits. Concurrent calls
-// serialize and repeated calls within agyUsageCooldown return nil so the
+// serialize and repeated calls within agyUsageCooldown return nil, nil so the
 // machine keeps its recent snapshot without re-running the CLI. Non-Antigravity
-// agents and the standalone ACP archive return nil.
-func (p *Provider) ReadLimits(ctx context.Context) *runtime.Limits {
+// agents and the standalone ACP archive return nil, nil; a failed query returns
+// its reason so the caller can say why the limits stayed stale.
+func (p *Provider) ReadLimits(ctx context.Context) (*runtime.Limits, error) {
 	if p.Name() != "antigravity" {
-		return nil
+		return nil, nil
 	}
 	env := p.probeEnv()
 	chosen := p.resolveAntigravityStart(ctx, env)
 	if chosen.mode != antigravityCLI || chosen.bin == "" || chosen.probeErr != nil {
-		return nil
+		return nil, nil
 	}
 	probeEnv := append(env[:len(env):len(env)], chosen.env...)
 	key := modelContext(chosen.bin, probeEnv)
@@ -110,35 +111,49 @@ func (p *Provider) ReadLimits(ctx context.Context) *runtime.Limits {
 	p.usageMu.Lock()
 	defer p.usageMu.Unlock()
 	if p.usageKey == key && !p.usageAt.IsZero() && p.usageNow().Sub(p.usageAt) < p.usageWait() {
-		return nil
+		return nil, nil
 	}
-	lim := agyUsage(ctx, probeEnv, chosen.bin)
+	lim, err := agyUsage(ctx, probeEnv, chosen.bin)
 	if ctx.Err() == nil {
 		p.usageKey = key
 		p.usageAt = p.usageNow()
 	}
-	return lim
+	return lim, err
 }
 
 // agyUsage asks the official agy CLI for its account's quota without starting
 // a conversation (`agy usage --json`, added in agy 1.5.22; falling back to
 // `agy -p /usage --output-format json` when an older CLI rejects the `usage`
-// subcommand); nil when it says none (an API key: exits 2) or fails.
-func agyUsage(ctx context.Context, env []string, bin string) *runtime.Limits {
+// subcommand). It returns the reason when the CLI fails or says no windows.
+func agyUsage(ctx context.Context, env []string, bin string) (*runtime.Limits, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, problem, detail := runtime.Probe(ctx, env, bin, "usage", "--json")
 	if problem == runtime.ProblemNone {
-		return usageFrom(out)
+		lim := usageFrom(out)
+		if lim == nil {
+			return nil, errors.New("agy usage --json: answer has no quota windows")
+		}
+		return lim, nil
 	}
 	if !isUnknownSubcommand(detail) {
-		return nil
+		if detail == "" {
+			detail = "agy usage --json failed"
+		}
+		return nil, errors.New(detail)
 	}
-	out, problem, _ = runtime.Probe(ctx, env, bin, "-p", "/usage", "--output-format", "json")
+	out, problem, detail = runtime.Probe(ctx, env, bin, "-p", "/usage", "--output-format", "json")
 	if problem != runtime.ProblemNone {
-		return nil
+		if detail == "" {
+			detail = "agy -p /usage failed"
+		}
+		return nil, errors.New(detail)
 	}
-	return usageFrom(out)
+	lim := usageFrom(out)
+	if lim == nil {
+		return nil, errors.New("agy -p /usage: answer has no quota windows")
+	}
+	return lim, nil
 }
 
 func isUnknownSubcommand(detail string) bool {
