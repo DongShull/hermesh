@@ -1,3 +1,4 @@
+import { launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 // HarmonyOS NEXT ArkUI Stage Views for:
 //   1. SessionsHubView — grouped/sorted collapsible session tree with Her nesting, flush borderless rows,
 //      brandAccent running wave, muted Git/PR delivery marks, Shared with Me, CheckArchive flow, and 6s Undo toast.
@@ -845,7 +846,7 @@ export struct SessionsHubView {
             id: `hub-row:${sec.key}:${row.sessionId}`,
             sig:
               `${r}|${row.title}|${row.subtitle}|${row.status}|${row.unread ? 1 : 0}|${row.pinned ? 1 : 0}|` +
-              `${row.timeText}|${row.gitMarkKind}|${row.gitPrState}|${row.hiddenChildCount}|${row.collapsedMark}|` +
+              `${row.timeText}|${row.gitMarkKind}|${row.gitPrState}|${JSON.stringify(row.pullRequests)}|${row.cloud}|${row.hiddenChildCount}|${row.collapsedMark}|` +
               `${row.indentLevel}|${row.childCount}|${row.pendingProposals}|` +
               `${this.showMetadata ? 1 : 0}|${this.nest ? 1 : 0}|` +
               `${this.isParentCollapsed(row.sessionId) ? 1 : 0}|` +
@@ -881,6 +882,7 @@ export struct SessionsHubView {
     }
     const sortKey = this.effectiveSortKey();
     const opts: SessionListOptionsDto = {
+      sectionOrder: AppStore.instance.sessionOrders(),
       grouping: this.grouping,
       sort: sortKey,
       sortMode: sortKey,
@@ -2081,6 +2083,20 @@ export struct SessionsHubView {
     }
   }
 
+  private draggedSession: string = '';
+
+  private dropRow(sec: SessionSectionDto, target: string): void {
+    AppStore.instance.dropSession(this.draggedSession, sec.grouping, sec.key,
+      sec.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId), target);
+    this.draggedSession = '';
+    this.refreshSections();
+  }
+
+  private desktopMachine(sec: SessionSectionDto): MachineDto | undefined {
+    return AppStore.instance.world.machines.find((m: MachineDto) =>
+      sec.grouping === 'machine' && sec.key === m.machineId && machineSupportsRemoteDesktop(m));
+  }
+
   @Builder
   renderSectionHeader(sec: SessionSectionDto) {
     Row({ space: 4 }) {
@@ -2123,6 +2139,15 @@ export struct SessionsHubView {
         this.toggleSectionCollapsed(sec.key);
       })
 
+      if (this.desktopMachine(sec)) {
+        Button({ type: ButtonType.Circle }) {
+          HermeshSymbol({ name: 'desktopcomputer', sizeVp: 16, color: this.palette.inkSecondary })
+        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('Remote Desktop'))
+          .onClick(() => {
+            const m = this.desktopMachine(sec);
+            if (m) launchRemoteDesktopForMachine(m);
+          })
+      }
       if (sec.canStartScoped) {
         Row() {
           HermeshSymbol({
@@ -2143,6 +2168,9 @@ export struct SessionsHubView {
       }
     }
     .width('100%')
+    .onDrop(() => {
+      this.dropRow(sec, '');
+    })
   }
 
   @Builder
@@ -2216,6 +2244,19 @@ export struct SessionsHubView {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
+            if (row.pullRequests.length > 1) {
+              Text(`#${row.gitPrNumber > 0 ? row.gitPrNumber : row.pullRequests[0].number} +${row.pullRequests.length - 1}`)
+                .fontFamily('monospace')
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                .backgroundColor(this.palette.fill2)
+                .borderRadius(999)
+            }
+            if (row.cloud) {
+              HermeshSymbol({ name: 'cloud', sizeVp: 13.5, color: this.palette.inkTertiary })
+            }
             if (row.pendingProposals > 0) {
               Text(`${row.pendingProposals}`)
                 .fontSize(11)
@@ -2312,6 +2353,17 @@ export struct SessionsHubView {
     .padding({
       left: row.indentLevel > 0 ? 28 : 10,
       right: 10,
+    })
+    .draggable(!row.indentLevel && row.status !== 'archived')
+    .onDragStart((): DragItemInfo => {
+      this.draggedSession = row.sessionId;
+      return { extraInfo: row.sessionId };
+    })
+    .onDragEnd(() => {
+      this.draggedSession = '';
+    })
+    .onDrop(() => {
+      this.dropRow(sec, row.sessionId);
     })
   }
 

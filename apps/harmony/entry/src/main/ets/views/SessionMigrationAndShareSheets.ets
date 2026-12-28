@@ -5162,6 +5162,12 @@ export struct SessionShareSheetView {
     triggerLightHaptic();
     try {
       await eng.decideShareRequest(req.offerId, approve);
+      const hasMorePending = (this.detail?.shareInfo.requests ?? []).some(
+        (r: SessionShareJoinRequestDto) => r.offerId !== req.offerId
+      );
+      if (approve && !hasMorePending) {
+        AppStore.instance.closeSheet();
+      }
       AppStore.instance.showToast(
         approve ? L('Shared with %@', req.name) : L('Declined %@’s request', req.name)
       );

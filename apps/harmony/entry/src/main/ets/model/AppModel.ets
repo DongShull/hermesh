@@ -40,7 +40,7 @@ import {
   SigningBatchDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
-import { runWithTransientBackgroundTask, setupNotificationSlotsAndPush } from '../push/PushManager';
+import { alertsEnabled, tidyNotifications, runWithTransientBackgroundTask, setupNotificationSlotsAndPush } from '../push/PushManager';
 import {
   confirmLocalDeviceOwner,
   deleteAllHuksKeys,
@@ -131,6 +131,7 @@ export interface PickedLocalFileDto {
 }
 
 export interface NotificationPrefsDto {
+  onlyInUse: boolean;
   herReplies: boolean;
   results: boolean;
   sessionsStarted: boolean;
@@ -476,12 +477,41 @@ export class AppStore {
     this.setPref(key, value ? 'true' : 'false');
   }
 
+  sessionOrders(): Record<string, string[]> {
+    try {
+      return JSON.parse(this.getPref('session.order.' + this.world.status.ownerId, '{}')) as Record<string, string[]>;
+    } catch {
+      return {};
+    }
+  }
+
+  dropSession(id: string, group: string, key: string, rows: string[], target: string): void {
+    const source = this.world.sessions.find((s: SessionCardDto) => s.sessionId === id);
+    if (!source || source.status === 'archived' || !id || id === target) return;
+    if (group === 'machine' && source.machineId !== key) {
+      this.openSheet(createSheetEntry('MigrateSession', id, key));
+      return;
+    }
+    const ordered = rows.slice();
+    if (!ordered.includes(id) || !ordered.includes(target) || group === 'archived') return;
+    const slot = ordered.indexOf(target);
+    ordered.splice(ordered.indexOf(id), 1);
+    ordered.splice(slot, 0, id);
+    const orders = this.sessionOrders();
+    const section = group + ':' + key;
+    const rest = (orders[section] ?? []).filter((sid: string) => !ordered.includes(sid));
+    orders[section] = ordered.concat(rest);
+    this.setPref('session.order.' + this.world.status.ownerId, JSON.stringify(orders));
+    this.notify();
+  }
+
   getNotificationPrefs(): NotificationPrefsDto {
     const raw = this.getPref('notificationPrefs', '');
     if (raw.length > 0) {
       try {
         const p = JSON.parse(raw) as NotificationPrefsDto;
         return {
+          onlyInUse: p.onlyInUse === true,
           herReplies: p.herReplies !== false,
           results: p.results !== false,
           sessionsStarted: p.sessionsStarted === true,
@@ -493,6 +523,7 @@ export class AppStore {
       }
     }
     return {
+      onlyInUse: false,
       herReplies: true,
       results: true,
       sessionsStarted: false,
@@ -503,6 +534,7 @@ export class AppStore {
 
   setNotificationPrefs(prefs: NotificationPrefsDto): void {
     this.setPref('notificationPrefs', JSON.stringify(prefs));
+    this.refreshPushRegistration();
     this.notify();
   }
 
@@ -1297,6 +1329,7 @@ export class AppStore {
       (snapshot: WorldSnapshotDto) => {
         this.watchedLive = true;
         this.world = snapshot;
+        this.scheduleTidy();
         if (this.herNotifyTimer >= 0) {
           clearTimeout(this.herNotifyTimer);
           this.herNotifyTimer = -1;
@@ -1341,7 +1374,7 @@ export class AppStore {
           if (!this.isDemo && this.abilityCtx !== null && this.phase === 'Ready') {
             if (wasOnboarding || !initialPushTriggered) {
               initialPushTriggered = true;
-              void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, eng, false);
+              this.refreshPushRegistration();
             }
             this.scheduleSaveCachedWorld(snapshot);
           }
@@ -1888,9 +1921,35 @@ export class AppStore {
     this.notify();
   }
 
+  private tidyTimer: number = -1;
+
+  private scheduleTidy(): void {
+    if (this.tidyTimer >= 0 || this.isDemo || this.isBackgrounded) return;
+    this.tidyTimer = setTimeout(() => {
+      this.tidyTimer = -1;
+      if (!this.isBackgrounded && this.phase === 'Ready' && this.watchedLive && this.world.loaded) {
+        void tidyNotifications(
+          this.el2FilesDir,
+          this.world.sessions,
+          this.world.machines,
+          this.world.pairings
+        );
+      }
+    }, 2000);
+  }
+
   refreshPushRegistration(): void {
     if (!this.isDemo && this.abilityCtx !== null && this.engine !== null) {
-      void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, false);
+      const p = this.getNotificationPrefs();
+      const kinds: string[] = [];
+      if (p.sessionsStarted) kinds.push('session_started');
+      if (p.questions) kinds.push('question', 'session_request');
+      if (p.results) kinds.push('failure', 'turn_done');
+      if (p.herReplies && p.herRequests) kinds.push('her');
+      else if (p.herReplies) kinds.push('her_reply');
+      else if (p.herRequests) kinds.push('her_request');
+      void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, this.world.status.ownerId, kinds, p.onlyInUse);
+      void this.engine.reportForegroundActivity(!this.isBackgrounded, alertsEnabled()).catch(() => {});
     }
   }
 
@@ -1901,7 +1960,7 @@ export class AppStore {
     }
     if (this.engine !== null) {
       this.engine.her.resume();
-      this.engine.reportForegroundActivity(true, true);
+      this.scheduleTidy();
       if (this.phase === 'Ready') this.refreshPushRegistration();
     }
     this.notify();
@@ -1912,7 +1971,7 @@ export class AppStore {
     this.backgroundEpoch += 1;
     if (this.engine !== null) {
       this.engine.her.pause();
-      this.engine.reportForegroundActivity(false, true);
+      void this.engine.reportForegroundActivity(false, alertsEnabled()).catch(() => {});
     }
     if (!this.isDemo) {
       napi.corePause();

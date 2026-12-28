@@ -2320,6 +2320,40 @@ export class HerController {
     return decodeProtoHerResponse(resp.response);
   }
 
+  private readonly pendingPlaces = new Map<string, number>();
+
+  private placeKey(bot: string, path: string, sha: string): string {
+    return JSON.stringify([this.selectedMachineId, bot, sha || path]);
+  }
+
+  async readingPlace(bot: string, path: string, sha: string): Promise<number> {
+    const key = this.placeKey(bot, path, sha);
+    const pending = this.pendingPlaces.get(key);
+    if (pending !== undefined) {
+      void this.leavePlace(bot, path, sha, pending);
+      return pending;
+    }
+    const list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
+    for (const item of asArray(list?.places)) {
+      const p = asRecord(item);
+      if (p && (sha ? p.sha256 === sha : !p.sha256 && p.path === path)) {
+        return Math.min(10000, Math.max(0, asNumber(p.at)));
+      }
+    }
+    return 0;
+  }
+
+  async leavePlace(bot: string, path: string, sha: string, at: number): Promise<void> {
+    const key = this.placeKey(bot, path, sha);
+    this.pendingPlaces.set(key, at);
+    try {
+      await this.callEnvOrAlone("reading/set", { bot_id: bot, path, sha256: sha || undefined, at });
+      if (this.pendingPlaces.get(key) === at) this.pendingPlaces.delete(key);
+    } catch {
+      // Retry on reopen, without losing the local position while offline.
+    }
+  }
+
   private callEnvOrAlone(method: string, params: unknown = {}, timeoutMs: number = 60000): Promise<unknown> {
     return this.callHer(this.envConnectionId || "", method, params, timeoutMs);
   }

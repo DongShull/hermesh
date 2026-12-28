@@ -1455,6 +1455,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'arrow.down.right.and.arrow.up.left':
     case 'collapse.diagonal':
       return $r('sys.symbol.arrow_down_right_and_arrow_up_left');
+    case 'arrow.up.left.and.arrow.down.right':
     case 'expand.diagonal':
       return $r('sys.symbol.arrow_up_left_and_arrow_down_right');
     case 'arrowshape.turn.up.left':
@@ -1469,6 +1470,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'chevron.down':
       return $r('sys.symbol.chevron_down');
     case 'sidebar.left':
+    case 'sidebar.right':
       return $r('sys.symbol.open_sidebar');
     case 'sidebar.menu':
     case 'menu':

@@ -2,6 +2,8 @@
 // @kit.CryptoArchitectureKit NoticeCryptoProvider implementation (RFC 9180 HPKE),
 // @kit.NotificationKit slot & retraction management, and @kit.BackgroundTasksKit suspend delay.
 
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { MachineDto, PairingDto, relayNotices, SessionCardDto } from '../gen/hermesh_sdk';
 import { common, Want, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -138,13 +140,105 @@ function bytesToHexLower(bytes: Uint8Array): string {
   return out;
 }
 
+interface Delivery {
+  thread: string;
+  seq: number;
+  tagId: number;
+  tag?: string;
+}
+
+function delivery(path: string): Delivery | null {
+  try {
+    return JSON.parse(fs.readTextSync(path)) as Delivery;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncRelayNotices(dir: string, raw: string, tag: string = ''): Promise<boolean> {
+  const notices = relayNotices(raw);
+  for (const n of notices) {
+    const path = dir + '/notice-' + n.id;
+    const prev = delivery(path);
+    if (n.retract) {
+      if (prev?.thread === n.thread && prev.seq <= n.seq) {
+        try {
+          await notificationManager.cancel(n.id);
+          if (delivery(path)?.seq === prev.seq) fs.unlinkSync(path);
+        } catch {}
+      }
+    } else if (tag && (!prev || prev.seq <= n.seq)) {
+      const record: Delivery = { thread: n.thread, seq: n.seq, tagId: hashTagToNotificationId(tag), tag };
+      try {
+        const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+        try { fs.writeSync(file.fd, JSON.stringify(record)); } finally { fs.closeSync(file); }
+      } catch {}
+    }
+  }
+  return notices.length > 0 && notices[0].retract;
+}
+
+export async function tidyNotifications(
+  dir: string,
+  sessions: SessionCardDto[],
+  machines: MachineDto[] = [],
+  pairings: PairingDto[] = []
+): Promise<void> {
+  const done = new Set<number>();
+  for (const s of sessions) {
+    if (s.status === 'archived' || (s.turnCount > 0 && !s.unread && !s.needsAttention && !s.pendingProposals)) {
+      done.add(hashTagToNotificationId(s.sessionId));
+    }
+  }
+  const herNeedsAttention = new Set<string>();
+  for (const s of sessions) {
+    if (s.isHer && (s.unread || s.needsAttention || s.pendingProposals > 0)) {
+      herNeedsAttention.add(s.machineId);
+    }
+  }
+  for (const m of machines) {
+    if (!m.herEnabled || !herNeedsAttention.has(m.machineId)) {
+      done.add(hashTagToNotificationId('her:' + m.machineId));
+    }
+  }
+  const activePairingTags = new Set<string>();
+  for (const p of pairings) {
+    activePairingTags.add('pairing:' + p.code);
+  }
+  try {
+    const active = await notificationManager.getActiveNotifications();
+    for (const item of active) {
+      if (item.id === undefined) continue;
+      const path = dir + '/notice-' + item.id;
+      const record = delivery(path);
+      const tag = record?.tag ?? item.groupName ?? '';
+      const pairingSettled = tag.startsWith('pairing:') && !activePairingTags.has(tag);
+      const settled = pairingSettled || (record ? done.has(record.tagId) : (item.groupName ? done.has(hashTagToNotificationId(item.groupName)) : false));
+      if (settled) {
+        try {
+          await notificationManager.cancel(item.id, item.label ?? '');
+          if (record && delivery(path)?.seq === record.seq) fs.unlinkSync(path);
+        } catch {}
+      }
+    }
+  } catch {}
+}
+
+export function alertsEnabled(): boolean {
+  try { return notificationManager.isNotificationEnabledSync(); } catch { return false; }
+}
+
+let registeredAt = 0;
+let retryRegistration: (() => void) | null = null;
+
 export async function setupNotificationSlotsAndPush(
   ctx: common.UIAbilityContext,
   el2FilesDir: string,
   engine: HermeshEngine,
-  requestPermission: boolean = false
+  owner: string, kinds: string[], onlyInUse: boolean, requestPermission: boolean = false
 ): Promise<void> {
   if (pushSetupInFlight) {
+    retryRegistration = () => { void setupNotificationSlotsAndPush(ctx, el2FilesDir, engine, owner, kinds, onlyInUse); };
     return;
   }
   pushSetupInFlight = true;
@@ -184,11 +278,12 @@ export async function setupNotificationSlotsAndPush(
       const keys = await ensureNoticeKeyPair(el2FilesDir);
       const token = await pushService.getToken();
       if (token && token.length > 0) {
-        const pubHex = bytesToHexLower(keys.pub32);
-        if (token === lastRegisteredToken && pubHex === lastRegisteredPubHex) {
+        const pubHex = owner + bytesToHexLower(keys.pub32) + kinds.join(",") + String(onlyInUse);
+        if (token === lastRegisteredToken && pubHex === lastRegisteredPubHex && Date.now() - registeredAt < 600000) {
           return;
         }
-        await engine.registerHuaweiPush(token, keys.pub32, false);
+        await engine.registerHuaweiPush(token, keys.pub32, false, kinds, onlyInUse);
+        registeredAt = Date.now();
         lastRegisteredToken = token;
         lastRegisteredPubHex = pubHex;
       }
@@ -197,6 +292,9 @@ export async function setupNotificationSlotsAndPush(
     }
   } finally {
     pushSetupInFlight = false;
+    const retry = retryRegistration;
+    retryRegistration = null;
+    if (retry) retry();
   }
 }
 

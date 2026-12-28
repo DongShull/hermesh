@@ -36,6 +36,7 @@ import {
   ProjectRefSchema,
   ProjectSchema,
   PublishedSessionsSchema,
+  SharedSessionSchema,
   SharingSchema,
   SigningRequestSchema,
   WatchResponseSchema,
@@ -56,7 +57,11 @@ import {
   FailureSchema,
   ForkSessionRequestSchema,
   ForkSessionResponseSchema,
+  GitState,
+  GitStatusSchema,
+  NoticeSchema,
   PlanReviewPayloadSchema,
+  PullRequestState,
   RespondRuntimeRequestRequestSchema,
   RespondRuntimeRequestResponseSchema,
   RuntimeRequestKind,
@@ -65,6 +70,7 @@ import {
   SessionCursorSchema,
   SessionProjectionSchema,
   SessionProgressSchema,
+  SessionPullRequestSchema,
   SessionSchema,
   SessionStatus,
   TurnItemKind,
@@ -74,7 +80,7 @@ import {
 } from "@hermesh/proto/session";
 import { AgentLimitsSchema, AgentStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
-import { OpenEventSchema } from "@hermesh/proto/her";
+import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, ResponseSchema as HerProtoResponseSchema } from "@hermesh/proto/her";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   HER_CURATED_CONNECTOR_CATALOG,
@@ -129,6 +135,7 @@ import {
   previewSigningBatch,
   previewSingleRequest,
   projectIdFromFolder,
+  relayNotices,
   registerStringTable,
   resolveConnectUrlFromWellKnown,
   resolveSenderLabel,
@@ -2784,5 +2791,269 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
       const src = fs.readFileSync(path.join(etsRootDir, file), "utf8");
       assert.doesNotMatch(src, /\.accessibilityDescription\(/, file);
     }
+  });
+});
+
+describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
+  test("relayNotices hashes UTF-8 thread IDs matching Go relay and formatNoticeContent separates session_started from retract", () => {
+    const thread = "her:机器-1";
+    const expectedHash = crypto.createHash("sha256").update(Buffer.from(thread, "utf8")).digest();
+    const expectedId = (expectedHash.readUInt32BE(0) & 0x7fffffff) || 1;
+
+    const alert = relayNotices(JSON.stringify({ data: JSON.stringify({ hermesh: { t: thread, s: 4 } }) }));
+    assert.deepEqual(alert, [{ id: expectedId, thread, seq: 4, retract: false }]);
+
+    const retract = relayNotices(JSON.stringify({ hermesh: { r: { [thread]: 7, bad: 0 } } }));
+    assert.deepEqual(retract, [{ id: expectedId, thread, seq: 7, retract: true }]);
+
+    const started = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "session_started",
+        sessionId: "s1",
+        title: "Fix bug",
+      }),
+    );
+    assert.equal(started.silent, false);
+
+    const retracted = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "retract",
+        sessionId: "s1",
+      }),
+    );
+    assert.equal(retracted.silent, true);
+  });
+
+  test("shared and non-shared session file access maps permission_denied and not_found cleanly", async () => {
+    const world = {
+      ...emptyWorld,
+      sharing: create(SharingSchema, {
+        sharedWithMe: [create(SharedSessionSchema, { sessionId: "s-shared", machineId: "m-other" })],
+      }),
+    };
+    const transport: FfiTransport = {
+      async unary(method: string, body: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          const b = toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {}));
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        if (method.endsWith("ReadFile")) {
+          const text = new TextDecoder().decode(body);
+          if (text.includes("missing.txt")) throw new Error("not_found: file gone");
+          throw new Error("permission_denied: outside root");
+        }
+        if (method.endsWith("ListFiles")) {
+          throw new Error("permission_denied: forbidden");
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number {
+        return 1;
+      },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    (eng as unknown as { worldState: typeof world }).worldState = world;
+
+    await assert.rejects(
+      () => eng.readSessionFileDetail("m-other", "s-shared", "", "secret.md"),
+      /isn’t part of the shared session/,
+    );
+    await assert.rejects(
+      () => eng.listSessionDirectory("m-other", "s-shared", ""),
+      /isn’t part of the shared session/,
+    );
+    await assert.rejects(
+      () => eng.readSessionFileDetail("m-own", "s-own", "", "../etc/passwd"),
+      /outside the session’s folder/,
+    );
+    await assert.rejects(
+      () => eng.readSessionFileDetail("m-own", "s-own", "", "missing.txt"),
+      /File not found/,
+    );
+    eng.stop();
+  });
+
+  test("HerController readingPlace and leavePlace sync progress and retain offline positions for retry", async () => {
+    let failSet = true;
+    const calls: string[] = [];
+    const transport: FfiTransport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        calls.push(method);
+        if (method.endsWith("HerCall")) {
+          const herCount = calls.filter((c) => c.endsWith("HerCall")).length;
+          if (herCount === 1) {
+            const b = toBinary(
+              HerProtoCallResponseSchema,
+              create(HerProtoCallResponseSchema, {
+                response: create(HerProtoResponseSchema, {
+                  result: new TextEncoder().encode(
+                    JSON.stringify({ places: [{ path: "doc.md", sha256: "abc", at: 4200 }] }),
+                  ),
+                }),
+              }),
+            );
+            return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+          }
+          if (failSet) throw new Error("offline");
+          const b = toBinary(
+            HerProtoCallResponseSchema,
+            create(HerProtoCallResponseSchema, {
+              response: create(HerProtoResponseSchema, { result: new TextEncoder().encode("{}") }),
+            }),
+          );
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(): number {
+        return 1;
+      },
+      closeStream(): void {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    const ctrl = eng.her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+
+    // 1. Reads remote place from reading/list
+    const initial = await ctrl.readingPlace("bot1", "doc.md", "abc");
+    assert.equal(initial, 4200);
+
+    // 2. Offline leavePlace caches locally without throwing
+    await ctrl.leavePlace("bot1", "doc.md", "abc", 6800);
+    failSet = false;
+
+    // 3. Reopening returns cached offline place and retries sync
+    const resumed = await ctrl.readingPlace("bot1", "doc.md", "abc");
+    assert.equal(resumed, 6800);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(calls.filter((c) => c.endsWith("HerCall")).length >= 3);
+    eng.stop();
+  });
+
+  test("projectSessionSections maps Local machine, cloud indicator, multi-PR pullRequests and manual sectionOrder", () => {
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    const world = {
+      ...emptyWorld,
+      machines: [
+        create(MachineSchema, { machineId: "m-local", machineName: "My Mac", local: true, online: true }),
+        create(MachineSchema, { machineId: "m-cloud", machineName: "Cloud Box", local: false, online: true }),
+      ],
+      sessions: [
+        create(SessionSchema, {
+          sessionId: "s-a",
+          machineId: "m-local",
+          projectId: "hermesh",
+          title: "First",
+          agent: "claude",
+          status: SessionStatus.IDLE,
+          updatedAt: create(TimestampSchema, { seconds: nowSec - 10n }),
+          createdAt: create(TimestampSchema, { seconds: nowSec - 100n }),
+        }),
+        create(SessionSchema, {
+          sessionId: "s-b",
+          machineId: "m-cloud",
+          projectId: "hermesh",
+          title: "Second",
+          agent: "codex",
+          status: SessionStatus.IDLE,
+          updatedAt: create(TimestampSchema, { seconds: nowSec - 20n }),
+          createdAt: create(TimestampSchema, { seconds: nowSec - 200n }),
+          gitStatus: create(GitStatusSchema, {
+            state: GitState.PUSHED,
+            branch: "feat/multi-pr",
+            pullRequests: [
+              create(SessionPullRequestSchema, {
+                number: 101,
+                state: PullRequestState.OPEN,
+                url: "https://github.com/org/repo/pull/101",
+              }),
+              create(SessionPullRequestSchema, {
+                number: 102,
+                state: PullRequestState.MERGED,
+                url: "https://github.com/org/repo/pull/102",
+              }),
+            ],
+          }),
+        }),
+      ],
+    };
+
+    const sections = projectSessionSections(
+      world,
+      {
+        grouping: "project",
+        sort: "default",
+        newestFirst: true,
+        showArchived: false,
+        nest: true,
+        sectionOrder: { "project:hermesh": ["s-b", "s-a"] },
+      },
+      new Set<string>(),
+      new Set<string>(),
+      new Set<string>(),
+    );
+    assert.equal(sections.length, 1);
+    const rows = sections[0]!.rows;
+    assert.deepEqual(rows.map((r) => r.sessionId), ["s-b", "s-a"]);
+
+    const cloudRow = rows[0]!;
+    assert.equal(cloudRow.cloud, true);
+    assert.equal(cloudRow.machineName, "Cloud Box");
+    assert.equal(cloudRow.pullRequests.length, 2);
+    assert.equal(cloudRow.pullRequests[0]?.number, 101);
+    assert.equal(cloudRow.pullRequests[1]?.state, "merged");
+
+    const localRow = rows[1]!;
+    assert.equal(localRow.cloud, false);
+    assert.equal(localRow.machineName, sessionsL("Local"));
+  });
+
+  test("Her return positioning lands directly at bottom during layout, preserves scrolled-up anchor & smart grip, and Batch 1–3 UI guards hold", () => {
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    // Initial layout positioning via initialOffset (no post-frame scheduleScrollToEnd in aboutToAppear)
+    assert.match(her, /\.initialOffset\(\{\s*yOffset:\s*this\.initialChatYOffset\s*\}\)/);
+    assert.match(her, /animation:\s*false/);
+    assert.match(her, /herScrollAnchors\.get\(this\.activeDraftKey\)/);
+    assert.match(her, /herScrollAnchors\.set\(this\.activeDraftKey/);
+    const appearBody = her.split("aboutToAppear(): void {")[1]?.split("aboutToDisappear(): void {")[0] ?? "";
+    assert.doesNotMatch(appearBody, /scheduleScrollToEnd\(\)/);
+    // Huawei smart grip jump-to-bottom button preserved
+    assert.ok(her.includes("motion.on('holdingHandChanged', this.onGripChanged)"));
+    assert.ok(her.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
+    assert.ok(her.includes(".id('to-end')"));
+    // Her file putAway pill + auto-hide preview toolbar + 6-line folding
+    assert.ok(her.includes(".id('her-put-away')"));
+    assert.ok(her.includes(".id('her-put-away-close')"));
+    assert.ok(her.includes("previewToolbarHidden"));
+    assert.ok(her.includes("HER_READ_END_TEN_THOUSANDTHS"));
+    assert.match(her, /maxLines\(this\.longMessages\.includes\(row\.key\)/);
+
+    // Batch 1: onlyInUse first-time confirmation dialog & notification retraction
+    const account = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
+    assert.ok(account.includes(".id('notify-only-in-use')"));
+    assert.ok(account.includes("asksOnlyInUse"));
+    assert.ok(account.includes("Turn On “Only Notify the Device in Use”?"));
+
+    const ext = fs.readFileSync(path.join(etsRootDir, "push/RemoteNotificationExtAbility.ets"), "utf8");
+    assert.ok(ext.includes("syncRelayNotices("));
+    assert.ok(ext.includes("retractNoticeNotification("));
+
+    // Batch 3: single-layer branch popover (no sheet grabber inside renderSessionGitPopoverModal),
+    // wide side panel control bar, static TodoRunningDot (no pulse), and background/history scroll anchor
+    const detail = fs.readFileSync(path.join(etsRootDir, "views/SessionDetailView.ets"), "utf8");
+    const popoverBlock = detail.split("renderSessionGitPopoverModal() {")[1]?.split("renderModelPickerModal() {")[0] ?? "";
+    assert.ok(popoverBlock.includes(".id('session-git-popover')"));
+    assert.doesNotMatch(popoverBlock, /renderSheetGrabber\(\)/);
+    assert.ok(detail.includes(".id('side-panel-strip')"));
+    assert.ok(detail.includes(".id('side-panel-max')"));
+    assert.ok(detail.includes(".id('side-panel-hide')"));
+    assert.doesNotMatch(detail, /this\.liveNowSec % 2 === 0 \? 0\.88 : 0\.42/);
+    assert.ok(detail.includes("backgroundScrollStepId"));
+    assert.ok(detail.includes("restoreStepScrollAnchor"));
+
+    // Batch 2: Provider detail official version lookup
+    const envView = fs.readFileSync(path.join(etsRootDir, "views/EnvironmentsGrantsAccountView.ets"), "utf8");
+    assert.ok(envView.includes("lookUpOfficialReleases"));
   });
 });

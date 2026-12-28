@@ -279,6 +279,7 @@ function stripBoldMarkdown(text: string): string {
 function resolveMachineName(world: Pick<World, "machines" | "sharing">, machineId: string): string {
   const hit = world.machines.find((m) => m.machineId === machineId);
   if (hit) {
+    if (hit.local) return sessionsL("Local");
     return hit.machineName || hit.status?.name || machineId.slice(0, 12);
   }
   const shared = world.sharing?.sharedWithMe.find((s) => s.machineId === machineId && s.machineName !== "");
@@ -359,6 +360,7 @@ export function projectUnreachableBanner(
 // --- 2. Sessions Hub & Drawer Grouping / Trees / Unread / Search ---
 
 export interface SessionListOptionsDto {
+  sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
   sortMode?: string;
@@ -369,7 +371,15 @@ export interface SessionListOptionsDto {
 
 export type SessionRowStatusKind = "running" | "waiting" | "idle" | "failed" | "archived" | "unknown";
 
+export interface SessionPullRequestDto {
+  number: number;
+  state: string;
+  url: string;
+}
+
 export interface SessionTreeRowDto {
+  cloud: boolean;
+  pullRequests: SessionPullRequestDto[];
   sessionId: string;
   machineId: string;
   machineName: string;
@@ -531,6 +541,8 @@ function buildSessionTreeRow(
     isArchivable: isTreeArchivable(s, opts.allChildren),
     pendingProposals: s.pendingProposals,
     gitMarkKind,
+    cloud: !!machine && !machine.local,
+    pullRequests: prs.map(pr => ({ number: pr.number, state: mapPullRequestState(pr.state), url: pr.url })),
     gitPrNumber: primaryPr && !untrackedBranch ? primaryPr.number : 0,
     gitPrState: primaryPr && !untrackedBranch ? mapPullRequestState(primaryPr.state) : "",
     gitPrUrl: primaryPr && !untrackedBranch ? primaryPr.url : "",
@@ -621,6 +633,7 @@ export function projectSessionSections(
     machines: world.machines.map((m) => m.machineId),
     includeEmptyMachines: view.group === "machine",
     alwaysActive: true,
+    sectionOrder: opts.sectionOrder,
     her: world.clients.filter((c) => c.herMachineId !== "").map((c) => c.clientId),
   });
   const allTrees = herChildren(knownSessions);

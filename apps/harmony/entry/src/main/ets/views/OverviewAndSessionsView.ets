@@ -763,6 +763,7 @@ export struct DrawerSidebarView {
       return this.cachedSections;
     }
     const opts: SessionListOptionsDto = {
+      sectionOrder: AppStore.instance.sessionOrders(),
       grouping: this.grouping,
       sort: sortVal,
       sortMode: sortVal,
@@ -816,7 +817,7 @@ export struct DrawerSidebarView {
             sig:
               `${row.title}|${row.subtitle}|${row.timeText}|${row.status}|${row.unread ? 1 : 0}|` +
               `${row.pinned ? 1 : 0}|${row.indentLevel}|${row.childCount}|${row.moreChildrenAfter ?? 0}|` +
-              `${row.collapsedMark}|${row.gitMarkKind}|${row.gitPrState}|${row.pendingProposals}|` +
+              `${row.collapsedMark}|${row.gitMarkKind}|${row.gitPrState}|${JSON.stringify(row.pullRequests)}|${row.cloud}|${row.pendingProposals}|` +
               `${row.isFailed ? 1 : 0}|${row.isActive ? 1 : 0}|${this.isMachineOffline(row.machineId) ? 1 : 0}|` +
               `${this.showMetadata ? 1 : 0}|${this.nestSubtasks ? 1 : 0}|` +
               `${this.isParentTreeShut(row.sessionId) ? 1 : 0}|` +
@@ -1392,7 +1393,7 @@ export struct DrawerSidebarView {
                     .width('100%')
                 } else if (item.kind === 'row' && item.row !== undefined) {
                   Column({ space: 0 }) {
-                    this.renderSessionTreeRow(item.row)
+                    this.renderSessionTreeRow(item.section!, item.row)
                     if (item.row.moreChildrenAfter) {
                       this.renderShowMoreRow(item.row.moreChildrenAfter, true, () => {
                         this.expandParentChildren(item.row!.parentSessionId);
@@ -1782,6 +1783,20 @@ export struct DrawerSidebarView {
     .onClick(() => {})
   }
 
+  private draggedSession: string = '';
+
+  private dropRow(sec: SessionSectionDto, target: string): void {
+    AppStore.instance.dropSession(this.draggedSession, sec.grouping, sec.key,
+      sec.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId), target);
+    this.draggedSession = '';
+    this.cachedSectionsStamp = ''; this.refreshDrawerData();
+  }
+
+  private desktopMachine(sec: SessionSectionDto): MachineDto | undefined {
+    return AppStore.instance.world.machines.find((m: MachineDto) =>
+      sec.grouping === 'machine' && sec.key === m.machineId && machineSupportsRemoteDesktop(m));
+  }
+
   @Builder
   renderSessionSectionHeader(sec: SessionSectionDto) {
     // Collapsible header + scoped '+' button
@@ -1842,7 +1857,16 @@ export struct DrawerSidebarView {
           this.toggleSectionCollapsed(sec.key);
         })
 
-        if (sec.canStartScoped) {
+        if (this.desktopMachine(sec)) {
+        Button({ type: ButtonType.Circle }) {
+          HermeshSymbol({ name: 'desktopcomputer', sizeVp: 16, color: this.palette.inkSecondary })
+        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('Remote Desktop'))
+          .onClick(() => {
+            const m = this.desktopMachine(sec);
+            if (m) launchRemoteDesktopForMachine(m);
+          })
+      }
+      if (sec.canStartScoped) {
           Row() {
             HermeshSymbol({
               name: 'plus',
@@ -1869,10 +1893,13 @@ export struct DrawerSidebarView {
       }
       .width('100%')
       .padding({ left: 26, right: 12, top: 8, bottom: 2 })
+      .onDrop(() => {
+        this.dropRow(sec, '');
+      })
   }
 
   @Builder
-  renderSessionTreeRow(row: SessionTreeRowDto) {
+  renderSessionTreeRow(sec: SessionSectionDto, row: SessionTreeRowDto) {
     // The border follows the measured row. A percentage-height child inside
     // the drawer Scroll would make the tree line participate in row sizing.
     Row() {
@@ -1898,6 +1925,19 @@ export struct DrawerSidebarView {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
+            if (row.pullRequests.length > 1) {
+              Text(`#${row.gitPrNumber > 0 ? row.gitPrNumber : row.pullRequests[0].number} +${row.pullRequests.length - 1}`)
+                .fontFamily('monospace')
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                .backgroundColor(this.palette.fill2)
+                .borderRadius(999)
+            }
+            if (row.cloud) {
+              HermeshSymbol({ name: 'cloud', sizeVp: 13.5, color: this.palette.inkTertiary })
+            }
             if (row.pendingProposals > 0) {
               Text(`${row.pendingProposals}`)
                 .fontSize(11)
@@ -2006,6 +2046,17 @@ export struct DrawerSidebarView {
     .width('100%')
     .border({ width: { left: row.indentLevel > 0 ? 1.5 : 0 }, color: hexWithAlpha(this.palette.ink, 0.14) })
     .padding({ left: row.indentLevel > 0 ? 6.5 : 0 })
+    .draggable(!row.indentLevel && row.status !== 'archived')
+    .onDragStart((): DragItemInfo => {
+      this.draggedSession = row.sessionId;
+      return { extraInfo: row.sessionId };
+    })
+    .onDragEnd(() => {
+      this.draggedSession = '';
+    })
+    .onDrop(() => {
+      this.dropRow(sec, row.sessionId);
+    })
   }
 
   @Builder
@@ -4255,11 +4306,10 @@ export struct OverviewPane {
             }
 
             Column({ space: 12 }) {
-              MovingMarkView({
-                sizeVp: 34,
-                motion: 'pulse',
-                isDark: this.palette.isDark,
-              })
+              LoadingProgress()
+                .width(28)
+                .height(28)
+                .color(this.palette.inkSecondary)
               Text(L('Reading your machines…'))
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
@@ -4301,6 +4351,46 @@ export struct OverviewPane {
 
               // 6. LinkMapView using ArkUI Canvas
               this.renderLinkMapCard()
+              if (this.world.machines.some((m: MachineDto) => machineSupportsRemoteDesktop(m))) {
+                Scroll() {
+                  Row({ space: 8 }) {
+                    ForEach(
+                      this.world.machines.filter((m: MachineDto) => machineSupportsRemoteDesktop(m)),
+                      (m: MachineDto) => {
+                        Row({ space: 6 }) {
+                          HermeshSymbol({
+                            name: 'desktopcomputer',
+                            sizeVp: 14,
+                            color: m.online ? this.palette.brandAccent : this.palette.inkTertiary,
+                          })
+                          Text(m.name)
+                            .fontSize(13)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(m.online ? this.palette.ink : this.palette.inkSecondary)
+                            .maxLines(1)
+                        }
+                        .height(34)
+                        .padding({ left: 12, right: 12 })
+                        .backgroundColor(this.palette.surface)
+                        .borderRadius(17)
+                        .border({ width: 0.5, color: this.palette.border })
+                        .opacity(m.online ? 1.0 : 0.6)
+                        .accessibilityText(`${L('Remote Desktop')} · ${m.name}`)
+                        .onClick(() => {
+                          if (m.online) {
+                            triggerLightHaptic();
+                            launchRemoteDesktopForMachine(m);
+                          }
+                        })
+                      },
+                      (m: MachineDto) => `ov-rd-${m.machineId}-${m.name}-${m.online}-${m.screenAvailable}`
+                    )
+                  }
+                }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
+              }
 
               // 7. Recently Finished OR Through node-filtered sessions
               if (this.currentLinkMap().pickedNodeId.length > 0) {
@@ -6446,11 +6536,10 @@ export struct UsageLimitsSheetView {
           .padding({ left: 4, right: 4 })
       } else if (this.loadingUsage) {
         Row() {
-          MovingMarkView({
-            sizeVp: 30,
-            motion: 'pulse',
-            isDark: this.palette.isDark,
-          })
+          LoadingProgress()
+            .width(28)
+            .height(28)
+            .color(this.palette.inkSecondary)
         }
         .width('100%')
         .padding(32)

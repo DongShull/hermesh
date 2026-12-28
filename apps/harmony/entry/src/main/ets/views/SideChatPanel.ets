@@ -125,6 +125,9 @@ export struct SideChatPanel {
     if (id === this.parentId) return;
     this.problem = '';
     this.busy = true;
+    const sentDraft = this.draft;
+    const sentQuotes = this.quotes.slice();
+    const sentFiles = this.files.slice();
     try {
       if (action === 'send') {
         if (this.isMachineOffline()) {
@@ -132,15 +135,14 @@ export struct SideChatPanel {
           return;
         }
         const promptText = this.draft.trim() || (this.quotes.length ? L('Explain this part.') : '');
-        const sentQuotes = this.quotes.slice();
-        const sentFiles = this.files.slice();
+
         this.pendingPrompt = promptText;
         this.draft = '';
         this.quotes = [];
         this.files = [];
         this.persist();
         const target = id || await eng.openSideChat(this.parentId);
-        if (!this.alive) return;
+        if (!this.alive) throw new Error(L('Offline'));
         this.atEnd = true;
         if (this.sideId !== target) this.follow(target);
         const draftKey = this.parentId + ':side';
@@ -150,7 +152,7 @@ export struct SideChatPanel {
           return;
         }
         this.pendingPrompt = '';
-        AppStore.instance.clearComposerDraft(draftKey);
+        if (!this.draft && !this.files.length && !this.quotes.length) AppStore.instance.clearComposerDraft(draftKey);
         triggerHaptic('success');
       } else if (action === 'stop' && id) {
         await eng.interruptSession(this.machineId, id);
@@ -173,8 +175,10 @@ export struct SideChatPanel {
         if (this.sideId === id) this.detail = older;
       }
     } catch (err) {
-      if (this.pendingPrompt.length > 0 && this.draft.length === 0) {
-        this.draft = this.pendingPrompt;
+      if (action === 'send') {
+        this.draft = [sentDraft, this.draft].filter((s: string) => s.length > 0).join('\n');
+        this.files = sentFiles.concat(this.files);
+        this.quotes = sentQuotes.concat(this.quotes);
         this.pendingPrompt = '';
         this.persist();
       }

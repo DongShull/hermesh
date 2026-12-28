@@ -884,6 +884,7 @@ export interface EraseStatusDto {
 // --- Sessions Hub, Composer, Rich SessionDetail & Import DTOs ---
 
 export interface SessionListOptionsDto {
+  sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
   sortMode?: string;
@@ -900,7 +901,15 @@ export interface SessionSearchFilterDto {
   includeArchived?: boolean;
 }
 
+export interface SessionPullRequestDto {
+  number: number;
+  state: string;
+  url: string;
+}
+
 export interface SessionTreeRowDto {
+  cloud: boolean;
+  pullRequests: SessionPullRequestDto[];
   sessionId: string;
   machineId: string;
   machineName: string;
@@ -2787,6 +2796,8 @@ export interface WorkbookTileDto {
 }
 
 export declare class HerController {
+  readingPlace(bot: string, path: string, sha: string): Promise<number>;
+  leavePlace(bot: string, path: string, sha: string, at: number): Promise<void>;
   subscribe(listener: (state: HerMainStateDto) => void): () => void;
   selectMachine(machineId: string): void;
   setConversation(conversation?: string, awaitingRef?: boolean, sessionId?: string): void;
@@ -3026,7 +3037,7 @@ export declare class HermeshEngine {
   startTwoStepErase(): Promise<string>;
   finishTwoStepErase(): Promise<void>;
   getDiagnosticsText(): Promise<string>;
-  registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment?: boolean): Promise<void>;
+  registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment?: boolean, kinds?: string[], onlyInUse?: boolean): Promise<void>;
   reportForegroundActivity(awake: boolean, alerts?: boolean): Promise<void>;
   beginViewingSession(sessionId: string): void;
   recordSessionInteraction(): void;
@@ -3478,6 +3489,8 @@ export declare function parseTerminalLines(raw: string): TerminalLine[];
 export declare function stripTerminalEscapes(raw: string): string;
 export declare function parseUnifiedDiff(raw: string): DiffFile[];
 
+export interface RelayNoticeDto { id: number; thread: string; seq: number; retract: boolean }
+export declare function relayNotices(raw: string): RelayNoticeDto[];
 export declare function extractSealedNoticeFromPushPayload(rawPayload: string): string;
 export declare function decryptAndFormatSealedNotice(
   sealedBase64: string,

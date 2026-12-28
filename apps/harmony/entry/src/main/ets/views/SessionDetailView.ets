@@ -59,6 +59,7 @@ import {
   SessionFolderViewDto,
   sessionsL,
   SessionTreeRowDto,
+  SessionPullRequestDto,
   SessionViewerPresenceDto,
   SettledQuestionChoiceDto,
   SettledQuestionRowDto,
@@ -894,12 +895,20 @@ export struct SessionDetailView {
   @State sideInfo: SideChatInfoDto | null = null;
   @State showingSide: boolean = false;
   @State sideWide: boolean = false;
+  @State sidePanelMax: boolean = false;
+  @State sidePanelNewMenuOpen: boolean = false;
   @State followEnd: boolean = true;
   private followTimer: number = -1;
+  private firstVisibleStepId: string = '';
+  private backgroundScrollStepId: string = '';
+  private lastBackgroundEpoch: number = -1;
+  private lastProviderVersionsStamp: string = '';
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private readonly closeSessionOverlay = (): boolean => {
     if (this.showingSide) {
       this.showingSide = false;
+      this.sidePanelMax = false;
+      this.sidePanelNewMenuOpen = false;
       return true;
     }
     if (this.actionModalBusy) return true;
@@ -976,6 +985,11 @@ export struct SessionDetailView {
       return;
     }
     this.showingSide = false;
+    this.sidePanelMax = false;
+    this.sidePanelNewMenuOpen = false;
+    this.firstVisibleStepId = '';
+    this.backgroundScrollStepId = '';
+    this.lastProviderVersionsStamp = '';
     this.resetTransientSessionState();
     this.bindSession();
   }
@@ -1051,6 +1065,37 @@ export struct SessionDetailView {
     return true;
   }
 
+  private currentMachineProviderVersionsStamp(): string {
+    const mid = this.effectiveMachineId();
+    if (mid.length === 0) return '';
+    const eng = AppStore.instance.getEngine();
+    const md = eng !== null ? eng.getMachineDetail(mid) : null;
+    if (md === null) return '';
+    return md.providers
+      .map((p) => `${p.name}:${p.version}:${p.managedVersion}:${p.available ? 1 : 0}:${p.disabled ? 1 : 0}`)
+      .join('|');
+  }
+
+  private restoreStepScrollAnchor(stepId: string): void {
+    if (stepId.length === 0 || this.detail === null) return;
+    const steps = this.visibleSteps();
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i].id === stepId) {
+        const listIndex = this.transcriptHeaderCount() + i;
+        setTimeout(() => {
+          if (!this.followEnd) {
+            try {
+              this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START);
+            } catch {
+              // Scroller not yet attached
+            }
+          }
+        }, 0);
+        return;
+      }
+    }
+  }
+
   private syncFromAppStore(): void {
     this.syncSideInfo();
     this.syncText = AppStore.instance.syncText;
@@ -1061,6 +1106,35 @@ export struct SessionDetailView {
     this.isDemoMode = AppStore.instance.isDemo;
     if (this.sessionId.length > 0) {
       this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
+    }
+    if (AppStore.instance.isBackgrounded) {
+      if (!this.followEnd && this.backgroundScrollStepId.length === 0 && this.firstVisibleStepId.length > 0) {
+        this.backgroundScrollStepId = this.firstVisibleStepId;
+      }
+    } else if (this.lastBackgroundEpoch >= 0 && AppStore.instance.backgroundEpoch !== this.lastBackgroundEpoch) {
+      if (!this.followEnd && this.backgroundScrollStepId.length > 0) {
+        const anchor = this.backgroundScrollStepId;
+        this.backgroundScrollStepId = '';
+        this.restoreStepScrollAnchor(anchor);
+      }
+    }
+    this.lastBackgroundEpoch = AppStore.instance.backgroundEpoch;
+    const provStamp = this.currentMachineProviderVersionsStamp();
+    if (provStamp.length > 0 && this.lastProviderVersionsStamp.length > 0 && provStamp !== this.lastProviderVersionsStamp) {
+      this.catalogLoadedForKey = '';
+      if (this.detail !== null) {
+        const eng = AppStore.instance.getEngine();
+        const mid = this.effectiveMachineId();
+        const pid = this.detail.session?.projectId ?? '';
+        if (eng !== null && mid.length > 0) {
+          eng.getComposerCatalog(mid, pid, false, true).then((cat: ComposerCatalogDto) => {
+            this.catalog = cat;
+          }).catch(() => {});
+        }
+      }
+    }
+    if (provStamp.length > 0) {
+      this.lastProviderVersionsStamp = provStamp;
     }
   }
 
@@ -1839,8 +1913,14 @@ export struct SessionDetailView {
 
   private async loadEarlierMessages(): Promise<void> {
     if (this.detail === null) return;
+    const beforeVisible = this.visibleSteps();
+    const anchorStepId = this.firstVisibleStepId.length > 0
+      ? this.firstVisibleStepId
+      : (beforeVisible.length > 0 ? beforeVisible[0].id : '');
     if (this.detail.steps.length > this.visibleStepLimit) {
+      this.followEnd = false;
       this.visibleStepLimit += 24;
+      this.restoreStepScrollAnchor(anchorStepId);
       return;
     }
     if (!this.detail.hasEarlierItems || this.loadingEarlier) {
@@ -1851,6 +1931,7 @@ export struct SessionDetailView {
       return;
     }
     this.loadingEarlier = true;
+    this.followEnd = false;
     this.noteInteraction();
     try {
       const updated = await eng.loadRichSessionDetail(
@@ -1860,6 +1941,7 @@ export struct SessionDetailView {
       );
       this.visibleStepLimit += 24;
       this.detail = updated;
+      this.restoreStepScrollAnchor(anchorStepId);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1979,9 +2061,10 @@ export struct SessionDetailView {
       }
     }
     if (foundIdx >= 0) {
-      const listIndex = this.transcriptHeaderCount() + foundIdx;
+      this.visibleStepLimit = Math.max(this.visibleStepLimit, steps.length - foundIdx);
+      const listIndex = this.transcriptHeaderCount() + foundIdx - Math.max(0, steps.length - this.visibleStepLimit);
       this.followEnd = false;
-      this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.CENTER);
+      setTimeout(() => { this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.CENTER); }, 0);
       this.flashedItemId = matchedKey;
       setTimeout(() => {
         if (this.flashedItemId === matchedKey) {
@@ -2589,6 +2672,16 @@ export struct SessionDetailView {
   private async actProposal(p: MessageProposalDto, action: string, editedText?: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.proposalBusyId.length > 0) return;
+    const info = this.detail?.shareInfo;
+    const author = p.authorId.length > 0 && p.authorId === AppStore.instance.world.status.ownerId;
+    const allowed = action === 'acknowledge' ? author && p.status === 'declined' && !p.acknowledged :
+      p.status === 'pending' && (action === 'send' || action === 'decline' ? !info?.isSharedWithMe :
+        author && info?.myRole === 'collaborator' && (action === 'withdraw' ||
+          (action === 'edit' && !p.requestId && !!editedText && this.editingProposalRevision === p.revision)));
+    if (!info || !allowed) {
+      AppStore.instance.showToast(L('Something went wrong'));
+      return;
+    }
     this.proposalBusyId = p.proposalId;
     triggerLightHaptic();
     try {
@@ -3343,6 +3436,43 @@ export struct SessionDetailView {
     return applyAlphaToHex(this.gitToneHex(sess), this.palette.isDark ? '54' : '42');
   }
 
+  private gitPrStateColor(state: string): string {
+    const st = state.trim().toLowerCase();
+    if (st === 'merged') return this.palette.gitMerged;
+    if (st === 'closed') return this.palette.gitDel;
+    if (st === 'draft') return this.palette.inkSecondary;
+    return this.palette.gitAdd;
+  }
+
+  private gitPrStateLabel(pr: SessionPullRequestDto, sess: SessionTreeRowDto): string {
+    const st = pr.state.trim().toLowerCase();
+    if (st === 'merged') {
+      const base = this.resolvedBaseBranch(sess);
+      return base.length > 0 ? L('PR #%lld · Merged into %@', pr.number, base) : `PR #${pr.number} · ${L('Merged')}`;
+    }
+    if (st === 'draft') return L('PR #%lld · Draft', pr.number);
+    if (st === 'closed') return L('PR #%lld · Closed', pr.number);
+    return L('PR #%lld · Open', pr.number);
+  }
+
+  private gitPopoverCardBgHex(sess: SessionTreeRowDto): string {
+    if (sess.pullRequests.length > 1) {
+      const states = new Set<string>(sess.pullRequests.map((pr: SessionPullRequestDto) => pr.state.trim().toLowerCase()));
+      if (states.size > 1) return this.palette.surface;
+    }
+    return this.palette.surface;
+  }
+
+  private gitPopoverTintOverlayHex(sess: SessionTreeRowDto): string {
+    if (sess.pullRequests.length > 1 && !this.sessionHasChanges(sess)) {
+      const states = new Set<string>(sess.pullRequests.map((pr: SessionPullRequestDto) => pr.state.trim().toLowerCase()));
+      if (states.size > 1) return '#00000000';
+    }
+    const tone = this.gitToneHex(sess);
+    if (tone === this.palette.inkSecondary) return '#00000000';
+    return applyAlphaToHex(tone, this.palette.isDark ? '1C' : '13');
+  }
+
   private gitDeliveryHeadline(sess: SessionTreeRowDto): string {
     if (sess.gitPrNumber > 0) {
       const st = sess.gitPrState.trim().toLowerCase();
@@ -3675,13 +3805,59 @@ export struct SessionDetailView {
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Row() {
-        Column() {
-          this.mainSession()
-        }.layoutWeight(1).height('100%')
-        if (this.showingSide && this.sideWide && this.sideInfo !== null) {
+        if (!(this.showingSide && this.sideWide && this.sidePanelMax && this.sideInfo !== null)) {
           Column() {
-            this.sidePanel()
-          }.width('45%').height('100%').border({ width: { left: 1 }, color: this.palette.border })
+            this.mainSession()
+          }.layoutWeight(1).height('100%')
+        }
+        if (this.showingSide && this.sideWide && this.sideInfo !== null) {
+          Stack({ alignContent: Alignment.TopEnd }) {
+            Column() {
+              this.renderWideSidePanelStrip()
+              Column() {
+                this.sidePanel()
+              }.layoutWeight(1).width('100%')
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor(this.palette.bg)
+
+            if (this.sidePanelNewMenuOpen) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Column()
+                  .width('100%')
+                  .height('100%')
+                  .backgroundColor('rgba(0,0,0,0.02)')
+                  .onClick(() => {
+                    this.sidePanelNewMenuOpen = false;
+                  })
+                Column() {
+                  this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
+                    this.sidePanelNewMenuOpen = false;
+                    this.openSessionChangesSheet(0);
+                  })
+                  if (!(this.detail?.shareInfo.isSharedWithMe ?? false)) {
+                    Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
+                    this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
+                      this.sidePanelNewMenuOpen = false;
+                      this.pushFolderRoute('');
+                    })
+                  }
+                }
+                .width(196)
+                .margin({ top: 46, right: 10 })
+                .backgroundColor(this.palette.surface)
+                .borderRadius(14)
+                .border({ width: 0.5, color: this.palette.border })
+                .shadow({ radius: 22, color: '#28000000', offsetX: 0, offsetY: 6 })
+              }
+              .width('100%')
+              .height('100%')
+            }
+          }
+          .width(this.sidePanelMax ? '100%' : '45%')
+          .height('100%')
+          .border({ width: { left: this.sidePanelMax ? 0 : 1 }, color: this.palette.border })
         }
       }.width('100%').height('100%')
       if (this.showingSide && !this.sideWide && this.sideInfo !== null) {
@@ -3694,7 +3870,107 @@ export struct SessionDetailView {
     }.width('100%').height('100%')
     .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
       this.sideWide = Number(next.width) >= 840;
+      if (!this.sideWide) {
+        this.sidePanelMax = false;
+        this.sidePanelNewMenuOpen = false;
+      }
     })
+  }
+
+  @Builder
+  renderWideSidePanelStrip() {
+    Row({ space: 6 }) {
+      Row({ space: 6 }) {
+        HermeshSymbol({
+          name: 'bubble.left',
+          sizeVp: 14,
+          color: this.palette.brandAccent,
+        })
+        Text(L('Side Chat'))
+          .fontSize(13.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+      }
+      .height(34)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.palette.surface)
+      .borderRadius(17)
+      .border({ width: 0.5, color: this.palette.border })
+
+      Blank()
+
+      // Trailing compact capsule (＋, Enlarge/Shrink, Hide) matching iOS SessionSidePanel.swift:296-322
+      Row({ space: 2 }) {
+        Row() {
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 15,
+            color: this.palette.ink,
+            strokeWidth: 1.9,
+          })
+        }
+        .id('side-panel-new')
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityText(L('New Tab'))
+        .onClick(() => {
+          triggerLightHaptic();
+          this.sidePanelNewMenuOpen = !this.sidePanelNewMenuOpen;
+        })
+
+        Row() {
+          HermeshSymbol({
+            name: this.sidePanelMax ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right',
+            sizeVp: 14,
+            color: this.palette.ink,
+            strokeWidth: 1.85,
+          })
+        }
+        .id('side-panel-max')
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityText(this.sidePanelMax ? L('Shrink') : L('Enlarge'))
+        .onClick(() => {
+          triggerLightHaptic();
+          this.sidePanelMax = !this.sidePanelMax;
+        })
+
+        Row() {
+          HermeshSymbol({
+            name: 'sidebar.right',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+            strokeWidth: 1.85,
+          })
+        }
+        .id('side-panel-hide')
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .justifyContent(FlexAlign.Center)
+        .accessibilityText(L('Hide Side Panel'))
+        .onClick(() => {
+          triggerLightHaptic();
+          this.showingSide = false;
+          this.sidePanelMax = false;
+          this.sidePanelNewMenuOpen = false;
+        })
+      }
+      .height(38)
+      .padding({ left: 3, right: 3 })
+      .backgroundColor(this.palette.surface)
+      .borderRadius(19)
+      .border({ width: 0.5, color: this.palette.border })
+    }
+    .id('side-panel-strip')
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+    .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
   }
 
   @Builder
@@ -4470,8 +4746,13 @@ export struct SessionDetailView {
       .onReachEnd(() => { this.followEnd = true; })
       .onSizeChange(() => { this.scheduleFollowEnd(); })
       .padding({ left: 18, right: 18, top: 10, bottom: 16 })
-      .onScrollIndex(() => {
+      .onScrollIndex((start: number, _end: number) => {
         this.noteInteraction();
+        const stepIdx = start - this.transcriptHeaderCount();
+        const steps = this.visibleSteps();
+        if (stepIdx >= 0 && stepIdx < steps.length) {
+          this.firstVisibleStepId = steps[stepIdx].id;
+        }
       })
     }
   }
@@ -5732,15 +6013,14 @@ export struct SessionDetailView {
                           strokeWidth: 2.2,
                         })
                       } else if (td.status === 'in_progress') {
+                        // Quiet accent dot with soft static ring (no redundant pulse; iOS #253 TodoRunningDot parity)
                         Stack({ alignContent: Alignment.Center }) {
                           Row()
                             .width(14)
                             .height(14)
                             .borderRadius(7)
-                            .backgroundColor(this.palette.brandAccentSoft)
                             .border({ width: 1, color: this.palette.brandAccent })
-                            .opacity(this.liveNowSec % 2 === 0 ? 0.88 : 0.42)
-                            .animation({ duration: 900, curve: Curve.EaseInOut })
+                            .opacity(0.4)
                           Row()
                             .width(6)
                             .height(6)
@@ -6195,6 +6475,16 @@ export struct SessionDetailView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
+            if (this.detail.session.pullRequests.length > 1) {
+              Text(`+${this.detail.session.pullRequests.length - 1}`)
+                .fontFamily('monospace')
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 5, right: 5, top: 1.5, bottom: 1.5 })
+                .backgroundColor(this.palette.fill2)
+                .borderRadius(999)
+            }
             if (this.sessionHasChanges(this.detail.session)) {
               Row()
                 .width(6)
@@ -6239,7 +6529,9 @@ export struct SessionDetailView {
             this.detail.session.branch.length === 0 &&
             this.detail.session.gitPrNumber === 0
           ) {
-            this.pushFolderRoute('');
+            if (!this.detail.shareInfo.isSharedWithMe) {
+              this.pushFolderRoute('');
+            }
           } else {
             this.gitActionsExpanded = false;
             this.gitPopoverOpen = true;
@@ -6704,7 +6996,7 @@ export struct SessionDetailView {
                             .onClick(() => {
                               this.actProposal(prop, 'send');
                             })
-                        } else if (prop.authorId === AppStore.instance.world.status.ownerId) {
+                        } else if (this.detail?.shareInfo.myRole === 'collaborator' && prop.authorId === AppStore.instance.world.status.ownerId) {
                           if (prop.requestId.length === 0) {
                             Button(L('Edit'))
                               .height(30)
@@ -9683,83 +9975,137 @@ export struct SessionDetailView {
 
   @Builder
   renderSessionGitPopoverModal() {
-    Column() {
-      Blank()
+    // Single-layer state-tinted popover card without modal sheet grabber (iOS #271 SessionGitPopoverCard parity)
+    Stack({ alignContent: Alignment.BottomStart }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('rgba(0,0,0,0.18)')
         .onClick(() => {
           this.gitPopoverOpen = false;
         })
 
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
+      if (this.detail !== null && this.detail.session !== null) {
+        Stack() {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor(this.gitPopoverTintOverlayHex(this.detail.session))
 
-        if (this.detail !== null && this.detail.session !== null) {
-          // 1. Status Headline + Copy-Branch / Open-PR Icon Buttons + Close Button
-          Row({ space: 8 }) {
-            SharedGitDeliveryGlyphView({
-              state: this.gitGlyphState(this.detail.session),
-              sizeVp: 18,
-              color: this.gitToneHex(this.detail.session),
-              isDark: this.palette.isDark,
-            })
+          Column({ space: 8 }) {
+            // 1. Header Row: Status Headline + Subtle Utility Icon Buttons (Copy Branch / Secondary Open GitHub)
+            Row({ space: 6 }) {
+              SharedGitDeliveryGlyphView({
+                state: this.gitGlyphState(this.detail.session),
+                sizeVp: 15,
+                color: this.gitToneHex(this.detail.session),
+                isDark: this.palette.isDark,
+              })
 
-            Text(this.gitDeliveryHeadline(this.detail.session))
-              .fontSize(16.5)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
+              Text(this.gitDeliveryHeadline(this.detail.session))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.gitToneHex(this.detail.session))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
 
-            if (this.detail.session.branch.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 15,
-                  color: this.palette.inkSecondary,
+              if (this.detail.session.branch.length > 0) {
+                Row() {
+                  HermeshSymbol({
+                    name: 'doc.on.doc',
+                    sizeVp: 14,
+                    color: this.palette.inkSecondary,
+                  })
+                }
+                .width(28)
+                .height(28)
+                .borderRadius(14)
+                .justifyContent(FlexAlign.Center)
+                .accessibilityText(L('Copy Branch Name'))
+                .onClick(() => {
+                  this.copyCurrentGitBranch();
                 })
               }
-              .width(32)
-              .height(32)
-              .borderRadius(16)
-              .justifyContent(FlexAlign.Center)
-              .backgroundColor(this.palette.fill)
-              .onClick(() => {
-                this.copyCurrentGitBranch();
-              })
-            }
 
-            if (this.detail.session.gitPrUrl.startsWith('http')) {
-              Row() {
-                HermeshSymbol({
-                  name: 'arrow.up.right',
-                  sizeVp: 15,
-                  color: this.gitToneHex(this.detail.session),
-                  strokeWidth: 2.0,
+              if (
+                this.detail.session.pullRequests.length <= 1 &&
+                this.detail.session.gitPrUrl.startsWith('http') &&
+                !this.isObserverOnly() &&
+                this.isSessionMachineOnline(this.detail.session) &&
+                this.detail.session.status !== 'archived' &&
+                this.availableGitQuickActions(this.detail.session).length > 0
+              ) {
+                Row() {
+                  HermeshSymbol({
+                    name: 'arrow.up.right',
+                    sizeVp: 14,
+                    color: this.palette.inkSecondary,
+                    strokeWidth: 2.0,
+                  })
+                }
+                .width(28)
+                .height(28)
+                .borderRadius(14)
+                .justifyContent(FlexAlign.Center)
+                .accessibilityText(L('Open PR #%lld on GitHub', this.detail.session.gitPrNumber))
+                .onClick(() => {
+                  this.openCurrentGitPrUrl();
                 })
               }
-              .width(32)
-              .height(32)
-              .borderRadius(16)
-              .justifyContent(FlexAlign.Center)
-              .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
-              .onClick(() => {
-                this.openCurrentGitPrUrl();
-              })
+            }
+            .width('100%')
+
+            // 2. Tracked Pull Requests List (when multiple PRs exist on this session)
+            if (this.detail.session.pullRequests.length > 1) {
+              Scroll() {
+                Column({ space: 4 }) {
+                  ForEach(this.detail.session.pullRequests, (pr: SessionPullRequestDto) => {
+                    Row({ space: 6 }) {
+                      SharedGitDeliveryGlyphView({
+                        state: pr.state === 'merged' ? 'merged' : 'pr_open',
+                        sizeVp: 13.5,
+                        color: this.gitPrStateColor(pr.state),
+                        isDark: this.palette.isDark,
+                      })
+                      Text(this.gitPrStateLabel(pr, this.detail!.session!))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.gitPrStateColor(pr.state))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      if (/^https?:\/\//i.test(pr.url)) {
+                        HermeshSymbol({
+                          name: 'arrow.up.right',
+                          sizeVp: 11,
+                          color: this.gitPrStateColor(pr.state),
+                          strokeWidth: 2.0,
+                        })
+                      }
+                    }
+                    .width('100%')
+                    .padding({ top: 5, bottom: 5 })
+                    .onClick(() => {
+                      if (/^https?:\/\//i.test(pr.url)) {
+                        this.gitPopoverOpen = false;
+                        AppStore.instance.openExternalUrl(pr.url);
+                      }
+                    })
+                  }, (pr: SessionPullRequestDto) => `${pr.url}#${pr.number}-${pr.state}`)
+                }
+                .width('100%')
+              }
+              .constraintSize({ maxHeight: 140 })
+              .width('100%')
             }
 
-            this.renderSheetCloseButton(() => {
-              this.gitPopoverOpen = false;
-            })
-          }
-          .width('100%')
-
-          // 2. Delivery Card Box: Branch -> Base Row & Optional Diff Changes Row
-          Column({ space: 0 }) {
+            // 3. Embedded Branch -> Base Row (single-layer, no nested card box)
             if (this.detail.session.branch.length > 0) {
-              Row({ space: 7 }) {
+              Row({ space: 6 }) {
                 SharedGitDeliveryGlyphView({
                   state: 'branch',
-                  sizeVp: 14,
+                  sizeVp: 13.5,
                   color: this.palette.inkSecondary,
                   isDark: this.palette.isDark,
                 })
@@ -9778,7 +10124,7 @@ export struct SessionDetailView {
                 ) {
                   HermeshSymbol({
                     name: 'arrow.right',
-                    sizeVp: 11,
+                    sizeVp: 10.5,
                     color: this.palette.inkTertiary,
                     strokeWidth: 2.0,
                   })
@@ -9792,196 +10138,204 @@ export struct SessionDetailView {
                 Blank()
               }
               .width('100%')
-              .padding({ left: 13, right: 13, top: 11, bottom: 11 })
+              .padding({ top: 2, bottom: 2 })
             }
 
             if (this.sessionHasChanges(this.detail.session)) {
-              if (this.detail.session.branch.length > 0) {
-                Divider()
-                  .color(this.palette.borderSubtle)
-                  .strokeWidth(0.5)
-              }
+              Divider()
+                .color(this.palette.borderSubtle)
+                .strokeWidth(0.5)
               Row({ space: 8 }) {
                 HermeshSymbol({
                   name: 'plusminus',
-                  sizeVp: 14,
+                  sizeVp: 13.5,
                   color: this.palette.inkSecondary,
                 })
                 Text(L('Changes'))
-                  .fontSize(13.5)
+                  .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
                 if (this.detail.session.insertions > 0 || this.detail.session.deletions === 0) {
                   Text(`+${this.detail.session.insertions}`)
                     .fontFamily('monospace')
-                    .fontSize(12.5)
+                    .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.gitAdd)
                 }
                 if (this.detail.session.deletions > 0) {
                   Text(`−${this.detail.session.deletions}`)
                     .fontFamily('monospace')
-                    .fontSize(12.5)
+                    .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.gitDel)
                 }
                 HermeshSymbol({
                   name: 'chevron.right',
-                  sizeVp: 12,
+                  sizeVp: 11.5,
                   color: this.palette.inkTertiary,
                   strokeWidth: 2.0,
                 })
               }
               .width('100%')
-              .padding({ left: 13, right: 13, top: 11, bottom: 11 })
+              .padding({ top: 4, bottom: 4 })
               .onClick(() => {
                 this.openSessionChangesSheet(0);
               })
             }
-          }
-          .width('100%')
-          .backgroundColor(this.palette.fill)
-          .borderRadius(14)
-          .border({ width: 0.5, color: this.palette.border })
 
-          // 3. State-Tinted Primary Delivery Action + Expandable Secondary Delivery Choices
-          if (
-            !this.isObserverOnly() &&
-            this.isSessionMachineOnline(this.detail.session) &&
-            this.detail.session.status !== 'archived' &&
-            this.availableGitQuickActions(this.detail.session).length > 0
-          ) {
-            Row({ space: 0 }) {
-              Row({ space: 7 }) {
-                SharedGitDeliveryGlyphView({
-                  state:
-                    this.availableGitQuickActions(this.detail.session)[0].id === 'commitPush'
-                      ? 'unpushed'
-                      : 'pr_open',
-                  sizeVp: 15,
-                  color: this.gitToneHex(this.detail.session),
-                  isDark: this.palette.isDark,
+            // 4. State-Tinted Primary Delivery Split CTA OR Promoted Open-on-GitHub CTA
+            if (
+              !this.isObserverOnly() &&
+              this.isSessionMachineOnline(this.detail.session) &&
+              this.detail.session.status !== 'archived' &&
+              this.availableGitQuickActions(this.detail.session).length > 0
+            ) {
+              Row({ space: 0 }) {
+                Row({ space: 7 }) {
+                  SharedGitDeliveryGlyphView({
+                    state:
+                      this.availableGitQuickActions(this.detail.session)[0].id === 'commitPush'
+                        ? 'unpushed'
+                        : 'pr_open',
+                    sizeVp: 15,
+                    color: this.gitToneHex(this.detail.session),
+                    isDark: this.palette.isDark,
+                  })
+                  Text(L(this.availableGitQuickActions(this.detail.session)[0].titleKey))
+                    .fontSize(13.5)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .layoutWeight(1)
+                .height(40)
+                .padding({ left: 12, right: 10 })
+                .justifyContent(FlexAlign.Center)
+                .onClick(() => {
+                  this.triggerPrimaryGitDeliveryAction();
                 })
-                Text(L(this.availableGitQuickActions(this.detail.session)[0].titleKey))
+
+                if (this.availableGitQuickActions(this.detail.session).length > 1) {
+                  Row()
+                    .width(0.5)
+                    .height(40)
+                    .backgroundColor(this.gitPrimaryActionBorderHex(this.detail.session))
+
+                  Row() {
+                    HermeshSymbol({
+                      name: this.gitActionsExpanded ? 'chevron.up' : 'chevron.down',
+                      sizeVp: 13,
+                      color: this.palette.inkSecondary,
+                      strokeWidth: 2.0,
+                    })
+                  }
+                  .width(42)
+                  .height(40)
+                  .justifyContent(FlexAlign.Center)
+                  .onClick(() => {
+                    triggerLightHaptic();
+                    this.gitActionsExpanded = !this.gitActionsExpanded;
+                  })
+                }
+              }
+              .width('100%')
+              .height(40)
+              .margin({ top: 2 })
+              .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
+              .borderRadius(12)
+              .clip(true)
+              .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
+
+              if (this.gitActionsExpanded && this.availableGitQuickActions(this.detail.session).length > 1) {
+                Column() {
+                  ForEach(
+                    this.availableGitQuickActions(this.detail.session).slice(1),
+                    (act: GitQuickActionSpec, aIdx: number) => {
+                      Column() {
+                        if (aIdx > 0) {
+                          Divider()
+                            .color(this.palette.borderSubtle)
+                            .strokeWidth(0.5)
+                        }
+                        Row({ space: 8 }) {
+                          SharedGitDeliveryGlyphView({
+                            state: act.id === 'commitOnly' || act.id === 'commitPush' ? 'unpushed' : 'pr_open',
+                            sizeVp: 14,
+                            color: this.palette.inkSecondary,
+                            isDark: this.palette.isDark,
+                          })
+                          Text(L(act.titleKey))
+                            .fontSize(13)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                        }
+                        .width('100%')
+                        .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+                        .onClick(() => {
+                          this.gitActionsExpanded = false;
+                          this.sendQuickPrompt(L(act.askKey));
+                        })
+                      }
+                    },
+                    (act: GitQuickActionSpec) => `gqa-${act.id}`
+                  )
+                }
+                .width('100%')
+              }
+            } else if (this.detail.session.pullRequests.length <= 1 && this.detail.session.gitPrUrl.startsWith('http')) {
+              Row({ space: 6 }) {
+                Text(
+                  this.detail.session.gitPrNumber > 0
+                    ? L('Open PR #%lld on GitHub', this.detail.session.gitPrNumber)
+                    : L('Open Branch on GitHub')
+                )
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.palette.ink)
                   .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .layoutWeight(1)
-              .height(42)
-              .padding({ left: 13, right: 10 })
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.triggerPrimaryGitDeliveryAction();
-              })
-
-              if (this.availableGitQuickActions(this.detail.session).length > 1) {
-                Row()
-                  .width(0.5)
-                  .height(42)
-                  .backgroundColor(this.gitPrimaryActionBorderHex(this.detail.session))
-
-                Row() {
-                  HermeshSymbol({
-                    name: this.gitActionsExpanded ? 'chevron.up' : 'chevron.down',
-                    sizeVp: 13,
-                    color: this.palette.inkSecondary,
-                    strokeWidth: 2.0,
-                  })
-                }
-                .width(44)
-                .height(42)
-                .justifyContent(FlexAlign.Center)
-                .onClick(() => {
-                  triggerLightHaptic();
-                  this.gitActionsExpanded = !this.gitActionsExpanded;
+                HermeshSymbol({
+                  name: 'arrow.up.right',
+                  sizeVp: 12.5,
+                  color: this.gitToneHex(this.detail.session),
+                  strokeWidth: 2.0,
                 })
               }
-            }
-            .width('100%')
-            .height(42)
-            .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
-            .borderRadius(12)
-            .clip(true)
-            .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
-
-            if (this.gitActionsExpanded && this.availableGitQuickActions(this.detail.session).length > 1) {
-              Column() {
-                ForEach(
-                  this.availableGitQuickActions(this.detail.session).slice(1),
-                  (act: GitQuickActionSpec, aIdx: number) => {
-                    Column() {
-                      if (aIdx > 0) {
-                        Divider()
-                          .color(this.palette.borderSubtle)
-                          .strokeWidth(0.5)
-                      }
-                      Row({ space: 8 }) {
-                        SharedGitDeliveryGlyphView({
-                          state: act.id === 'commitOnly' || act.id === 'commitPush' ? 'unpushed' : 'pr_open',
-                          sizeVp: 14,
-                          color: this.palette.inkSecondary,
-                          isDark: this.palette.isDark,
-                        })
-                        Text(L(act.titleKey))
-                          .fontSize(13.5)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                      }
-                      .width('100%')
-                      .padding({ left: 13, right: 13, top: 10, bottom: 10 })
-                      .onClick(() => {
-                        this.gitActionsExpanded = false;
-                        this.sendQuickPrompt(L(act.askKey));
-                      })
-                    }
-                  },
-                  (act: GitQuickActionSpec) => `gqa-${act.id}`
-                )
-              }
               .width('100%')
-              .backgroundColor(this.palette.fill)
+              .height(40)
+              .margin({ top: 2 })
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
               .borderRadius(12)
-              .border({ width: 0.5, color: this.palette.border })
-            }
-          } else if (this.detail.session.gitPrUrl.startsWith('http')) {
-            Row({ space: 6 }) {
-              Text(L('Open'))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-              HermeshSymbol({
-                name: 'arrow.up.right',
-                sizeVp: 13,
-                color: this.gitToneHex(this.detail.session),
-                strokeWidth: 2.0,
+              .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
+              .onClick(() => {
+                this.openCurrentGitPrUrl();
               })
             }
-            .width('100%')
-            .height(40)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
-            .borderRadius(12)
-            .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
-            .onClick(() => {
-              this.openCurrentGitPrUrl();
-            })
           }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
         }
+        .id('session-git-popover')
+        .width('92%')
+        .constraintSize({ maxWidth: 320 })
+        .backgroundColor(this.gitPopoverCardBgHex(this.detail.session))
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
+        .shadow({
+          radius: 26,
+          color: this.palette.isDark ? '#66000000' : '#26000000',
+          offsetX: 0,
+          offsetY: 8,
+        })
+        .clip(true)
+        .margin({ left: 16, right: 16, bottom: 96 })
       }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder

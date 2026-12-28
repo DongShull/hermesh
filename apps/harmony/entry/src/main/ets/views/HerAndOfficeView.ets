@@ -1993,6 +1993,17 @@ struct HerOnboardingCardView {
   }
 }
 
+// Preserves Her's scrolled-up reading position across pushed subpage returns (matching iOS NavigationStack).
+interface HerScrollAnchor {
+  followEnd: boolean;
+  yOffset: number;
+  firstKey: string;
+}
+
+const HER_BOTTOM_OFFSET: number = 10000000;
+const HER_READ_END_TEN_THOUSANDTHS: number = 9800;
+const herScrollAnchors: Map<string, HerScrollAnchor> = new Map();
+
 // --- Main Exported `HerPane` Component ---
 
 @Component
@@ -2002,7 +2013,7 @@ export struct HerPane {
   @Prop showBackButton: boolean = false;
   @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = createDefaultHerMainState();
-  @Prop backgroundEpoch: number = 0;
+  @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State turningOnMachineId: string = '';
@@ -2037,6 +2048,19 @@ export struct HerPane {
   @State highlightedRowKey: string = '';
   @State activeActionRowKey: string = '';
 
+  private readonly previewScroll: Scroller = new Scroller();
+  private previewHeight: number = 0;
+  private previewViewport: number = 0;
+  private previewPlace: number = 0;
+  private previewMoved: boolean = false;
+  private previewGeneration: number = 0;
+  private previewBot: string = '';
+  private previewMachine: string = '';
+  @State readingFile: HerAttachmentFileDto | null = null;
+  @State previewToolbarHidden: boolean = false;
+  @State previewPlacePercent: number = 0;
+  @State expandedMessages: string[] = [];
+  @State longMessages: string[] = [];
   @State previewSheetOpen: boolean = false;
   @State previewTitle: string = '';
   @State previewMarkdown: string = '';
@@ -2045,6 +2069,7 @@ export struct HerPane {
   @State previewLocalBytes: Uint8Array | null = null;
   @State offlineQueuedPrompt: string = '';
   @State followEnd: boolean = true;
+  @State initialChatYOffset: number = HER_BOTTOM_OFFSET;
   private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
@@ -2080,12 +2105,21 @@ export struct HerPane {
     this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     this.activeDraftKey = this.draftKey();
+    const savedAnchor = herScrollAnchors.get(this.activeDraftKey);
+    if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.yOffset > 0) {
+      this.followEnd = false;
+      this.initialChatYOffset = savedAnchor.yOffset;
+      this.firstChatKey = savedAnchor.firstKey;
+    } else {
+      this.followEnd = true;
+      this.initialChatYOffset = HER_BOTTOM_OFFSET;
+      herScrollAnchors.delete(this.activeDraftKey);
+    }
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.restoreStoredHerDraft(false);
     });
-    this.scheduleScrollToEnd();
   }
 
   aboutToDisappear(): void {
@@ -2096,6 +2130,16 @@ export struct HerPane {
         // The motion service may already be unavailable.
       }
       this.listeningForGrip = false;
+    }
+    this.savePreviewReadingPlace();
+    if (AppStore.instance.routeStack.length > 0) {
+      herScrollAnchors.set(this.activeDraftKey, {
+        followEnd: this.followEnd,
+        yOffset: this.currentChatYOffset(),
+        firstKey: this.firstChatKey,
+      });
+    } else {
+      herScrollAnchors.delete(this.activeDraftKey);
     }
     this.persistCurrentHerDraft(this.activeDraftKey);
     if (this.scrollTimer >= 0) {
@@ -2167,11 +2211,34 @@ export struct HerPane {
     this.stagedPhotos = [];
     this.stagedFiles = [];
     this.followEnd = true;
+    this.initialChatYOffset = HER_BOTTOM_OFFSET;
+    herScrollAnchors.delete(this.activeDraftKey);
+    this.expandedMessages = [];
+    this.longMessages = [];
+    this.previewGeneration++;
+    this.previewSheetOpen = false;
+    this.previewToolbarHidden = false;
+    this.previewPlacePercent = 0;
+    this.readingFile = null;
     this.lastRowScrollSig = '';
     this.firstChatKey = '';
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
+    this.alignChatToEnd();
     this.scheduleScrollToEnd();
+  }
+
+  private onBackgroundEpochChanged(): void {
+    if (this.previewSheetOpen) {
+      this.savePreviewReadingPlace();
+    }
+    if (!this.followEnd) {
+      herScrollAnchors.set(this.activeDraftKey, {
+        followEnd: false,
+        yOffset: this.currentChatYOffset(),
+        firstKey: this.firstChatKey,
+      });
+    }
   }
 
   private onWorldPropChanged(): void {
@@ -2187,8 +2254,29 @@ export struct HerPane {
     if (sig !== this.lastRowScrollSig) {
       this.lastRowScrollSig = sig;
       if (this.followEnd) {
+        this.alignChatToEnd();
         this.scheduleScrollToEnd();
       }
+    }
+  }
+
+  private currentChatYOffset(): number {
+    try {
+      return Math.max(0, this.chatScroller.currentOffset().yOffset);
+    } catch {
+      return 0;
+    }
+  }
+
+  private alignChatToEnd(): void {
+    if (!this.followEnd || this.chatViewportHeight <= 0) return;
+    const target = Math.max(0, this.chatContentHeight - this.chatViewportHeight);
+    try {
+      if (Math.abs(this.currentChatYOffset() - target) > 1) {
+        this.chatScroller.scrollTo({ xOffset: 0, yOffset: target, animation: false });
+      }
+    } catch {
+      // Scroller not yet attached
     }
   }
 
@@ -2198,13 +2286,7 @@ export struct HerPane {
     }
     this.scrollTimer = setTimeout(() => {
       this.scrollTimer = -1;
-      if (this.followEnd) {
-        try {
-          this.chatScroller.scrollEdge(Edge.Bottom);
-        } catch {
-          // Scroller not yet attached
-        }
-      }
+      this.alignChatToEnd();
     }, 0);
   }
 
@@ -2863,10 +2945,73 @@ export struct HerPane {
     AppStore.instance.openSheet(s);
   }
 
+  private alignPreview(): void {
+    const span = this.previewHeight - this.previewViewport;
+    if (this.previewMoved || this.previewViewport <= 0 || span <= 0 || !this.previewSheetOpen) return;
+    this.previewScroll.scrollTo({ xOffset: 0, yOffset: span * this.previewPlace / 10000, animation: false });
+  }
+
+  private computePreviewPlace(): number {
+    const span = this.previewHeight - this.previewViewport;
+    if (span <= 0) return this.previewPlace;
+    try {
+      return Math.max(0, Math.min(10000, Math.round(this.previewScroll.currentOffset().yOffset * 10000 / span)));
+    } catch {
+      return this.previewPlace;
+    }
+  }
+
+  private savePreviewReadingPlace(): number {
+    const file = this.readingFile;
+    const span = this.previewHeight - this.previewViewport;
+    if (file && this.previewMoved && span > 0 && this.previewMachine === this.herState.machineId && this.previewBot === this.herState.botId) {
+      const at = this.computePreviewPlace();
+      this.previewPlace = at;
+      this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
+        ? Math.max(1, Math.min(99, Math.round(at / 100)))
+        : 0;
+      void AppStore.instance.getEngine()?.her.leavePlace(this.previewBot, file.path, file.sha256, at);
+      return at;
+    }
+    return this.previewPlace;
+  }
+
+  private closePreview(putAway: boolean): void {
+    const at = this.savePreviewReadingPlace();
+    this.previewGeneration++;
+    this.previewSheetOpen = false;
+    this.previewToolbarHidden = false;
+    if (!putAway || at >= HER_READ_END_TEN_THOUSANDTHS) {
+      this.readingFile = null;
+      this.previewPlacePercent = 0;
+    } else if (at > 0) {
+      this.previewPlacePercent = Math.max(1, Math.min(99, Math.round(at / 100)));
+    }
+  }
+
   private async downloadAndPreviewFile(file: HerAttachmentFileDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     triggerLightHaptic();
+    const generation = ++this.previewGeneration;
+    this.previewPlace = 0;
+    this.previewHeight = 0;
+    this.previewViewport = 0;
+    this.previewMoved = false;
+    this.previewToolbarHidden = false;
+    this.previewBot = this.herState.botId;
+    this.previewMachine = this.herState.machineId;
+    this.readingFile = file;
+    if (!AppStore.instance.isDemo && !file.isImage && this.previewBot) {
+      eng.her.readingPlace(this.previewBot, file.path, file.sha256).then((at: number) => {
+        if (generation !== this.previewGeneration) return;
+        this.previewPlace = at;
+        this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
+          ? Math.max(1, Math.min(99, Math.round(at / 100)))
+          : 0;
+        this.alignPreview();
+      }).catch(() => {});
+    }
     this.previewTitle = file.name;
     this.previewMarkdown = L('Loading preview…');
     this.previewImageBase64 = '';
@@ -2884,6 +3029,7 @@ export struct HerPane {
         targetPath,
         AppStore.instance.tempDir
       );
+      if (generation !== this.previewGeneration) return;
       const bytes = readBinaryFile(localPath);
       if (bytes === null) {
         this.previewMarkdown = L('Can’t Open This File');
@@ -2924,6 +3070,7 @@ export struct HerPane {
         this.previewMarkdown = `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
       }
     } catch (err) {
+      if (generation !== this.previewGeneration) return;
       this.previewMarkdown = err instanceof Error ? err.message : String(err);
     }
   }
@@ -3017,6 +3164,8 @@ export struct HerPane {
 
   private openInlineImagePreview(img: HerInlineImageDto, title: string): void {
     triggerLightHaptic();
+    this.previewGeneration++;
+    this.readingFile = null;
     this.previewTitle = title;
     this.previewImageMime = img.mimeType.length > 0 ? img.mimeType : 'image/png';
     this.previewImageBase64 = img.base64Data;
@@ -3366,6 +3515,63 @@ export struct HerPane {
           .padding({ left: 16, right: 16, top: 10, bottom: 12 })
           .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
         } else {
+          if (this.readingFile && !this.previewSheetOpen && this.previewBot === this.herState.botId && this.previewMachine === this.herState.machineId) {
+            Row({ space: 6 }) {
+              Row({ space: 5 }) {
+                Text(this.readingFile.name)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: 200 })
+                if (this.previewPlacePercent > 0) {
+                  Text('·')
+                    .fontSize(12.5)
+                    .fontColor(this.palette.inkSecondary)
+                  Text(L('Read %lld%%', this.previewPlacePercent))
+                    .fontSize(12.5)
+                    .fontColor(this.palette.inkSecondary)
+                    .maxLines(1)
+                }
+              }
+              .id('her-put-away')
+              .height(32)
+              .padding({ left: 12, right: 12 })
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(16)
+              .border({ width: 0.5, color: this.palette.borderSubtle })
+              .onClick(() => {
+                if (this.readingFile) void this.downloadAndPreviewFile(this.readingFile);
+              })
+
+              Row() {
+                HermeshSymbol({
+                  name: 'xmark',
+                  sizeVp: 11,
+                  color: this.palette.inkSecondary,
+                  strokeWidth: 2.0,
+                })
+              }
+              .id('her-put-away-close')
+              .width(32)
+              .height(32)
+              .borderRadius(16)
+              .backgroundColor(this.palette.surfaceElevated)
+              .border({ width: 0.5, color: this.palette.borderSubtle })
+              .justifyContent(FlexAlign.Center)
+              .accessibilityText(L('Close'))
+              .onClick(() => {
+                triggerLightHaptic();
+                this.readingFile = null;
+                this.previewPlacePercent = 0;
+              })
+
+              Blank()
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 6, bottom: 4 })
+          }
           this.renderComposer()
         }
       }
@@ -4024,7 +4230,7 @@ export struct HerPane {
         const rows = this.herState.rows;
         const first = rows.length > 0 ? rows[0].key : '';
         if (this.followEnd) {
-          this.scheduleScrollToEnd();
+          this.alignChatToEnd();
         } else if (growth > 0 && first !== this.firstChatKey &&
           rows.some((row: HerConversationRowDto) => row.key === this.firstChatKey)) {
           this.chatScroller.scrollBy(0, growth);
@@ -4037,12 +4243,13 @@ export struct HerPane {
         }
       })
     }
+    .initialOffset({ yOffset: this.initialChatYOffset })
     .align(Alignment.Top)
     .height('100%')
     .width('100%')
     .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
       this.chatViewportHeight = Number(size.height);
-      if (this.followEnd) this.scheduleScrollToEnd();
+      if (this.followEnd) this.alignChatToEnd();
     })
     .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
       if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
@@ -4374,11 +4581,41 @@ export struct HerPane {
             }
             .fontSize(15)
             .lineHeight(21)
+            .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+              if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
+            })
           } else if (row.text.length > 0) {
             Text(row.text)
               .fontSize(15)
               .lineHeight(21)
+            .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+              if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
+            })
               .fontColor(this.palette.bubbleText)
+          }
+          if (this.longMessages.includes(row.key)) {
+            Row({ space: 4 }) {
+              Text(this.expandedMessages.includes(row.key) ? L('Collapse') : L('Expand'))
+                .fontColor('rgba(255,255,255,0.9)')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+              HermeshSymbol({
+                name: this.expandedMessages.includes(row.key) ? 'chevron.up' : 'chevron.down',
+                sizeVp: 11,
+                color: '#E6FFFFFF',
+                strokeWidth: 2.0,
+              })
+            }
+            .padding({ top: 3 })
+            .onClick(() => {
+              triggerLightHaptic();
+              this.expandedMessages = this.expandedMessages.includes(row.key) ?
+                this.expandedMessages.filter((key: string) => key !== row.key) : this.expandedMessages.concat([row.key]);
+            })
           }
         }
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
@@ -6671,41 +6908,55 @@ export struct HerPane {
         .height('100%')
         .backgroundColor('#66000000')
         .onClick(() => {
-          this.previewSheetOpen = false;
+          this.closePreview(true);
         })
 
-      Column({ space: 12 }) {
-        Row({ space: 10 }) {
-          Text(this.previewTitle)
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .layoutWeight(1)
+      Column({ space: this.previewToolbarHidden ? 0 : 12 }) {
+        if (!this.previewToolbarHidden) {
+          Row({ space: 10 }) {
+            Text(this.previewTitle)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
 
-          if (this.previewLocalBytes !== null) {
-            Text(L('Save'))
+            if (this.previewLocalBytes !== null) {
+              Text(L('Save'))
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .onClick(() => {
+                  const b = this.previewLocalBytes;
+                  if (b !== null) {
+                    AppStore.instance.saveBytesWithDocumentPicker(this.previewTitle, b);
+                  }
+                })
+            }
+
+            if (this.readingFile) {
+              Text(L('Hide'))
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .onClick(() => {
+                  triggerLightHaptic();
+                  this.closePreview(true);
+                })
+            }
+            Text(L('Close'))
               .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.brandAccent)
+              .fontColor(this.palette.inkSecondary)
               .onClick(() => {
-                const b = this.previewLocalBytes;
-                if (b !== null) {
-                  AppStore.instance.saveBytesWithDocumentPicker(this.previewTitle, b);
-                }
+                triggerLightHaptic();
+                this.closePreview(false);
               })
           }
-
-          Text(L('Close'))
-            .fontSize(14)
-            .fontColor(this.palette.inkSecondary)
-            .onClick(() => {
-              this.previewSheetOpen = false;
-            })
+          .width('100%')
         }
-        .width('100%')
 
-        Scroll() {
+        Scroll(this.previewScroll) {
           Column() {
             if (this.previewImageBase64.length > 0) {
               Image(`data:${this.previewImageMime};base64,${this.previewImageBase64}`)
@@ -6720,7 +6971,31 @@ export struct HerPane {
             }
           }
           .width('100%')
+          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+            this.previewHeight = Number(size.height);
+            this.alignPreview();
+          })
         }
+        .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+          this.previewViewport = Number(size.height);
+          this.alignPreview();
+        })
+        .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
+          if (source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION &&
+            source !== ScrollSource.EDGE_EFFECT) {
+            this.previewMoved = true;
+            try {
+              const curY = this.previewScroll.currentOffset().yOffset;
+              if (dy > 4 && curY > 60 && !this.previewToolbarHidden) {
+                this.previewToolbarHidden = true;
+              } else if ((dy < -4 || curY <= 0) && this.previewToolbarHidden) {
+                this.previewToolbarHidden = false;
+              }
+            } catch {
+              // Scroller not yet attached
+            }
+          }
+        })
         .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')

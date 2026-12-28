@@ -3369,6 +3369,7 @@ struct NotificationsRoutePane {
 
   @State prefs: NotificationPrefsDto = AppStore.instance.getNotificationPrefs();
   @State osNotificationsEnabled: boolean = checkOsNotificationsEnabledSync();
+  @State asksOnlyInUse: boolean = false;
 
   private unsubscribeStore: (() => void) | null = null;
   private lastBgEpoch: number = -1;
@@ -3423,6 +3424,7 @@ struct NotificationsRoutePane {
   }
 
   private isPrefFieldEnabled(field: string): boolean {
+    if (field === 'onlyInUse') return this.prefs.onlyInUse;
     if (field === 'herReplies') return this.prefs.herReplies;
     if (field === 'results') return this.prefs.results;
     if (field === 'sessionsStarted') return this.prefs.sessionsStarted;
@@ -3433,6 +3435,7 @@ struct NotificationsRoutePane {
 
   private updatePrefField(field: string, value: boolean): void {
     const next: NotificationPrefsDto = {
+      onlyInUse: field === 'onlyInUse' ? value : this.prefs.onlyInUse,
       herReplies: field === 'herReplies' ? value : this.prefs.herReplies,
       results: field === 'results' ? value : this.prefs.results,
       sessionsStarted: field === 'sessionsStarted' ? value : this.prefs.sessionsStarted,
@@ -3443,40 +3446,46 @@ struct NotificationsRoutePane {
     AppStore.instance.setNotificationPrefs(next);
   }
 
+  private setOnlyInUse(on: boolean): void {
+    AppStore.instance.setBoolPref('notificationPrefs.onlyInUseTold', true);
+    this.updatePrefField('onlyInUse', on);
+  }
+
   build() {
-    Column() {
-      if (AppStore.instance.accountSheetOpen) {
+    Stack() {
+      Column() {
+        if (AppStore.instance.accountSheetOpen) {
+          Row() {
+            Row()
+              .width(36)
+              .height(4)
+              .borderRadius(2)
+              .backgroundColor(this.palette.border)
+          }
+          .width('100%')
+          .padding({ top: 8, bottom: 2 })
+          .justifyContent(FlexAlign.Center)
+        }
+
         Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 17,
-            color: this.palette.ink,
-            strokeWidth: 2.0,
+          Stack({ alignContent: Alignment.Center }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 17,
+              color: this.palette.ink,
+              strokeWidth: 2.0,
+            })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.palette.surfaceElevated)
+          .onClick(() => {
+            triggerLightHaptic();
+            AppStore.instance.popRoute();
           })
-        }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .backgroundColor(this.palette.surfaceElevated)
-        .onClick(() => {
-          triggerLightHaptic();
-          AppStore.instance.popRoute();
-        })
 
-        Text(L('Notifications'))
+          Text(L('Notifications'))
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
@@ -3594,6 +3603,46 @@ struct NotificationsRoutePane {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
 
+          // Section 2.5: Only Notify the Device in Use (iOS AccountSheet.swift:400-420 parity)
+          Column({ space: 6 }) {
+            Column() {
+              Row({ space: 12 }) {
+                Text(L('Only Notify the Device in Use'))
+                  .fontSize(15)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.prefs.onlyInUse })
+                  .id('notify-only-in-use')
+                  .selectedColor(this.palette.brandAccent)
+                  .enabled(this.osNotificationsEnabled || this.prefs.onlyInUse)
+                  .onChange((val: boolean) => {
+                    if (val === this.prefs.onlyInUse) return;
+                    if (val) {
+                      this.asksOnlyInUse = true;
+                    } else {
+                      this.setOnlyInUse(false);
+                    }
+                  })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+            }
+            .width('100%')
+            .backgroundColor(this.palette.surface)
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.palette.border })
+
+            Text(
+              L('To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.')
+            )
+              .fontSize(12)
+              .fontColor(this.palette.inkTertiary)
+              .padding({ left: 12, right: 12 })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+
           // Section 3: System Notification Settings
           Column({ space: 6 }) {
             Column() {
@@ -3637,6 +3686,74 @@ struct NotificationsRoutePane {
       .width('100%')
       .layoutWeight(1)
       .align(Alignment.Top)
+    }
+    .width('100%')
+    .height('100%')
+
+    if (this.asksOnlyInUse) {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#66000000')
+          .onClick(() => {
+            this.asksOnlyInUse = false;
+          })
+
+        Column({ space: 14 }) {
+          Text(L('Turn On “Only Notify the Device in Use”?'))
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .textAlign(TextAlign.Center)
+
+          Text(
+            L('To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.')
+          )
+            .fontSize(13.5)
+            .lineHeight(19)
+            .fontColor(this.palette.inkSecondary)
+            .textAlign(TextAlign.Center)
+
+          Row({ space: 10 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(21)
+              .onClick(() => {
+                this.asksOnlyInUse = false;
+              })
+
+            Button(L('Turn On (Only Notify the Device in Use)'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(21)
+              .onClick(() => {
+                this.asksOnlyInUse = false;
+                this.setOnlyInUse(true);
+              })
+          }
+          .width('100%')
+        }
+        .width('86%')
+        .constraintSize({ maxWidth: 320 })
+        .padding(20)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(22)
+        .border({ width: 0.5, color: this.palette.border })
+        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: 10 })
+      }
+      .width('100%')
+      .height('100%')
+    }
     }
     .width('100%')
     .height('100%')

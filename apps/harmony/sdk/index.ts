@@ -3041,8 +3041,9 @@ export class HermeshEngine {
     return res.text;
   }
 
-  async registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment: boolean = false): Promise<void> {
+  async registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment: boolean = false, kinds: string[] = [], onlyInUse = false): Promise<void> {
     await this.client.registerPush({
+      kinds, onlyInUse,
       token,
       environment: devEnvironment ? "harmonyos-dev" : "harmonyos",
       noticePublicKey: noticePublicKey32,
@@ -3753,7 +3754,10 @@ export class HermeshEngine {
   }
 
   async downloadBlobBytes(machineId: string, sessionId: string, blobSha256: string): Promise<Uint8Array> {
-    const res = await this.client.downloadBlob({ machineId, sessionId, blobSha256 });
+    const isShared = isSharedSession(this.worldState, sessionId);
+    const res = await wrapSessionFileAccess(isShared, () =>
+      this.client.downloadBlob({ machineId, sessionId, blobSha256 }),
+    );
     return res.data;
   }
 
@@ -3763,19 +3767,22 @@ export class HermeshEngine {
     runId: string,
     path: string,
   ): Promise<Uint8Array> {
+    const isShared = isSharedSession(this.worldState, sessionId);
     const chunkSize = 1024 * 1024;
     const maxBytes = 64 * 1024 * 1024;
     const chunks: Uint8Array[] = [];
     let offset = 0;
     while (offset < maxBytes) {
-      const res = await this.client.readFileBytes({
-        machineId,
-        sessionId,
-        runId,
-        path,
-        offset: BigInt(offset),
-        length: chunkSize,
-      });
+      const res = await wrapSessionFileAccess(isShared, () =>
+        this.client.readFileBytes({
+          machineId,
+          sessionId,
+          runId,
+          path,
+          offset: BigInt(offset),
+          length: chunkSize,
+        }),
+      );
       if (res.data.byteLength === 0) break;
       chunks.push(res.data);
       offset += res.data.byteLength;
@@ -3793,7 +3800,9 @@ export class HermeshEngine {
     runId: string,
     path: string,
   ): Promise<SessionFileDetailDto> {
-    const res = await this.client.readFile({ machineId, sessionId, runId, path });
+    const res = await wrapSessionFileAccess(isSharedSession(this.worldState, sessionId), () =>
+      this.client.readFile({ machineId, sessionId, runId, path }),
+    );
     let kind = "text";
     if (res.kind === FileContentKind.IMAGE) kind = "image";
     else if (res.kind === FileContentKind.BINARY) kind = "binary";
@@ -3827,12 +3836,9 @@ export class HermeshEngine {
     dir: string,
     runId?: string,
   ): Promise<SessionFolderViewDto> {
-    const res = await this.client.listFiles({
-      machineId,
-      sessionId,
-      dir,
-      runId: runId ?? "",
-    });
+    const res = await wrapSessionFileAccess(isSharedSession(this.worldState, sessionId), () =>
+      this.client.listFiles({ machineId, sessionId, dir, runId: runId ?? "" }),
+    );
     const baseDir = (res.dir || dir).replace(/\/+$/, "");
     const prefix = baseDir.length > 0 ? `${baseDir}/` : "";
     return {
@@ -4869,6 +4875,13 @@ export class HermeshEngine {
         targetVersion: targetVersion ?? "",
       }),
     });
+    this.cachedProvidersByMachine.delete(machineId);
+    await this.checkMachineAgents(machineId, false, true).catch(() => {
+      // Best-effort refresh: watch updates still deliver updated agent status if this call fails.
+    });
+    await this.getComposerCatalog(machineId, "", false, true).catch(() => {
+      // Best-effort catalog reload so open composers see newly installed or updated models promptly.
+    });
   }
 
   async testAgentProvider(machineId: string, agent: string): Promise<AgentSmokeTestDto> {
@@ -5351,7 +5364,49 @@ export function projectIdFromFolder(name: string, taken: string[], anyScript: bo
   return coreProjectIdFromFolder(name, new Set(taken), anyScript);
 }
 
+function isSharedSession(world: World, sessionId: string): boolean {
+  return world.sharing?.sharedWithMe.some((s) => s.sessionId === sessionId) === true;
+}
+
+/** Maps RPC permission/not-found errors on session files to user-facing messages matching iOS SessionFiles.swift. */
+async function wrapSessionFileAccess<T>(isShared: boolean, request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (err) {
+    const msg = String(err);
+    if (/not[_ ]found/i.test(msg)) {
+      throw new Error(L("File not found"));
+    }
+    if (/permission[_ ]denied|forbidden/i.test(msg)) {
+      throw new Error(
+        isShared
+          ? L("This file isn’t part of the shared session and can’t be opened here")
+          : L("This file is outside the session’s folder and can’t be opened here"),
+      );
+    }
+    throw err;
+  }
+}
+
 /** Extracts the Base64 `hermesh.n` SealedNotice field from Huawei Push Kit RemoteNotificationInfo.data JSON. */
+// Match pkg/relay/huawei_push.go notifyIDForThread, independent of local notification IDs.
+export function relayNotices(raw: string): { id: number; thread: string; seq: number; retract: boolean }[] {
+  try {
+    const outer = JSON.parse(raw);
+    const h = (typeof outer.data === "string" ? JSON.parse(outer.data) : outer).hermesh;
+    const entries = h.r ? Object.entries(h.r) : [[h.t, h.s]];
+    const enc = new TextEncoder();
+    return entries.flatMap(([thread, seq]) => {
+      if (typeof thread !== "string" || !thread || !Number.isSafeInteger(seq) || seq < 1) return [];
+      const bytes = sha256(enc.encode(thread));
+      const id = (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) & 0x7fffffff) || 1;
+      return [{ id, thread, seq, retract: !!h.r }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function extractSealedNoticeFromPushPayload(rawPayload: string): string {
   if (rawPayload.length === 0) return "";
   let extraRaw = rawPayload;

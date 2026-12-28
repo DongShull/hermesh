@@ -261,6 +261,8 @@ export function formatNoticeContent(n: Notice, herEnvironments: number = 1): For
       c.title = n.grant.length === 0 ? L("New task") : L("New task · started by %@", n.grant);
       c.subtitle = n.title;
       c.interruption = "Passive";
+      break;
+    case "retract":
       c.silent = true;
       break;
     case "pairing": {

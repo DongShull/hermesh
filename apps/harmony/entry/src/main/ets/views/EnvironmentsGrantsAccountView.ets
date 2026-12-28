@@ -3793,7 +3793,7 @@ struct ProvidersRouteView {
 struct MachineAgentRouteView {
   @Prop machineId: string = '';
   @Prop providerId: string = '';
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @Prop @Watch('onWorldChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State testing: boolean = false;
@@ -3815,9 +3815,36 @@ struct MachineAgentRouteView {
   @State proxyProbeMs: number = -1;
   @State proxyProbeErr: string = '';
   @State proxyLoaded: boolean = false;
+  private lastReleasesStamp: string = '';
+
+  private releasesStamp(): string {
+    const m = this.findMachine();
+    if (m === null || !m.online) return '';
+    const detail = this.getDetail();
+    if (detail === null) return 'unknown';
+    for (let i = 0; i < detail.providers.length; i++) {
+      if (detail.providers[i].targetVersion.length > 0) return 'known';
+    }
+    return 'unknown';
+  }
+
+  private lookUpOfficialReleases(): void {
+    const stamp = this.releasesStamp();
+    if (stamp.length === 0 || stamp === this.lastReleasesStamp) return;
+    this.lastReleasesStamp = stamp;
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.checkMachineAgents(this.machineId, false, true).catch(() => {});
+    }
+  }
+
+  private onWorldChanged(): void {
+    this.lookUpOfficialReleases();
+  }
 
   aboutToAppear(): void {
     this.syncProxyFromDetail();
+    this.lookUpOfficialReleases();
   }
 
   private findMachine(): MachineDto | null {

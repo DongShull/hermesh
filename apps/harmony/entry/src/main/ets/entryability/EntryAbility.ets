@@ -1,3 +1,5 @@
+import { pushService, pushCommon } from '@kit.PushKit';
+import { syncRelayNotices } from '../push/PushManager';
 import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // HarmonyOS Stage UIAbility entrypoint for Hermesh (`io.hermesh.harmony`):
 //   - Captures EL1 bundle native libs path BEFORE switching context.area to EL2
@@ -39,6 +41,11 @@ export default class EntryAbility extends UIAbility {
     this.context.area = contextConstant.AreaMode.EL2;
     this.el2FilesDir = this.context.filesDir;
     this.tempDir = this.context.tempDir;
+    try {
+      pushService.receiveMessage('BACKGROUND', this, (payload: pushCommon.PushPayload) => {
+        void syncRelayNotices(this.el2FilesDir, payload.data);
+      });
+    } catch {}
 
     bootstrapRuntime(this.context.resourceManager, true);
     RenderBridgeManager.instance.configure(this.context.resourceManager, this.tempDir);

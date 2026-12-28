@@ -12,7 +12,7 @@ import {
   NoticeCryptoProvider,
 } from '../gen/hermesh_sdk';
 import { bootstrapRuntime } from '../model/Bootstrap';
-import { HarmonyNoticeCrypto, loadNoticeKeyForExtension, NoticeKeyBundle } from './PushManager';
+import { syncRelayNotices, retractNoticeNotification, HarmonyNoticeCrypto, loadNoticeKeyForExtension, NoticeKeyBundle } from './PushManager';
 
 class PreloadedPubNoticeCrypto extends HarmonyNoticeCrypto implements NoticeCryptoProvider {
   private readonly pubKey32: Uint8Array;
@@ -37,6 +37,8 @@ export default class RemoteNotificationExtAbility extends RemoteNotificationExte
       extCtx.area = contextConstant.AreaMode.EL2;
       const el2Dir: string = extCtx.filesDir;
 
+      const raw = remoteNotificationInfo.data ?? '';
+      if (await syncRelayNotices(el2Dir, raw)) return { title: '', text: '' };
       const sealedB64: string = extractSealedNoticeFromPushPayload(remoteNotificationInfo.data ?? '');
       if (sealedB64.length === 0) {
         return {
@@ -56,11 +58,13 @@ export default class RemoteNotificationExtAbility extends RemoteNotificationExte
       const crypto = new PreloadedPubNoticeCrypto(keyBundle.pub32);
       const formatted = await decryptAndFormatSealedNotice(sealedB64, keyBundle.priv32, crypto, 1);
       if (formatted.silent) {
+        await retractNoticeNotification(formatted.threadId);
         return {
           title: '',
           text: '',
         };
       }
+      await syncRelayNotices(el2Dir, raw, formatted.threadId);
       const title =
         formatted.subtitle.length > 0 ? `${formatted.title} · ${formatted.subtitle}` : formatted.title;
       const body = formatted.body.length > 0 ? formatted.body : formatted.subtitle;
