@@ -38,7 +38,7 @@ on:
       - packages/HermeshKit/Sources/**
       - .github/workflows/harmony-beta.yml
 permissions:
-  contents: read
+  contents: write
 concurrency:
   # A newer push to a branch replaces the build of the commit it superseded; by-hand and release builds are kept.
   group: harmony-beta-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || github.run_id }}
@@ -170,3 +170,34 @@ jobs:
           path: ${{ runner.temp }}/harmony-out/Hermesh-harmony-arm64*
           if-no-files-found: error
           retention-days: ${{ env.RETENTION_DAYS }}
+      - name: publish dev HAP to harmony-beta release
+        if: github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/hermesh/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          OUT="$RUNNER_TEMP/harmony-out"
+          if [ -f "$OUT/Hermesh-harmony-arm64-unsigned.hap" ]; then
+            SRC="$OUT/Hermesh-harmony-arm64-unsigned.hap"
+            ASSET="Hermesh-harmony-arm64-unsigned-$SHORT_SHA.hap"
+          elif [ -f "$OUT/Hermesh-harmony-arm64.hap" ]; then
+            SRC="$OUT/Hermesh-harmony-arm64.hap"
+            ASSET="Hermesh-harmony-arm64-$SHORT_SHA.hap"
+          else
+            echo "::error::no HAP found in $OUT"
+            ls -la "$OUT" || true
+            exit 1
+          fi
+          cp "$SRC" "$RUNNER_TEMP/$ASSET"
+          TAG="harmony-beta"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "HarmonyOS beta builds" \
+              --notes "Development builds from hermesh/** branches (unsigned unless signing secrets are configured)." \
+              || gh release view "$TAG" >/dev/null
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/$ASSET" --clobber
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          echo "### HAP: [$ASSET]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "HAP_URL=$URL" >> "$GITHUB_STEP_SUMMARY"
