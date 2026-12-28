@@ -694,6 +694,9 @@ export interface OverviewNeedsOptionsDto {
   notificationsAllowed: boolean;
   hideSecondDevice: boolean;
   isDemo: boolean;
+  onlyInUseTold?: boolean;
+  onlyInUseEnabled?: boolean;
+  deviceLabel?: string;
   nowMs?: number;
 }
 
@@ -1062,6 +1065,31 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
         title: L("Notifications are off"),
         detail: L("You’ll see requests and questions only while Hermesh is open."),
         primaryActionLabel: L("Turn On…"),
+        urgent: false,
+      }),
+    );
+  }
+
+  // 11b. Only Notify the Device in Use suggestion card (iOS OverviewView.swift:124-127)
+  const canStayQuiet =
+    !options.isDemo &&
+    !options.onlyInUseTold &&
+    options.notificationsAllowed &&
+    world.activity !== undefined &&
+    !options.onlyInUseEnabled &&
+    world.devices.some((d) => !d.thisDevice && d.platform === "macos");
+  if (canStayQuiet) {
+    const devLabel = (options.deviceLabel ?? "").trim() || "Phone";
+    cards.push(
+      emptyNeedCard({
+        id: "onlyInUse",
+        kind: "onlyInUse",
+        badge: L("Notifications"),
+        title: L("%@ can stay quiet while you use your Mac", devLabel),
+        detail: L("It notifies you once you leave the Mac."),
+        primaryActionLabel: L("Take a Look"),
+        secondaryActionLabel: L("No Thanks"),
+        prominent: true,
         urgent: false,
       }),
     );

@@ -3635,6 +3635,9 @@ export struct OverviewPane {
       notificationsAllowed: this.notificationsAllowed,
       hideSecondDevice: AppStore.instance.getBoolPref('hideSecondDevice', false),
       isDemo: this.isDemo,
+      onlyInUseTold: AppStore.instance.getBoolPref('notificationPrefs.onlyInUseTold', false),
+      onlyInUseEnabled: AppStore.instance.getNotificationPrefs().onlyInUse,
+      deviceLabel: AppStore.instance.wideLayout ? 'Tablet' : 'Phone',
     };
     const raw: Array<NeedCardDto> = eng.getOverviewNeeds(opts);
     const out: Array<NeedCardDto> = [];
@@ -3999,6 +4002,10 @@ export struct OverviewPane {
         AppStore.instance.openAccountSettings();
         AppStore.instance.pushRoute(createRouteEntry('Notifications'));
       }
+    } else if (card.kind === 'onlyInUse') {
+      AppStore.instance.setBoolPref('notificationPrefs.onlyInUseTold', true);
+      AppStore.instance.openAccountSettings();
+      AppStore.instance.pushRoute(createRouteEntry('Notifications'));
     } else if (card.kind === 'secondDevice') {
       const sheet: AppSheetEntry = createSheetEntry('AddDevice');
       AppStore.instance.openSheet(sheet);
@@ -4011,6 +4018,9 @@ export struct OverviewPane {
     triggerLightHaptic();
     if (card.kind === 'guide') {
       AppStore.instance.setGuideState('done', '');
+    } else if (card.kind === 'onlyInUse') {
+      AppStore.instance.setBoolPref('notificationPrefs.onlyInUseTold', true);
+      AppStore.instance.notify();
     } else if (card.kind === 'secondDevice') {
       AppStore.instance.setBoolPref('hideSecondDevice', true);
       AppStore.instance.notify();

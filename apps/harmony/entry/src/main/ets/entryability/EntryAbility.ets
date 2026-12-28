@@ -31,11 +31,17 @@ export default class EntryAbility extends UIAbility {
     e2eAllowNoPin: false,
     deepLinkUri: '',
     notifySessionId: '',
+    notifyHerMachineId: '',
+    notifyBotId: '',
     notifyMachineId: '',
     notifyPairingCode: '',
+    notifyShareOfferId: '',
+    notifyPublishSessionId: '',
     notifyQuestionId: '',
     notifyItemId: '',
     notifyAnswerOption: '',
+    notifyReplyText: '',
+    notifyRawPayload: '',
   };
 
   override onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -48,6 +54,16 @@ export default class EntryAbility extends UIAbility {
     try {
       pushService.receiveMessage('BACKGROUND', this, (payload: pushCommon.PushPayload) => {
         void syncRelayNotices(this.el2FilesDir, payload.data);
+      });
+    } catch {}
+    try {
+      pushService.receiveMessage('IM', this, (payload: pushCommon.PushPayload) => {
+        void AppStore.instance.handleForegroundPushPayload(payload.data);
+      });
+    } catch {}
+    try {
+      pushService.receiveMessage('DEFAULT', this, (payload: pushCommon.PushPayload) => {
+        void AppStore.instance.handleForegroundPushPayload(payload.data);
       });
     } catch {}
 
@@ -80,10 +96,16 @@ export default class EntryAbility extends UIAbility {
       }
     } else if (
       p.notifySessionId.length > 0 ||
+      p.notifyHerMachineId.length > 0 ||
+      p.notifyMachineId.length > 0 ||
       p.notifyPairingCode.length > 0 ||
-      p.notifyMachineId.length > 0
+      p.notifyShareOfferId.length > 0 ||
+      p.notifyPublishSessionId.length > 0 ||
+      p.notifyAnswerOption.length > 0 ||
+      p.notifyReplyText.length > 0 ||
+      p.notifyRawPayload.length > 0
     ) {
-      AppStore.instance.dispatchLaunchNotificationParams(p);
+      void AppStore.instance.dispatchLaunchNotificationParams(p);
     } else if (p.deepLinkUri.length > 0) {
       AppStore.instance.handleDeepLinkUri(p.deepLinkUri);
     }
@@ -208,6 +230,19 @@ export default class EntryAbility extends UIAbility {
       const v = p[key];
       return v === true || v === 'true' || v === '1' || v === 1;
     };
+    const extractReplyText = (): string => {
+      const direct = strParam('hermesh_reply_text');
+      if (direct.length > 0) return direct;
+      if (!p) return '';
+      const userInputRaw = p['ohos.extra.param.key.notification_user_input'];
+      if (typeof userInputRaw === 'string') return userInputRaw;
+      if (userInputRaw && typeof userInputRaw === 'object') {
+        const rec = userInputRaw as Record<string, Object>;
+        const nested = rec['hermesh_reply_text'];
+        if (typeof nested === 'string') return nested;
+      }
+      return '';
+    };
     return {
       autoDemo: DEBUG && boolParam('demo'),
       e2eSetupRelay: DEBUG ? strParam('e2e_setup_relay') : '',
@@ -218,11 +253,17 @@ export default class EntryAbility extends UIAbility {
       e2eAllowNoPin: DEBUG && boolParam('e2e_allow_no_pin'),
       deepLinkUri: want.uri ?? '',
       notifySessionId: strParam('hermesh_session'),
+      notifyHerMachineId: strParam('hermesh_her'),
+      notifyBotId: strParam('hermesh_bot'),
       notifyMachineId: strParam('hermesh_machine'),
       notifyPairingCode: strParam('hermesh_pairing'),
+      notifyShareOfferId: strParam('hermesh_share_offer'),
+      notifyPublishSessionId: strParam('hermesh_publish'),
       notifyQuestionId: strParam('hermesh_question'),
       notifyItemId: strParam('hermesh_item'),
       notifyAnswerOption: strParam('hermesh_answer'),
+      notifyReplyText: extractReplyText(),
+      notifyRawPayload: strParam('hermesh_push_payload'),
     };
   }
 }

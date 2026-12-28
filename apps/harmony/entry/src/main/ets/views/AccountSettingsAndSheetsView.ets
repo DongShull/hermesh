@@ -482,8 +482,6 @@ function shareRoleLabel(role: string): string {
 async function readClipboardPlainText(): Promise<string> {
   try {
     const sysBoard = pasteboard.getSystemPasteboard();
-    const has = await sysBoard.hasData();
-    if (!has) return '';
     const data = await sysBoard.getData();
     return data.getPrimaryText() ?? '';
   } catch {
@@ -3370,14 +3368,27 @@ struct NotificationsRoutePane {
   @State prefs: NotificationPrefsDto = AppStore.instance.getNotificationPrefs();
   @State osNotificationsEnabled: boolean = checkOsNotificationsEnabledSync();
   @State asksOnlyInUse: boolean = false;
+  @State onlyInUseToggleOn: boolean = AppStore.instance.getNotificationPrefs().onlyInUse;
+  @State activitySupported: boolean = AppStore.instance.world.activity !== null;
 
   private unsubscribeStore: (() => void) | null = null;
   private lastBgEpoch: number = -1;
 
   aboutToAppear(): void {
     this.lastBgEpoch = AppStore.instance.backgroundEpoch;
+    this.prefs = AppStore.instance.getNotificationPrefs();
+    this.onlyInUseToggleOn = this.prefs.onlyInUse;
+    this.activitySupported = AppStore.instance.world.activity !== null;
     this.refreshOsNotificationPermission();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
+      this.activitySupported = AppStore.instance.world.activity !== null;
+      const latestPrefs = AppStore.instance.getNotificationPrefs();
+      if (latestPrefs.onlyInUse !== this.prefs.onlyInUse) {
+        this.prefs = latestPrefs;
+        if (!this.asksOnlyInUse) {
+          this.onlyInUseToggleOn = latestPrefs.onlyInUse;
+        }
+      }
       if (AppStore.instance.backgroundEpoch !== this.lastBgEpoch) {
         this.lastBgEpoch = AppStore.instance.backgroundEpoch;
         this.refreshOsNotificationPermission();
@@ -3448,6 +3459,7 @@ struct NotificationsRoutePane {
 
   private setOnlyInUse(on: boolean): void {
     AppStore.instance.setBoolPref('notificationPrefs.onlyInUseTold', true);
+    this.onlyInUseToggleOn = on;
     this.updatePrefField('onlyInUse', on);
   }
 
@@ -3604,44 +3616,50 @@ struct NotificationsRoutePane {
           .alignItems(HorizontalAlign.Start)
 
           // Section 2.5: Only Notify the Device in Use (iOS AccountSheet.swift:400-420 parity)
-          Column({ space: 6 }) {
-            Column() {
-              Row({ space: 12 }) {
-                Text(L('Only Notify the Device in Use'))
-                  .fontSize(15)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
+          if (this.activitySupported || this.prefs.onlyInUse) {
+            Column({ space: 6 }) {
+              Column() {
+                Row({ space: 12 }) {
+                  Text(L('Only Notify the Device in Use'))
+                    .fontSize(15)
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1)
 
-                Toggle({ type: ToggleType.Switch, isOn: this.prefs.onlyInUse })
-                  .id('notify-only-in-use')
-                  .selectedColor(this.palette.brandAccent)
-                  .enabled(this.osNotificationsEnabled || this.prefs.onlyInUse)
-                  .onChange((val: boolean) => {
-                    if (val === this.prefs.onlyInUse) return;
-                    if (val) {
-                      this.asksOnlyInUse = true;
-                    } else {
-                      this.setOnlyInUse(false);
-                    }
-                  })
+                  Toggle({ type: ToggleType.Switch, isOn: this.onlyInUseToggleOn })
+                    .id('notify-only-in-use')
+                    .selectedColor(this.palette.brandAccent)
+                    .enabled(this.osNotificationsEnabled || this.prefs.onlyInUse)
+                    .onChange((val: boolean) => {
+                      if (val === this.onlyInUseToggleOn) return;
+                      if (val) {
+                        this.onlyInUseToggleOn = true;
+                        this.asksOnlyInUse = true;
+                      } else {
+                        this.setOnlyInUse(false);
+                      }
+                    })
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 11, bottom: 11 })
               }
               .width('100%')
-              .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+              .backgroundColor(this.palette.surface)
+              .borderRadius(18)
+              .border({ width: 0.5, color: this.palette.border })
+
+              Text(
+                L(
+                  'While you use your Mac, %@ stays quiet. It notifies you once you leave.',
+                  AppStore.instance.wideLayout ? 'Tablet' : 'Phone'
+                )
+              )
+                .fontSize(12)
+                .fontColor(this.palette.inkTertiary)
+                .padding({ left: 12, right: 12 })
             }
             .width('100%')
-            .backgroundColor(this.palette.surface)
-            .borderRadius(18)
-            .border({ width: 0.5, color: this.palette.border })
-
-            Text(
-              L('To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.')
-            )
-              .fontSize(12)
-              .fontColor(this.palette.inkTertiary)
-              .padding({ left: 12, right: 12 })
+            .alignItems(HorizontalAlign.Start)
           }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
 
           // Section 3: System Notification Settings
           Column({ space: 6 }) {
@@ -3698,6 +3716,7 @@ struct NotificationsRoutePane {
           .backgroundColor('#66000000')
           .onClick(() => {
             this.asksOnlyInUse = false;
+            this.onlyInUseToggleOn = this.prefs.onlyInUse;
           })
 
         Column({ space: 14 }) {
@@ -3726,6 +3745,7 @@ struct NotificationsRoutePane {
               .borderRadius(21)
               .onClick(() => {
                 this.asksOnlyInUse = false;
+                this.onlyInUseToggleOn = this.prefs.onlyInUse;
               })
 
             Button(L('Turn On (Only Notify the Device in Use)'))
@@ -9680,16 +9700,23 @@ struct ClientWakeSheetPane {
             .onChange((v: string) => {
               this.handleWebhookFieldInput(v, 'url');
             })
-          Button(L('Paste'))
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
             .height(34)
-            .padding({ left: 14, right: 14 })
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
+            .iconSize(13)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
-            .borderRadius(17)
-            .onClick(() => {
-              this.pasteFromClipboardInto('url');
+            .iconColor(this.palette.ink)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromClipboardInto('url');
+              }
             })
         }
         .width('100%')
@@ -9708,16 +9735,23 @@ struct ClientWakeSheetPane {
             .onChange((v: string) => {
               this.handleWebhookFieldInput(v, 'key');
             })
-          Button(L('Paste'))
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
             .height(34)
-            .padding({ left: 14, right: 14 })
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
+            .iconSize(13)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
-            .borderRadius(17)
-            .onClick(() => {
-              this.pasteFromClipboardInto('key');
+            .iconColor(this.palette.ink)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromClipboardInto('key');
+              }
             })
         }
         .width('100%')

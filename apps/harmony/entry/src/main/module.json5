@@ -53,6 +53,11 @@
             ]
           },
           {
+            "actions": [
+              "action.ohos.push.listener"
+            ]
+          },
+          {
             "entities": [
               "entity.system.browsable"
             ],
@@ -68,7 +73,7 @@
               {
                 "scheme": "https",
                 "host": "hermesh.io",
-                "pathStartWith": "s/"
+                "pathStartWith": "s"
               },
               {
                 "scheme": "https",

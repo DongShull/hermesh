@@ -23,14 +23,17 @@ import * as napi from 'libhermesh_napi.so';
 import {
   AttachmentRefDto,
   buildHostedLoginUrl,
+  computeActivityAlerts,
   createEmptyWorldSnapshot,
   createPkcePair,
   FfiTransport,
   HerConsoleHttpResponseDto,
   HerMainStateDto,
   HermeshEngine,
+  InviteForMeItemDto,
   JoinMatchResult,
   L,
+  MachineDto,
   MessageQuoteDto,
   NetworkMonitorTracker,
   networkSignatureFromCapabilities,
@@ -41,10 +44,24 @@ import {
   resolveConnectUrlFromWellKnown,
   SessionCardDto,
   SessionListOptionsDto,
+  SharingOverviewRequestItemDto,
   SigningBatchDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
-import { alertsEnabled, tidyNotifications, runWithTransientBackgroundTask, setupNotificationSlotsAndPush } from '../push/PushManager';
+import {
+  alertsEnabled,
+  clearDesktopBadge,
+  decryptPushPayloadNotice,
+  invalidatePushRegistration,
+  publishNoticeNotification,
+  resolveBadgeItemInStore,
+  runWithTransientBackgroundTask,
+  setupNotificationSlotsAndPush,
+  syncDesktopBadge,
+  syncRelayNotices,
+  tidyNotifications,
+  writeHerEnvironmentsCount,
+} from '../push/PushManager';
 import {
   confirmLocalDeviceOwner,
   deleteAllHuksKeys,
@@ -153,11 +170,56 @@ export interface LaunchAutomationParams {
   e2eAllowNoPin: boolean;
   deepLinkUri: string;
   notifySessionId: string;
+  notifyHerMachineId: string;
+  notifyBotId: string;
   notifyMachineId: string;
   notifyPairingCode: string;
+  notifyShareOfferId: string;
+  notifyPublishSessionId: string;
   notifyQuestionId: string;
   notifyItemId: string;
   notifyAnswerOption: string;
+  notifyReplyText: string;
+  notifyRawPayload: string;
+}
+
+export function createEmptyLaunchAutomationParams(): LaunchAutomationParams {
+  return {
+    autoDemo: false,
+    e2eSetupRelay: '',
+    e2eSetupClaim: '',
+    e2eJoinRelay: '',
+    e2eJoinOwner: '',
+    e2eApproveMachine: '',
+    e2eAllowNoPin: false,
+    deepLinkUri: '',
+    notifySessionId: '',
+    notifyHerMachineId: '',
+    notifyBotId: '',
+    notifyMachineId: '',
+    notifyPairingCode: '',
+    notifyShareOfferId: '',
+    notifyPublishSessionId: '',
+    notifyQuestionId: '',
+    notifyItemId: '',
+    notifyAnswerOption: '',
+    notifyReplyText: '',
+    notifyRawPayload: '',
+  };
+}
+
+export function hasLaunchNotificationParams(params: LaunchAutomationParams): boolean {
+  return (
+    params.notifySessionId.length > 0 ||
+    params.notifyHerMachineId.length > 0 ||
+    params.notifyMachineId.length > 0 ||
+    params.notifyPairingCode.length > 0 ||
+    params.notifyShareOfferId.length > 0 ||
+    params.notifyPublishSessionId.length > 0 ||
+    params.notifyAnswerOption.length > 0 ||
+    params.notifyReplyText.length > 0 ||
+    params.notifyRawPayload.length > 0
+  );
 }
 
 export function createRouteEntry(kind: string, id: string = '', machineId: string = ''): AppRouteEntry {
@@ -299,6 +361,9 @@ export class AppStore {
   toast: UndoToastState | null = null;
   problemAlert: string = '';
   pendingDeepLink: string = '';
+  private pendingNotificationParams: LaunchAutomationParams | null = null;
+  private lastKnownMachineSig: string = '';
+  private lastKnownOwnerId: string = '';
   onboardingJoinInvite: ParsedDeepLinkDto | null = null;
   onboardingOAuthLinkCode: string = '';
   onboardingOAuthRelay: string = '';
@@ -328,8 +393,11 @@ export class AppStore {
   private isBackgroundPaused: boolean = false;
   private pauseGraceTimer: number = -1;
   private bgSuspendDelayId: number = -1;
+  private activityHeartbeatTimer: number = -1;
+  private activityReportChain: Promise<void> = Promise.resolve();
   private readonly networkTracker: NetworkMonitorTracker = new NetworkMonitorTracker();
   private static readonly BACKGROUND_GRACE_MS: number = 15000;
+  private static readonly ACTIVITY_HEARTBEAT_MS: number = 10000;
   private toastTimer: number = -1;
   private prefsMap: Record<string, string> = {};
   private draftsMap: Record<string, ComposerDraftDto> = {};
@@ -555,6 +623,7 @@ export class AppStore {
 
   setNotificationPrefs(prefs: NotificationPrefsDto): void {
     this.setPref('notificationPrefs', JSON.stringify(prefs));
+    invalidatePushRegistration();
     this.refreshPushRegistration();
     this.notify();
   }
@@ -1220,7 +1289,9 @@ export class AppStore {
         }
       }
 
-      this.dispatchLaunchNotificationParams(params);
+      if (hasLaunchNotificationParams(params)) {
+        void this.dispatchLaunchNotificationParams(params);
+      }
       if (this.pendingDeepLink.length > 0) {
         const link = this.pendingDeepLink;
         this.pendingDeepLink = '';
@@ -1280,22 +1351,8 @@ export class AppStore {
         this.scanAndRouteQr();
       }
     } else if (this.abilityCtx !== null) {
-      const emptyParams: LaunchAutomationParams = {
-        autoDemo: false,
-        e2eSetupRelay: '',
-        e2eSetupClaim: '',
-        e2eJoinRelay: '',
-        e2eJoinOwner: '',
-        e2eApproveMachine: '',
-        e2eAllowNoPin: this.e2eAllowNoPin,
-        deepLinkUri: '',
-        notifySessionId: '',
-        notifyMachineId: '',
-        notifyPairingCode: '',
-        notifyQuestionId: '',
-        notifyItemId: '',
-        notifyAnswerOption: '',
-      };
+      const emptyParams = createEmptyLaunchAutomationParams();
+      emptyParams.e2eAllowNoPin = this.e2eAllowNoPin;
       this.boot(this.abilityCtx, this.bundleLibDir, this.el2FilesDir, emptyParams, this.tempDir).then(() => {
         if (openScanner) {
           this.scanAndRouteQr();
@@ -1309,6 +1366,7 @@ export class AppStore {
 
   private detachEngine(): void {
     this.watchedLive = false;
+    this.stopActivityHeartbeat();
     if (this.herUnsub !== null) {
       this.herUnsub();
       this.herUnsub = null;
@@ -1367,6 +1425,18 @@ export class AppStore {
           if (!this.onboardingHoldActive) {
             this.phase = 'Ready';
           }
+          if (!this.isDemo) {
+            const ownerChanged =
+              this.lastKnownOwnerId.length > 0 &&
+              snapshot.status.ownerId.length > 0 &&
+              snapshot.status.ownerId !== this.lastKnownOwnerId;
+            if (ownerChanged) {
+              this.resetOwnerNotificationState(false);
+            }
+            if (snapshot.status.ownerId.length > 0) {
+              this.lastKnownOwnerId = snapshot.status.ownerId;
+            }
+          }
           if (!this.isDemo && !wasRelayConnected && snapshot.status.relayConnected) {
             eng.her.wakeRetries();
           }
@@ -1400,11 +1470,31 @@ export class AppStore {
             }
           }
           if (!this.isDemo && this.abilityCtx !== null && this.phase === 'Ready') {
-            if (wasOnboarding || !initialPushTriggered) {
+            const herEnvCount = this.countHerEnvironments(snapshot.machines);
+            writeHerEnvironmentsCount(this.el2FilesDir, herEnvCount);
+            const machineSig = snapshot.machines
+              .map((m) => `${m.machineId}:${m.herEnabled ? 1 : 0}`)
+              .sort()
+              .join(',');
+            const machinesChanged = this.lastKnownMachineSig.length > 0 && machineSig !== this.lastKnownMachineSig;
+            this.lastKnownMachineSig = machineSig;
+            if (machinesChanged) {
+              invalidatePushRegistration();
+            }
+            if (wasOnboarding || !initialPushTriggered || machinesChanged) {
               initialPushTriggered = true;
               this.refreshPushRegistration();
             }
+            if (snapshot.loaded) {
+              this.syncBadge(wasOnboarding);
+            }
+            this.reconcileActivityHeartbeat();
             this.scheduleSaveCachedWorld(snapshot);
+          }
+          if (wasOnboarding && this.phase === 'Ready' && this.pendingNotificationParams !== null) {
+            const pendingNotif = this.pendingNotificationParams;
+            this.pendingNotificationParams = null;
+            void this.dispatchLaunchNotificationParams(pendingNotif);
           }
           if (wasOnboarding && this.phase === 'Ready' && this.pendingDeepLink.length > 0) {
             const link = this.pendingDeepLink;
@@ -1412,6 +1502,9 @@ export class AppStore {
             this.handleDeepLinkUri(link);
           }
         } else {
+          if (this.phase === 'Ready' || this.lastKnownOwnerId.length > 0) {
+            this.resetOwnerNotificationState(false);
+          }
           this.phase = 'Onboarding';
           this.knownHerSessionIds.clear();
           this.forgetCachedWorld();
@@ -1768,40 +1861,314 @@ export class AppStore {
     return false;
   }
 
-  dispatchLaunchNotificationParams(params: LaunchAutomationParams): void {
-    const eng = this.engine;
-    if (eng === null) return;
+  private countHerEnvironments(machines: Array<MachineDto>): number {
+    let n = 0;
+    for (let i = 0; i < machines.length; i++) {
+      if (machines[i].herEnabled) n += 1;
+    }
+    return n;
+  }
 
+  syncBadge(force: boolean = false): void {
+    if (this.isDemo || this.phase !== 'Ready' || !this.world.loaded || this.el2FilesDir.length === 0) {
+      return;
+    }
+    syncDesktopBadge(
+      this.el2FilesDir,
+      this.world.sessions,
+      this.world.pairings,
+      this.world.machines,
+      force
+    );
+  }
+
+  noteHerRead(machineId: string): void {
+    if (this.isDemo || machineId.length === 0 || this.el2FilesDir.length === 0) {
+      return;
+    }
+    resolveBadgeItemInStore(this.el2FilesDir, `her:${machineId}`);
+  }
+
+  private resetOwnerNotificationState(keepOwnerPrefs: boolean): void {
+    this.stopActivityHeartbeat();
+    this.lastKnownOwnerId = '';
+    this.lastKnownMachineSig = '';
+    invalidatePushRegistration();
+    if (this.el2FilesDir.length > 0) {
+      clearDesktopBadge(this.el2FilesDir);
+    }
+    if (!keepOwnerPrefs) {
+      const prefs = this.getNotificationPrefs();
+      if (prefs.onlyInUse) {
+        prefs.onlyInUse = false;
+        this.setPref('notificationPrefs', JSON.stringify(prefs));
+      }
+      this.setBoolPref('notificationPrefs.onlyInUseTold', false);
+    }
+  }
+
+  isShowingSession(sessionId: string): boolean {
     if (
-      params.notifySessionId.length > 0 &&
-      params.notifyQuestionId.length > 0 &&
-      params.notifyAnswerOption.length > 0
+      this.isBackgrounded ||
+      this.phase !== 'Ready' ||
+      this.drawerOpen ||
+      this.activeSheet !== null ||
+      this.accountSheetOpen ||
+      sessionId.length === 0
     ) {
-      const ans: QuestionStepAnswerInputDto = {
-        itemId: params.notifyItemId,
-        selectedOptions: [params.notifyAnswerOption],
-        customText: '',
-      };
-      runWithTransientBackgroundTask('HermeshQuickAnswer', async () => {
-        await eng.answerMultiStepQuestions(
-          params.notifyMachineId,
-          params.notifySessionId,
-          params.notifyQuestionId,
-          [ans],
-          '',
-          false
-        );
-      }).catch(() => hilog.warn(0, 'Hermesh', 'Notification answer failed'));
+      return false;
+    }
+    if (this.routeStack.length > 0) {
+      const top = this.routeStack[this.routeStack.length - 1];
+      return top.kind === 'Session' && (top.sessionId === sessionId || top.id === sessionId);
+    }
+    return this.root === 'Session' && (this.rootSessionId === sessionId || this.selectedSessionId === sessionId);
+  }
+
+  isShowingHer(machineId: string, botId: string): boolean {
+    if (
+      this.isBackgrounded ||
+      this.phase !== 'Ready' ||
+      this.root !== 'Her' ||
+      this.routeStack.length > 0 ||
+      this.drawerOpen ||
+      this.activeSheet !== null ||
+      this.accountSheetOpen ||
+      machineId.length === 0
+    ) {
+      return false;
+    }
+    if (this.herState.machineId !== machineId) {
+      return false;
+    }
+    if (botId.length > 0 && this.herState.botId.length > 0 && this.herState.botId !== botId) {
+      return false;
+    }
+    return true;
+  }
+
+  isShowingPairing(code: string): boolean {
+    return (
+      !this.isBackgrounded &&
+      this.phase === 'Ready' &&
+      this.activeSheet !== null &&
+      this.activeSheet.kind === 'Pairing' &&
+      this.activeSheet.id === code
+    );
+  }
+
+  async handleForegroundPushPayload(rawPayload: string): Promise<void> {
+    if (this.isDemo || this.el2FilesDir.length === 0 || rawPayload.length === 0) {
+      return;
+    }
+    if (await syncRelayNotices(this.el2FilesDir, rawPayload)) {
+      this.syncBadge(true);
+      return;
+    }
+    const herEnvs = this.countHerEnvironments(this.world.machines);
+    const notice = await decryptPushPayloadNotice(this.el2FilesDir, rawPayload, herEnvs);
+    if (notice === null) {
+      return;
+    }
+    if (notice.silent) {
+      await syncRelayNotices(this.el2FilesDir, rawPayload);
+      this.syncBadge(true);
       return;
     }
 
-    if (params.notifyPairingCode.length > 0) {
-      this.openSheet(createSheetEntry('Pairing', params.notifyPairingCode));
-    } else if (params.notifySessionId.length > 0) {
-      this.openSessionById(params.notifySessionId, params.notifyMachineId, false);
-    } else if (params.notifyMachineId.length > 0) {
-      eng.her.selectMachine(params.notifyMachineId);
+    // Foreground banner suppression matching iOS HermeshApp.swift:84-103
+    const herMachine = notice.info['her'] ?? '';
+    const herBot = notice.info['bot'] ?? '';
+    if (herMachine.length > 0 && this.isShowingHer(herMachine, herBot)) {
+      this.syncBadge(true);
+      return;
+    }
+    const sessionId = notice.info['session'] ?? '';
+    if (sessionId.length > 0 && this.isShowingSession(sessionId)) {
+      this.syncBadge(true);
+      return;
+    }
+    const pairingCode = notice.info['pairing'] ?? '';
+    if (pairingCode.length > 0 && this.isShowingPairing(pairingCode)) {
+      this.syncBadge(true);
+      return;
+    }
+    if (this.abilityCtx !== null) {
+      await publishNoticeNotification(this.abilityCtx, this.el2FilesDir, notice, rawPayload);
+    }
+  }
+
+  private async openShareNotice(offerId: string): Promise<void> {
+    const eng = this.engine;
+    if (eng === null || offerId.length === 0) return;
+    let req: SharingOverviewRequestItemDto | undefined = undefined;
+    let inv: InviteForMeItemDto | undefined = undefined;
+    for (let attempt = 0; attempt < 11; attempt++) {
+      const ov = eng.getSharingOverview();
+      req = ov.requests.find((r: SharingOverviewRequestItemDto) => r.offerId === offerId);
+      inv = ov.invitesForMe.find((v: InviteForMeItemDto) => v.offerId === offerId);
+      if (req !== undefined || inv !== undefined) {
+        break;
+      }
+      if (attempt < 10) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    this.drawerOpen = false;
+    if (req !== undefined) {
+      if (req.here) {
+        const s = createSheetEntry('Share', req.sessionId, req.machineId);
+        s.sessionId = req.sessionId;
+        this.openSheet(s);
+      } else {
+        this.activeSheet = null;
+        this.showToast(L('Confirm it on the device where you made the invite.'));
+        this.notify();
+      }
+      return;
+    }
+    if (inv !== undefined) {
+      const s = createSheetEntry('AcceptShare', inv.link);
+      s.extra = inv.link;
+      this.openSheet(s);
+    }
+  }
+
+  async dispatchLaunchNotificationParams(params: LaunchAutomationParams): Promise<void> {
+    if (!hasLaunchNotificationParams(params)) {
+      return;
+    }
+    const eng = this.engine;
+    if (eng === null || this.phase !== 'Ready') {
+      this.pendingNotificationParams = params;
+      return;
+    }
+
+    let resolved = params;
+    if (
+      resolved.notifyRawPayload.length > 0 &&
+      resolved.notifySessionId.length === 0 &&
+      resolved.notifyHerMachineId.length === 0 &&
+      resolved.notifyMachineId.length === 0 &&
+      resolved.notifyPairingCode.length === 0 &&
+      resolved.notifyShareOfferId.length === 0 &&
+      resolved.notifyPublishSessionId.length === 0
+    ) {
+      try {
+        const decoded = await decryptPushPayloadNotice(
+          this.el2FilesDir,
+          resolved.notifyRawPayload,
+          this.countHerEnvironments(this.world.machines)
+        );
+        if (decoded !== null) {
+          const next = createEmptyLaunchAutomationParams();
+          next.notifySessionId = decoded.info['session'] ?? '';
+          next.notifyHerMachineId = decoded.info['her'] ?? '';
+          next.notifyBotId = decoded.info['bot'] ?? '';
+          next.notifyMachineId = decoded.info['machine'] ?? '';
+          next.notifyPairingCode = decoded.info['pairing'] ?? '';
+          next.notifyShareOfferId = decoded.info['shareOffer'] ?? '';
+          next.notifyPublishSessionId = decoded.info['publish'] ?? '';
+          next.notifyQuestionId = decoded.info['question'] ?? '';
+          next.notifyItemId = decoded.info['item'] ?? '';
+          next.notifyAnswerOption = resolved.notifyAnswerOption;
+          next.notifyReplyText = resolved.notifyReplyText;
+          resolved = next;
+        }
+      } catch {
+        // Best-effort fallback decryption
+      }
+    }
+
+    // 1. Inline option or free-text quick reply for a pending question
+    if (
+      resolved.notifySessionId.length > 0 &&
+      resolved.notifyQuestionId.length > 0 &&
+      (resolved.notifyAnswerOption.length > 0 || resolved.notifyReplyText.length > 0)
+    ) {
+      const ans: QuestionStepAnswerInputDto = {
+        itemId: resolved.notifyItemId,
+        selectedOptions: resolved.notifyAnswerOption.length > 0 ? [resolved.notifyAnswerOption] : [],
+        customText: resolved.notifyReplyText,
+      };
+      try {
+        await runWithTransientBackgroundTask('HermeshQuickAnswer', async () => {
+          await eng.answerMultiStepQuestions(
+            resolved.notifyMachineId,
+            resolved.notifySessionId,
+            resolved.notifyQuestionId,
+            [ans],
+            '',
+            false
+          );
+        });
+      } catch (err) {
+        hilog.warn(0, 'Hermesh', 'Notification answer failed');
+        this.showProblem(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
+    // 2. Pairing request
+    if (resolved.notifyPairingCode.length > 0) {
+      const code = resolved.notifyPairingCode;
+      this.dismissedPairingCodes.delete(code);
+      if (!this.world.pairings.some((p) => p.code === code)) {
+        try {
+          await eng.lookupPairingCode(code);
+        } catch {
+          // Best-effort lookup before opening pairing sheet
+        }
+      }
+      this.openSheet(createSheetEntry('Pairing', code));
+      return;
+    }
+
+    // 3. Collaboration share offer (share_request / share_invite)
+    if (resolved.notifyShareOfferId.length > 0) {
+      await this.openShareNotice(resolved.notifyShareOfferId);
+      return;
+    }
+
+    // 4. Published web page access request
+    if (resolved.notifyPublishSessionId.length > 0) {
+      this.drawerOpen = false;
+      const pubSheet = createSheetEntry('Publish', resolved.notifyPublishSessionId);
+      pubSheet.sessionId = resolved.notifyPublishSessionId;
+      this.openSheet(pubSheet);
+      return;
+    }
+
+    // 5. Coding / shared session deep link
+    if (resolved.notifySessionId.length > 0) {
+      this.activeSheet = null;
+      this.drawerOpen = false;
+      if (!this.world.sessions.some((s) => s.sessionId === resolved.notifySessionId)) {
+        try {
+          await eng.refreshFirstPageSessions();
+        } catch {
+          // Best-effort fetch first page
+        }
+      }
+      this.openSessionById(resolved.notifySessionId, resolved.notifyMachineId, false);
+      return;
+    }
+
+    // 6. Her assistant notice (machineId + optional botId)
+    if (resolved.notifyHerMachineId.length > 0) {
+      this.activeSheet = null;
+      eng.her.selectMachine(resolved.notifyHerMachineId);
       this.openRoot('Her');
+      return;
+    }
+
+    // 7. Environment / machine update notice (distinct from Her!)
+    if (resolved.notifyMachineId.length > 0) {
+      this.activeSheet = null;
+      this.drawerOpen = false;
+      this.openRoot('Machines');
+      this.routeStack = [createRouteEntry('Machine', resolved.notifyMachineId, resolved.notifyMachineId)];
+      this.notify();
     }
   }
 
@@ -1942,6 +2309,7 @@ export class AppStore {
   async wipeLocalDevice(): Promise<void> {
     this.detachEngine();
     this.forgetCachedWorld();
+    this.resetOwnerNotificationState(false);
     this.knownHerSessionIds.clear();
     await deleteAllHuksKeys(this.el2FilesDir);
     this.world = createEmptyWorldSnapshot();
@@ -1966,6 +2334,55 @@ export class AppStore {
     }, 2000);
   }
 
+  private currentActivityAlerts(): boolean {
+    const p = this.getNotificationPrefs();
+    return computeActivityAlerts(alertsEnabled(), p.questions, p.results, p.herReplies, p.herRequests);
+  }
+
+  private reportActivityIfEnabled(awake: boolean): void {
+    const eng = this.engine;
+    if (eng === null || this.isDemo) return;
+    eng.setForegroundState(awake);
+    if (this.phase !== 'Ready' || this.world.activity === null || !this.world.activity.on) {
+      return;
+    }
+    const alerts = this.currentActivityAlerts();
+    this.activityReportChain = this.activityReportChain
+      .then(async () => {
+        if (this.engine === eng && !this.isDemo && this.world.activity !== null && this.world.activity.on) {
+          await eng.reportForegroundActivity(awake, alerts);
+        }
+      })
+      .catch(() => {});
+  }
+
+  private stopActivityHeartbeat(): void {
+    if (this.activityHeartbeatTimer >= 0) {
+      clearInterval(this.activityHeartbeatTimer);
+      this.activityHeartbeatTimer = -1;
+    }
+  }
+
+  private reconcileActivityHeartbeat(): void {
+    const shouldRun =
+      !this.isDemo &&
+      !this.isBackgrounded &&
+      this.phase === 'Ready' &&
+      this.engine !== null &&
+      this.world.activity !== null &&
+      this.world.activity.on;
+    if (shouldRun) {
+      if (this.activityHeartbeatTimer < 0) {
+        this.reportActivityIfEnabled(true);
+        this.activityHeartbeatTimer = setInterval(() => {
+          this.reportActivityIfEnabled(true);
+        }, AppStore.ACTIVITY_HEARTBEAT_MS);
+      }
+    } else {
+      this.stopActivityHeartbeat();
+    }
+  }
+
   refreshPushRegistration(): void {
     if (!this.isDemo && this.abilityCtx !== null && this.engine !== null) {
       const p = this.getNotificationPrefs();
@@ -1976,8 +2393,19 @@ export class AppStore {
       if (p.herReplies && p.herRequests) kinds.push('her');
       else if (p.herReplies) kinds.push('her_reply');
       else if (p.herRequests) kinds.push('her_request');
-      void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, this.world.status.ownerId, kinds, p.onlyInUse);
-      void this.engine.reportForegroundActivity(!this.isBackgrounded, alertsEnabled()).catch(() => {});
+      void setupNotificationSlotsAndPush(
+        this.abilityCtx,
+        this.el2FilesDir,
+        this.engine,
+        this.world.status.ownerId,
+        kinds,
+        p.onlyInUse,
+        this.countHerEnvironments(this.world.machines)
+      );
+      this.reconcileActivityHeartbeat();
+      if (this.world.activity !== null && this.world.activity.on) {
+        this.reportActivityIfEnabled(!this.isBackgrounded);
+      }
     }
   }
 
@@ -2048,8 +2476,12 @@ export class AppStore {
           this.engine.her.wakeRetries();
         }
         this.engine.her.resume();
+        this.engine.setForegroundState(true);
         this.scheduleTidy();
-        if (this.phase === 'Ready') this.refreshPushRegistration();
+        if (this.phase === 'Ready') {
+          this.refreshPushRegistration();
+          this.reconcileActivityHeartbeat();
+        }
       }
       this.notify();
       return;
@@ -2064,11 +2496,15 @@ export class AppStore {
     this.isBackgroundPaused = false;
     if (this.engine !== null) {
       this.engine.her.resume();
+      this.engine.setForegroundState(true);
       if (netRes.wakeHerRetries) {
         this.engine.her.wakeRetries();
       }
       this.scheduleTidy();
-      if (this.phase === 'Ready') this.refreshPushRegistration();
+      if (this.phase === 'Ready') {
+        this.refreshPushRegistration();
+        this.reconcileActivityHeartbeat();
+      }
     }
     this.notify();
   }
@@ -2076,14 +2512,14 @@ export class AppStore {
   onBackground(): void {
     this.isBackgrounded = true;
     this.backgroundEpoch += 1;
+    this.stopActivityHeartbeat();
     if (this.isDemo) {
       this.performFullPause();
       return;
     }
-    if (this.engine !== null) {
-      void this.engine.reportForegroundActivity(false, alertsEnabled()).catch(() => {});
-    }
+    this.reportActivityIfEnabled(false);
     if (this.phase === 'Ready') {
+      this.syncBadge(true);
       this.pendingWorldToSave = this.world;
       void this.flushCachedWorldAsync();
     }
@@ -2279,6 +2715,7 @@ export class AppStore {
         accountEmail: snapshot.accountEmail,
         publishedAvailable: snapshot.publishedAvailable,
         unreadSessionIds: snapshot.unreadSessionIds,
+        activity: snapshot.activity,
       };
       const enc = new util.TextEncoder();
       const bytes = enc.encodeInto(JSON.stringify(capped));
@@ -2336,6 +2773,7 @@ export class AppStore {
           parsed.status.relayConnected = false;
           parsed.loaded = false;
           parsed.pairings = [];
+          parsed.activity = parsed.activity ?? null;
           this.world = parsed;
           if (parsed.machines.length === 0 && this.root === 'Her') {
             this.root = 'Overview';

@@ -441,6 +441,17 @@ if (fs.existsSync(xcassets)) {
   }
 }
 
+// 5b. Notification character avatars (shared with iOS NoticeAvatars: Her moods, coding agents, pairing shield)
+const noticeAvatarsSrc = path.join(repoRoot, "packages/HermeshKit/Sources/HermeshSessions/Resources/NoticeAvatars");
+const noticeAvatarsOut = path.join(rawDir, "notice_avatars");
+fs.rmSync(noticeAvatarsOut, { recursive: true, force: true });
+if (fs.existsSync(noticeAvatarsSrc)) {
+  fs.mkdirSync(noticeAvatarsOut, { recursive: true });
+  for (const file of fs.readdirSync(noticeAvatarsSrc).filter((f) => f.toLowerCase().endsWith(".png"))) {
+    fs.copyFileSync(path.join(noticeAvatarsSrc, file), path.join(noticeAvatarsOut, file.toLowerCase()));
+  }
+}
+
 // 6. Bundle apps/harmony/sdk/index.ts -> entry/src/main/ets/gen/hermesh_sdk.js + .d.ts (offline via workspace Vite)
 const sdkEntry = path.join(appDir, "sdk/index.ts");
 const sdkDts = path.join(appDir, "sdk/hermesh_sdk.d.ts");

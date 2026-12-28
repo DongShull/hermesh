@@ -106,15 +106,21 @@ import {
   SUPPORTED_LANGUAGES,
   SigningRefusalBatchError,
   SigningRefusalError,
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  badgeItemsFromWorld,
   buildHostedLoginUrl,
   buildJoinInviteUrl,
   buildMarkdownBlocks,
+  buildNotificationWantParams,
   chooseLanguage,
   cleanClientDisplayLabel,
+  computeActivityAlerts,
   computeAgentLimits,
   computeOverviewNeeds,
   createPkcePair,
   decodeScreenEventToDto,
+  decryptAndFormatSealedNotice,
   defaultGrantScope,
   emptyWorld,
   encodeScreenClipboard,
@@ -122,6 +128,7 @@ import {
   encodeScreenText,
   ScreenTyping,
   encodeScreenShowPointer,
+  extractSealedNoticeFromPushPayload,
   formatNoticeContent,
   hasHiddenBidiChars,
   herL,
@@ -131,12 +138,16 @@ import {
   isDestructiveShell,
   isFirstSetupBatch,
   isGrantScopeComplete,
+  isNoticeDeliverySettled,
   isPlainHttpAddress,
   joinMatch,
   kitL,
   liftMath,
   maskSecrets,
   normalizeNetworkProxyUrl,
+  noticeAvatarName,
+  noticeDeliveryRecordFromFormatted,
+  notifyIdForThread,
   openSealedNotice,
   parseHermeshDeepLink,
   parseProxyBypassEntries,
@@ -3749,5 +3760,509 @@ describe("HarmonyOS network state machine, Her retry wake, and background grace 
     // 4. Watch relayConnected false -> true wakes Her retries
     assert.match(appModel, /!wasRelayConnected\s*&&\s*snapshot\.status\.relayConnected/);
     assert.match(appModel, /eng\.her\.wakeRetries\(\)/);
+  });
+});
+
+describe("High-Priority Group A: Push, Presence, Badge, App Linking & PasteButton", () => {
+  test("Item 1: extractSealedNoticeFromPushPayload prioritizes nested Relay hermesh.n and PushManager uses DEBUG for devEnvironment", async () => {
+    // 1. Direct Relay payload (pkg/relay/push.go + pkg/relay/huawei_push.go)
+    const realRelayPayload = JSON.stringify({
+      aps: {
+        alert: { "title-loc-key": "notice.title", "loc-key": "notice.body" },
+        "mutable-content": 1,
+        "thread-id": "abcd1234abcd1234",
+      },
+      hermesh: {
+        n: "REAL_NESTED_SEALED_B64",
+        k: "turn_done",
+        t: "abcd1234abcd1234",
+        s: 42,
+      },
+    });
+    assert.equal(extractSealedNoticeFromPushPayload(realRelayPayload), "REAL_NESTED_SEALED_B64");
+
+    // 2. Push Kit RemoteNotificationInfo.data wrapped form: {"data": "<extraData JSON>"}
+    const wrappedStringData = JSON.stringify({ data: realRelayPayload });
+    assert.equal(extractSealedNoticeFromPushPayload(wrappedStringData), "REAL_NESTED_SEALED_B64");
+
+    // 3. Nested object form: {"data": {"hermesh": {"n": "..."}}}
+    const wrappedObjData = JSON.stringify({ data: { hermesh: { n: "OBJ_NESTED_B64" } } });
+    assert.equal(extractSealedNoticeFromPushPayload(wrappedObjData), "OBJ_NESTED_B64");
+
+    // 4. Nested hermesh.n takes precedence over legacy flat keys when both exist
+    const both = JSON.stringify({
+      hermesh: { n: "NESTED_WINS" },
+      "hermesh.n": "FLAT_DOT",
+      hermesh_n: "FLAT_UNDERSCORE",
+    });
+    assert.equal(extractSealedNoticeFromPushPayload(both), "NESTED_WINS");
+
+    // 5. Legacy flat keys still work as fallbacks
+    assert.equal(extractSealedNoticeFromPushPayload(JSON.stringify({ "hermesh.n": "FLAT_DOT" })), "FLAT_DOT");
+    assert.equal(extractSealedNoticeFromPushPayload(JSON.stringify({ hermesh_n: "FLAT_UNDERSCORE" })), "FLAT_UNDERSCORE");
+    assert.equal(extractSealedNoticeFromPushPayload(""), "");
+    assert.equal(extractSealedNoticeFromPushPayload("not-json"), "");
+
+    // 6. PushManager.ets uses BuildProfile DEBUG instead of hardcoded false
+    const pushMgr = fs.readFileSync(path.join(etsRootDir, "push/PushManager.ets"), "utf8");
+    assert.match(pushMgr, /import\s*\{\s*DEBUG\s*\}\s*from\s*'\.\.\/\.\.\/\.\.\/\.\.\/build\/default\/generated\/profile\/default\/BuildProfile'/);
+    assert.match(pushMgr, /engine\.registerHuaweiPush\(token,\s*keys\.pub32,\s*DEBUG,\s*kinds,\s*onlyInUse\)/);
+    assert.doesNotMatch(pushMgr, /engine\.registerHuaweiPush\(token,\s*keys\.pub32,\s*false,/);
+  });
+
+  test("Item 2: push deep links, quick reply, character avatars, multi-Her labels, and foreground suppression align with iOS", async () => {
+    // 1. Multi-Her formatting + avatar names + Want params keep hermesh_her distinct from hermesh_machine
+    const herSingle = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "her",
+        machineId: "m-1",
+        machine: "Mac Studio",
+        botId: "bot-her",
+        botName: "Her",
+        herKind: "approval",
+        text: "Run rm -rf?",
+      }),
+      1,
+    );
+    assert.equal(herSingle.subtitle, "");
+    assert.equal(herSingle.avatarName, "her-paw");
+    const herMulti = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "her",
+        machineId: "m-1",
+        machine: "Mac Studio",
+        botId: "bot-her",
+        botName: "Her",
+        herKind: "reply",
+        text: "Done!",
+      }),
+      2,
+    );
+    assert.ok(herMulti.title.includes("Mac Studio"), "multi-Her reply must include machine name");
+    assert.equal(herMulti.avatarName, "her-happy");
+    const herParams = buildNotificationWantParams(herMulti);
+    assert.equal(herParams.hermesh_her, "m-1");
+    assert.equal(herParams.hermesh_bot, "bot-her");
+    assert.equal(herParams.hermesh_machine, undefined, "Her notice must not set hermesh_machine");
+
+    const machineUpdated = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "machine_updated",
+        machineId: "m-2",
+        machine: "Linux Box",
+        text: "0.9.5",
+      }),
+      2,
+    );
+    const machineParams = buildNotificationWantParams(machineUpdated);
+    assert.equal(machineParams.hermesh_machine, "m-2");
+    assert.equal(machineParams.hermesh_her, undefined, "machine_updated must not route to Her");
+
+    // 2. shareOffer and publish Want params
+    const shareReq = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "share_request",
+        offerId: "offer-99",
+        person: "Alice",
+      }),
+    );
+    assert.equal(buildNotificationWantParams(shareReq).hermesh_share_offer, "offer-99");
+
+    const pubReq = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "publish_request",
+        sessionId: "sess-pub-1",
+        person: "Bob",
+      }),
+    );
+    assert.equal(buildNotificationWantParams(pubReq).hermesh_publish, "sess-pub-1");
+
+    // 3. Question quickAnswerable + avatarName + HPKE decrypt roundtrip from real Relay JSON
+    const qNotice = create(NoticeSchema, {
+      kind: "question",
+      sessionId: "sess-q1",
+      title: "Deploy",
+      agent: "claude",
+      question: {
+        questionId: "q-1",
+        items: [
+          {
+            id: "item-1",
+            text: "Continue deploy?",
+            options: [{ label: "Yes" }, { label: "No" }],
+          },
+        ],
+      },
+    });
+    const qFormatted = formatNoticeContent(qNotice);
+    assert.equal(qFormatted.quickAnswerable, true);
+    assert.equal(qFormatted.avatarName, "agent-claude");
+    assert.equal(noticeAvatarName(create(NoticeSchema, { kind: "pairing" })), "shield");
+
+    // Verify NoticeAvatars PNGs were synced to rawfile/notice_avatars/
+    for (const stem of ["her-happy", "her-paw", "her-curious", "shield", "agent-claude"]) {
+      assert.ok(
+        fs.existsSync(path.join(appDir, `entry/src/main/resources/rawfile/notice_avatars/${stem}.png`)),
+        `notice_avatars/${stem}.png must be synced`,
+      );
+    }
+
+    // End-to-end HPKE seal -> Relay payload -> extractSealedNoticeFromPushPayload -> decryptAndFormatSealedNotice
+    const recipient = crypto.generateKeyPairSync("x25519");
+    const eph = crypto.generateKeyPairSync("x25519");
+    const rawPub = (k: crypto.KeyObject) => new Uint8Array(k.export({ type: "spki", format: "der" }).subarray(-32));
+    const rawPriv = (k: crypto.KeyObject) => new Uint8Array(k.export({ type: "pkcs8", format: "der" }).subarray(-32));
+    const dh = new Uint8Array(crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: recipient.publicKey }));
+    const { deriveNoticeHpkeKeyNonce } = await import("./index.ts");
+    const { key, nonce } = deriveNoticeHpkeKeyNonce(dh, rawPub(eph.publicKey), rawPub(recipient.publicKey));
+    const { toBinary } = await import("@bufbuild/protobuf");
+    const plain = toBinary(NoticeSchema, qNotice);
+    const cipher = crypto.createCipheriv("aes-128-gcm", key, nonce);
+    const ct = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+    const sealed = Buffer.concat([Buffer.from(rawPub(eph.publicKey)), ct]).toString("base64");
+    const relayWire = JSON.stringify({
+      data: JSON.stringify({
+        aps: { "mutable-content": 1 },
+        hermesh: { n: sealed, k: "question", t: "thread-q1", s: 9 },
+      }),
+    });
+    const extracted = extractSealedNoticeFromPushPayload(relayWire);
+    assert.equal(extracted, sealed);
+    const nodeCrypto: NoticeCryptoProvider = {
+      x25519PublicFromPrivate: () => rawPub(recipient.publicKey),
+      x25519Dh: (_priv, peerPub) => {
+        const spki = Buffer.concat([
+          Buffer.from("302a300506032b656e032100", "hex"),
+          Buffer.from(peerPub),
+        ]);
+        const pubObj = crypto.createPublicKey({ key: spki, format: "der", type: "spki" });
+        return new Uint8Array(crypto.diffieHellman({ privateKey: recipient.privateKey, publicKey: pubObj }));
+      },
+      aes128GcmOpen: (k16, iv12, ctTag) => {
+        const d = crypto.createDecipheriv("aes-128-gcm", k16, iv12);
+        d.setAuthTag(ctTag.subarray(ctTag.length - 16));
+        return new Uint8Array(Buffer.concat([d.update(ctTag.subarray(0, ctTag.length - 16)), d.final()]));
+      },
+    };
+    const opened = await decryptAndFormatSealedNotice(extracted, rawPriv(recipient.privateKey), nodeCrypto, 2);
+    assert.equal(opened.kind, "question");
+    assert.equal(opened.info.session, "sess-q1");
+    assert.equal(opened.info.question, "q-1");
+    assert.deepEqual(opened.options, ["Yes", "No"]);
+
+    // 4. ArkTS wiring checks: RemoteNotificationExtAbility, EntryAbility, AppModel, module.json5
+    const extSrc = fs.readFileSync(path.join(etsRootDir, "push/RemoteNotificationExtAbility.ets"), "utf8");
+    assert.ok(extSrc.includes("readHerEnvironmentsCount(el2Dir)"));
+    assert.ok(extSrc.includes("loadNoticeAvatarPixelMap("));
+    assert.ok(extSrc.includes("buildNotificationWantParams(formatted)"));
+    assert.ok(extSrc.includes("setBadgeNumber:"));
+    assert.ok(extSrc.includes("wantAgent:"));
+
+    const abilitySrc = fs.readFileSync(path.join(etsRootDir, "entryability/EntryAbility.ets"), "utf8");
+    assert.ok(abilitySrc.includes("pushService.receiveMessage('IM'"));
+    assert.ok(abilitySrc.includes("pushService.receiveMessage('DEFAULT'"));
+    assert.ok(abilitySrc.includes("strParam('hermesh_her')"));
+    assert.ok(abilitySrc.includes("strParam('hermesh_share_offer')"));
+    assert.ok(abilitySrc.includes("strParam('hermesh_publish')"));
+    assert.ok(abilitySrc.includes("hermesh_reply_text"));
+
+    const appModelSrc = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.ok(appModelSrc.includes("this.pendingNotificationParams = params;"));
+    assert.ok(appModelSrc.includes("this.pendingNotificationParams !== null"));
+    assert.ok(appModelSrc.includes("handleForegroundPushPayload("));
+    assert.ok(appModelSrc.includes("isShowingSession("));
+    assert.ok(appModelSrc.includes("isShowingHer("));
+    assert.ok(appModelSrc.includes("openShareNotice("));
+    assert.ok(appModelSrc.includes("createSheetEntry('Publish'"));
+    assert.ok(appModelSrc.includes("createRouteEntry('Machine', resolved.notifyMachineId"));
+
+    const modJson = JSON.parse(fs.readFileSync(path.join(appDir, "entry/src/main/module.json5"), "utf8"));
+    const skills = modJson.module.abilities[0].skills as Array<{ actions?: string[] }>;
+    assert.ok(skills.some((s) => s.actions?.includes("action.ohos.push.listener")));
+  });
+
+  test("Item 3: onlyInUse gates ReportActivity on activity.on, runs 10s heartbeat, checks 4 prefs, exposes snapshot.activity, gates UI & rolls back Cancel, emits onlyInUse card, and resets on sign-out", async () => {
+    // 1. WorldSnapshotDto exposes activity; reportForegroundActivity strictly enforces activity.on == true
+    const reportCalls: Array<string> = [];
+    const { ActivitySchema, DeviceSchema } = await import("@hermesh/proto/local");
+    const transport: FfiTransport = {
+      async unary(method) {
+        reportCalls.push(method);
+        return new ArrayBuffer(0);
+      },
+      openStream() {
+        return 1;
+      },
+      closeStream() {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      assert.equal(eng.snapshot().activity, null);
+      await eng.reportForegroundActivity(true, true);
+      assert.equal(reportCalls.length, 0, "must NOT call ReportActivity when activity is absent");
+
+      eng.applyWatchEvent(
+        create(WatchResponseSchema, {
+          reset: true,
+          activity: create(ActivitySchema, { on: false, inUseElsewhere: false, alerts: false }),
+        }),
+      );
+      assert.deepEqual(eng.snapshot().activity, { on: false, inUseElsewhere: false, alerts: false });
+      await eng.reportForegroundActivity(true, true);
+      assert.equal(reportCalls.length, 0, "must NOT call ReportActivity when activity.on == false");
+
+      eng.applyWatchEvent(
+        create(WatchResponseSchema, {
+          activity: create(ActivitySchema, { on: true, inUseElsewhere: true, alerts: true }),
+        }),
+      );
+      assert.deepEqual(eng.snapshot().activity, { on: true, inUseElsewhere: true, alerts: true });
+      await eng.reportForegroundActivity(true, true);
+      assert.equal(reportCalls.length, 1, "must call ReportActivity once activity.on == true");
+    } finally {
+      eng.stop();
+    }
+
+    // 2. alerts combines OS alert permission with all 4 in-app notification toggles
+    assert.equal(computeActivityAlerts(true, true, true, true, true), true);
+    assert.equal(computeActivityAlerts(false, true, true, true, true), false);
+    assert.equal(computeActivityAlerts(true, false, true, true, true), false);
+    assert.equal(computeActivityAlerts(true, true, false, true, true), false);
+    assert.equal(computeActivityAlerts(true, true, true, false, true), false);
+    assert.equal(computeActivityAlerts(true, true, true, true, false), false);
+
+    // 3. computeOverviewNeeds emits onlyInUse card iff relay supports activity, Mac device exists, OS notifications on, not told & not already on
+    const baseWorld = {
+      ...emptyWorld,
+      loaded: true,
+      activity: create(ActivitySchema, { on: false }),
+      devices: [
+        create(DeviceSchema, { keyId: "phone-1", thisDevice: true, platform: "harmonyos" }),
+        create(DeviceSchema, { keyId: "mac-1", thisDevice: false, platform: "macos" }),
+      ],
+    };
+    const cardsShown = computeOverviewNeeds(baseWorld, {
+      guideState: "done",
+      notificationsAllowed: true,
+      hideSecondDevice: true,
+      isDemo: false,
+      onlyInUseTold: false,
+      onlyInUseEnabled: false,
+      deviceLabel: "Phone",
+    });
+    const onlyCard = cardsShown.find((c) => c.kind === "onlyInUse");
+    assert.ok(onlyCard, "onlyInUse overview card must be emitted when Mac exists and relay supports activity");
+    assert.equal(onlyCard.primaryActionLabel, L("Take a Look"));
+    assert.equal(onlyCard.secondaryActionLabel, L("No Thanks"));
+
+    // Suppressed if already told, already enabled, notifications off, demo, no Mac, or relay lacks activity
+    assert.equal(
+      computeOverviewNeeds(baseWorld, {
+        guideState: "done",
+        notificationsAllowed: true,
+        hideSecondDevice: true,
+        isDemo: false,
+        onlyInUseTold: true,
+        onlyInUseEnabled: false,
+      }).some((c) => c.kind === "onlyInUse"),
+      false,
+    );
+    assert.equal(
+      computeOverviewNeeds(baseWorld, {
+        guideState: "done",
+        notificationsAllowed: true,
+        hideSecondDevice: true,
+        isDemo: false,
+        onlyInUseTold: false,
+        onlyInUseEnabled: true,
+      }).some((c) => c.kind === "onlyInUse"),
+      false,
+    );
+    assert.equal(
+      computeOverviewNeeds(
+        { ...baseWorld, activity: undefined },
+        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false },
+      ).some((c) => c.kind === "onlyInUse"),
+      false,
+    );
+    assert.equal(
+      computeOverviewNeeds(
+        { ...baseWorld, devices: [create(DeviceSchema, { keyId: "phone-1", thisDevice: true, platform: "harmonyos" })] },
+        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false },
+      ).some((c) => c.kind === "onlyInUse"),
+      false,
+    );
+
+    // 4. AppModel 10s heartbeat, privacy gate, 4-switch alerts, and sign-out reset
+    const appModelSrc = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.match(appModelSrc, /ACTIVITY_HEARTBEAT_MS:\s*number\s*=\s*10000/);
+    assert.ok(appModelSrc.includes("computeActivityAlerts(alertsEnabled(), p.questions, p.results, p.herReplies, p.herRequests)"));
+    assert.ok(appModelSrc.includes("this.reconcileActivityHeartbeat()"));
+    assert.ok(appModelSrc.includes("this.stopActivityHeartbeat()"));
+    assert.ok(appModelSrc.includes("prefs.onlyInUse = false;"));
+    assert.ok(appModelSrc.includes("this.setBoolPref('notificationPrefs.onlyInUseTold', false);"));
+
+    // 5. AccountSettingsAndSheetsView capability gate & Cancel visual rollback
+    const accountSrc = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
+    assert.ok(accountSrc.includes("if (this.activitySupported || this.prefs.onlyInUse)"));
+    assert.ok(accountSrc.includes("this.onlyInUseToggleOn = this.prefs.onlyInUse;"));
+
+    // 6. OverviewAndSessionsView passes onlyInUse options and handles card actions
+    const overviewSrc = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    assert.ok(overviewSrc.includes("onlyInUseTold:"));
+    assert.ok(overviewSrc.includes("onlyInUseEnabled:"));
+    assert.ok(overviewSrc.includes("card.kind === 'onlyInUse'"));
+  });
+
+  test("Item 4: unified SHA-256 notification IDs, structured delivery retraction (Her botId & pairing tag fixes), desktop badge sync, and push cache invalidation", () => {
+    // 1. notifyIdForThread matches Go pkg/relay/huawei_push.go SHA-256 big-endian uint32 & 0x7fffffff || 1
+    for (const thread of ["her:m1:bot1", "pairing", "sess-abc-123", "机器-utf8"]) {
+      const digest = crypto.createHash("sha256").update(Buffer.from(thread, "utf8")).digest();
+      const expected = (digest.readUInt32BE(0) & 0x7fffffff) || 1;
+      assert.equal(notifyIdForThread(thread), expected);
+    }
+    assert.equal(notifyIdForThread(""), 1);
+
+    // 2. Structured delivery record fixes Her ('her:m1:bot1' vs 'her:m1') and Pairing ('pairing' vs 'pairing:code') mismatches
+    const herFormatted = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "her",
+        machineId: "m1",
+        botId: "bot-42",
+        botName: "Her",
+        text: "Ready",
+      }),
+    );
+    assert.equal(herFormatted.threadId, "her:m1:bot-42");
+    const herRecord = noticeDeliveryRecordFromFormatted(notifyIdForThread("t-her"), "t-her", 5, herFormatted);
+    assert.equal(herRecord.kind, "her");
+    assert.equal(herRecord.machineId, "m1");
+    assert.equal(herRecord.botId, "bot-42");
+
+    // Still unread -> NOT settled
+    assert.equal(
+      isNoticeDeliverySettled(
+        herRecord,
+        [],
+        [{ machineId: "m1", online: true, herEnabled: true, herUnread: 2 }],
+        [],
+      ),
+      false,
+    );
+    // Read on m1 (herUnread == 0, online) -> SETTLED even though threadId had :bot-42
+    assert.equal(
+      isNoticeDeliverySettled(
+        herRecord,
+        [],
+        [{ machineId: "m1", online: true, herEnabled: true, herUnread: 0 }],
+        [],
+      ),
+      true,
+    );
+    // Legacy fallback without record.kind still parses her:<machineId>:<botId>
+    assert.equal(
+      isNoticeDeliverySettled(
+        { id: 1, thread: "", seq: 0, kind: "", sessionId: "", machineId: "", botId: "", pairingCode: "", tag: "her:m1:bot-42" },
+        [],
+        [{ machineId: "m1", online: true, herEnabled: true, herUnread: 0 }],
+        [],
+      ),
+      true,
+    );
+
+    // Pairing notice has threadId === "pairing" (not "pairing:CODE"), yet structured pairingCode settles accurately
+    const pairingFormatted = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "pairing",
+        pairingCode: "PAIR-777",
+        pairingLabel: "MacBook Pro",
+      }),
+    );
+    assert.equal(pairingFormatted.threadId, "pairing");
+    const pairingRecord = noticeDeliveryRecordFromFormatted(notifyIdForThread("t-pair"), "t-pair", 1, pairingFormatted);
+    assert.equal(pairingRecord.pairingCode, "PAIR-777");
+    assert.equal(isNoticeDeliverySettled(pairingRecord, [], [], [{ code: "PAIR-777" }]), false);
+    assert.equal(isNoticeDeliverySettled(pairingRecord, [], [], [{ code: "OTHER-999" }]), true);
+    // Legacy fallback tag === "pairing" settles when no active pairings remain
+    assert.equal(
+      isNoticeDeliverySettled(
+        { id: 2, thread: "", seq: 0, kind: "", sessionId: "", machineId: "", botId: "", pairingCode: "", tag: "pairing" },
+        [],
+        [],
+        [],
+      ),
+      true,
+    );
+
+    // 3. Shared badge items calculation & incremental notice updates match iOS NoticeKey
+    const worldBadge = badgeItemsFromWorld(
+      [
+        { sessionId: "s-wait", machineId: "m1", status: "waiting", turnCount: 1, unread: true, needsAttention: true, pendingProposals: 0, isHer: false },
+        { sessionId: "s-idle", machineId: "m1", status: "idle", turnCount: 1, unread: false, needsAttention: false, pendingProposals: 0, isHer: false },
+      ],
+      [{ code: "PAIR-777" }],
+      [
+        { machineId: "m1", online: true, herEnabled: true, herUnread: 3 },
+        { machineId: "m2", online: true, herEnabled: true, herUnread: 0 },
+      ],
+    );
+    assert.deepEqual(worldBadge, ["her:m1", "pairing:PAIR-777", "session:s-wait"]);
+
+    const afterTurnDone = applyNoticeToBadgeItems(worldBadge, "turn_done", "s-wait", "m1", "");
+    assert.deepEqual(afterTurnDone, ["her:m1", "pairing:PAIR-777"]);
+    const afterNewQuestion = applyNoticeToBadgeItems(afterTurnDone, "question", "s-new", "m1", "");
+    assert.deepEqual(afterNewQuestion, ["her:m1", "pairing:PAIR-777", "session:s-new"]);
+    assert.equal(badgeItemForDelivery(herRecord), "her:m1");
+    assert.equal(badgeItemForDelivery(pairingRecord), "pairing:PAIR-777");
+
+    // 4. PushManager & AppModel use SHA-256 (no FNV-1a), setBadgeNumber, and invalidate cache on machine/account changes
+    const pushMgrSrc = fs.readFileSync(path.join(etsRootDir, "push/PushManager.ets"), "utf8");
+    assert.doesNotMatch(pushMgrSrc, /2166136261|hashTagToNotificationId/);
+    assert.ok(pushMgrSrc.includes("notificationManager.setBadgeNumber("));
+    assert.ok(pushMgrSrc.includes("notifyIdForThread("));
+    assert.ok(pushMgrSrc.includes("isNoticeDeliverySettled("));
+    assert.ok(pushMgrSrc.includes("export function invalidatePushRegistration()"));
+
+    const appModelSrc = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.ok(appModelSrc.includes("invalidatePushRegistration()"));
+    assert.ok(appModelSrc.includes("this.syncBadge("));
+    assert.ok(appModelSrc.includes("clearDesktopBadge("));
+  });
+
+  test("Item 5: module.json5 App Linking matches https://hermesh.io/s#... without trailing slash", () => {
+    const modJson = JSON.parse(fs.readFileSync(path.join(appDir, "entry/src/main/module.json5"), "utf8"));
+    const skills = modJson.module.abilities[0].skills as Array<{
+      domainVerify?: boolean;
+      uris?: Array<{ scheme?: string; host?: string; pathStartWith?: string }>;
+    }>;
+    const appLinkSkill = skills.find((s) => s.domainVerify === true);
+    assert.ok(appLinkSkill && Array.isArray(appLinkSkill.uris), "EntryAbility must declare domainVerify App Linking skill");
+    const shareUri = appLinkSkill.uris!.find((u) => u.scheme === "https" && u.host === "hermesh.io" && u.pathStartWith === "s");
+    assert.ok(shareUri, 'App Linking must declare pathStartWith: "s" (not "s/")');
+    assert.equal(
+      appLinkSkill.uris!.some((u) => u.pathStartWith === "s/"),
+      false,
+      'App Linking must not contain trailing-slash "s/"',
+    );
+    // Verify deep link parser accepts https://hermesh.io/s#<params>
+    const parsed = parseHermeshDeepLink("https://hermesh.io/s#t=tok123&o=offer456");
+    assert.equal(parsed.kind, "shareInvite");
+  });
+
+  test("Item 6: all clipboard reads are gated behind HarmonyOS native PasteButton security controls", () => {
+    const screenSrc = fs.readFileSync(path.join(etsRootDir, "views/ScreenAndSigningOverlays.ets"), "utf8");
+    const accountSrc = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
+
+    // 1. Remote desktop keybar uses PasteButton with PasteButtonOnClickResult.SUCCESS
+    assert.ok(screenSrc.includes("PasteButton({"));
+    assert.ok(screenSrc.includes("PasteButtonOnClickResult.SUCCESS"));
+    assert.ok(screenSrc.includes("this.pasteFromDeviceClipboard()"));
+    assert.doesNotMatch(screenSrc, /renderKeyButton\('paste'\)/);
+
+    // 2. Wake webhook URL & Key inputs both use PasteButton (2 instances) instead of plain Button(L('Paste'))
+    const accountPasteButtons = accountSrc.match(/PasteButton\(\{/g) ?? [];
+    assert.equal(accountPasteButtons.length, 2, "WakeSheet must render two PasteButton controls (URL and Key)");
+    assert.ok(accountSrc.includes("PasteButtonOnClickResult.SUCCESS"));
+    assert.doesNotMatch(accountSrc, /Button\(L\('Paste'\)\)/);
   });
 });

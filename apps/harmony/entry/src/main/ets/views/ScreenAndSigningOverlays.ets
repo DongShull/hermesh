@@ -403,10 +403,6 @@ class ScreenViewport {
 async function readSystemClipboardText(): Promise<string> {
   try {
     const sysBoard = pasteboard.getSystemPasteboard();
-    const has = await sysBoard.hasData();
-    if (!has) {
-      return '';
-    }
     const data = await sysBoard.getData();
     return data.getPrimaryText() ?? '';
   } catch {
@@ -1769,9 +1765,7 @@ export struct ScreenControlOverlay {
   }
 
   private handleKeyButtonTap(keyId: string): void {
-    if (keyId === 'paste') {
-      this.pasteFromDeviceClipboard();
-    } else if (keyId === 'paste_style') {
+    if (keyId === 'paste_style') {
       triggerLightHaptic();
       this.showPasteMenu = !this.showPasteMenu;
     } else if (keyId === 'esc') {
@@ -2631,10 +2625,29 @@ export struct ScreenControlOverlay {
       .width('100%')
       .padding({ left: 10, right: 10, top: 8, bottom: 5 })
 
-      // Frosted dark glass key row: Paste (+ Linux Paste As), esc, tab, sticky modifiers, arrows, backspace, return, Hide Keyboard
+      // Frosted dark glass key row: PasteButton (+ Linux Paste As), esc, tab, sticky modifiers, arrows, backspace, return, Hide Keyboard
       Scroll() {
         Row({ space: 6 }) {
-          this.renderKeyButton('paste')
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
+            .height(34)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .iconSize(14)
+            .fontColor('#FFFFFF')
+            .iconColor('#FFFFFF')
+            .backgroundColor('#2C2C32')
+            .borderWidth(0.5)
+            .borderColor('#484852')
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromDeviceClipboard();
+              }
+            })
 
           if (this.isLinuxTarget()) {
             this.renderKeyButton('paste_style')

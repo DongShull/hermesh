@@ -272,14 +272,23 @@ import {
   type MdInlineRun,
 } from "./markdown.ts";
 import {
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  badgeItemsFromWorld,
+  buildNotificationWantParams,
   deriveNoticeHpkeKeyNonce,
   formatNoticeContent,
+  isNoticeDeliverySettled,
+  noticeAvatarName,
   noticeBrief,
+  noticeDeliveryRecordFromFormatted,
   noticeExcerpt,
+  notifyIdForThread,
   openSealedNotice,
   quickAnswerable,
   type FormattedNoticeContent,
   type NoticeCryptoProvider,
+  type NoticeDeliveryRecord,
 } from "./notice.ts";
 import {
   SCRATCH_PROJECT,
@@ -611,6 +620,7 @@ export interface MachineDto {
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
   agents: AgentProviderDto[];
@@ -737,6 +747,12 @@ export interface SessionCardDto {
   pendingProposals: number;
 }
 
+export interface ActivityDto {
+  on: boolean;
+  inUseElsewhere: boolean;
+  alerts: boolean;
+}
+
 export interface WorldSnapshotDto {
   status: StatusDto;
   machines: MachineDto[];
@@ -754,6 +770,7 @@ export interface WorldSnapshotDto {
   accountEmail: string;
   publishedAvailable: boolean;
   unreadSessionIds: string[];
+  activity: ActivityDto | null;
 }
 
 export interface TranscriptRowDto {
@@ -1543,6 +1560,7 @@ function mapMachine(m: Machine): MachineDto {
     diskFreeGb,
     herEnabled: m.her?.enabled === true || m.status?.her?.enabled === true,
     herRunning: m.her?.running === true || m.status?.her?.running === true,
+    herUnread: m.her?.unread ?? 0,
     screenAvailable: m.status?.screen?.available === true,
     screenCanControl: m.status?.screen?.canControl === true,
     agents,
@@ -1800,6 +1818,7 @@ export function createEmptyWorldSnapshot(): WorldSnapshotDto {
     accountEmail: "",
     publishedAvailable: false,
     unreadSessionIds: [],
+    activity: null,
   };
 }
 
@@ -2437,6 +2456,13 @@ export class HermeshEngine {
       accountEmail: this.worldState.sharing?.accountEmail ?? "",
       publishedAvailable: this.worldState.published?.available === true,
       unreadSessionIds: [...unreadSet],
+      activity: this.worldState.activity
+        ? {
+            on: this.worldState.activity.on === true,
+            inUseElsewhere: this.worldState.activity.inUseElsewhere === true,
+            alerts: this.worldState.activity.alerts === true,
+          }
+        : null,
     };
   }
 
@@ -3065,10 +3091,19 @@ export class HermeshEngine {
     });
   }
 
-  async reportForegroundActivity(awake: boolean, alerts: boolean = true): Promise<void> {
+  setForegroundState(awake: boolean): void {
     this.foreground = awake;
     this.readTracker.setForeground(awake);
     if (awake) this.markVisibleSideSeen?.();
+  }
+
+  async reportForegroundActivity(awake: boolean, alerts: boolean = true): Promise<void> {
+    this.setForegroundState(awake);
+    // Privacy contract (docs/notifications-presence.md): never report activity unless
+    // the relay confirmed activity.on == true after owner opt-in.
+    if (this.worldState.activity?.on !== true) {
+      return;
+    }
     await this.client.reportActivity({ awake, idleSeconds: 0, alerts });
   }
 
@@ -3120,6 +3155,18 @@ export class HermeshEngine {
     }
     this.onWorldListener?.(this.snapshot());
     return res.sessions.length > 0;
+  }
+
+  async refreshFirstPageSessions(): Promise<void> {
+    const res = await this.client.listSessions({ limit: 50 });
+    this.worldState = {
+      ...this.worldState,
+      sessions: mergeSessions(this.worldState.sessions, res.sessions),
+    };
+    if (this.worldState.loaded) {
+      this.readTracker.reconcile(this.worldState.sessions);
+    }
+    this.onWorldListener?.(this.snapshot());
   }
 
   async searchAllSessions(
@@ -5407,42 +5454,86 @@ async function wrapSessionFileAccess<T>(isShared: boolean, request: () => Promis
 // Match pkg/relay/huawei_push.go notifyIDForThread, independent of local notification IDs.
 export function relayNotices(raw: string): { id: number; thread: string; seq: number; retract: boolean }[] {
   try {
-    const outer = JSON.parse(raw);
-    const h = (typeof outer.data === "string" ? JSON.parse(outer.data) : outer).hermesh;
-    const entries = h.r ? Object.entries(h.r) : [[h.t, h.s]];
-    const enc = new TextEncoder();
+    const outer = JSON.parse(raw) as Record<string, unknown>;
+    const doc =
+      typeof outer.data === "string"
+        ? (JSON.parse(outer.data) as Record<string, unknown>)
+        : outer.data && typeof outer.data === "object"
+          ? (outer.data as Record<string, unknown>)
+          : outer;
+    const h = doc?.hermesh as Record<string, unknown> | undefined;
+    if (!h || typeof h !== "object") return [];
+    const entries = h.r && typeof h.r === "object" ? Object.entries(h.r as Record<string, unknown>) : [[h.t, h.s]];
     return entries.flatMap(([thread, seq]) => {
-      if (typeof thread !== "string" || !thread || !Number.isSafeInteger(seq) || seq < 1) return [];
-      const bytes = sha256(enc.encode(thread));
-      const id = (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) & 0x7fffffff) || 1;
-      return [{ id, thread, seq, retract: !!h.r }];
+      if (typeof thread !== "string" || !thread || !Number.isSafeInteger(seq) || (seq as number) < 1) return [];
+      return [{ id: notifyIdForThread(thread), thread, seq: seq as number, retract: !!h.r }];
     });
   } catch {
     return [];
   }
 }
 
+export function computeActivityAlerts(
+  osAlertsEnabled: boolean,
+  questions: boolean,
+  results: boolean,
+  herReplies: boolean,
+  herRequests: boolean,
+): boolean {
+  return osAlertsEnabled && questions && results && herReplies && herRequests;
+}
+
+export function extractPushEnvelopeKind(rawPayload: string): string {
+  if (rawPayload.length === 0) return "";
+  try {
+    const outer = JSON.parse(rawPayload) as Record<string, unknown>;
+    const doc =
+      typeof outer.data === "string"
+        ? (JSON.parse(outer.data) as Record<string, unknown>)
+        : outer.data && typeof outer.data === "object"
+          ? (outer.data as Record<string, unknown>)
+          : outer;
+    const h = doc?.hermesh as Record<string, unknown> | undefined;
+    return typeof h?.k === "string" ? h.k : "";
+  } catch {
+    return "";
+  }
+}
+
+function readSealedNoticeField(obj: unknown): string {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+  const rec = obj as Record<string, unknown>;
+  const hermesh = rec.hermesh;
+  if (hermesh && typeof hermesh === "object" && !Array.isArray(hermesh)) {
+    const nested = (hermesh as Record<string, unknown>).n;
+    if (typeof nested === "string" && nested.length > 0) return nested;
+  }
+  if (typeof rec["hermesh.n"] === "string" && rec["hermesh.n"].length > 0) return rec["hermesh.n"];
+  if (typeof rec.hermesh_n === "string" && rec.hermesh_n.length > 0) return rec.hermesh_n;
+  return "";
+}
+
 export function extractSealedNoticeFromPushPayload(rawPayload: string): string {
   if (rawPayload.length === 0) return "";
-  let extraRaw = rawPayload;
   try {
     const outer = JSON.parse(rawPayload) as Record<string, unknown>;
     if (typeof outer.data === "string" && outer.data.length > 0) {
-      extraRaw = outer.data;
-    } else if (typeof outer["hermesh.n"] === "string") {
-      return outer["hermesh.n"];
+      try {
+        const inner = JSON.parse(outer.data) as unknown;
+        const fromInner = readSealedNoticeField(inner);
+        if (fromInner.length > 0) return fromInner;
+      } catch {
+        // Malformed extraData JSON; fall back to outer object
+      }
+    } else if (outer.data && typeof outer.data === "object") {
+      const fromInnerObj = readSealedNoticeField(outer.data);
+      if (fromInnerObj.length > 0) return fromInnerObj;
     }
+    return readSealedNoticeField(outer);
   } catch {
     // Payload was not a JSON object
+    return "";
   }
-  try {
-    const parsed = JSON.parse(extraRaw) as Record<string, unknown>;
-    if (typeof parsed["hermesh.n"] === "string") return parsed["hermesh.n"];
-    if (typeof parsed.hermesh_n === "string") return parsed.hermesh_n;
-  } catch {
-    // Malformed extraData JSON
-  }
-  return "";
 }
 
 /** Decrypts and formats a Base64-encoded SealedNotice in one step for RemoteNotificationExtensionAbility. */
@@ -5545,13 +5636,22 @@ export {
   isReissueBatch,
   signingAuthReason,
   codingAgentTitle,
-  // Notice HPKE
+  // Notice HPKE & Retraction / Badge
   deriveNoticeHpkeKeyNonce,
   openSealedNotice,
   formatNoticeContent,
   noticeExcerpt,
   noticeBrief,
   quickAnswerable,
+  notifyIdForThread,
+  noticeAvatarName,
+  buildNotificationWantParams,
+  noticeDeliveryRecordFromFormatted,
+  isNoticeDeliverySettled,
+  badgeItemsFromWorld,
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  type NoticeDeliveryRecord,
   // Markdown & Terminal & Diff
   buildMarkdownBlocks,
   liftMath,

@@ -80,6 +80,7 @@ export interface MachineDto {
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
   agents: AgentProviderDto[];
@@ -223,6 +224,12 @@ export interface UnreachableBannerDto {
   items: UnreachableMachineItemDto[];
 }
 
+export interface ActivityDto {
+  on: boolean;
+  inUseElsewhere: boolean;
+  alerts: boolean;
+}
+
 export interface WorldSnapshotDto {
   status: StatusDto;
   machines: MachineDto[];
@@ -240,6 +247,7 @@ export interface WorldSnapshotDto {
   accountEmail: string;
   publishedAvailable: boolean;
   unreadSessionIds: string[];
+  activity: ActivityDto | null;
 }
 
 export interface TodoStepView {
@@ -553,6 +561,7 @@ export interface NoticeCryptoProvider {
 }
 
 export interface FormattedNoticeContent {
+  kind: string;
   title: string;
   subtitle: string;
   body: string;
@@ -562,6 +571,21 @@ export interface FormattedNoticeContent {
   silent: boolean;
   info: Record<string, string>;
   options: string[];
+  quickAnswerable: boolean;
+  questionPlaceholder: string;
+  avatarName: string;
+}
+
+export interface NoticeDeliveryRecord {
+  id: number;
+  thread: string;
+  seq: number;
+  kind: string;
+  sessionId: string;
+  machineId: string;
+  botId: string;
+  pairingCode: string;
+  tag: string;
 }
 
 export interface KeyMods {
@@ -645,6 +669,9 @@ export interface OverviewNeedsOptionsDto {
   notificationsAllowed: boolean;
   hideSecondDevice: boolean;
   isDemo: boolean;
+  onlyInUseTold?: boolean;
+  onlyInUseEnabled?: boolean;
+  deviceLabel?: string;
   nowMs?: number;
 }
 
@@ -3039,6 +3066,7 @@ export declare class HermeshEngine {
   finishTwoStepErase(): Promise<void>;
   getDiagnosticsText(): Promise<string>;
   registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment?: boolean, kinds?: string[], onlyInUse?: boolean): Promise<void>;
+  setForegroundState(awake: boolean): void;
   reportForegroundActivity(awake: boolean, alerts?: boolean): Promise<void>;
   beginViewingSession(sessionId: string): void;
   recordSessionInteraction(): void;
@@ -3052,6 +3080,7 @@ export declare class HermeshEngine {
     selectedSessionId?: string
   ): SessionSectionDto[];
   loadOlderSessions(): Promise<boolean>;
+  refreshFirstPageSessions(): Promise<void>;
   searchAllSessions(
     query: string,
     statusFilter: string,
@@ -3492,7 +3521,42 @@ export declare function parseUnifiedDiff(raw: string): DiffFile[];
 
 export interface RelayNoticeDto { id: number; thread: string; seq: number; retract: boolean }
 export declare function relayNotices(raw: string): RelayNoticeDto[];
+export declare function notifyIdForThread(thread: string): number;
+export declare function computeActivityAlerts(
+  osAlertsEnabled: boolean,
+  questions: boolean,
+  results: boolean,
+  herReplies: boolean,
+  herRequests: boolean
+): boolean;
+export declare function extractPushEnvelopeKind(rawPayload: string): string;
 export declare function extractSealedNoticeFromPushPayload(rawPayload: string): string;
+export declare function buildNotificationWantParams(notice: FormattedNoticeContent): Record<string, string>;
+export declare function noticeDeliveryRecordFromFormatted(
+  id: number,
+  thread: string,
+  seq: number,
+  notice: FormattedNoticeContent
+): NoticeDeliveryRecord;
+export declare function isNoticeDeliverySettled(
+  record: NoticeDeliveryRecord,
+  sessions: SessionCardDto[],
+  machines: MachineDto[],
+  pairings: PairingDto[]
+): boolean;
+export declare function badgeItemsFromWorld(
+  sessions: SessionCardDto[],
+  pairings: PairingDto[],
+  machines: MachineDto[]
+): string[];
+export declare function applyNoticeToBadgeItems(
+  items: string[],
+  kind: string,
+  sessionId: string,
+  machineId: string,
+  pairingCode: string
+): string[];
+export declare function badgeItemForDelivery(record: NoticeDeliveryRecord): string;
 export declare function decryptAndFormatSealedNotice(
   sealedBase64: string,
   recipientPriv32: Uint8Array,
