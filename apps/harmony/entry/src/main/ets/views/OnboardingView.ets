@@ -728,6 +728,7 @@ export struct OnboardingView {
 
   aboutToDisappear(): void {
     this.joinPollToken += 1;
+    AppStore.instance.onboardingHoldActive = false;
     if (this.unsubscribeStore !== null) {
       this.unsubscribeStore();
       this.unsubscribeStore = null;
@@ -761,6 +762,7 @@ export struct OnboardingView {
     this.world = store.world;
 
     if (this.holdOnboardingExit && store.phase === 'Ready') {
+      store.onboardingHoldActive = true;
       store.phase = 'Onboarding';
       store.notify();
       return;
@@ -1053,6 +1055,7 @@ export struct OnboardingView {
     this.busy = true;
     this.errorMsg = '';
     this.holdOnboardingExit = true;
+    store.onboardingHoldActive = true;
     try {
       if (this.world.status.initialized) {
         await eng.addProfile();
@@ -1067,6 +1070,7 @@ export struct OnboardingView {
       this.goStep('notifications');
     } catch (err) {
       this.holdOnboardingExit = false;
+      store.onboardingHoldActive = false;
       this.errorMsg = err instanceof Error ? err.message : String(err);
     } finally {
       this.busy = false;
@@ -1101,6 +1105,7 @@ export struct OnboardingView {
         if (this.joinPollToken !== myToken) return;
         if (waitRes.done && !waitRes.matchRequired) {
           this.holdOnboardingExit = true;
+          AppStore.instance.onboardingHoldActive = true;
           await eng.confirmJoinCode(ticket.code, true, '');
           this.transitionToJoined();
           return;
@@ -1121,6 +1126,7 @@ export struct OnboardingView {
       }
     } catch (err) {
       this.holdOnboardingExit = false;
+      AppStore.instance.onboardingHoldActive = false;
       if (this.joinPollToken === myToken) {
         this.activeJoinCode = '';
         this.activeJoinVerification = '';
@@ -1163,11 +1169,13 @@ export struct OnboardingView {
     this.busy = true;
     this.errorMsg = '';
     this.holdOnboardingExit = true;
+    AppStore.instance.onboardingHoldActive = true;
     try {
       await eng.confirmJoinCode(this.activeJoinCode, true, twoDigits);
       this.transitionToJoined();
     } catch (err) {
       this.holdOnboardingExit = false;
+      AppStore.instance.onboardingHoldActive = false;
       const raw: string = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().indexOf('invalid') >= 0 || raw.toLowerCase().indexOf('match') >= 0) {
         this.errorMsg = L('Those aren’t the digits. Check the other device and try again.');
@@ -1210,6 +1218,7 @@ export struct OnboardingView {
   private finishOnboarding(): void {
     const store: AppStore = AppStore.instance;
     this.holdOnboardingExit = false;
+    store.onboardingHoldActive = false;
     if (this.notificationsGuided) {
       store.setGuideState('on', '');
     }

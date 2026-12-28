@@ -251,14 +251,17 @@ export class AppStore {
   bottomInsetVp: number = 24;
 
   // Navigation shell: Root + Route stack + Sheet host + Account Settings sheet + Drawer/Rail
-  root: string = 'Overview'; // 'Her' | 'Overview' | 'Sessions' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
-  activeTab: string = 'Overview'; // kept in sync with root for compatibility
+  root: string = 'Her'; // 'Her' | 'Overview' | 'Sessions' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
+  activeTab: string = 'Her'; // kept in sync with root for compatibility
   selectedSessionId: string = '';
   selectedMachineId: string = '';
   rootSessionId: string = '';
   rootMachineId: string = '';
   demoAppearanceMode: string = '';
   eraseInProgress: boolean = false;
+  onboardingHoldActive: boolean = false;
+  isBackgrounded: boolean = false;
+  knownHerSessionIds: Set<string> = new Set<string>();
   sessionBackHandler: (() => boolean) | null = null;
   sheetBackHandler: (() => boolean) | null = null;
   newSessionTargetMachineId: string = '';
@@ -322,6 +325,8 @@ export class AppStore {
   private syncVisibleSinceMs: number = 0;
   private syncShowTimer: number = -1;
   private syncHideTimer: number = -1;
+  private syncTickTimer: number = -1;
+  private watchedLive: boolean = false;
   private expectedSigningUntilMs: number = 0;
   private signingQueue: Array<SigningBatchDto> = [];
   private dismissedPairingCodes: Set<string> = new Set<string>();
@@ -548,6 +553,10 @@ export class AppStore {
     this.applyAppearanceMode();
     this.guideState = this.getPref('guide', 'done');
     this.guideStep = this.getPref('guide.step', '');
+    this.menuRail = this.getBoolPref('menuRail', false);
+    const defaultRoot = this.getBoolPref('herLater', false) ? 'Overview' : 'Her';
+    this.root = defaultRoot;
+    this.activeTab = defaultRoot;
 
     try {
       const rawD = readBinaryFile(`${this.el2FilesDir}/drafts.json`);
@@ -807,7 +816,47 @@ export class AppStore {
 
   setMenuRail(rail: boolean): void {
     this.menuRail = rail;
+    this.setBoolPref('menuRail', rail);
     this.notify();
+  }
+
+  promoteSessionToHer(sessionId: string): void {
+    if (sessionId.length === 0 || this.knownHerSessionIds.has(sessionId)) {
+      return;
+    }
+    this.knownHerSessionIds.add(sessionId);
+    this.notify();
+  }
+
+  isKnownHerSession(sessionId: string): boolean {
+    if (sessionId.length === 0) return false;
+    if (this.knownHerSessionIds.has(sessionId)) return true;
+    for (let i = 0; i < this.world.sessions.length; i++) {
+      if (this.world.sessions[i].sessionId === sessionId) {
+        return this.world.sessions[i].isHer;
+      }
+    }
+    return false;
+  }
+
+  activeHerDraftKey(): string {
+    for (let i = this.routeStack.length - 1; i >= 0; i--) {
+      const r = this.routeStack[i];
+      if (r.kind === 'Session') {
+        const sid = r.sessionId.length > 0 ? r.sessionId : r.id;
+        if (sid.length > 0 && this.isKnownHerSession(sid)) {
+          return `her-conv:${sid}`;
+        }
+        break;
+      }
+    }
+    if (this.selectedSessionId.length > 0 && this.isKnownHerSession(this.selectedSessionId)) {
+      return `her-conv:${this.selectedSessionId}`;
+    }
+    if (this.root === 'Session' && this.rootSessionId.length > 0 && this.isKnownHerSession(this.rootSessionId)) {
+      return `her-conv:${this.rootSessionId}`;
+    }
+    return 'her-main';
   }
 
   setGuideState(state: string, step: string = ''): void {
@@ -896,7 +945,7 @@ export class AppStore {
     }
     let nextText = '';
     let nextOffline = false;
-    if (!snapshot.loaded) {
+    if (!this.watchedLive || !snapshot.loaded) {
       nextText = L('Connecting to Hermesh…');
     } else if (!snapshot.status.relayConnected) {
       const now = Date.now();
@@ -908,9 +957,32 @@ export class AppStore {
         nextOffline = true;
       } else {
         nextText = L('Connecting to Hermesh…');
+        if (this.syncTickTimer < 0) {
+          this.syncTickTimer = setTimeout(() => {
+            this.syncTickTimer = -1;
+            this.evaluateSyncLine(this.world);
+            this.notify();
+          }, 1000);
+        }
       }
     } else {
       this.relayDownSinceMs = 0;
+      if (this.syncTickTimer >= 0) {
+        clearTimeout(this.syncTickTimer);
+        this.syncTickTimer = -1;
+      }
+      const syncingNames: Array<string> = [];
+      for (let i = 0; i < snapshot.machines.length; i++) {
+        const m = snapshot.machines[i];
+        if (m.online && m.syncing) {
+          syncingNames.push(m.name);
+        }
+      }
+      if (syncingNames.length === 1) {
+        nextText = L('Updating from %@…', syncingNames[0]);
+      } else if (syncingNames.length > 1) {
+        nextText = L('Updating from %lld machines…', syncingNames.length);
+      }
     }
 
     if (nextText.length > 0) {
@@ -963,6 +1035,10 @@ export class AppStore {
     if (this.syncHideTimer >= 0) {
       clearTimeout(this.syncHideTimer);
       this.syncHideTimer = -1;
+    }
+    if (this.syncTickTimer >= 0) {
+      clearTimeout(this.syncTickTimer);
+      this.syncTickTimer = -1;
     }
     this.syncText = '';
     this.syncOffline = false;
@@ -1166,6 +1242,7 @@ export class AppStore {
   }
 
   private detachEngine(): void {
+    this.watchedLive = false;
     if (this.herUnsub !== null) {
       this.herUnsub();
       this.herUnsub = null;
@@ -1205,6 +1282,7 @@ export class AppStore {
     let initialPushTriggered = false;
     eng.startWatching(
       (snapshot: WorldSnapshotDto) => {
+        this.watchedLive = true;
         this.world = snapshot;
         if (this.herNotifyTimer >= 0) {
           clearTimeout(this.herNotifyTimer);
@@ -1218,7 +1296,9 @@ export class AppStore {
         const readyNow = this.isDemo || (snapshot.status.initialized && !snapshot.status.signedOut);
         if (readyNow) {
           const wasOnboarding = this.phase !== 'Ready';
-          this.phase = 'Ready';
+          if (!this.onboardingHoldActive) {
+            this.phase = 'Ready';
+          }
           if (!initialRootPicked && !this.isDemo) {
             initialRootPicked = true;
             let anyHer = false;
@@ -1228,29 +1308,39 @@ export class AppStore {
                 break;
               }
             }
+            if (anyHer && this.getBoolPref('herLater', false)) {
+              this.setBoolPref('herLater', false);
+            }
             const herLater = this.getBoolPref('herLater', false);
-            if (anyHer || !herLater) {
-              this.root = 'Her';
-              this.activeTab = 'Her';
-            } else {
-              this.root = 'Overview';
-              this.activeTab = 'Overview';
+            if (this.routeStack.length === 0 && this.selectedSessionId.length === 0) {
+              if (snapshot.machines.length === 0) {
+                this.root = 'Overview';
+                this.activeTab = 'Overview';
+              } else if (anyHer || !herLater) {
+                this.root = 'Her';
+                this.activeTab = 'Her';
+              } else {
+                this.root = 'Overview';
+                this.activeTab = 'Overview';
+              }
             }
           }
-          if (!this.isDemo && this.abilityCtx !== null) {
+          if (!this.isDemo && this.abilityCtx !== null && this.phase === 'Ready') {
             if (wasOnboarding || !initialPushTriggered) {
               initialPushTriggered = true;
-              void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, eng);
+              void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, eng, false);
             }
             this.scheduleSaveCachedWorld(snapshot);
           }
-          if (wasOnboarding && this.pendingDeepLink.length > 0) {
+          if (wasOnboarding && this.phase === 'Ready' && this.pendingDeepLink.length > 0) {
             const link = this.pendingDeepLink;
             this.pendingDeepLink = '';
             this.handleDeepLinkUri(link);
           }
         } else {
           this.phase = 'Onboarding';
+          this.knownHerSessionIds.clear();
+          this.forgetCachedWorld();
         }
         this.evaluateSyncLine(snapshot);
         this.notify();
@@ -1777,6 +1867,8 @@ export class AppStore {
 
   async wipeLocalDevice(): Promise<void> {
     this.detachEngine();
+    this.forgetCachedWorld();
+    this.knownHerSessionIds.clear();
     await deleteAllHuksKeys(this.el2FilesDir);
     this.world = createEmptyWorldSnapshot();
     this.phase = 'Onboarding';
@@ -1784,6 +1876,7 @@ export class AppStore {
   }
 
   onForeground(): void {
+    this.isBackgrounded = false;
     if (!this.isDemo) {
       napi.coreResume();
     }
@@ -1791,12 +1884,14 @@ export class AppStore {
       this.engine.her.resume();
       this.engine.reportForegroundActivity(true, true);
       if (!this.isDemo && this.phase === 'Ready' && this.abilityCtx !== null) {
-        void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine);
+        void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, false);
       }
     }
+    this.notify();
   }
 
   onBackground(): void {
+    this.isBackgrounded = true;
     this.backgroundEpoch += 1;
     if (this.engine !== null) {
       this.engine.her.pause();
@@ -1924,6 +2019,25 @@ export class AppStore {
     }
   }
 
+  private forgetCachedWorld(): void {
+    this.pendingWorldToSave = null;
+    if (this.worldSaveTimer >= 0) {
+      clearTimeout(this.worldSaveTimer);
+      this.worldSaveTimer = -1;
+    }
+    if (this.el2FilesDir.length === 0) {
+      return;
+    }
+    try {
+      const dstPath = `${this.el2FilesDir}/world.json`;
+      if (fileIo.accessSync(dstPath)) {
+        fileIo.unlinkSync(dstPath);
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+  }
+
   private loadCachedWorld(): void {
     if (this.el2FilesDir.length === 0) {
       return;
@@ -1934,8 +2048,16 @@ export class AppStore {
         const dec = new util.TextDecoder('utf-8');
         const parsed = JSON.parse(dec.decodeToString(raw)) as WorldSnapshotDto;
         if (parsed.status && parsed.status.initialized && !parsed.status.signedOut) {
+          parsed.status.relayConnected = false;
+          parsed.loaded = false;
+          parsed.pairings = [];
           this.world = parsed;
+          if (parsed.machines.length === 0 && this.root === 'Her') {
+            this.root = 'Overview';
+            this.activeTab = 'Overview';
+          }
           this.phase = 'Ready';
+          this.evaluateSyncLine(parsed);
           this.notify();
         }
       }

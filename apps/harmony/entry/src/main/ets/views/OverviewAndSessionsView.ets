@@ -792,7 +792,9 @@ export struct DrawerSidebarView {
       flat.push({
         kind: 'secHeader',
         id: `sec-hdr:${sec.key}`,
-        sig: `${sec.title}|${open ? 1 : 0}|${sec.urgentMark}|${sec.canStartScoped ? 1 : 0}|${darkFlag}`,
+        sig:
+          `${sec.title}|${open ? 1 : 0}|${sec.urgentMark}|${sec.canStartScoped ? 1 : 0}|` +
+          `${this.isMachineSectionOnline(sec) ? 1 : 0}|${darkFlag}`,
         ver: 0,
         section: sec,
       });
@@ -815,6 +817,7 @@ export struct DrawerSidebarView {
               `${row.title}|${row.subtitle}|${row.timeText}|${row.status}|${row.unread ? 1 : 0}|` +
               `${row.pinned ? 1 : 0}|${row.indentLevel}|${row.childCount}|${row.moreChildrenAfter ?? 0}|` +
               `${row.collapsedMark}|${row.gitMarkKind}|${row.gitPrState}|${row.pendingProposals}|` +
+              `${row.isFailed ? 1 : 0}|${row.isActive ? 1 : 0}|${this.isMachineOffline(row.machineId) ? 1 : 0}|` +
               `${this.showMetadata ? 1 : 0}|${this.nestSubtasks ? 1 : 0}|` +
               `${this.isParentTreeShut(row.sessionId) ? 1 : 0}|` +
               `${this.selectedSessionId === row.sessionId ? 1 : 0}|` +
@@ -836,13 +839,6 @@ export struct DrawerSidebarView {
       }
     }
     this.drawerDataSource.sync(flat);
-  }
-
-  private sectionTreeKey(sec: SessionSectionDto): string {
-    // A sixth child changes the footer without changing the visible row count.
-    return sec.rows.map((row: SessionTreeRowDto) =>
-      `${row.sessionId}:${row.indentLevel}:${row.childCount}:${row.moreChildrenAfter ?? 0}`
-    ).join(',');
   }
 
   private sharingOverview(): SharingOverviewDto | null {
@@ -1188,7 +1184,7 @@ export struct DrawerSidebarView {
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.border })
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Search'))
+          .accessibilityText(L('Search'))
           .onClick(() => {
             this.openSearchSheet();
           })
@@ -1368,7 +1364,7 @@ export struct DrawerSidebarView {
               .width(44)
               .height(44)
               .justifyContent(FlexAlign.Center)
-              .accessibilityDescription(L('View Options'))
+              .accessibilityText(L('View Options'))
               .onClick(() => {
                 triggerLightHaptic();
                 this.viewMenuOpen = !this.viewMenuOpen;
@@ -1468,7 +1464,7 @@ export struct DrawerSidebarView {
             .backgroundColor(this.palette.surfaceElevated)
             .border({ width: 0.5, color: this.palette.border })
             .justifyContent(FlexAlign.Center)
-            .accessibilityDescription(L('New'))
+            .accessibilityText(L('New'))
             .onClick(() => {
               triggerLightHaptic();
               AppStore.instance.openRoot('NewSession');
@@ -3514,10 +3510,23 @@ export struct OverviewPane {
     return false;
   }
 
+  private isLiveAwake(): boolean {
+    const s = AppStore.instance;
+    return (
+      this.isVisibleNow &&
+      !s.isBackgrounded &&
+      !s.drawerOpen &&
+      !s.accountSheetOpen &&
+      s.activeSheet === null &&
+      s.routeStack.length === 0 &&
+      s.activeScreen === null
+    );
+  }
+
   private startLiveTimers(): void {
     if (this.cometIntervalId < 0) {
       this.cometIntervalId = setInterval(() => {
-        if (!this.isVisibleNow) return;
+        if (!this.isLiveAwake()) return;
         const hasRunning: boolean = this.hasRunningSessionsNow();
         if (this.cachedLinkMapAtWork || hasRunning) {
           this.cometClockSec += 0.04;
@@ -3536,7 +3545,7 @@ export struct OverviewPane {
 
     if (this.clockIntervalId < 0) {
       this.clockIntervalId = setInterval(() => {
-        if (this.isVisibleNow && this.hasRunningSessionsNow()) {
+        if (this.isLiveAwake() && this.hasRunningSessionsNow()) {
           this.nowEpochSec = Math.floor(Date.now() / 1000);
         }
       }, 1000);
@@ -4814,6 +4823,7 @@ export struct OverviewPane {
       if (s.currentTool.length > 0) {
         Text(s.currentTool)
           .fontSize(11.5)
+          .fontFamily('monospace')
           .fontFeature('"tnum" 1')
           .fontColor(this.palette.inkSecondary)
           .maxLines(1)
@@ -5294,6 +5304,7 @@ export struct OverviewPane {
       if (showCurrentTool && s.status === 'running' && s.currentTool.length > 0) {
         Text(s.currentTool)
           .fontSize(11.5)
+          .fontFamily('monospace')
           .fontFeature('"tnum" 1')
           .fontColor(this.palette.inkSecondary)
           .maxLines(1)
@@ -5988,7 +5999,7 @@ export struct UsageLimitsSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Close'))
+        .accessibilityText(L('Close'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.closeSheet();

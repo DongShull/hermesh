@@ -15,12 +15,55 @@ import {
 } from '../gen/hermesh_sdk';
 
 const BUNDLES: string[] = ['app', 'notifications', 'HermeshKit', 'HermeshSessions', 'HermeshHer'];
-const LANGS: string[] = ['en', 'de', 'ja', 'ko', 'zh-Hans'];
+const SUPPORTED_LANGS: string[] = ['en', 'de', 'ja', 'ko', 'zh-Hans'];
 
-let stringsLoaded: boolean = false;
+const loadedLangs: Set<string> = new Set<string>();
+let savedResMgr: resourceManager.ResourceManager | null = null;
 let mathFontLoaded: boolean = false;
+let mathWarmupScheduled: boolean = false;
+
+function resolveCanonicalLang(raw: string): string {
+  const lower = raw.toLowerCase().replace(/_/g, '-');
+  if (lower.startsWith('zh')) return 'zh-Hans';
+  if (lower.startsWith('ja')) return 'ja';
+  if (lower.startsWith('ko')) return 'ko';
+  if (lower.startsWith('de')) return 'de';
+  return 'en';
+}
+
+function loadLanguageTables(resMgr: resourceManager.ResourceManager, lang: string): void {
+  if (loadedLangs.has(lang) || SUPPORTED_LANGS.indexOf(lang) < 0) {
+    return;
+  }
+  const decoder = new util.TextDecoder('utf-8');
+  for (let bIdx = 0; bIdx < BUNDLES.length; bIdx++) {
+    const bundle = BUNDLES[bIdx];
+    try {
+      const raw = resMgr.getRawFileContentSync(`strings/${bundle}/${lang}.json`);
+      const jsonText = decoder.decodeToString(raw);
+      const parsed = JSON.parse(jsonText) as Record<string, Object | string>;
+      registerStringTable(bundle, lang, parsed);
+    } catch {
+      // Missing optional table falls back to English key
+    }
+  }
+  loadedLangs.add(lang);
+}
+
+export function ensureMathFontLoaded(): void {
+  if (mathFontLoaded || savedResMgr === null) {
+    return;
+  }
+  try {
+    const fontBytes = savedResMgr.getRawFileContentSync('fonts/latinmodern-math.otf');
+    mathFontLoaded = napi.mathInitFont(fontBytes);
+  } catch {
+    mathFontLoaded = false;
+  }
+}
 
 export function bootstrapRuntime(resMgr: resourceManager.ResourceManager, initMath: boolean = true): string {
+  savedResMgr = resMgr;
   const host: ArkJsHostConstructors = {
     TextEncoder: util.TextEncoder,
     TextDecoder: util.TextDecoder,
@@ -28,40 +71,24 @@ export function bootstrapRuntime(resMgr: resourceManager.ResourceManager, initMa
   };
   installArkJsPolyfills(host);
 
-  if (!stringsLoaded) {
-    const decoder = new util.TextDecoder('utf-8');
-    for (let bIdx = 0; bIdx < BUNDLES.length; bIdx++) {
-      const bundle = BUNDLES[bIdx];
-      for (let lIdx = 0; lIdx < LANGS.length; lIdx++) {
-        const lang = LANGS[lIdx];
-        try {
-          const raw = resMgr.getRawFileContentSync(`strings/${bundle}/${lang}.json`);
-          const jsonText = decoder.decodeToString(raw);
-          const parsed = JSON.parse(jsonText) as Record<string, Object | string>;
-          registerStringTable(bundle, lang, parsed);
-        } catch {
-          // Missing optional table falls back to English key
-        }
-      }
-    }
-    stringsLoaded = true;
-  }
-
   let sysLang = 'en';
   try {
     sysLang = i18n.System.getSystemLanguage();
   } catch {
     sysLang = 'en';
   }
+  const activeLang = resolveCanonicalLang(sysLang);
+  loadLanguageTables(resMgr, 'en');
+  if (activeLang !== 'en') {
+    loadLanguageTables(resMgr, activeLang);
+  }
   const chosen = useLanguage([sysLang]);
 
-  if (initMath && !mathFontLoaded) {
-    try {
-      const fontBytes = resMgr.getRawFileContentSync('fonts/latinmodern-math.otf');
-      mathFontLoaded = napi.mathInitFont(fontBytes);
-    } catch {
-      mathFontLoaded = false;
-    }
+  if (initMath && !mathFontLoaded && !mathWarmupScheduled) {
+    mathWarmupScheduled = true;
+    setTimeout(() => {
+      ensureMathFontLoaded();
+    }, 800);
   }
   return chosen;
 }

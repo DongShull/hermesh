@@ -55,6 +55,12 @@ export default class RemoteNotificationExtAbility extends RemoteNotificationExte
 
       const crypto = new PreloadedPubNoticeCrypto(keyBundle.pub32);
       const formatted = await decryptAndFormatSealedNotice(sealedB64, keyBundle.priv32, crypto, 1);
+      if (formatted.silent) {
+        return {
+          title: '',
+          text: '',
+        };
+      }
       const title =
         formatted.subtitle.length > 0 ? `${formatted.title} · ${formatted.subtitle}` : formatted.title;
       const body = formatted.body.length > 0 ? formatted.body : formatted.subtitle;
@@ -65,7 +71,7 @@ export default class RemoteNotificationExtAbility extends RemoteNotificationExte
     } catch {
       return {
         title: 'Hermesh',
-        text: 'New encrypted update',
+        text: L('Open the session to review the request.'),
       };
     }
   }

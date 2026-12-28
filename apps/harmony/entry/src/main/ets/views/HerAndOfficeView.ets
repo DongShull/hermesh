@@ -9,6 +9,7 @@
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -1998,7 +1999,7 @@ export struct HerPane {
   @Prop machineId: string = '';
   @Prop showBackButton: boolean = false;
   @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
-  @Prop herState: HerMainStateDto = createDefaultHerMainState();
+  @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = createDefaultHerMainState();
   @Prop backgroundEpoch: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
@@ -2040,22 +2041,44 @@ export struct HerPane {
   @State previewImageBase64: string = '';
   @State previewImageMime: string = 'image/png';
   @State previewLocalBytes: Uint8Array | null = null;
+  @State offlineQueuedPrompt: string = '';
+  @State followEnd: boolean = true;
+  private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
   private storeUnsub: (() => void) | null = null;
   private rowYOffsets: Record<string, number> = {};
   private lastCapsuleTapMs: number = 0;
   private lastCapsuleSessionId: string = '';
+  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
+  private activeDraftKey: string = 'her-main';
+  private lastSavedDraftText: string = '';
+  private lastRowScrollSig: string = '';
+  private scrollTimer: number = -1;
 
   aboutToAppear(): void {
+    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    this.activeDraftKey = this.draftKey();
     this.syncBoundConversation();
-    this.consumeStoredHerDraft();
+    this.restoreStoredHerDraft(true);
     this.storeUnsub = AppStore.instance.subscribe(() => {
-      this.consumeStoredHerDraft();
+      this.restoreStoredHerDraft(false);
     });
+    this.scheduleScrollToEnd(false);
   }
 
   aboutToDisappear(): void {
+    this.persistCurrentHerDraft(this.activeDraftKey);
+    if (this.scrollTimer >= 0) {
+      clearTimeout(this.scrollTimer);
+      this.scrollTimer = -1;
+    }
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+    } catch {
+      // Best-effort restore
+    }
     if (this.storeUnsub !== null) {
       this.storeUnsub();
       this.storeUnsub = null;
@@ -2087,9 +2110,33 @@ export struct HerPane {
     const mid = card !== null && card.machineId.length > 0 ? card.machineId : this.machineId;
     const ref = card !== null ? card.providerSessionRef : '';
     eng.her.openConversation(mid, ref, ref.length === 0, this.sessionId);
+    if (card !== null && card.offlineQueued && ref.length === 0 && this.offlineQueuedLoadedSid !== this.sessionId) {
+      const targetSid = this.sessionId;
+      this.offlineQueuedLoadedSid = targetSid;
+      eng.loadRichSessionDetail(mid, targetSid).then((detail) => {
+        if (this.sessionId !== targetSid) return;
+        for (let i = 0; i < detail.steps.length; i++) {
+          const st = detail.steps[i];
+          if (st.kind === 'user' && st.text.trim().length > 0) {
+            this.offlineQueuedPrompt = st.text.trim();
+            return;
+          }
+        }
+        if (detail.session !== null && detail.session.title.length > 0) {
+          this.offlineQueuedPrompt = detail.session.title;
+        }
+      }).catch(() => {});
+    } else if (card === null || !card.offlineQueued || ref.length > 0) {
+      if (this.offlineQueuedPrompt.length > 0) {
+        this.offlineQueuedPrompt = '';
+      }
+      this.offlineQueuedLoadedSid = '';
+    }
   }
 
   private onConversationPropChanged(): void {
+    this.persistCurrentHerDraft(this.activeDraftKey);
+    this.activeDraftKey = this.draftKey();
     this.taskListOpen = false;
     this.moreMenuOpen = false;
     this.renameModalOpen = false;
@@ -2098,13 +2145,80 @@ export struct HerPane {
     this.stagedQuotes = [];
     this.stagedPhotos = [];
     this.stagedFiles = [];
+    this.followEnd = true;
+    this.lastRowScrollSig = '';
     this.syncBoundConversation();
-    this.consumeStoredHerDraft();
+    this.restoreStoredHerDraft(true);
+    this.scheduleScrollToEnd(false);
   }
 
   private onWorldPropChanged(): void {
     if (this.sessionId.length > 0) {
       this.syncBoundConversation();
+    }
+  }
+
+  private onHerStateChanged(): void {
+    const rows = this.herState.rows;
+    const last = rows.length > 0 ? rows[rows.length - 1] : null;
+    const sig = `${rows.length}|${last !== null ? last.key : ''}|${last !== null ? last.text.length : 0}|${this.herState.busyText}`;
+    if (sig !== this.lastRowScrollSig) {
+      const wasInitial = this.lastRowScrollSig.length === 0;
+      this.lastRowScrollSig = sig;
+      if (this.followEnd || wasInitial) {
+        this.scheduleScrollToEnd(!wasInitial);
+      }
+    }
+  }
+
+  private scheduleScrollToEnd(_animated: boolean): void {
+    if (this.scrollTimer >= 0) {
+      return;
+    }
+    this.scrollTimer = setTimeout(() => {
+      this.scrollTimer = -1;
+      if (this.followEnd) {
+        try {
+          this.chatScroller.scrollEdge(Edge.Bottom);
+        } catch {
+          // Scroller not yet attached
+        }
+      }
+    }, 50);
+  }
+
+  private persistCurrentHerDraft(targetKey: string = this.activeDraftKey): void {
+    const quotes: Array<MessageQuoteDto> = [];
+    for (let i = 0; i < this.stagedQuotes.length; i++) {
+      const q = this.stagedQuotes[i];
+      quotes.push({
+        itemId: q.ref,
+        own: q.own,
+        text: q.text,
+        partial: q.partial,
+        note: q.note,
+        mark: q.mark,
+      });
+    }
+    this.lastSavedDraftText = this.composerText;
+    AppStore.instance.saveComposerDraft(targetKey, {
+      text: this.composerText,
+      planMode: false,
+      quotes: quotes,
+      attachments: [],
+    });
+  }
+
+  private async togglePinSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    if (card === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.setSessionPinned(card.machineId, card.sessionId, !card.pinned);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -2151,16 +2265,20 @@ export struct HerPane {
     }
   }
 
-  private consumeStoredHerDraft(): void {
+  private restoreStoredHerDraft(forceRestore: boolean): void {
     const key: string = this.draftKey();
     const saved: ComposerDraftDto = AppStore.instance.getComposerDraft(key);
+    if (!forceRestore && saved.text === this.lastSavedDraftText && saved.quotes.length <= this.stagedQuotes.length) {
+      return;
+    }
     if (saved.text.length > 0 || saved.quotes.length > 0) {
-      if (saved.text.length > 0) {
+      if (saved.text.length > 0 && saved.text !== this.composerText) {
         this.suppressNextPasteCheck = true;
         this.composerText = saved.text;
+        this.lastSavedDraftText = saved.text;
       }
-      if (saved.quotes.length > 0) {
-        const nextQuotes: Array<HerReplyQuoteDto> = this.stagedQuotes.slice();
+      if (saved.quotes.length > 0 && (forceRestore || saved.quotes.length > this.stagedQuotes.length)) {
+        const nextQuotes: Array<HerReplyQuoteDto> = [];
         for (let i = 0; i < saved.quotes.length; i++) {
           const mq: MessageQuoteDto = saved.quotes[i];
           const hq: HerReplyQuoteDto = {
@@ -2175,7 +2293,6 @@ export struct HerPane {
         }
         this.stagedQuotes = nextQuotes;
       }
-      AppStore.instance.clearComposerDraft(key);
     }
   }
 
@@ -2493,6 +2610,7 @@ export struct HerPane {
     if (this.suppressNextPasteCheck) {
       this.suppressNextPasteCheck = false;
       this.composerText = nextText;
+      this.persistCurrentHerDraft();
       return;
     }
     const delta = nextText.length - prev.length;
@@ -2526,10 +2644,12 @@ export struct HerPane {
         nextFiles.push(item);
         this.stagedFiles = nextFiles;
         this.composerText = remaining;
+        this.persistCurrentHerDraft();
         return;
       }
     }
     this.composerText = nextText;
+    this.persistCurrentHerDraft();
   }
 
   private savePastedTextFile(content: string): string {
@@ -2645,6 +2765,9 @@ export struct HerPane {
     this.stagedPhotos = [];
     this.stagedFiles = [];
     this.stagedQuotes = [];
+    this.lastSavedDraftText = '';
+    AppStore.instance.clearComposerDraft(this.activeDraftKey);
+    this.followEnd = true;
     this.executeSendPayload(payload);
   }
 
@@ -3108,7 +3231,60 @@ export struct HerPane {
     Stack({ alignContent: Alignment.Top }) {
       Column() {
         // Conversation Body or Status Gate
-        if (
+        if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
+          if (this.boundSessionCard()?.offlineQueued === true) {
+            Column({ space: 14 }) {
+              if (this.offlineQueuedPrompt.length > 0) {
+                Text(this.offlineQueuedPrompt)
+                  .fontSize(15)
+                  .lineHeight(22)
+                  .fontColor(this.palette.ink)
+                  .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                  .backgroundColor(this.palette.surface)
+                  .borderRadius(16)
+                  .border({ width: 0.5, color: this.palette.border })
+                  .width('100%')
+              }
+              Text(L('Waiting to start'))
+                .fontSize(13.5)
+                .fontColor(this.palette.inkSecondary)
+                .textAlign(TextAlign.Center)
+              Button(L('Delete'))
+                .height(36)
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .padding({ left: 18, right: 18 })
+                .backgroundColor(this.palette.surface)
+                .fontColor(this.palette.danger)
+                .borderRadius(18)
+                .border({ width: 0.5, color: this.palette.border })
+                .onClick(() => {
+                  this.deleteConfirmOpen = true;
+                })
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .padding({ left: 24, right: 24, top: 120 })
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+          } else {
+            Column({ space: 12 }) {
+              LoadingProgress()
+                .width(26)
+                .height(26)
+                .color(this.palette.inkSecondary)
+              Text(L('Reading the conversation…'))
+                .fontSize(14)
+                .fontColor(this.palette.inkSecondary)
+                .textAlign(TextAlign.Center)
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .padding({ left: 28, right: 28, top: 104 })
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+          }
+        } else if (
           (this.herState.statusPhase === 'starting' ||
             this.herState.statusPhase === 'offline' ||
             this.herState.statusPhase === 'failed') &&
@@ -3125,7 +3301,9 @@ export struct HerPane {
         }
 
         // Approval Panel vs Archived Banner vs Composer
-        if (this.herState.pendingApproval !== null) {
+        if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
+          // Do not render composer while awaiting providerSessionRef or queued offline
+        } else if (this.herState.pendingApproval !== null) {
           this.renderApprovalPanel()
         } else if (this.boundSessionCard()?.status === 'archived') {
           Row({ space: 12 }) {
@@ -3355,8 +3533,8 @@ export struct HerPane {
           }
           Blank()
           Row({ space: 8 }) {
-            // Progress button (`waveform.path.ecg` icon + 8x8 orange/brandAccent badge), hidden when botId is empty
-            if (this.herState.botId.length > 0) {
+            // Progress button (`waveform.path.ecg` icon + 8x8 orange/brandAccent badge), hidden on secondary sessions or when botId is empty
+            if (this.sessionId.length === 0 && this.herState.botId.length > 0) {
               Stack({ alignContent: Alignment.TopEnd }) {
                 Row() {
                   HerEcgIconView({
@@ -3810,6 +3988,14 @@ export struct HerPane {
     .align(Alignment.Top)
     .layoutWeight(1)
     .width('100%')
+    .onWillScroll((_xOffset: number, yOffset: number) => {
+      if (yOffset < -4) {
+        this.followEnd = false;
+      }
+    })
+    .onReachEnd(() => {
+      this.followEnd = true;
+    })
   }
 
   @Builder
@@ -5216,7 +5402,9 @@ export struct HerPane {
             placeholder:
               this.herState.statusPhase === 'noModel'
                 ? herL('I can reply once a model is connected')
-                : herL('Message %@', this.herState.botName),
+                : this.boundSessionCard() !== null && this.boundSessionCard()!.title.length > 0
+                  ? herL('Message %@', this.boundSessionCard()!.title)
+                  : herL('Message %@', this.herState.botName),
           })
             .layoutWeight(1)
             .constraintSize({ minHeight: 36, maxHeight: 132 })
@@ -5554,6 +5742,28 @@ export struct HerPane {
 
           Row({ space: 11 }) {
             HermeshSymbol({
+              name: this.boundSessionCard()?.pinned ? 'pin.slash' : 'pin',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'))
+              .fontSize(14.5)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick(() => {
+            this.moreMenuOpen = false;
+            this.togglePinSession();
+          })
+
+          Divider()
+            .color(this.palette.borderSubtle)
+            .strokeWidth(0.5)
+
+          Row({ space: 11 }) {
+            HermeshSymbol({
               name: 'archivebox',
               sizeVp: 17,
               color: this.palette.ink,
@@ -5628,30 +5838,32 @@ export struct HerPane {
             .strokeWidth(0.5)
         }
 
-        Row({ space: 11 }) {
-          HermeshSymbol({
-            name: 'arrow.up.right.square',
-            sizeVp: 17,
-            color: this.palette.ink,
+        if (this.sessionId.length === 0) {
+          Row({ space: 11 }) {
+            HermeshSymbol({
+              name: 'arrow.up.right.square',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Manage Configuration'))
+              .fontSize(14.5)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .enabled(this.canManageHerConfiguration())
+          .opacity(this.canManageHerConfiguration() ? 1.0 : 0.4)
+          .onClick(() => {
+            if (!this.canManageHerConfiguration()) return;
+            this.moreMenuOpen = false;
+            AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
           })
-          Text(L('Manage Configuration'))
-            .fontSize(14.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-        .enabled(this.canManageHerConfiguration())
-        .opacity(this.canManageHerConfiguration() ? 1.0 : 0.4)
-        .onClick(() => {
-          if (!this.canManageHerConfiguration()) return;
-          this.moreMenuOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
-        })
 
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
+          Divider()
+            .color(this.palette.borderSubtle)
+            .strokeWidth(0.5)
+        }
 
         Row({ space: 11 }) {
           HermeshSymbol({

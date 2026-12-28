@@ -132,21 +132,40 @@ export function triggerLightHaptic(): void {
   triggerHaptic('light');
 }
 
-export function triggerHaptic(kind: 'light' | 'success' | 'warning'): void {
-  try {
-    const effect: vibrator.VibrateTime = {
-      type: 'time',
-      duration: kind === 'light' ? 12 : kind === 'success' ? 24 : 48,
-    };
-    const attr: vibrator.VibrateAttribute = {
-      id: 0,
-      usage: 'touch',
-    };
-    vibrator.startVibration(effect, attr).catch(() => {
+export function triggerHaptic(kind: 'light' | 'success' | 'warning' | 'error'): void {
+  const attr: vibrator.VibrateAttribute = {
+    id: 0,
+    usage: 'touch',
+  };
+  const fallbackTime = (): void => {
+    try {
+      const timeEffect: vibrator.VibrateTime = {
+        type: 'time',
+        duration: kind === 'light' ? 12 : kind === 'success' ? 24 : kind === 'warning' ? 42 : 60,
+      };
+      vibrator.startVibration(timeEffect, attr).catch(() => {
+        // Haptics unavailable on emulator
+      });
+    } catch {
       // Haptics unavailable on emulator
+    }
+  };
+  try {
+    const preset: vibrator.VibratePreset = {
+      type: 'preset',
+      effectId:
+        kind === 'light'
+          ? 'haptic.effect.soft'
+          : kind === 'success'
+            ? 'haptic.effect.sharp'
+            : 'haptic.effect.hard',
+      count: kind === 'error' ? 2 : 1,
+    };
+    vibrator.startVibration(preset, attr).catch(() => {
+      fallbackTime();
     });
   } catch {
-    // Haptics unavailable on emulator
+    fallbackTime();
   }
 }
 
@@ -1445,7 +1464,294 @@ export struct RunningWaveDotsView {
   }
 }
 
-// --- Unified Crisp Vector Icon Component: HermeshSymbol (80+ SF Symbol equivalents on 24x24 grid) ---
+// Maps Hermesh symbol names to native HarmonyOS `sys.symbol.*` resources (verified against OHOS SDK sysResource.js).
+// Returns null only for app-specific symbols with no direct system glyph (git.branch, terminal, chart.bar, brain,
+// plusminus, wifi.exclamationmark, clock.badge.xmark, keyboard.chevron.down).
+function resolveSystemSymbol(rawName: string): Resource | null {
+  const n: string = rawName.trim().toLowerCase();
+  switch (n) {
+    case 'arrow.clockwise':
+    case 'refresh':
+      return $r('sys.symbol.arrow_clockwise');
+    case 'arrow.counterclockwise':
+    case 'clock.arrow.circlepath':
+      return $r('sys.symbol.arrow_counterclockwise');
+    case 'arrow.uturn.backward':
+    case 'undo':
+      return $r('sys.symbol.undo');
+    case 'arrow.up.arrow.down':
+      return $r('sys.symbol.sort');
+    case 'arrow.left.arrow.right':
+      return $r('sys.symbol.arrow_left_arrow_right');
+    case 'arrow.up':
+      return $r('sys.symbol.arrow_up');
+    case 'arrow.down':
+      return $r('sys.symbol.arrow_down');
+    case 'arrow.left':
+      return $r('sys.symbol.arrow_left');
+    case 'arrow.right':
+      return $r('sys.symbol.arrow_right');
+    case 'arrow.up.right':
+      return $r('sys.symbol.arrow_up_right');
+    case 'arrow.up.right.square':
+      return $r('sys.symbol.share');
+    case 'arrow.down.right.and.arrow.up.left':
+    case 'collapse.diagonal':
+      return $r('sys.symbol.arrow_down_right_and_arrow_up_left');
+    case 'expand.diagonal':
+      return $r('sys.symbol.arrow_up_left_and_arrow_down_right');
+    case 'arrowshape.turn.up.left':
+    case 'reply':
+      return $r('sys.symbol.arrowshape_turn_up_left');
+    case 'chevron.left':
+      return $r('sys.symbol.chevron_left');
+    case 'chevron.right':
+      return $r('sys.symbol.chevron_right');
+    case 'chevron.up':
+      return $r('sys.symbol.chevron_up');
+    case 'chevron.down':
+      return $r('sys.symbol.chevron_down');
+    case 'sidebar.left':
+      return $r('sys.symbol.open_sidebar');
+    case 'sidebar.menu':
+    case 'menu':
+      return $r('sys.symbol.line_3_horizontal');
+    case 'ellipsis':
+    case 'more':
+      return $r('sys.symbol.more');
+    case 'magnifyingglass':
+    case 'search':
+      return $r('sys.symbol.magnifyingglass');
+    case 'xmark':
+    case 'close':
+      return $r('sys.symbol.xmark');
+    case 'xmark.circle.fill':
+      return $r('sys.symbol.xmark_circle_fill');
+    case 'plus':
+      return $r('sys.symbol.plus');
+    case 'minus':
+      return $r('sys.symbol.minus');
+    case 'checkmark':
+      return $r('sys.symbol.checkmark');
+    case 'checkmark.circle':
+      return $r('sys.symbol.checkmark_circle');
+    case 'checkmark.circle.fill':
+      return $r('sys.symbol.checkmark_circle_fill');
+    case 'checkmark.shield':
+      return $r('sys.symbol.checkmark_shield');
+    case 'checkmark.square':
+      return $r('sys.symbol.checkmark_square');
+    case 'shield':
+      return $r('sys.symbol.checkmark_shield');
+    case 'shield.check.fill':
+      return $r('sys.symbol.checkmark_shield_fill');
+    case 'trash':
+      return $r('sys.symbol.trash');
+    case 'archivebox':
+      return $r('sys.symbol.archivebox');
+    case 'pencil':
+      return $r('sys.symbol.pencil_line');
+    case 'compose':
+    case 'square.and.pencil':
+      return $r('sys.symbol.square_and_pencil');
+    case 'doc.on.doc':
+    case 'copy':
+      return $r('sys.symbol.rectangle_on_rectangle');
+    case 'doc':
+      return $r('sys.symbol.doc');
+    case 'doc.text':
+      return $r('sys.symbol.doc_text');
+    case 'folder':
+      return $r('sys.symbol.folder');
+    case 'folder.fill':
+      return $r('sys.symbol.folder_fill');
+    case 'gear':
+    case 'gearshape':
+    case 'settings':
+      return $r('sys.symbol.gearshape');
+    case 'bell':
+      return $r('sys.symbol.bell');
+    case 'bell.slash':
+      return $r('sys.symbol.bell_slash');
+    case 'pin':
+      return $r('sys.symbol.pin');
+    case 'pin.fill':
+      return $r('sys.symbol.pin_fill');
+    case 'pin.slash':
+      return $r('sys.symbol.pin_slash');
+    case 'link':
+      return $r('sys.symbol.link');
+    case 'lock':
+      return $r('sys.symbol.lock');
+    case 'lock.fill':
+      return $r('sys.symbol.lock_fill');
+    case 'key':
+      return $r('sys.symbol.key');
+    case 'key.fill':
+      return $r('sys.symbol.key_fill');
+    case 'eye':
+      return $r('sys.symbol.eye');
+    case 'eye.slash':
+      return $r('sys.symbol.eye_slash');
+    case 'paperclip':
+      return $r('sys.symbol.paperclip');
+    case 'photo':
+    case 'image':
+      return $r('sys.symbol.picture');
+    case 'qrcode':
+      return $r('sys.symbol.qrcode');
+    case 'qrcode.viewfinder':
+    case 'viewfinder':
+      return $r('sys.symbol.barcode_viewfinder');
+    case 'wifi':
+      return $r('sys.symbol.wifi');
+    case 'wifi.slash':
+      return $r('sys.symbol.wifi_slash');
+    case 'share':
+    case 'square.and.arrow.up':
+      return $r('sys.symbol.share');
+    case 'tray':
+    case 'tray.and.arrow.up':
+      return $r('sys.symbol.upload');
+    case 'play.fill':
+      return $r('sys.symbol.play_fill');
+    case 'play.circle':
+      return $r('sys.symbol.play_circle');
+    case 'pause.circle.fill':
+      return $r('sys.symbol.pause_circle_fill');
+    case 'stop.circle':
+      return $r('sys.symbol.stop_circle');
+    case 'stop.fill':
+      return $r('sys.symbol.square_fill');
+    case 'square':
+      return $r('sys.symbol.square');
+    case 'person':
+      return $r('sys.symbol.person');
+    case 'person.fill':
+      return $r('sys.symbol.person_fill');
+    case 'person.2':
+      return $r('sys.symbol.person_2');
+    case 'person.2.fill':
+      return $r('sys.symbol.person_2_fill');
+    case 'person.badge.plus':
+      return $r('sys.symbol.person_badge_plus');
+    case 'person.crop.circle':
+      return $r('sys.symbol.person_crop_circle_fill');
+    case 'delete.left':
+    case 'backspace':
+      return $r('sys.symbol.delete_left');
+    case 'return':
+      return $r('sys.symbol.return_down_left');
+    case 'keyboard':
+      return $r('sys.symbol.keyboard');
+    case 'display':
+      return $r('sys.symbol.display');
+    case 'desktopcomputer':
+      return $r('sys.symbol.desktop');
+    case 'laptopcomputer':
+    case 'macwindow':
+      return $r('sys.symbol.pc');
+    case 'laptopcomputer.and.iphone':
+      return $r('sys.symbol.pc_and_phone_fill');
+    case 'iphone':
+      return $r('sys.symbol.phone');
+    case 'server':
+    case 'server.rack':
+    case 'externaldrive':
+      return $r('sys.symbol.externaldrive');
+    case 'globe':
+    case 'safari':
+    case 'browser':
+      return $r('sys.symbol.compass');
+    case 'bubble.left':
+    case 'chat':
+    case 'text.bubble':
+      return $r('sys.symbol.ellipsis_message');
+    case 'line.3.horizontal.decrease':
+    case 'filter':
+      return $r('sys.symbol.funnel');
+    case 'checklist':
+      return $r('sys.symbol.list_checkmark');
+    case 'gauge':
+      return $r('sys.symbol.gauge_with_dots_needle_33percent');
+    case 'layers':
+    case 'square.stack.3d.up':
+      return $r('sys.symbol.square_stack_3d');
+    case 'sparkles':
+      return $r('sys.symbol.wand_and_stars');
+    case 'highlighter':
+      return $r('sys.symbol.highlighter_line');
+    case 'hand.raised':
+      return $r('sys.symbol.hand');
+    case 'hand.tap':
+    case 'touch':
+      return $r('sys.symbol.hand_point_up_tap');
+    case 'trackpad':
+      return $r('sys.symbol.touchpad');
+    case 'cursor.motion':
+    case 'cursorarrow.motionlines':
+      return $r('sys.symbol.mouse');
+    case 'puzzle':
+    case 'puzzlepiece':
+    case 'puzzlepiece.extension':
+    case 'connector':
+      return $r('sys.symbol.puzzle');
+    case 'powerplug':
+      return $r('sys.symbol.powercord');
+    case 'biometric':
+    case 'faceid':
+      return $r('sys.symbol.touchid');
+    case 'appearance':
+    case 'circle.lefthalf.filled':
+      return $r('sys.symbol.contrast');
+    case 'clock':
+      return $r('sys.symbol.clock');
+    case 'waveform':
+      return $r('sys.symbol.waveform');
+    case 'code':
+      return $r('sys.symbol.code');
+    case 'book':
+      return $r('sys.symbol.book');
+    case 'bookmark':
+      return $r('sys.symbol.bookmark');
+    case 'bolt':
+      return $r('sys.symbol.bolt');
+    case 'bolt.fill':
+      return $r('sys.symbol.bolt_fill');
+    case 'bolt.circle.fill':
+      return $r('sys.symbol.bolt_circle_fill');
+    case 'cloud':
+      return $r('sys.symbol.cloud');
+    case 'cloud.fill':
+      return $r('sys.symbol.cloud_fill');
+    case 'icloud.slash':
+      return $r('sys.symbol.icloud_slash');
+    case 'envelope':
+    case 'mail':
+      return $r('sys.symbol.envelope');
+    case 'hash':
+    case 'number':
+      return $r('sys.symbol.hash');
+    case 'info.circle':
+      return $r('sys.symbol.info_circle');
+    case 'info.circle.fill':
+      return $r('sys.symbol.info_circle_fill');
+    case 'questionmark.circle':
+      return $r('sys.symbol.questionmark_circle');
+    case 'exclamationmark.circle':
+      return $r('sys.symbol.exclamationmark_circle');
+    case 'exclamationmark.circle.fill':
+      return $r('sys.symbol.exclamationmark_circle_fill');
+    case 'exclamationmark.triangle':
+      return $r('sys.symbol.exclamationmark_triangle');
+    case 'exclamationmark.triangle.fill':
+      return $r('sys.symbol.exclamationmark_triangle_fill');
+    default:
+      return null;
+  }
+}
+
+// --- Unified Crisp Vector Icon Component: HermeshSymbol (Native HarmonyOS SymbolGlyph + minimal Canvas fallback) ---
 
 @Component
 export struct HermeshSymbol {
@@ -1459,7 +1765,7 @@ export struct HermeshSymbol {
   private ready: boolean = false;
 
   redraw(): void {
-    if (this.ready) {
+    if (this.ready && resolveSystemSymbol(this.name) === null) {
       this.drawSymbol();
     }
   }
@@ -1547,13 +1853,6 @@ export struct HermeshSymbol {
       ctx.moveTo(8.8, 4.8); ctx.lineTo(5.5, 8.0); ctx.lineTo(8.8, 11.2);
       ctx.moveTo(5.5, 16.0); ctx.lineTo(18.5, 16.0);
       ctx.moveTo(15.2, 12.8); ctx.lineTo(18.5, 16.0); ctx.lineTo(15.2, 19.2);
-      ctx.stroke();
-    } else if (n === 'arrow.clockwise' || n === 'refresh') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.5, 6.8, -Math.PI * 0.72, Math.PI * 0.85);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(15.0, 3.8); ctx.lineTo(18.2, 6.8); ctx.lineTo(14.2, 8.2);
       ctx.stroke();
     } else if (n === 'arrow.uturn.backward' || n === 'undo') {
       ctx.beginPath();
@@ -2462,12 +2761,19 @@ export struct HermeshSymbol {
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawSymbol();
-      })
+    if (resolveSystemSymbol(this.name) !== null) {
+      SymbolGlyph(resolveSystemSymbol(this.name)!)
+        .fontSize(this.sizeVp)
+        .fontColor([this.color])
+        .fontWeight(this.strokeWidth >= 1.75 ? FontWeight.Medium : FontWeight.Regular)
+    } else {
+      Canvas(this.ctx)
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .onReady(() => {
+          this.ready = true;
+          this.drawSymbol();
+        })
+    }
   }
 }

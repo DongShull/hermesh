@@ -545,7 +545,7 @@ struct EnvRouteHeaderBar {
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
-        .accessibilityDescription(L('Back'))
+        .accessibilityText(L('Back'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.popRoute();
@@ -563,7 +563,7 @@ struct EnvRouteHeaderBar {
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
-        .accessibilityDescription(L('Menu'))
+        .accessibilityText(L('Menu'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.setDrawerOpen(true);
@@ -853,6 +853,7 @@ struct MachineDetailRouteView {
   @State showManualUpdateHelp: boolean = false;
   @State showRemoveConfirm: boolean = false;
   @State busyAction: boolean = false;
+  @State ptrRefreshing: boolean = false;
 
   aboutToAppear(): void {
     this.primeAgentsAndStorage();
@@ -1133,7 +1134,30 @@ struct MachineDetailRouteView {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else {
-          this.renderMachineBody()
+          Refresh({ refreshing: $$this.ptrRefreshing }) {
+            this.renderMachineBody()
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .onRefreshing(() => {
+            triggerLightHaptic();
+            const eng = AppStore.instance.getEngine();
+            const jobs: Array<Promise<Object | void>> = [];
+            if (eng !== null) {
+              jobs.push(eng.checkMachineAgents(this.machineId, true, false).catch(() => {}));
+              jobs.push(
+                eng
+                  .loadMachineStorage(this.machineId, true)
+                  .then((st: MachineStorageViewDto) => {
+                    this.cachedStorage = st;
+                  })
+                  .catch(() => {})
+              );
+            }
+            Promise.all(jobs).finally(() => {
+              this.ptrRefreshing = false;
+            });
+          })
         }
       }
       .width('100%')
@@ -1732,7 +1756,7 @@ struct MachineDetailRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.showReconnectHelp = false;
@@ -1855,7 +1879,7 @@ struct MachineDetailRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.showManualUpdateHelp = false;
@@ -3776,6 +3800,7 @@ struct MachineAgentRouteView {
   @State smokeResult: AgentSmokeTestDto | null = null;
   @State smokeError: string = '';
   @State maintaining: boolean = false;
+  @State ptrRefreshing: boolean = false;
 
   @State proxyMode: string = '';
   @State proxyUrl: string = '';
@@ -4172,7 +4197,25 @@ struct MachineAgentRouteView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        this.renderAgentBody()
+        Refresh({ refreshing: $$this.ptrRefreshing }) {
+          this.renderAgentBody()
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .onRefreshing(() => {
+          triggerLightHaptic();
+          const eng = AppStore.instance.getEngine();
+          if (eng !== null) {
+            eng
+              .checkMachineAgents(this.machineId, true, false)
+              .catch(() => {})
+              .finally(() => {
+                this.ptrRefreshing = false;
+              });
+          } else {
+            this.ptrRefreshing = false;
+          }
+        })
       }
     }
     .width('100%')
@@ -6294,7 +6337,7 @@ struct NetworkRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.showAddExceptionPicker = false;
@@ -6408,7 +6451,7 @@ struct NetworkRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.editingExceptionAgent = '';
@@ -7637,7 +7680,7 @@ struct ProjectDetailRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.showAddRepoModal = false;
@@ -8274,7 +8317,15 @@ struct StorageRouteView {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
         } else if (this.storage !== null) {
-          this.renderStorageContent()
+          Refresh({ refreshing: $$this.refreshing }) {
+            this.renderStorageContent()
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .onRefreshing(() => {
+            triggerLightHaptic();
+            this.fetchStorage(false);
+          })
         } else {
           Column() {
             Text(this.loadError)
@@ -9188,7 +9239,7 @@ struct StorageRouteView {
           .borderRadius(16)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.detailWorkspace = null;

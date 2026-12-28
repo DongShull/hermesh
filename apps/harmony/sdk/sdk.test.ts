@@ -91,6 +91,7 @@ import {
   SigningRefusalError,
   buildHostedLoginUrl,
   buildJoinInviteUrl,
+  buildMarkdownBlocks,
   chooseLanguage,
   cleanClientDisplayLabel,
   computeAgentLimits,
@@ -2412,5 +2413,296 @@ describe("Logo & brand asset parity", () => {
     const agentLogoBody = theme.split("export struct AgentLogoView")[1]?.split("export struct ")[0] ?? "";
     assert.ok(agentLogoBody);
     assert.doesNotMatch(agentLogoBody, /\.backgroundColor\('#FFFFFF'\)/);
+
+    for (const rel of [
+      "AppScope/resources/base/media/layered_image.json",
+      "entry/src/main/resources/base/media/layered_image.json",
+    ]) {
+      const layered = JSON.parse(fs.readFileSync(path.join(appDir, rel), "utf8")) as {
+        "layered-image": { background: string; foreground: string };
+      };
+      assert.equal(layered["layered-image"].background, "$media:icon_background");
+      assert.equal(layered["layered-image"].foreground, "$media:icon_foreground");
+    }
+  });
+});
+
+describe("Session detail speed, native SymbolGlyph & parity regressions", () => {
+  test("buildMarkdownBlocks caches parsed AST blocks by input text", () => {
+    let parseCalls = 0;
+    const fakeParser = (utf8: Uint8Array): ArrayBuffer => {
+      parseCalls += 1;
+      // Document(0, 1 child) -> Paragraph(6, 1 child) -> Text(9, literal=utf8, 0 children)
+      const buf = new ArrayBuffer(4 * 6 + 4 * 6 + 4 * 6 + utf8.byteLength);
+      const dv = new DataView(buf);
+      const u8 = new Uint8Array(buf);
+      let p = 0;
+      const w32 = (v: number) => { dv.setInt32(p, v, true); p += 4; };
+      // Document
+      w32(0); w32(0); w32(0); w32(-1); w32(-1); w32(1);
+      // Paragraph
+      w32(6); w32(0); w32(0); w32(-1); w32(-1); w32(1);
+      // Text
+      w32(9); w32(0); w32(0); w32(utf8.byteLength); u8.set(utf8, p); p += utf8.byteLength; w32(-1); w32(0);
+      return buf;
+    };
+    const sample = "Unique cached markdown paragraph " + Date.now();
+    const first = buildMarkdownBlocks(sample, fakeParser);
+    const second = buildMarkdownBlocks(sample, fakeParser);
+    assert.equal(parseCalls, 1);
+    assert.equal(first, second);
+    assert.equal(first.length, 1);
+  });
+
+  test("subscribeRichSessionDetail uses compact=true, itemLimit=80, cachedOnly fast path and skips remote GetSession when up-to-date", async () => {
+    const getSessionCalls: Array<{ compact: boolean; itemLimit: number; cachedOnly: boolean }> = [];
+    const sessProto = create(SessionSchema, {
+      sessionId: "sess-fast",
+      machineId: "m1",
+      projectId: "proj-a",
+      agent: "codex",
+      title: "Fast session",
+      status: SessionStatus.IDLE,
+      progress: create(SessionProgressSchema, { lastEventSeq: 12n }),
+    });
+    const proj = create(SessionProjectionSchema, {
+      session: sessProto,
+      items: [
+        create(TurnItemSchema, {
+          seq: 12n,
+          kind: TurnItemKind.USER_MESSAGE,
+          text: "hello",
+        }),
+      ],
+    });
+
+    const mockTransport = {
+      async unary(): Promise<ArrayBuffer> {
+        return new ArrayBuffer(0);
+      },
+      openStream(): number {
+        return 1;
+      },
+      closeStream(): void {},
+    };
+
+    const engine = HermeshEngine.createLive(mockTransport);
+    const client = (engine as unknown as {
+      client: {
+        getSession: (
+          req: { machineId: string; sessionId: string; compact?: boolean; itemLimit?: number; cachedOnly?: boolean }
+        ) => Promise<{ projection: typeof proj }>;
+      };
+      worldState: typeof emptyWorld;
+    });
+    client.worldState = {
+      ...emptyWorld,
+      loaded: true,
+      status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+      sessions: [sessProto],
+    };
+    client.client.getSession = async (req) => {
+      getSessionCalls.push({
+        compact: req.compact === true,
+        itemLimit: req.itemLimit ?? 0,
+        cachedOnly: req.cachedOnly === true,
+      });
+      return { projection: proj };
+    };
+
+    const emitted: number[] = [];
+    const h1 = engine.subscribeRichSessionDetail("m1", "sess-fast", (d) => {
+      emitted.push(d.steps.length);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    h1.close();
+
+    assert.ok(getSessionCalls.length >= 1);
+    assert.equal(getSessionCalls[0].cachedOnly, true);
+    assert.equal(getSessionCalls[0].compact, true);
+    assert.equal(getSessionCalls[0].itemLimit, 80);
+    // Because worldState.lastEventSeq (12) <= cached proj progress.lastEventSeq (12) and session is IDLE, remote GetSession is skipped!
+    assert.equal(getSessionCalls.length, 1);
+
+    // Re-opening immediately emits synchronously from cachedProjections before any async call.
+    let syncEmitted = false;
+    const h2 = engine.subscribeRichSessionDetail("m1", "sess-fast", () => {
+      syncEmitted = true;
+    });
+    assert.equal(syncEmitted, true);
+    h2.close();
+    engine.stop();
+  });
+
+  test("HerController caches live conversations across switches and blocks sendMessage while awaitingConversationRef", async () => {
+    const openCalls: string[] = [];
+    const sendCalls: string[] = [];
+    let nextSid = 1;
+    const transport = {
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("/HerConsole")) {
+          sendCalls.push(method);
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(
+        method: string,
+        reqBytes: Uint8Array,
+        onFrame: (frame: ArrayBuffer) => void,
+      ): number {
+        const sid = nextSid++;
+        if (method === "HerOpen") {
+          const req = fromBinary(HerOpenRequestSchema, reqBytes);
+          const firstCmd = req.open?.setup[0];
+          if (firstCmd?.method === "bots/subscribe") {
+            const bots = new TextEncoder().encode(
+              JSON.stringify({ bots: [{ id: "bot-1", name: "Her", default: true }] }),
+            );
+            const models = new TextEncoder().encode(JSON.stringify({ models: [{ id: "m1", available: true }] }));
+            queueMicrotask(() => {
+              const ev = create(OpenEventSchema, {
+                kind: {
+                  case: "opened",
+                  value: {
+                    connectionId: "env-conn",
+                    responses: [{ result: bots }, { result: models }],
+                  },
+                },
+              });
+              const b = toBinary(OpenEventSchema, ev);
+              onFrame(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+            });
+          } else if (firstCmd?.method === "bots/open") {
+            const params = JSON.parse(new TextDecoder().decode(firstCmd.params)) as { conversation?: string };
+            const conv = params.conversation || "main";
+            openCalls.push(conv);
+            const snap = {
+              session_id: `sess-${conv}`,
+              resume_epoch: `ep-${conv}`,
+              snapshot: {
+                session: {
+                  session_id: `sess-${conv}`,
+                  cwd: "~",
+                  session_file: "",
+                  model: "m1",
+                  thinking: "default",
+                  permission_mode: "auto",
+                  context_window: 200000,
+                  archived: false,
+                },
+                last_seq: 1,
+                transcript: {
+                  items: [
+                    {
+                      type: "message",
+                      message_id: `m-${conv}`,
+                      message: {
+                        role: "user",
+                        ts: 1700000000000,
+                        content: [{ type: "text", text: `hi from ${conv}` }],
+                      },
+                    },
+                  ],
+                },
+                queued: [],
+                agents: [],
+              },
+            };
+            queueMicrotask(() => {
+              const ev = create(OpenEventSchema, {
+                kind: {
+                  case: "opened",
+                  value: {
+                    connectionId: `conn-${conv}`,
+                    responses: [{ result: new TextEncoder().encode(JSON.stringify(snap)) }],
+                  },
+                },
+              });
+              const b = toBinary(OpenEventSchema, ev);
+              onFrame(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+            });
+          }
+        }
+        return sid;
+      },
+      closeStream(): void {},
+    };
+
+    const engine = HermeshEngine.createLive(transport);
+    const ctrl = engine.her;
+    const m = create(MachineSchema, {
+      machineId: "m1",
+      machineName: "Mac",
+      online: true,
+      her: { enabled: true, running: true, modelReady: true },
+    });
+    engine.applyWatchEvent(create(WatchResponseSchema, { reset: true, machines: [m] }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(openCalls, ["main"]);
+
+    // Open secondary Her conversation -> opens once
+    ctrl.openConversation("m1", "conv-A", false, "sess-A");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(openCalls, ["main", "conv-A"]);
+
+    // Switch back to main -> restores from convCache without another HerOpen!
+    ctrl.setConversation("", false, "");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(openCalls, ["main", "conv-A"]);
+    assert.ok(ctrl.getState().rows.some((r) => r.text.includes("hi from main")));
+
+    // Switch to conv-A again -> also served from convCache!
+    ctrl.openConversation("m1", "conv-A", false, "sess-A");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(openCalls, ["main", "conv-A"]);
+    assert.ok(ctrl.getState().rows.some((r) => r.text.includes("hi from conv-A")));
+
+    // While awaitingConversationRef is true, sendMessage must reject without leaking into main Her!
+    ctrl.openConversation("m1", "", true, "sess-pending");
+    const sent = await ctrl.sendMessage("should not leak");
+    assert.equal(sent, false);
+    assert.equal(sendCalls.length, 0);
+
+    engine.stop();
+  });
+
+  test("Theme.ets uses native HarmonyOS SymbolGlyph for refresh & standard icons and P0/P1/P2 source guards hold", () => {
+    const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+    assert.match(theme, /SymbolGlyph\(/);
+    assert.match(theme, /\$r\('sys\.symbol\.arrow_clockwise'\)/);
+    assert.doesNotMatch(theme, /this\.name === 'arrow\.clockwise'/);
+
+    const huks = fs.readFileSync(path.join(etsRootDir, "security/HuksSigner.ets"), "utf8");
+    assert.match(huks, /huks\.abortSession/);
+
+    const account = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
+    assert.match(account, /Delete Account…/);
+    assert.match(account, /hostedAccountDeletionUrl/);
+
+    const push = fs.readFileSync(path.join(etsRootDir, "push/PushManager.ets"), "utf8");
+    assert.match(push, /isNotificationEnabled/);
+
+    const ext = fs.readFileSync(path.join(etsRootDir, "push/RemoteNotificationExtAbility.ets"), "utf8");
+    assert.doesNotMatch(ext, /New encrypted update/);
+    assert.match(ext, /formatted\.silent/);
+
+    const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.match(model, /forgetCachedWorld/);
+    assert.match(model, /Updating from %@…/);
+
+    const bootstrap = fs.readFileSync(path.join(etsRootDir, "model/Bootstrap.ets"), "utf8");
+    assert.match(bootstrap, /ensureMathFontLoaded/);
+    assert.match(bootstrap, /resolveCanonicalLang/);
+
+    // Verify all 47 accessibilityDescription misuses on icon buttons were replaced with accessibilityText
+    for (const file of [
+      "views/EnvironmentsGrantsAccountView.ets",
+      "views/OverviewAndSessionsView.ets",
+      "views/SessionMigrationAndShareSheets.ets",
+      "views/SessionsHubAndNewView.ets",
+    ]) {
+      const src = fs.readFileSync(path.join(etsRootDir, file), "utf8");
+      assert.doesNotMatch(src, /\.accessibilityDescription\(/, file);
+    }
   });
 });

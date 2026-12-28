@@ -141,7 +141,8 @@ function bytesToHexLower(bytes: Uint8Array): string {
 export async function setupNotificationSlotsAndPush(
   ctx: common.UIAbilityContext,
   el2FilesDir: string,
-  engine: HermeshEngine
+  engine: HermeshEngine,
+  requestPermission: boolean = false
 ): Promise<void> {
   if (pushSetupInFlight) {
     return;
@@ -155,13 +156,25 @@ export async function setupNotificationSlotsAndPush(
       } catch {
         // Slot setup is best-effort
       }
+      slotsConfigured = true;
+    }
 
+    if (requestPermission) {
       try {
         await notificationManager.requestEnableNotification(ctx);
       } catch {
         // Non-fatal on headless emulator or if already answered
       }
-      slotsConfigured = true;
+    } else {
+      try {
+        const enabled = await notificationManager.isNotificationEnabled();
+        if (!enabled) {
+          return;
+        }
+      } catch {
+        // Best-effort permission probe; never pop OS permission prompt unprompted
+        return;
+      }
     }
 
     if (engine.isDemo) {

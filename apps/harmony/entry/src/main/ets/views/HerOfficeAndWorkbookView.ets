@@ -353,7 +353,7 @@ function normalizeOfflineWorkbookCellInput(rawInput: string): string {
 }
 
 function quoteReferenceIntoHerChat(_machineId: string, reference: string): void {
-  const draftKey = 'her-main';
+  const draftKey = AppStore.instance.activeHerDraftKey();
   const prev = AppStore.instance.getComposerDraft(draftKey);
   const updated: ComposerDraftDto = {
     text: appendQuotedReference(prev.text, reference),

@@ -590,6 +590,7 @@ export interface MachineDto {
   name: string;
   platform: string;
   online: boolean;
+  syncing: boolean;
   paused: boolean;
   version: string;
   diskFreeGb: string;
@@ -1521,6 +1522,7 @@ function mapMachine(m: Machine): MachineDto {
     name: m.machineName || m.status?.name || m.machineId.slice(0, 12),
     platform: m.status?.platform ?? "",
     online: m.online,
+    syncing: m.syncing === true,
     paused: m.status?.paused === true,
     version: m.version || m.status?.version || "",
     diskFreeGb,
@@ -2197,9 +2199,14 @@ function mapWake(w: Wake): WakeItemDto {
 const MD_LINK_RE = /\[[^\]]*\]\(([^)\s]+)\)/g;
 const MD_INLINE_CODE_RE = /`([^`\n]{1,260})`/g;
 
+const SESSION_PAGE_ITEM_LIMIT = 80;
+const STREAM_BATCH_PACE_MS = 80;
+
 function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boolean): string[] {
   const out = new Set<string>();
-  for (const it of proj.items) {
+  const start = Math.max(0, proj.items.length - 24);
+  for (let i = start; i < proj.items.length; i++) {
+    const it = proj.items[i]!;
     if (it.kind !== TurnItemKind.ASSISTANT_MESSAGE || !it.text) continue;
     if (onlySettled && it.streaming) continue;
     MD_LINK_RE.lastIndex = 0;
@@ -3286,7 +3293,10 @@ export class HermeshEngine {
     const resolvedMid = picked?.machineId ?? machineId;
     let providersResp: { providers: readonly ProviderInstance[]; maxRuntimeMode: RuntimeMode } | undefined;
 
-    if (resolvedMid && (picked?.online || picked?.local || !picked)) {
+    const cachedProviders = !refresh && resolvedMid ? this.cachedProvidersByMachine.get(resolvedMid) : undefined;
+    if (cachedProviders && cachedProviders.length > 0) {
+      providersResp = { providers: cachedProviders, maxRuntimeMode: RuntimeMode.UNSPECIFIED };
+    } else if (resolvedMid && (picked?.online || picked?.local || !picked)) {
       try {
         const res = await this.client.listProviders({
           machineId: resolvedMid,
@@ -3427,7 +3437,8 @@ export class HermeshEngine {
       machineId,
       sessionId,
       beforeItemSeq: beforeSeq,
-      itemLimit: 120,
+      compact: true,
+      itemLimit: SESSION_PAGE_ITEM_LIMIT,
     });
     const incoming = res.projection ?? create(SessionProjectionSchema, {});
     const merged =
@@ -3477,10 +3488,12 @@ export class HermeshEngine {
     sideClosed?: () => void,
   ): StreamHandle {
     let closed = false;
-    let currentProj: SessionProjection =
-      this.cachedProjections.get(sessionId) ?? create(SessionProjectionSchema, {});
+    const memCached = this.cachedProjections.get(sessionId);
+    let currentProj: SessionProjection = memCached ?? create(SessionProjectionSchema, {});
     let innerHandle: StreamHandle | null = null;
     let resolvingFiles = false;
+    let batchTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingEvents: SessionEvent[] = [];
 
     // A side panel follows a second stream without taking the main session's read tracker.
     let seen = 0;
@@ -3523,6 +3536,12 @@ export class HermeshEngine {
         });
     };
 
+    // Instant paint from in-memory projection cache when available (0ms open).
+    if (memCached && (memCached.session || memCached.items.length > 0)) {
+      trackRead();
+      emitCurrent();
+    }
+
     if (!this.cachedProvidersByMachine.has(machineId)) {
       void this.client
         .listProviders({ machineId, projectId: currentProj.session?.projectId ?? "" })
@@ -3538,47 +3557,127 @@ export class HermeshEngine {
         });
     }
 
-    void this.client
-      .getSession({ machineId, sessionId, itemLimit: 120 })
-      .then((res) => {
-        if (closed) return;
-        if (res.projection) {
-          currentProj = res.projection;
-          this.cachedProjections.set(sessionId, currentProj);
-          trackRead();
-          emitCurrent();
+    const flushBatch = () => {
+      batchTimer = null;
+      if (closed || pendingEvents.length === 0) {
+        pendingEvents = [];
+        return;
+      }
+      const batch = pendingEvents;
+      pendingEvents = [];
+      let sawSession = false;
+      let sawSettledAssistant = false;
+      let base = this.cachedProjections.get(sessionId) ?? currentProj;
+      for (const ev of batch) {
+        base = applySessionEvent(base, ev);
+        if (ev.session) sawSession = true;
+        if (ev.item && !ev.item.streaming && ev.item.kind === TurnItemKind.ASSISTANT_MESSAGE) {
+          sawSettledAssistant = true;
+        }
+      }
+      currentProj = base;
+      this.cachedProjections.set(sessionId, currentProj);
+      if (sawSession) trackRead();
+      emitCurrent();
+      if (sawSettledAssistant) scheduleResolveFiles(true);
+    };
+
+    void (async () => {
+      try {
+        // Stage 1: local SQLite cache (<10ms) before any remote round-trip.
+        if (!currentProj.session || currentProj.items.length === 0) {
+          try {
+            const cachedRes = await this.client.getSession({
+              machineId,
+              sessionId,
+              cachedOnly: true,
+              compact: true,
+              itemLimit: SESSION_PAGE_ITEM_LIMIT,
+            });
+            if (closed) return;
+            if (cachedRes.projection && (cachedRes.projection.session || cachedRes.projection.items.length > 0)) {
+              currentProj = cachedRes.projection;
+              this.cachedProjections.set(sessionId, currentProj);
+              trackRead();
+              emitCurrent();
+            }
+          } catch {
+            // Cache miss falls through to remote GetSession
+          }
+        }
+
+        // Stage 2: skip remote GetSession when local cache already matches Watch's lastEventSeq and is settled.
+        const curSeq = currentProj.session?.progress?.lastEventSeq ?? 0n;
+        const listed = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+        const targetSeq = listed?.progress?.lastEventSeq ?? 0n;
+        const staleStream = currentProj.items.some((it) => it.streaming);
+        const worldCurrent = this.isDemo || (this.worldState.loaded && this.worldState.status?.relayConnected === true);
+        const needsSnapshot =
+          !currentProj.session ||
+          currentProj.items.length === 0 ||
+          !worldCurrent ||
+          targetSeq > curSeq ||
+          staleStream;
+
+        if (needsSnapshot) {
+          const res = await this.client.getSession({
+            machineId,
+            sessionId,
+            compact: true,
+            itemLimit: SESSION_PAGE_ITEM_LIMIT,
+          });
+          if (closed) return;
+          if (res.projection) {
+            currentProj = mergeSessionProjectionPage(
+              this.cachedProjections.get(sessionId) ?? currentProj,
+              res.projection,
+              0n,
+            ).projection;
+            this.cachedProjections.set(sessionId, currentProj);
+            trackRead();
+            emitCurrent();
+            scheduleResolveFiles(false);
+          }
+        } else {
           scheduleResolveFiles(false);
         }
-        const afterSeq = currentProj.session?.progress?.lastEventSeq ?? 0n;
+
+        if (closed) return;
+        const afterSeq = currentProj.items.length === 0 ? 0n : (currentProj.session?.progress?.lastEventSeq ?? 0n);
         innerHandle = this.client.subscribeSession(
           { machineId, sessionId, afterSeq },
           (ev: SessionEvent) => {
             if (closed) return;
-            // An older page may have been merged while this subscription was live.
-            currentProj = applySessionEvent(this.cachedProjections.get(sessionId) ?? currentProj, ev);
-            this.cachedProjections.set(sessionId, currentProj);
-            if (ev.session) {
-              trackRead();
-            }
-            emitCurrent();
-            if (ev.item && !ev.item.streaming && ev.item.kind === TurnItemKind.ASSISTANT_MESSAGE) {
-              scheduleResolveFiles(true);
+            pendingEvents.push(ev);
+            if (batchTimer === null) {
+              // Emit first burst promptly and pace subsequent bursts at 80ms (matching Android STREAM_PACE_MS).
+              if (pendingEvents.length === 1) {
+                flushBatch();
+                batchTimer = setTimeout(flushBatch, STREAM_BATCH_PACE_MS);
+              } else {
+                batchTimer = setTimeout(flushBatch, STREAM_BATCH_PACE_MS);
+              }
             }
           },
           () => {
             if (!closed) sideClosed?.();
           },
         );
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!closed) sideClosed?.();
         void err;
-      });
+      }
+    })();
 
     return {
       close: () => {
         if (closed) return;
         closed = true;
+        if (batchTimer !== null) {
+          clearTimeout(batchTimer);
+          batchTimer = null;
+        }
+        pendingEvents = [];
         if (!sideClosed) this.readTracker.stopViewing();
         if (this.markVisibleSideSeen === trackRead) this.markVisibleSideSeen = undefined;
         innerHandle?.close();

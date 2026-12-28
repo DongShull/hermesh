@@ -74,6 +74,7 @@ export interface MachineDto {
   name: string;
   platform: string;
   online: boolean;
+  syncing: boolean;
   paused: boolean;
   version: string;
   diskFreeGb: string;

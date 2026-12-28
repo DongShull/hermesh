@@ -1546,6 +1546,95 @@ export class HerController {
   private awaitingConversationRef: boolean = false;
   private boundHerSessionId: string = "";
 
+  // Per-(machineId, conversationId) cache matching Android HerPlace.kt so switching conversations is instant
+  // without tearing down live streams or dropping in-flight outgoing messages.
+  private readonly convCache = new Map<
+    string,
+    {
+      liveView: SessionView | null;
+      openedSessionId: string;
+      resumeEpoch: string;
+      sendingList: OutgoingMessageDraft[];
+      convHandle: { rpc: RpcClient; close: () => void } | null;
+      convConnectionId: string;
+      convFailures: number;
+      noModelState: boolean;
+      convErrorText: string;
+      latestLiveFrame: HerLiveBrowserFrameDto | null;
+      convEpoch: number;
+    }
+  >();
+
+  private convCacheKey(machineId: string, conversationId: string): string {
+    return `${machineId}\0${conversationId}`;
+  }
+
+  private stashActiveConversation(): void {
+    if (!this.selectedMachineId || this.awaitingConversationRef) return;
+    const key = this.convCacheKey(this.selectedMachineId, this.conversationId);
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    if (this.liveView === null) {
+      this.closeConvStream();
+      return;
+    }
+    this.convCache.delete(key);
+    this.convCache.set(key, {
+      liveView: this.liveView,
+      openedSessionId: this.openedSessionId,
+      resumeEpoch: this.resumeEpoch,
+      sendingList: this.sendingList,
+      convHandle: this.convHandle,
+      convConnectionId: this.convConnectionId,
+      convFailures: this.convFailures,
+      noModelState: this.noModelState,
+      convErrorText: this.convErrorText,
+      latestLiveFrame: this.latestLiveFrame,
+      convEpoch: this.convEpoch,
+    });
+    // Detach active pointers without closing the stashed handle.
+    this.convHandle = null;
+    this.convConnectionId = "";
+    if (this.convCache.size > 12) {
+      const oldestKey = this.convCache.keys().next().value;
+      if (oldestKey !== undefined && oldestKey !== key) {
+        const evicted = this.convCache.get(oldestKey);
+        this.convCache.delete(oldestKey);
+        evicted?.convHandle?.close();
+      }
+    }
+  }
+
+  private restoreCachedConversation(machineId: string, conversationId: string): boolean {
+    const key = this.convCacheKey(machineId, conversationId);
+    const hit = this.convCache.get(key);
+    if (!hit) return false;
+    this.convCache.delete(key);
+    this.liveView = hit.liveView;
+    this.openedSessionId = hit.openedSessionId;
+    this.resumeEpoch = hit.resumeEpoch;
+    this.sendingList = hit.sendingList;
+    this.convHandle = hit.convHandle;
+    this.convConnectionId = hit.convConnectionId;
+    this.convFailures = hit.convFailures;
+    this.noModelState = hit.noModelState;
+    this.convErrorText = hit.convErrorText;
+    this.latestLiveFrame = hit.latestLiveFrame;
+    this.convEpoch = hit.convEpoch;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
+    return true;
+  }
+
+  private clearAllCachedConversations(): void {
+    for (const entry of this.convCache.values()) {
+      entry.convHandle?.close();
+    }
+    this.convCache.clear();
+  }
+
   // Paging & live browser state
   private loadingHistoryState: boolean = false;
   private loadingAgentHistoryIds = new Set<string>();
@@ -1641,10 +1730,13 @@ export class HerController {
     ) {
       return;
     }
+    this.stashActiveConversation();
     this.conversationId = next;
     this.awaitingConversationRef = nextAwaiting;
     this.boundHerSessionId = sessionId;
-    this.resetConversationState();
+    if (nextAwaiting || !this.restoreCachedConversation(this.selectedMachineId, next)) {
+      this.resetConversationState();
+    }
     this.ensureStreams();
     this.emit();
   }
@@ -1657,11 +1749,15 @@ export class HerController {
   ): void {
     const nextAwaiting = awaitingRef && conversationId.length === 0;
     if (machineId && machineId !== this.selectedMachineId) {
+      this.stashActiveConversation();
       this.selectedMachineId = machineId;
       this.conversationId = conversationId;
       this.awaitingConversationRef = nextAwaiting;
       this.boundHerSessionId = sessionId;
-      this.resetMachineSessionState();
+      this.resetMachineSessionState(false);
+      if (!nextAwaiting) {
+        this.restoreCachedConversation(machineId, conversationId);
+      }
       void this.hydrateOfflineState(machineId);
       this.ensureStreams();
       this.emit();
@@ -1692,6 +1788,7 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
     this.emit();
   }
 
@@ -1719,6 +1816,7 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
     this.ensureStreams();
     this.emit();
   }
@@ -1728,6 +1826,7 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
   }
 
   private resetConversationState(): void {
@@ -1749,12 +1848,15 @@ export class HerController {
     this.latestLiveFrame = null;
   }
 
-  private resetMachineSessionState(): void {
+  private resetMachineSessionState(clearCache: boolean = true): void {
     this.streamEpoch += 1;
     this.convEpoch += 1;
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    if (clearCache) {
+      this.clearAllCachedConversations();
+    }
     this.botsList = [];
     this.modelsResult = { models: [], providers: [] };
     this.liveView = null;
@@ -2980,6 +3082,7 @@ export class HerController {
       quotes?: readonly HerReplyQuoteDto[];
     },
   ): Promise<boolean> {
+    if (this.awaitingConversationRef) return false;
     const machineId = this.selectedMachineId;
     const bot = this.activeBot();
     const localPaths = [...(options?.localPaths ?? [])];

@@ -6,7 +6,7 @@
 // SigningModalOverlay, and 2-digit JoinMatchOverlay.
 
 import { window } from '@kit.ArkUI';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import * as napi from 'libhermesh_napi.so';
 import {
   AgentLogoView,
@@ -19,6 +19,7 @@ import {
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
+  triggerHaptic,
   triggerLightHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
@@ -590,8 +591,11 @@ export struct ScreenControlOverlay {
 
   private marksSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private marksCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.marksSettings);
+  private storeUnsub: (() => void) | null = null;
+  private pausedForBackground: boolean = false;
 
   aboutToAppear(): void {
+    AppStore.instance.setKeepScreenOn(true);
     this.applyWindowImmersiveState(true);
     const savedMode = AppStore.instance.getPref('screen-mode', 'direct');
     this.screenMode = savedMode === 'trackpad' ? 'trackpad' : 'direct';
@@ -599,12 +603,26 @@ export struct ScreenControlOverlay {
     this.terminalPaste = this.isLinuxTarget() && AppStore.instance.getBoolPref('screen-paste-terminal', false);
     this.loadBarPlacement(this.surfaceWidthVp > this.surfaceHeightVp);
     this.recomputeViewportLayout();
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      if (AppStore.instance.isBackgrounded && !this.pausedForBackground) {
+        this.pausedForBackground = true;
+        this.stopSession();
+      } else if (!AppStore.instance.isBackgrounded && this.pausedForBackground) {
+        this.pausedForBackground = false;
+        this.startStreamingSession();
+      }
+    });
   }
 
   aboutToDisappear(): void {
+    if (this.storeUnsub !== null) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
     this.clearTimers();
     this.stopSession();
     this.applyWindowImmersiveState(false);
+    AppStore.instance.setKeepScreenOn(false);
   }
 
   private nextInputOrder(typing: boolean = false): number {
@@ -624,9 +642,10 @@ export struct ScreenControlOverlay {
         .getLastWindow(ctx)
         .then((win: window.Window) => {
           try {
-            const orient = fullscreenLandscape
-              ? window.Orientation.AUTO_ROTATION_RESTRICTED
-              : window.Orientation.PORTRAIT;
+            const orient =
+              fullscreenLandscape || AppStore.instance.wideLayout
+                ? window.Orientation.AUTO_ROTATION_RESTRICTED
+                : window.Orientation.PORTRAIT;
             win.setPreferredOrientation(orient).catch(() => {});
           } catch {
             // Best-effort orientation change
@@ -1016,11 +1035,17 @@ export struct ScreenControlOverlay {
     const flow = allowFlow && AppStore.instance.getBoolPref('screen-slow-networks', false) &&
       (machine?.platform.toLowerCase().startsWith('darwin') ?? false);
     if (flow) this.typing = new ScreenTyping();
+    const deviceLabel =
+      deviceInfo.marketName && deviceInfo.marketName.length > 0
+        ? deviceInfo.marketName
+        : deviceInfo.productModel && deviceInfo.productModel.length > 0
+          ? deviceInfo.productModel
+          : 'HarmonyOS';
     const opened: number = napi.screenOpen(
       AppStore.instance.screenSocket,
       AppStore.instance.coreToken,
       this.config.machineId,
-      'HUAWEI HarmonyOS',
+      deviceLabel,
       this.screenMode === 'direct',
       flow,
       (json: string) => {
@@ -1030,10 +1055,12 @@ export struct ScreenControlOverlay {
         if (this.sessionId !== opened) return;
         if (!preview) {
           this.handleScreenEvent(proto);
-        } else if (this.typing && this.showKeyboardBar && this.canControl) {
+        } else if (this.typing !== null) {
           const before = this.typing.echo;
           this.typing.take(proto, this.viewport.contentWidth, this.viewport.contentHeight);
-          if (before !== this.typing.echo) this.redrawMarks();
+          if (this.showKeyboardBar && this.canControl && before !== this.typing.echo) {
+            this.redrawMarks();
+          }
         }
       }
     );
@@ -1053,8 +1080,10 @@ export struct ScreenControlOverlay {
         this.endedReason = st.error ?? '';
         this.showKeyboardBar = false;
         this.endTyping();
+        triggerHaptic('warning');
         return;
       }
+      const wasLive = this.live;
       this.linkPhase = phase;
       if (st.path !== undefined) {
         this.linkPath = st.path;
@@ -1066,6 +1095,9 @@ export struct ScreenControlOverlay {
       this.linkNearby = st.nearby === true;
       if (phase === 'connected') {
         this.live = true;
+        if (!wasLive) {
+          triggerHaptic('success');
+        }
       }
       if (st.width !== undefined && st.height !== undefined && st.width > 0 && st.height > 0) {
         this.updateRemoteFormat(st.width, st.height);
@@ -1875,6 +1907,7 @@ export struct ScreenControlOverlay {
 
   private showRelayedNearbyHint(): boolean {
     return (
+      !this.isLinuxTarget() &&
       this.live &&
       this.endedReason.length === 0 &&
       this.linkPhase === 'connected' &&
@@ -1996,16 +2029,11 @@ export struct ScreenControlOverlay {
           if (this.showRelayedNearbyHint()) {
             Row({ space: 8 }) {
               Text(
-                this.isLinuxTarget()
-                  ? L(
-                      'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for Hermesh on this iPhone.',
-                      this.config.machineName
-                    )
-                  : L(
-                      'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for Hermesh on this iPhone, and for hermeshd on %@.',
-                      this.config.machineName,
-                      this.config.machineName
-                    )
+                L(
+                  'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for hermeshd on %@.',
+                  this.config.machineName,
+                  this.config.machineName
+                )
               )
                 .fontSize(12)
                 .lineHeight(17)

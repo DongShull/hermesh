@@ -9,6 +9,7 @@ import { resourceManager } from '@kit.LocalizationKit';
 import { pdfService } from '@kit.PDFKit';
 import { util } from '@kit.ArkTS';
 import * as napi from 'libhermesh_napi.so';
+import { ensureMathFontLoaded } from '../model/Bootstrap';
 
 export interface RenderedMathEntry {
   ok: boolean;
@@ -35,6 +36,7 @@ export function renderMathToPixelMap(
     return cached;
   }
 
+  ensureMathFontLoaded();
   const res = napi.mathRender(latex, fontSizePx, displayMode, argbColor);
   if (!res.ok || !res.rgba || res.width <= 0 || res.height <= 0) {
     const failed: RenderedMathEntry = {

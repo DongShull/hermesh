@@ -16,6 +16,7 @@
 #include <multimedia/player_framework/native_avbuffer.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -32,10 +33,12 @@ namespace {
 
 static std::mutex g_surfaceMu;
 static OHNativeWindow *g_surfaceWindow = nullptr;
+static std::atomic<uint64_t> g_surfaceGen{0};
 
 static void OnSurfaceCreatedCB(OH_NativeXComponent *, void *window) {
     std::lock_guard<std::mutex> lk(g_surfaceMu);
     g_surfaceWindow = static_cast<OHNativeWindow *>(window);
+    g_surfaceGen.fetch_add(1);
 }
 
 static void OnSurfaceChangedCB(OH_NativeXComponent *, void *window) {
@@ -46,6 +49,7 @@ static void OnSurfaceChangedCB(OH_NativeXComponent *, void *window) {
 static void OnSurfaceDestroyedCB(OH_NativeXComponent *, void *) {
     std::lock_guard<std::mutex> lk(g_surfaceMu);
     g_surfaceWindow = nullptr;
+    g_surfaceGen.fetch_add(1);
 }
 
 static void DispatchTouchEventCB(OH_NativeXComponent *, void *) {}
@@ -103,11 +107,54 @@ struct AvcDecoder {
     std::deque<OH_AVBuffer *> freeBuf;
     bool running = false;
     bool partsMode = false;
+    std::atomic<bool> errorFlag{false};
+    uint64_t surfaceGen = 0;
+    std::vector<uint8_t> lastSps;
     OH_AVBuffer *output = nullptr;
     uint32_t outputIndex = 0;
     ScreenParts parts;
 
-    static void OnError(OH_AVCodec *, int32_t, void *) {}
+    static std::vector<uint8_t> extractSps(const uint8_t *data, size_t len) {
+        std::vector<uint8_t> sps;
+        size_t i = 0;
+        while (i + 4 < len) {
+            size_t sc = 0;
+            if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) {
+                sc = 3;
+            } else if (i + 4 < len && data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1) {
+                sc = 4;
+            } else {
+                i++;
+                continue;
+            }
+            size_t nalStart = i + sc;
+            if (nalStart >= len) break;
+            size_t nalEnd = nalStart + 1;
+            while (nalEnd + 3 <= len) {
+                if (data[nalEnd] == 0 && data[nalEnd + 1] == 0 &&
+                    (data[nalEnd + 2] == 1 || (nalEnd + 3 < len && data[nalEnd + 2] == 0 && data[nalEnd + 3] == 1))) {
+                    break;
+                }
+                nalEnd++;
+            }
+            if (nalEnd + 3 > len) nalEnd = len;
+            if ((data[nalStart] & 0x1F) == 7 && nalEnd > nalStart) {
+                sps.assign(data + nalStart, data + nalEnd);
+                return sps;
+            }
+            i = nalEnd;
+        }
+        return sps;
+    }
+
+    static void OnError(OH_AVCodec *, int32_t, void *userData) {
+        auto *self = static_cast<AvcDecoder *>(userData);
+        if (!self) return;
+        self->errorFlag.store(true);
+        std::lock_guard<std::mutex> lk(self->qMu);
+        self->running = false;
+        self->qCv.notify_all();
+    }
     static void OnStreamChanged(OH_AVCodec *, OH_AVFormat *, void *) {}
     static void OnNeedInputBuffer(OH_AVCodec *, uint32_t index, OH_AVBuffer *buffer, void *userData) {
         auto *self = static_cast<AvcDecoder *>(userData);
@@ -132,11 +179,21 @@ struct AvcDecoder {
 
     bool start(bool flow = false) {
         partsMode = flow;
+        errorFlag.store(false);
+        {
+            std::lock_guard<std::mutex> lk(qMu);
+            freeIn.clear();
+            freeBuf.clear();
+            output = nullptr;
+            outputIndex = 0;
+        }
         OHNativeWindow *win = nullptr;
         {
             std::lock_guard<std::mutex> lk(g_surfaceMu);
             win = g_surfaceWindow;
+            surfaceGen = g_surfaceGen.load();
         }
+        if (!flow && !win) return false;
         dec = OH_VideoDecoder_CreateByMime(OH_AVCODEC_MIMETYPE_VIDEO_AVC);
         if (!dec) return false;
 
@@ -174,15 +231,15 @@ struct AvcDecoder {
     }
 
     bool feed(const uint8_t *annexB, size_t len, bool isKey) {
-        if (!running || !dec || len == 0) return false;
+        if (!running || !dec || len == 0 || errorFlag.load()) return false;
         uint32_t idx = 0;
         OH_AVBuffer *buf = nullptr;
         {
             std::unique_lock<std::mutex> lk(qMu);
-            if (!qCv.wait_for(lk, std::chrono::milliseconds(150), [&]() { return !freeIn.empty() || !running; })) {
+            if (!qCv.wait_for(lk, std::chrono::milliseconds(150), [&]() { return !freeIn.empty() || !running || errorFlag.load(); })) {
                 return false;
             }
-            if (!running || freeIn.empty()) return false;
+            if (!running || errorFlag.load() || freeIn.empty()) return false;
             idx = freeIn.front();
             buf = freeBuf.front();
             freeIn.pop_front();
@@ -497,9 +554,50 @@ static void *ScreenWorkerThread(void *arg) {
                     if (*payload == 'p' || *payload == 'r') s->emitEvent(payload, 13, true);
                 } else if (kind == 0x76) { // 'v': [1B flags + 8B ts + Annex-B H.264]
                     if (plen > 9) {
-                        if (!decoderStarted) decoderStarted = decoder.start();
+                        static auto lastKfReq = std::chrono::steady_clock::time_point{};
+                        auto requestKeyframeThrottled = [&]() {
+                            auto now = std::chrono::steady_clock::now();
+                            if (now - lastKfReq >= std::chrono::milliseconds(250)) {
+                                lastKfReq = now;
+                                s->sendFrame(0x6B, nullptr, 0);
+                            }
+                        };
+                        const uint8_t *annexB = payload + 9;
+                        size_t annexLen = plen - 9;
                         bool isKey = (payload[0] & 1) != 0;
-                        decoder.feed(payload + 9, plen - 9, isKey);
+                        uint64_t curSurfGen = g_surfaceGen.load();
+                        if (decoderStarted && (decoder.errorFlag.load() || decoder.surfaceGen != curSurfGen)) {
+                            decoder.stop();
+                            decoder.lastSps.clear();
+                            decoderStarted = false;
+                            requestKeyframeThrottled();
+                        }
+                        if (isKey) {
+                            auto sps = AvcDecoder::extractSps(annexB, annexLen);
+                            if (decoderStarted && !sps.empty() && !decoder.lastSps.empty() && sps != decoder.lastSps) {
+                                decoder.stop();
+                                decoderStarted = false;
+                            }
+                            if (!sps.empty()) {
+                                decoder.lastSps = std::move(sps);
+                            }
+                        }
+                        if (!decoderStarted) {
+                            if (!isKey) {
+                                requestKeyframeThrottled();
+                            } else {
+                                decoderStarted = decoder.start();
+                                if (!decoderStarted) {
+                                    requestKeyframeThrottled();
+                                }
+                            }
+                        }
+                        if (decoderStarted && !decoder.feed(annexB, annexLen, isKey)) {
+                            decoder.stop();
+                            decoder.lastSps.clear();
+                            decoderStarted = false;
+                            requestKeyframeThrottled();
+                        }
                     }
                 } else if (kind == 0x65) { // 'e': Screen.ScreenEvent protobuf
                     s->emitEvent(payload, plen);

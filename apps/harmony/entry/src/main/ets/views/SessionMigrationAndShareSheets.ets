@@ -1385,7 +1385,7 @@ export struct SessionInfoSheetView {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.closeSheet();
@@ -1479,7 +1479,7 @@ export struct SessionInfoSheetView {
                     .borderRadius(15)
                     .backgroundColor(this.palette.surfaceElevated)
                     .justifyContent(FlexAlign.Center)
-                    .accessibilityDescription(L('Rename Session'))
+                    .accessibilityText(L('Rename Session'))
                     .onClick(() => {
                       this.beginTitleEdit();
                     })
@@ -3093,7 +3093,7 @@ export struct SessionChangesSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Close'))
+        .accessibilityText(L('Close'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.closeSheet();
@@ -3531,7 +3531,7 @@ export struct SessionChangesSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Changes'))
+        .accessibilityText(L('Changes'))
         .onClick(() => {
           this.backToFilesList();
         })
@@ -3565,7 +3565,7 @@ export struct SessionChangesSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Close'))
+        .accessibilityText(L('Close'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.sheetBackHandler = null;
@@ -3753,14 +3753,18 @@ export struct MigrateSessionSheetView {
   @State streamError: string = '';
 
   private migHandle: StreamHandle | null = null;
+  private unmounted: boolean = false;
 
   aboutToAppear(): void {
+    this.unmounted = false;
     this.chosenMachineId = this.targetMachineId;
     this.loadMigrationContext();
   }
 
   aboutToDisappear(): void {
-    if (this.migHandle !== null) {
+    this.unmounted = true;
+    // Only close idle stream handles on dismiss; let an active migration finish in the background.
+    if (this.migHandle !== null && !this.streamRunning) {
       this.migHandle.close();
       this.migHandle = null;
     }
@@ -3989,36 +3993,61 @@ export struct MigrateSessionSheetView {
     };
 
     const destMachineId = tgt.machineId;
+    const sourceSid = this.sessionId;
     this.migHandle = eng.startSessionMigrationStream(
       params,
       (prog: MigrationProgressDto) => {
-        this.progress = prog;
+        if (!this.unmounted) {
+          this.progress = prog;
+        }
         if (prog.migrationId.length > 0) {
-          AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, prog.migrationId);
+          AppStore.instance.setPref(`pendingMigration.${sourceSid}`, prog.migrationId);
         }
         if (prog.phase === 'needs_decision') {
           this.streamRunning = false;
-          AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
+          AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
         } else if (prog.phase === 'completed') {
           this.streamRunning = false;
-          AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
-          AppStore.instance.closeSheet();
+          AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          if (this.migHandle !== null) {
+            this.migHandle.close();
+            this.migHandle = null;
+          }
+          if (!this.unmounted) {
+            AppStore.instance.closeSheet();
+          }
           if (prog.newSessionId.length > 0) {
             AppStore.instance.openSessionById(prog.newSessionId, destMachineId);
           }
         } else if (prog.phase === 'failed' || prog.phase === 'cancelled') {
           this.streamRunning = false;
-          AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
+          AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          if (this.migHandle !== null) {
+            this.migHandle.close();
+            this.migHandle = null;
+          }
           if (prog.error.length > 0) {
-            this.streamError = prog.error;
+            if (!this.unmounted) {
+              this.streamError = prog.error;
+            } else {
+              AppStore.instance.showToast(prog.error);
+            }
           }
         }
       },
       (err: string) => {
         this.streamRunning = false;
+        if (this.migHandle !== null) {
+          this.migHandle.close();
+          this.migHandle = null;
+        }
         if (err.length > 0 && (this.progress === null || this.progress.phase !== 'completed')) {
-          this.streamError = err;
-          AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
+          AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          if (!this.unmounted) {
+            this.streamError = err;
+          } else {
+            AppStore.instance.showToast(err);
+          }
         }
       }
     );
@@ -5309,7 +5338,7 @@ export struct SessionShareSheetView {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.closeSheet();
@@ -5842,7 +5871,7 @@ export struct SessionShareSheetView {
                     .borderRadius(16)
                     .backgroundColor(this.palette.surfaceElevated)
                     .justifyContent(FlexAlign.Center)
-                    .accessibilityDescription(L('Copy Link'))
+                    .accessibilityText(L('Copy Link'))
                     .onClick(() => {
                       this.copyCurrentInviteLink();
                     })
@@ -5862,7 +5891,7 @@ export struct SessionShareSheetView {
                       this.showInviteQr ? this.palette.brandAccentSoft : this.palette.surfaceElevated
                     )
                     .justifyContent(FlexAlign.Center)
-                    .accessibilityDescription(
+                    .accessibilityText(
                       this.showInviteQr ? L('Hide QR Code') : L('QR Code')
                     )
                     .onClick(() => {
@@ -6628,7 +6657,7 @@ export struct AcceptShareSheetView {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.closeSheet();
@@ -7227,7 +7256,7 @@ export struct PublishSessionSheetView {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.closeSheet();
@@ -7315,7 +7344,7 @@ export struct PublishSessionSheetView {
           this.urlCopiedFeedback ? this.palette.successSoft : this.palette.surfaceElevated
         )
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Copy Link'))
+        .accessibilityText(L('Copy Link'))
         .onClick(() => {
           this.copyPublishedUrl();
         })
@@ -7333,7 +7362,7 @@ export struct PublishSessionSheetView {
         .borderRadius(16)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Open'))
+        .accessibilityText(L('Open'))
         .onClick(() => {
           this.openPublishedUrl();
         })

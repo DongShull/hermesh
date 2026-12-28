@@ -128,21 +128,63 @@ function compositeRgbaPngOverSolid(pngBytes, bgR, bgG, bgB) {
   return Buffer.concat([sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
 }
 
-// 1. App icon (iOS AppIcon.icon/Assets/mark.png or Android xxxhdpi foreground composited on #0F0F14)
+function makeSolidPng(width, height, bgR, bgG, bgB) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const stride = width * 4;
+  const out = Buffer.alloc(height * (1 + stride));
+  for (let y = 0; y < height; y++) {
+    const off = y * (1 + stride);
+    out[off] = 0;
+    for (let i = 0; i < stride; i += 4) {
+      out[off + 1 + i] = bgR;
+      out[off + 1 + i + 1] = bgG;
+      out[off + 1 + i + 2] = bgB;
+      out[off + 1 + i + 3] = 255;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const idat = zlib.deflateSync(out, { level: 9 });
+  return Buffer.concat([sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+// 1. App icon (iOS AppIcon.icon/Assets/mark.png or Android xxxhdpi foreground composited on #0F0F14,
+// plus HarmonyOS layered_image foreground/background pair for adaptive launcher icon)
 const appIconCandidates = [
   path.join(repoRoot, "apps/ios/Hermesh/AppIcon.icon/Assets/mark.png"),
   path.join(repoRoot, "apps/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png"),
 ];
+const layeredImageJson =
+  JSON.stringify(
+    {
+      "layered-image": {
+        background: "$media:icon_background",
+        foreground: "$media:icon_foreground",
+      },
+    },
+    null,
+    2,
+  ) + "\n";
 let iconCopied = false;
 for (const srcIcon of appIconCandidates) {
   if (!fs.existsSync(srcIcon)) continue;
-  const composited = compositeRgbaPngOverSolid(fs.readFileSync(srcIcon), 0x0f, 0x0f, 0x14);
-  for (const target of [
-    path.join(appDir, "AppScope/resources/base/media/app_icon.png"),
-    path.join(appDir, "entry/src/main/resources/base/media/app_icon.png"),
+  const rawIconBytes = fs.readFileSync(srcIcon);
+  const composited = compositeRgbaPngOverSolid(rawIconBytes, 0x0f, 0x0f, 0x14);
+  const bgW = rawIconBytes.length >= 24 ? rawIconBytes.readUInt32BE(16) : 512;
+  const bgH = rawIconBytes.length >= 24 ? rawIconBytes.readUInt32BE(20) : 512;
+  const bgSolid = makeSolidPng(bgW > 0 ? bgW : 512, bgH > 0 ? bgH : 512, 0x0f, 0x0f, 0x14);
+  for (const mediaDir of [
+    path.join(appDir, "AppScope/resources/base/media"),
+    path.join(appDir, "entry/src/main/resources/base/media"),
   ]) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, composited);
+    fs.mkdirSync(mediaDir, { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, "app_icon.png"), composited);
+    fs.writeFileSync(path.join(mediaDir, "icon_foreground.png"), rawIconBytes);
+    fs.writeFileSync(path.join(mediaDir, "icon_background.png"), bgSolid);
+    fs.writeFileSync(path.join(mediaDir, "layered_image.json"), layeredImageJson);
   }
   iconCopied = true;
   break;
@@ -153,12 +195,15 @@ if (!iconCopied) {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64",
   );
-  for (const target of [
-    path.join(appDir, "AppScope/resources/base/media/app_icon.png"),
-    path.join(appDir, "entry/src/main/resources/base/media/app_icon.png"),
+  for (const mediaDir of [
+    path.join(appDir, "AppScope/resources/base/media"),
+    path.join(appDir, "entry/src/main/resources/base/media"),
   ]) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, minPng);
+    fs.mkdirSync(mediaDir, { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, "app_icon.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "icon_foreground.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "icon_background.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "layered_image.json"), layeredImageJson);
   }
 }
 

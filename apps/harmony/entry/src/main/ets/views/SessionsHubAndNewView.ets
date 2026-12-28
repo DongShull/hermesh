@@ -8,6 +8,7 @@
 //   4. ImportSessionsSheetView — CLI history browser per machine & agent instance, auto-import toggle,
 //      multi-folder batch checklist, and 800ms polled import job progress bar with Stop support.
 
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import {
   AgentLogoView,
   copyTextToClipboard,
@@ -637,6 +638,7 @@ export struct SessionsHubView {
   @State archiveDialog: ArchiveDialogState | null = null;
   @State @Watch('onPaletteChanged') checkingArchiveId: string = '';
   @State loadingOlder: boolean = false;
+  @State ptrRefreshing: boolean = false;
 
   @State syncText: string = AppStore.instance.syncText;
   @State syncOffline: boolean = AppStore.instance.syncOffline;
@@ -844,7 +846,9 @@ export struct SessionsHubView {
             sig:
               `${r}|${row.title}|${row.subtitle}|${row.status}|${row.unread ? 1 : 0}|${row.pinned ? 1 : 0}|` +
               `${row.timeText}|${row.gitMarkKind}|${row.gitPrState}|${row.hiddenChildCount}|${row.collapsedMark}|` +
-              `${row.indentLevel}|${row.childCount}|${this.showMetadata ? 1 : 0}|` +
+              `${row.indentLevel}|${row.childCount}|${row.pendingProposals}|` +
+              `${this.showMetadata ? 1 : 0}|${this.nest ? 1 : 0}|` +
+              `${this.isParentCollapsed(row.sessionId) ? 1 : 0}|` +
               `${this.selectedSessionId === row.sessionId ? 1 : 0}|` +
               `${this.checkingArchiveId === row.sessionId ? 1 : 0}|${trailing}|${darkFlag}`,
             ver: 0,
@@ -1581,7 +1585,19 @@ export struct SessionsHubView {
           this.renderSelectedMachineOfflineBanner()
         }
 
-        this.renderSectionsList()
+        Refresh({ refreshing: $$this.ptrRefreshing }) {
+          this.renderSectionsList()
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .onRefreshing(() => {
+          triggerLightHaptic();
+          AppStore.instance.reconnectNetworkNow();
+          this.refreshSections();
+          setTimeout(() => {
+            this.ptrRefreshing = false;
+          }, 500);
+        })
       }
       .width('100%')
       .height('100%')
@@ -1640,7 +1656,7 @@ export struct SessionsHubView {
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Back'))
+          .accessibilityText(L('Back'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.popRoute();
@@ -1660,7 +1676,7 @@ export struct SessionsHubView {
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Menu'))
+          .accessibilityText(L('Menu'))
           .onClick(() => {
             triggerLightHaptic();
             AppStore.instance.setDrawerOpen(true);
@@ -1690,7 +1706,7 @@ export struct SessionsHubView {
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Search'))
+        .accessibilityText(L('Search'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.openSheet(createSheetEntry('Search'));
@@ -1711,7 +1727,7 @@ export struct SessionsHubView {
         .backgroundColor(this.showViewMenu ? this.palette.surfaceElevated : this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('View Options'))
+        .accessibilityText(L('View Options'))
         .onClick(() => {
           triggerLightHaptic();
           this.showViewMenu = !this.showViewMenu;
@@ -1826,7 +1842,7 @@ export struct SessionsHubView {
         .width(32)
         .height(28)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Add Environment…'))
+        .accessibilityText(L('Add Environment…'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.openSheet(createSheetEntry('AddMachine'));
@@ -2120,7 +2136,7 @@ export struct SessionsHubView {
         .height(30)
         .justifyContent(FlexAlign.Center)
         .margin({ top: 7, right: 10 })
-        .accessibilityDescription(L('New Session'))
+        .accessibilityText(L('New Session'))
         .onClick(() => {
           this.openScopedNewSession(sec);
         })
@@ -2259,7 +2275,7 @@ export struct SessionsHubView {
           })
         )
 
-        if (row.indentLevel === 0 && row.childCount > 0) {
+        if (this.nest && row.indentLevel === 0 && row.childCount > 0) {
           Row() {
             HermeshSymbol({
               name: this.isParentCollapsed(row.sessionId) ? 'chevron.right' : 'chevron.down',
@@ -2280,12 +2296,12 @@ export struct SessionsHubView {
       .borderRadius(row.indentLevel > 0 ? 18 : 22)
       .backgroundColor(this.selectedSessionId === row.sessionId ? this.palette.surfaceElevated : 'transparent')
       .margin({ left: row.indentLevel > 0 ? 8 : 0 })
+      .border({
+        width: { left: row.indentLevel > 0 ? 1.5 : 0 },
+        color: this.palette.separator,
+      })
     }
     .width('100%')
-    .border({
-      width: { left: row.indentLevel > 0 ? 1.5 : 0 },
-      color: this.palette.separator,
-    })
     .margin({
       top: this.isFirstChildInSection(sec, rowIdx) ? 4 : 0,
       bottom:
@@ -2534,7 +2550,7 @@ export struct SessionsHubView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.showViewMenu = false;
@@ -2837,7 +2853,7 @@ export struct SessionsHubView {
               .borderRadius(15)
               .backgroundColor(this.palette.fill2)
               .justifyContent(FlexAlign.Center)
-              .accessibilityDescription(L('Close'))
+              .accessibilityText(L('Close'))
               .onClick(() => {
                 triggerLightHaptic();
                 this.actionMenuRow = null;
@@ -2950,7 +2966,7 @@ export struct SessionsHubView {
                     .borderRadius(7)
                     .backgroundColor(this.palette.fill)
                     .justifyContent(FlexAlign.Center)
-                    .accessibilityDescription(L('Copy'))
+                    .accessibilityText(L('Copy'))
                     .onClick(() => {
                       this.copyActionRowBranch();
                     })
@@ -3558,6 +3574,7 @@ export struct NewSessionView {
   @State pendingUploads: Array<PendingUploadDto> = [];
   @State sending: boolean = false;
   @State showHerConsentModal: boolean = false;
+  @State planMode: boolean = false;
 
   // '' | 'project' | 'environment' | 'her_environment' | 'group_repos' | 'model' | 'branch' | 'attach'
   @State activePicker: string = '';
@@ -3571,8 +3588,11 @@ export struct NewSessionView {
   private savedAgentProjectId: string = '';
   private dragStartProgress: number = 0;
   private isRoleDragging: boolean = false;
+  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
 
   aboutToAppear(): void {
+    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     this.restoreNewDraft();
     this.initializeTargetFromStore();
     this.unsubscribe = AppStore.instance.subscribe(() => {
@@ -3584,6 +3604,11 @@ export struct NewSessionView {
   }
 
   aboutToDisappear(): void {
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+    } catch {
+      // Best-effort restore
+    }
     if (this.unsubscribe !== null) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -3619,13 +3644,14 @@ export struct NewSessionView {
       }
     }
     this.draftText = draft.text;
+    this.planMode = draft.planMode === true;
     this.attachments = draft.attachments;
   }
 
   private persistNewDraft(): void {
     const draft: ComposerDraftDto = {
       text: this.draftText,
-      planMode: false,
+      planMode: this.planMode,
       quotes: [],
       attachments: this.attachments,
     };
@@ -4621,7 +4647,7 @@ export struct NewSessionView {
     const sentPreviews = this.attachmentPreviews.slice();
     const backupDraft: ComposerDraftDto = {
       text: this.draftText,
-      planMode: false,
+      planMode: this.planMode,
       quotes: [],
       attachments: sentAttachments,
     };
@@ -4680,7 +4706,7 @@ export struct NewSessionView {
         reasoningOptionId: this.reasoningOptionId,
         reasoningEffort: this.reasoningEffort,
         runtimeMode: this.runtimeMode,
-        interactionMode: 'code',
+        interactionMode: this.planMode ? 'plan' : 'code',
         useWorktree: effectiveWt,
         baseRef: effectiveBaseRef,
         branch: effectiveBranch,
@@ -4931,7 +4957,7 @@ export struct NewSessionView {
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Back'))
+        .accessibilityText(L('Back'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.popRoute();
@@ -4951,7 +4977,7 @@ export struct NewSessionView {
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Menu'))
+        .accessibilityText(L('Menu'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.setDrawerOpen(true);
@@ -6012,7 +6038,7 @@ export struct NewSessionView {
         .justifyContent(FlexAlign.Center)
         .opacity(AppStore.instance.isDemo ? 0.4 : 1.0)
         .enabled(!AppStore.instance.isDemo)
-        .accessibilityDescription(L('Add Photos or Files'))
+        .accessibilityText(L('Add Photos or Files'))
         .onClick(() => {
           triggerLightHaptic();
           this.composerFocused = false;
@@ -6021,6 +6047,33 @@ export struct NewSessionView {
 
         // Model button ([AgentLogo(17) + modelShortName + effort + chevron.down]) in both Agent & Her modes
         this.renderModelButton()
+
+        // Plan mode toggle pill (Agent sessions only)
+        if (!this.roleIsHer) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'list.bullet.clipboard',
+              sizeVp: 13.5,
+              color: this.planMode ? this.palette.brandAccent : this.palette.inkSecondary,
+              strokeWidth: 1.9,
+            })
+            Text(L('Plan'))
+              .fontSize(12.5)
+              .fontWeight(this.planMode ? FontWeight.Bold : FontWeight.Medium)
+              .fontColor(this.planMode ? this.palette.brandAccent : this.palette.inkSecondary)
+              .maxLines(1)
+          }
+          .height(34)
+          .padding({ left: 10, right: 11 })
+          .borderRadius(17)
+          .backgroundColor(this.planMode ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => {
+            triggerLightHaptic();
+            this.planMode = !this.planMode;
+            this.persistNewDraft();
+          })
+        }
 
         Blank()
 
@@ -6040,7 +6093,7 @@ export struct NewSessionView {
         .justifyContent(FlexAlign.Center)
         .opacity(this.canSend() ? 1.0 : 0.4)
         .enabled(this.canSend())
-        .accessibilityDescription(L('Send'))
+        .accessibilityText(L('Send'))
         .onClick(() => {
           this.handleSend();
         })
@@ -6100,7 +6153,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activePicker = '';
@@ -6343,7 +6396,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activePicker = '';
@@ -6500,7 +6553,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activePicker = '';
@@ -6626,7 +6679,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activePicker = '';
@@ -6912,7 +6965,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.saveRememberedChoice();
@@ -7179,7 +7232,7 @@ export struct NewSessionView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activePicker = '';
@@ -8052,7 +8105,7 @@ export struct SessionSearchSheetView {
               .width(26)
               .height(26)
               .justifyContent(FlexAlign.Center)
-              .accessibilityDescription(L('Clear'))
+              .accessibilityText(L('Clear'))
               .onClick(() => {
                 this.onQueryTyped('');
               })
@@ -8142,7 +8195,7 @@ export struct SessionSearchSheetView {
                       .width(18)
                       .height(18)
                       .justifyContent(FlexAlign.Center)
-                      .accessibilityDescription(L('Delete'))
+                      .accessibilityText(L('Delete'))
                       .onClick(() => {
                         this.forgetRecentQuery(rq);
                       })
@@ -8634,7 +8687,7 @@ export struct SessionSearchSheetView {
           .borderRadius(15)
           .backgroundColor(this.palette.fill2)
           .justifyContent(FlexAlign.Center)
-          .accessibilityDescription(L('Close'))
+          .accessibilityText(L('Close'))
           .onClick(() => {
             triggerLightHaptic();
             this.activeFacetModal = '';
@@ -9278,7 +9331,7 @@ export struct ImportSessionsSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.fill2)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Close'))
+        .accessibilityText(L('Close'))
         .onClick(() => {
           triggerLightHaptic();
           AppStore.instance.closeSheet();

@@ -444,17 +444,28 @@ function toCalloutKind(raw: string): MdCalloutKind {
   }
 }
 
+const MAX_MARKDOWN_BLOCK_CACHE = 128;
+const markdownBlockCache = new Map<string, MdBlock[]>();
+
 export function buildMarkdownBlocks(
   rawText: string,
   parseFn: (utf8: Uint8Array) => ArrayBuffer,
   options: { streaming?: boolean; basePath?: string } = {},
 ): MdBlock[] {
-  const sanitized = sanitizeStreamingMarkdown(rawText, options.streaming === true);
+  const streaming = options.streaming === true;
+  const basePath = options.basePath ?? "";
+  const cacheKey = `${streaming ? "1" : "0"}|${basePath}|${rawText}`;
+  const hit = markdownBlockCache.get(cacheKey);
+  if (hit !== undefined) {
+    markdownBlockCache.delete(cacheKey);
+    markdownBlockCache.set(cacheKey, hit);
+    return hit;
+  }
+  const sanitized = sanitizeStreamingMarkdown(rawText, streaming);
   const lifted = liftMath(sanitized);
   const utf8 = new TextEncoder().encode(lifted.text);
   const tree = decodeCMarkTree(parseFn(utf8));
   if (!tree) return [];
-  const basePath = options.basePath ?? "";
 
   const collectInlines = (node: RawCMarkNode, style: MdInlineStyle, imagesOut: MdImageItem[]): MdInlineRun[] => {
     const out: MdInlineRun[] = [];
@@ -707,5 +718,13 @@ export function buildMarkdownBlocks(
     return blocks;
   };
 
-  return convertChildren(tree.children);
+  const result = convertChildren(tree.children);
+  if (result.length > 0 && rawText.length <= 200_000) {
+    markdownBlockCache.set(cacheKey, result);
+    if (markdownBlockCache.size > MAX_MARKDOWN_BLOCK_CACHE) {
+      const oldest = markdownBlockCache.keys().next().value;
+      if (oldest !== undefined) markdownBlockCache.delete(oldest);
+    }
+  }
+  return result;
 }

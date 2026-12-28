@@ -904,6 +904,9 @@ export struct SessionDetailView {
     }
     if (this.actionModalBusy) return true;
     if (this.attachSheetOpen) this.attachSheetOpen = false;
+    else if (this.shellModalOpen) this.shellModalOpen = false;
+    else if (this.bgSheetOpen) this.bgSheetOpen = false;
+    else if (this.rewindModalOpen) this.rewindModalOpen = false;
     else if (this.deleteModalOpen) this.deleteModalOpen = false;
     else if (this.archiveModalOpen) this.archiveModalOpen = false;
     else if (this.removeShareModalOpen) this.removeShareModalOpen = false;
@@ -914,6 +917,8 @@ export struct SessionDetailView {
     else return false;
     return true;
   };
+  @State visibleStepLimit: number = 24;
+  private thumbPreloadTimer: number = -1;
   private readonly thumbInFlight: Set<string> = new Set<string>();
   private readonly listScroller: Scroller = new Scroller();
 
@@ -939,6 +944,10 @@ export struct SessionDetailView {
       this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
     }
     clearTimeout(this.followTimer);
+    if (this.thumbPreloadTimer >= 0) {
+      clearTimeout(this.thumbPreloadTimer);
+      this.thumbPreloadTimer = -1;
+    }
     if (this.liveClockTimer >= 0) {
       clearInterval(this.liveClockTimer);
       this.liveClockTimer = -1;
@@ -1075,26 +1084,33 @@ export struct SessionDetailView {
       eng.stopViewingSession();
     }
     this.followEnd = true;
+    this.visibleStepLimit = 24;
     this.boundSessionId = this.sessionId;
-    this.detail = null;
     this.loadDraftFromStore(this.sessionId);
     this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
 
     if (eng === null) {
+      this.detail = null;
       return;
     }
     eng.beginViewingSession(this.sessionId);
     const mid = resolveSessionMachineId(this.machineId, this.sessionId);
     const targetSid = this.sessionId;
+    let receivedSync = false;
     this.subHandle = eng.subscribeRichSessionDetail(mid, targetSid, (d: RichSessionDetailDto) => {
       if (this.sessionId !== targetSid) {
         return;
       }
+      if (d.session !== null && d.session.isHer) {
+        AppStore.instance.promoteSessionToHer(d.session.sessionId);
+        return;
+      }
+      receivedSync = true;
       this.detail = d;
       this.syncSideInfo();
       this.liveNowSec = Math.floor(Date.now() / 1000);
       this.syncSessionConfigAndCatalog(d);
-      this.preloadTranscriptImageThumbs(d);
+      this.schedulePreloadTranscriptImageThumbs(d);
       if (d.activeBackgroundCount <= 1 && this.confirmStopAllBg) {
         this.confirmStopAllBg = false;
       }
@@ -1123,6 +1139,9 @@ export struct SessionDetailView {
       }
       this.scheduleFollowEnd();
     });
+    if (!receivedSync) {
+      this.detail = null;
+    }
   }
 
   private scheduleFollowEnd(): void {
@@ -1137,7 +1156,7 @@ export struct SessionDetailView {
     if (this.detail === null) {
       return;
     }
-    const totalCount = this.transcriptHeaderCount() + this.detail.steps.length + this.transcriptTrailingCount();
+    const totalCount = this.transcriptHeaderCount() + this.visibleSteps().length + this.transcriptTrailingCount();
     if (totalCount > 0) {
       this.followEnd = true;
       this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
@@ -1255,12 +1274,24 @@ export struct SessionDetailView {
     AppStore.instance.saveComposerDraft(this.sessionId, draft);
   }
 
+  private schedulePreloadTranscriptImageThumbs(d: RichSessionDetailDto): void {
+    if (this.thumbPreloadTimer >= 0) {
+      clearTimeout(this.thumbPreloadTimer);
+    }
+    this.thumbPreloadTimer = setTimeout(() => {
+      this.thumbPreloadTimer = -1;
+      this.preloadTranscriptImageThumbs(d);
+    }, 120);
+  }
+
   private preloadTranscriptImageThumbs(d: RichSessionDetailDto): void {
-    const start = Math.max(0, d.steps.length - 20);
+    const start = Math.max(0, d.steps.length - 8);
     for (let i = start; i < d.steps.length; i++) {
+      if (this.thumbInFlight.size >= 3) break;
       const st = d.steps[i];
       if (st.attachments.length > 0) {
         for (let a = 0; a < st.attachments.length; a++) {
+          if (this.thumbInFlight.size >= 3) break;
           this.ensureAttachmentThumb(st.attachments[a]);
         }
       }
@@ -1784,8 +1815,35 @@ export struct SessionDetailView {
 
   // --- Earlier Pagination, Migration Abort & Sync Ignored Files ---
 
+  private visibleSteps(): Array<RichTranscriptStepDto> {
+    if (this.detail === null) return [];
+    const steps = this.detail.steps;
+    if (steps.length <= this.visibleStepLimit) return steps;
+    return steps.slice(steps.length - this.visibleStepLimit);
+  }
+
+  private hasMoreVisibleOrRemoteEarlier(): boolean {
+    if (this.detail === null) return false;
+    return this.detail.steps.length > this.visibleStepLimit || this.detail.hasEarlierItems;
+  }
+
+  private stepThumbStamp(step: RichTranscriptStepDto): string {
+    if (step.attachments.length === 0) return '';
+    let mask = '';
+    for (let i = 0; i < step.attachments.length; i++) {
+      const sha = step.attachments[i].blobSha256;
+      mask += this.attachmentThumbMap[sha] !== undefined ? '1' : '0';
+    }
+    return mask;
+  }
+
   private async loadEarlierMessages(): Promise<void> {
-    if (this.detail === null || !this.detail.hasEarlierItems || this.loadingEarlier) {
+    if (this.detail === null) return;
+    if (this.detail.steps.length > this.visibleStepLimit) {
+      this.visibleStepLimit += 24;
+      return;
+    }
+    if (!this.detail.hasEarlierItems || this.loadingEarlier) {
       return;
     }
     const eng = AppStore.instance.getEngine();
@@ -1800,6 +1858,7 @@ export struct SessionDetailView {
         this.sessionId,
         this.detail.earliestItemSeq
       );
+      this.visibleStepLimit += 24;
       this.detail = updated;
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
@@ -4252,8 +4311,8 @@ export struct SessionDetailView {
   renderTranscriptList() {
     if (this.detail !== null) {
       List({ space: 13, scroller: this.listScroller }) {
-        // Earlier history pagination button
-        if (this.detail.hasEarlierItems) {
+        // Earlier history pagination button (expands local 24-step window first, then remote page)
+        if (this.hasMoreVisibleOrRemoteEarlier()) {
           ListItem() {
             Row({ space: 8 }) {
               if (this.loadingEarlier) {
@@ -4336,16 +4395,16 @@ export struct SessionDetailView {
           }
         }
 
-        // Transcript steps
+        // Transcript steps (windowed to last visibleStepLimit steps matching iOS initialStepWindow = 24)
         ForEach(
-          this.detail.steps,
+          this.visibleSteps(),
           (step: RichTranscriptStepDto) => {
             ListItem() {
               this.renderTranscriptStep(step)
             }
           },
           (step: RichTranscriptStepDto) =>
-            `${step.id}-${step.text.length}-${step.streaming}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.attachmentThumbVersion}-${this.toolRowReactiveStamp(step)}`
+            `${step.id}-${step.text.length}-${step.streaming}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
         )
 
         // Trailing Item 1: Inline QuestionSteps or PlanReview
@@ -10542,10 +10601,27 @@ export struct SessionFileRouteView {
 
   private readonly codeScroller: Scroller = new Scroller();
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
+  private pinchStartScale: number = 1.0;
+  private prevBackHandler: (() => boolean) | null = null;
+  private readonly fileBackHandler = (): boolean => {
+    if (this.moreMenuOpen) {
+      this.moreMenuOpen = false;
+      return true;
+    }
+    return false;
+  };
 
   aboutToAppear(): void {
+    this.prevBackHandler = AppStore.instance.sessionBackHandler;
+    AppStore.instance.sessionBackHandler = this.fileBackHandler;
     this.activeTurnId = this.route.turnId;
     this.loadFile(this.activeTurnId);
+  }
+
+  aboutToDisappear(): void {
+    if (AppStore.instance.sessionBackHandler === this.fileBackHandler) {
+      AppStore.instance.sessionBackHandler = this.prevBackHandler;
+    }
   }
 
   private resolvedSessionId(): string {
@@ -11021,9 +11097,13 @@ export struct SessionFileRouteView {
               .width(`${Math.round(this.zoomScale * 100)}%`)
               .objectFit(ImageFit.Contain)
               .gesture(
-                PinchGesture().onActionUpdate((event: GestureEvent) => {
-                  this.zoomScale = Math.min(4.0, Math.max(0.5, event.scale));
-                })
+                PinchGesture()
+                  .onActionStart(() => {
+                    this.pinchStartScale = this.zoomScale;
+                  })
+                  .onActionUpdate((event: GestureEvent) => {
+                    this.zoomScale = Math.min(4.0, Math.max(0.5, this.pinchStartScale * event.scale));
+                  })
               )
           }
           .scrollable(ScrollDirection.Free)
@@ -11359,10 +11439,30 @@ export struct SessionFolderRouteView {
   @State loading: boolean = true;
   @State errorText: string = '';
   @State filterQuery: string = '';
+  @State ptrRefreshing: boolean = false;
+
+  private prevBackHandler: (() => boolean) | null = null;
+  private readonly folderBackHandler = (): boolean => {
+    if (this.currentDir.length > 0) {
+      const idx = this.currentDir.lastIndexOf('/');
+      const parentDir = idx > 0 ? this.currentDir.slice(0, idx) : '';
+      this.loadDirectory(parentDir);
+      return true;
+    }
+    return false;
+  };
 
   aboutToAppear(): void {
+    this.prevBackHandler = AppStore.instance.sessionBackHandler;
+    AppStore.instance.sessionBackHandler = this.folderBackHandler;
     this.currentDir = this.route.path.length > 0 ? this.route.path : this.route.extra;
     this.loadDirectory(this.currentDir);
+  }
+
+  aboutToDisappear(): void {
+    if (AppStore.instance.sessionBackHandler === this.folderBackHandler) {
+      AppStore.instance.sessionBackHandler = this.prevBackHandler;
+    }
   }
 
   private resolvedSessionId(): string {
@@ -11740,9 +11840,10 @@ export struct SessionFolderRouteView {
         .padding(24)
         .justifyContent(FlexAlign.Center)
       } else {
-        Scroll() {
-          Column({ space: 14 }) {
-            if (this.filteredDirs().length === 0 && this.filteredFiles().length === 0) {
+        Refresh({ refreshing: $$this.ptrRefreshing }) {
+          Scroll() {
+            Column({ space: 14 }) {
+              if (this.filteredDirs().length === 0 && this.filteredFiles().length === 0) {
               Column() {
                 Text(L('Nothing Found'))
                   .fontSize(13.5)
@@ -11913,7 +12014,16 @@ export struct SessionFolderRouteView {
         }
         .align(Alignment.Top)
         .width('100%')
+        .height('100%')
+        }
         .layoutWeight(1)
+        .width('100%')
+        .onRefreshing(() => {
+          triggerLightHaptic();
+          this.loadDirectory(this.currentDir).finally(() => {
+            this.ptrRefreshing = false;
+          });
+        })
       }
     }
     .width('100%')
@@ -11941,6 +12051,7 @@ export struct SessionAttachmentRouteView {
   @State zoomScale: number = 1.0;
 
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
+  private pinchStartScale: number = 1.0;
 
   aboutToAppear(): void {
     this.loadAttachment();
@@ -12222,9 +12333,13 @@ export struct SessionAttachmentRouteView {
               .width(`${Math.round(this.zoomScale * 100)}%`)
               .objectFit(ImageFit.Contain)
               .gesture(
-                PinchGesture().onActionUpdate((event: GestureEvent) => {
-                  this.zoomScale = Math.min(4.0, Math.max(0.5, event.scale));
-                })
+                PinchGesture()
+                  .onActionStart(() => {
+                    this.pinchStartScale = this.zoomScale;
+                  })
+                  .onActionUpdate((event: GestureEvent) => {
+                    this.zoomScale = Math.min(4.0, Math.max(0.5, this.pinchStartScale * event.scale));
+                  })
               )
           }
           .scrollable(ScrollDirection.Free)

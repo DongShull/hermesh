@@ -167,6 +167,10 @@ function getOpenedHerSessionId(herState: HerMainStateDto, routeSessionId: string
       return reader.openedSessionId;
     }
   }
+  const activeKey = AppStore.instance.activeHerDraftKey();
+  if (activeKey.startsWith('her-conv:')) {
+    return activeKey.slice('her-conv:'.length);
+  }
   return 'her-main';
 }
 
@@ -275,8 +279,18 @@ function draftPromptIntoHerChat(promptText: string, replyQuote: HerReplyQuoteDto
     quotes: quotes,
     attachments: [],
   };
-  AppStore.instance.saveComposerDraft('her-main', draft);
-  AppStore.instance.openRoot('Her');
+  const targetKey = AppStore.instance.activeHerDraftKey();
+  AppStore.instance.saveComposerDraft(targetKey, draft);
+  if (targetKey === 'her-main') {
+    AppStore.instance.openRoot('Her');
+  } else {
+    while (
+      AppStore.instance.routeStack.length > 0 &&
+      AppStore.instance.routeStack[AppStore.instance.routeStack.length - 1].kind !== 'Session'
+    ) {
+      AppStore.instance.popRoute();
+    }
+  }
 }
 
 interface InternalAgentEntryDto {

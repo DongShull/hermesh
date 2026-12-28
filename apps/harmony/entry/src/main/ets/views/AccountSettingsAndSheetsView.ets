@@ -261,6 +261,17 @@ function extractUrlOrigin(rawUrl: string): string {
   return `${scheme}://${hostPort}`;
 }
 
+function hostedAccountDeletionUrl(status: StatusDto): string {
+  if (!status.hosted || !status.initialized || status.signedOut || status.removed) {
+    return '';
+  }
+  const origin = extractUrlOrigin(status.consoleUrl);
+  if (!origin.startsWith('https://')) {
+    return '';
+  }
+  return `${origin}/account/delete`;
+}
+
 function mcpServerName(status: StatusDto): string {
   const raw = status.hosted ? status.consoleUrl : status.relayUrl;
   const hostPort = extractUrlHostWithPort(raw);
@@ -1642,6 +1653,34 @@ struct AccountDetailRoutePane {
                     this.confirmSignOutOpen = true;
                   })
 
+                  if (hostedAccountDeletionUrl(this.world.status).length > 0) {
+                    Row() {
+                      Row()
+                        .width('100%')
+                        .height(0.5)
+                        .backgroundColor(this.palette.separator)
+                    }
+                    .width('100%')
+
+                    Row() {
+                      Text(L('Delete Account…'))
+                        .fontSize(15)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.danger)
+                        .textAlign(TextAlign.Center)
+                        .width('100%')
+                    }
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                    .onClick(() => {
+                      triggerLightHaptic();
+                      const url = hostedAccountDeletionUrl(this.world.status);
+                      if (url.length > 0) {
+                        AppStore.instance.openExternalUrl(url);
+                      }
+                    })
+                  }
+
                   if (!this.world.status.removed) {
                     Row() {
                       Row()
@@ -1671,6 +1710,17 @@ struct AccountDetailRoutePane {
                 .backgroundColor(this.palette.surface)
                 .borderRadius(18)
                 .border({ width: 0.5, color: this.palette.border })
+
+                if (hostedAccountDeletionUrl(this.world.status).length > 0) {
+                  Text(
+                    L(
+                      'Delete Account opens the hosted account page in your browser. Erase Everything resets your workspace and its devices.'
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkTertiary)
+                    .padding({ left: 12, right: 12 })
+                }
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -4729,7 +4779,7 @@ struct TwoStepEraseRoutePane {
       AppStore.instance.rootMachineId = '';
       AppStore.instance.closeAccountSettings();
     } catch (err) {
-      AppStore.instance.eraseInProgress = false;
+      AppStore.instance.eraseInProgress = this.eraseId.length > 0;
       const msg = err instanceof Error ? err.message : String(err);
       if (!this.unmounted) {
         this.working = false;

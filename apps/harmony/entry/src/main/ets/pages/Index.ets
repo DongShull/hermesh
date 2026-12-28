@@ -6,7 +6,7 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
-import { DARK_PALETTE, HermeshSymbol, MovingMarkView, paletteForMode } from '../design/Theme';
+import { DARK_PALETTE, HermeshSymbol, paletteForMode } from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
   HerMainStateDto,
@@ -148,10 +148,18 @@ struct Index {
   @State toast: UndoToastState | null = AppStore.instance.toast;
   @State problemAlert: string = AppStore.instance.problemAlert;
   @State drawerDragOffsetVp: number = 0;
+  @State drawerMounted: boolean = AppStore.instance.drawerOpen;
+  @State onboardingRevealOpacity: number = 0;
+  @State onboardingRevealVisible: boolean = false;
 
   private unsubscribe: (() => void) | null = null;
   private dragStartX: number = 0;
   private dragStartY: number = 0;
+  private drawerUnmountTimer: number = -1;
+  private onboardingRevealTimer: number = -1;
+  private prevPhase: string = AppStore.instance.phase;
+  private prevWideLayout: boolean = AppStore.instance.wideLayout;
+  private prevWindowWidthVp: number = AppStore.instance.windowWidthVp;
 
   aboutToAppear(): void {
     this.syncFromStore();
@@ -165,6 +173,14 @@ struct Index {
       this.unsubscribe();
       this.unsubscribe = null;
     }
+    if (this.drawerUnmountTimer >= 0) {
+      clearTimeout(this.drawerUnmountTimer);
+      this.drawerUnmountTimer = -1;
+    }
+    if (this.onboardingRevealTimer >= 0) {
+      clearTimeout(this.onboardingRevealTimer);
+      this.onboardingRevealTimer = -1;
+    }
   }
 
   onBackPress(): boolean {
@@ -173,6 +189,52 @@ struct Index {
 
   private syncFromStore(): void {
     const s = AppStore.instance;
+    const enteringReadyFromOnboarding = this.prevPhase === 'Onboarding' && s.phase === 'Ready';
+    this.prevPhase = s.phase;
+
+    const crossedWideBoundary =
+      this.prevWideLayout !== s.wideLayout ||
+      (this.prevWindowWidthVp < 722) !== (s.windowWidthVp < 722);
+    this.prevWideLayout = s.wideLayout;
+    this.prevWindowWidthVp = s.windowWidthVp;
+    if (crossedWideBoundary && (s.drawerOpen || this.drawerDragOffsetVp !== 0)) {
+      this.drawerDragOffsetVp = 0;
+      this.drawerMounted = false;
+      if (s.drawerOpen) {
+        s.drawerOpen = false;
+      }
+    }
+
+    if (s.drawerOpen) {
+      if (this.drawerUnmountTimer >= 0) {
+        clearTimeout(this.drawerUnmountTimer);
+        this.drawerUnmountTimer = -1;
+      }
+      this.drawerMounted = true;
+    } else if (this.drawerMounted && this.drawerDragOffsetVp === 0 && this.drawerUnmountTimer < 0) {
+      this.drawerUnmountTimer = setTimeout(() => {
+        this.drawerUnmountTimer = -1;
+        if (!this.drawerOpen && this.drawerDragOffsetVp === 0) {
+          this.drawerMounted = false;
+        }
+      }, 260);
+    }
+
+    if (enteringReadyFromOnboarding) {
+      if (this.onboardingRevealTimer >= 0) {
+        clearTimeout(this.onboardingRevealTimer);
+      }
+      this.onboardingRevealVisible = true;
+      this.onboardingRevealOpacity = 1;
+      setTimeout(() => {
+        this.onboardingRevealOpacity = 0;
+      }, 16);
+      this.onboardingRevealTimer = setTimeout(() => {
+        this.onboardingRevealTimer = -1;
+        this.onboardingRevealVisible = false;
+      }, 950);
+    }
+
     this.phase = s.phase;
     this.bootError = s.bootError;
     this.isDemo = s.isDemo;
@@ -224,6 +286,9 @@ struct Index {
   }
 
   private isHerSessionId(sid: string): boolean {
+    if (AppStore.instance.isKnownHerSession(sid)) {
+      return true;
+    }
     const card = this.findSessionCard(sid);
     return card !== null && card.isHer;
   }
@@ -391,6 +456,17 @@ struct Index {
       if (this.problemAlert.length > 0) {
         this.renderProblemAlert()
       }
+
+      // Smooth 0.9s ink veil fade when transitioning from Onboarding into Ready workspace
+      if (this.onboardingRevealVisible) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#09090B')
+          .opacity(this.onboardingRevealOpacity)
+          .animation({ duration: 900, curve: Curve.EaseOut })
+          .hitTestBehavior(HitTestMode.None)
+      }
     }
     .width('100%')
     .height('100%')
@@ -399,19 +475,10 @@ struct Index {
 
   @Builder
   renderBootLoading() {
-    Column({ space: 14 }) {
-      if (this.world.loaded) {
-        MovingMarkView({
-          sizeVp: 64,
-          motion: 'pulse',
-          isDark: this.darkMode,
-        })
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.world.loaded ? paletteForMode(this.darkMode).bg : '#09090B')
+    Column()
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#09090B')
   }
 
   @Builder
@@ -528,7 +595,7 @@ struct Index {
         } else {
           // Compact Phone (< 600vp): 322vp Slide-Aside Card Drawer with parallax & interactive PanGesture matching iOS MainView.swift
           Stack({ alignContent: Alignment.TopStart }) {
-            if (this.drawerOpen || this.drawerDragOffsetVp > 0) {
+            if (this.drawerOpen || this.drawerMounted || this.drawerDragOffsetVp > 0) {
               Column() {
                 DrawerSidebarView({
                   world: this.world,
@@ -544,6 +611,7 @@ struct Index {
               .translate({
                 x: -0.25 * (322 - Math.min(322, Math.max(0, (this.drawerOpen ? 322 : 0) + this.drawerDragOffsetVp))),
               })
+              .animation({ duration: this.drawerDragOffsetVp !== 0 ? 0 : 240, curve: Curve.FastOutSlowIn })
             }
 
             Stack() {
@@ -642,7 +710,7 @@ struct Index {
           this.renderPushedRouteEntry(topRoute)
         },
         (r: AppRouteEntry) =>
-          `main-rt-${this.routeStack.length}-${r.kind}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
+          `main-rt-${this.routeStack.length}-${r.kind}-${r.kind === 'Session' ? (this.isHerSessionId(r.sessionId.length > 0 ? r.sessionId : r.id) ? 'her' : 'code') : 'x'}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
       )
     } else if (this.selectedSessionId.length > 0 && this.root !== 'Her') {
       ForEach(

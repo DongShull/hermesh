@@ -27,6 +27,8 @@ export struct SideChatPanel {
   @State problem: string = '';
   @State retrying: boolean = false;
   @State sideId: string = '';
+  @State pendingPrompt: string = '';
+  @State expandedStepIds: Array<string> = [];
   private stream: StreamHandle | null = null;
   private timer: number = -1;
   private retryTimer: number = -1;
@@ -51,6 +53,28 @@ export struct SideChatPanel {
     this.knownId = '';
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null && this.parentId.length > 0) {
+      eng.beginViewingSession(this.parentId);
+    }
+  }
+
+  private isMachineOffline(): boolean {
+    const machines = AppStore.instance.world.machines;
+    for (let i = 0; i < machines.length; i++) {
+      if (machines[i].machineId === this.machineId) {
+        return !machines[i].online && !machines[i].local;
+      }
+    }
+    return false;
+  }
+
+  private toggleStepExpanded(stepId: string): void {
+    if (this.expandedStepIds.includes(stepId)) {
+      this.expandedStepIds = this.expandedStepIds.filter((id: string) => id !== stepId);
+    } else {
+      this.expandedStepIds = [...this.expandedStepIds, stepId];
+    }
   }
 
   private persist(): void {
@@ -73,8 +97,15 @@ export struct SideChatPanel {
     this.sideId = id;
     const eng = AppStore.instance.getEngine();
     if (!eng || !id || !this.alive || id === this.parentId) return;
+    eng.beginViewingSession(id);
     this.stream = eng.subscribeRichSessionDetail(this.machineId, id, (next: RichSessionDetailDto) => {
       this.detail = next;
+      if (this.pendingPrompt.length > 0 && next.steps.length > 0) {
+        this.pendingPrompt = '';
+      }
+      if (next.session?.status !== 'running') {
+        eng.recordSessionInteraction();
+      }
       if (this.atEnd && this.timer < 0) {
         this.timer = setTimeout(() => {
           this.timer = -1;
@@ -96,27 +127,30 @@ export struct SideChatPanel {
     this.busy = true;
     try {
       if (action === 'send') {
+        if (this.isMachineOffline()) {
+          this.problem = L('Offline');
+          return;
+        }
+        const promptText = this.draft.trim() || (this.quotes.length ? L('Explain this part.') : '');
+        const sentQuotes = this.quotes.slice();
+        const sentFiles = this.files.slice();
+        this.pendingPrompt = promptText;
+        this.draft = '';
+        this.quotes = [];
+        this.files = [];
+        this.persist();
         const target = id || await eng.openSideChat(this.parentId);
         if (!this.alive) return;
         this.atEnd = true;
         if (this.sideId !== target) this.follow(target);
         const draftKey = this.parentId + ':side';
-        const sent = AppStore.instance.getComposerDraft(draftKey);
-        await eng.sendRichMessage(this.machineId, target, this.draft.trim() || (this.quotes.length ? L('Explain this part.') : ''),
-          this.files, this.quotes, undefined, undefined, this.model);
+        await eng.sendRichMessage(this.machineId, target, promptText,
+          sentFiles, sentQuotes, undefined, undefined, this.model);
         if (!this.alive) {
-          // Closing the sheet during dispatch must not restore an already sent
-          // question or erase a replacement written in the meantime.
-          if (eng === AppStore.instance.getEngine() &&
-            JSON.stringify(AppStore.instance.getComposerDraft(draftKey)) === JSON.stringify(sent)) {
-            AppStore.instance.clearComposerDraft(draftKey);
-          }
           return;
         }
-        this.draft = '';
-        this.quotes = [];
-        this.files = [];
-        this.persist();
+        this.pendingPrompt = '';
+        AppStore.instance.clearComposerDraft(draftKey);
         triggerHaptic('success');
       } else if (action === 'stop' && id) {
         await eng.interruptSession(this.machineId, id);
@@ -139,6 +173,11 @@ export struct SideChatPanel {
         if (this.sideId === id) this.detail = older;
       }
     } catch (err) {
+      if (this.pendingPrompt.length > 0 && this.draft.length === 0) {
+        this.draft = this.pendingPrompt;
+        this.pendingPrompt = '';
+        this.persist();
+      }
       this.problem = err instanceof Error ? err.message : L('Something went wrong');
       triggerHaptic('warning');
     } finally {
@@ -178,7 +217,25 @@ export struct SideChatPanel {
         },
       })
     } else if (step.stepSummary.length > 0) {
-      Text(step.stepSummary).fontSize(13).fontColor(this.palette.inkSecondary)
+      Column({ space: 4 }) {
+        Text(step.stepSummary)
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+          .onClick(() => {
+            this.toggleStepExpanded(step.id);
+          })
+        if (this.expandedStepIds.includes(step.id) && step.text.trim().length > 0) {
+          Text(step.text)
+            .fontSize(12)
+            .fontFamily('monospace')
+            .fontColor(this.palette.inkSecondary)
+            .padding(8)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(10)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
     }
     if ((step.kind === 'agent' || step.kind === 'user') && !step.streaming && step.text.trim()) {
       Row({ space: 16 }) {
@@ -251,7 +308,16 @@ export struct SideChatPanel {
             ForEach(this.detail.steps, (step: RichTranscriptStepDto) => {
               this.message(step)
             }, (step: RichTranscriptStepDto) =>
-              `${step.id}-${step.text.length}-${step.streaming}-${step.runningToolCount}-${step.stepSummary.length}`)
+              `${step.id}-${step.text.length}-${step.streaming}-${step.runningToolCount}-${step.stepSummary.length}-${this.expandedStepIds.includes(step.id) ? 1 : 0}`)
+            if (this.pendingPrompt.length > 0) {
+              Column() {
+                Text(this.pendingPrompt).fontColor(this.palette.ink).opacity(0.75)
+              }
+              .padding(12)
+              .backgroundColor(this.palette.brandAccentSoft)
+              .borderRadius(16)
+              .alignSelf(ItemAlign.End)
+            }
             if (this.detail.sessionFailure) {
               Text(this.detail.sessionFailure.message).fontColor(this.palette.danger)
             }
@@ -285,10 +351,10 @@ export struct SideChatPanel {
               Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
             }
             Button('↑').id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
-              .enabled(this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0)
+              .enabled(!this.isMachineOffline() && (this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0))
               .onClick(() => { this.act('send'); })
           }.width('100%')
-        }.enabled(!this.busy && !this.confirming)
+        }.enabled(!this.confirming && !this.isMachineOffline())
       }
     }
     .id('side-chat').padding(16).backgroundColor(this.palette.bg).height('100%').width('100%')
