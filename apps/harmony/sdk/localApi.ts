@@ -1,6 +1,7 @@
 // Typed binary-Protobuf LocalService + SessionService + Her + Screen client over in-process FFI
 // (or DemoService transport). Uses @bufbuild/protobuf v2, @hermesh/core/transcript, and @hermesh/her-client.
 
+import { SIGNING_TYPES, type SigningExpectation } from "./signingPreview.ts";
 import {
   create,
   fromBinary,
@@ -380,6 +381,7 @@ function decodeHerResponse(r: HerProtoResponse | undefined): CallResult {
 }
 
 export class HarmonyClient {
+  expectedSigning?: SigningExpectation;
   readonly transport: FfiTransport;
 
   constructor(transport: FfiTransport) {
@@ -392,11 +394,17 @@ export class HarmonyClient {
     resSchema: Res,
     init?: MessageInitShape<Req>,
     timeoutMs: number = 15000,
+    expected?: SigningExpectation,
   ): Promise<MessageShape<Res>> {
     const reqMsg = create(reqSchema, init);
     const bytes = toBinary(reqSchema, reqMsg);
-    const ab = await this.transport.unary(method, bytes, timeoutMs);
-    return fromBinary(resSchema, new Uint8Array(ab));
+    if (expected) this.expectedSigning = expected;
+    try {
+      const ab = await this.transport.unary(method, bytes, timeoutMs);
+      return fromBinary(resSchema, new Uint8Array(ab));
+    } finally {
+      if (expected && this.expectedSigning === expected) this.expectedSigning = undefined;
+    }
   }
 
   stream<Req extends DescMessage, Res extends DescMessage>(
@@ -488,11 +496,15 @@ export class HarmonyClient {
   }
 
   setup(init: MessageInitShape<typeof SetupRequestSchema>) {
-    return this.call("Setup", SetupRequestSchema, SetupResponseSchema, init, SIGNED_RPC_TIMEOUT_MS);
+    return this.call("Setup", SetupRequestSchema, SetupResponseSchema, init, SIGNED_RPC_TIMEOUT_MS,
+      { firstSetup: true },
+    );
   }
 
   requestJoin(init: MessageInitShape<typeof RequestJoinRequestSchema>) {
-    return this.call("RequestJoin", RequestJoinRequestSchema, RequestJoinResponseSchema, init, SIGNED_RPC_TIMEOUT_MS);
+    return this.call("RequestJoin", RequestJoinRequestSchema, RequestJoinResponseSchema, init, SIGNED_RPC_TIMEOUT_MS,
+      { firstSetup: true },
+    );
   }
 
   waitJoin(init: MessageInitShape<typeof WaitJoinRequestSchema>) {
@@ -515,33 +527,36 @@ export class HarmonyClient {
     return this.call("CreateJoinInvite", CreateJoinInviteRequestSchema, CreateJoinInviteResponseSchema, init);
   }
 
-  approveDevicePairing(code: string) {
+  approveDevicePairing(code: string, expected?: SigningExpectation) {
     return this.call(
       "ApproveDevicePairing",
       ApproveDevicePairingRequestSchema,
       ApproveDevicePairingResponseSchema,
       { code },
       SIGNED_RPC_TIMEOUT_MS,
+      expected,
     );
   }
 
-  approveMachinePairing(code: string, machineName: string = "") {
+  approveMachinePairing(code: string, machineName: string = "", expected?: SigningExpectation) {
     return this.call(
       "ApproveMachinePairing",
       ApproveMachinePairingRequestSchema,
       ApproveMachinePairingResponseSchema,
       { code, machineName },
       SIGNED_RPC_TIMEOUT_MS,
+      expected,
     );
   }
 
-  approveClientPairing(init: MessageInitShape<typeof ApproveClientPairingRequestSchema>) {
+  approveClientPairing(init: MessageInitShape<typeof ApproveClientPairingRequestSchema>, expected?: SigningExpectation) {
     return this.call(
       "ApproveClientPairing",
       ApproveClientPairingRequestSchema,
       ApproveClientPairingResponseSchema,
       init,
       SIGNED_RPC_TIMEOUT_MS,
+      expected,
     );
   }
 
@@ -556,6 +571,7 @@ export class HarmonyClient {
       RemoveDeviceResponseSchema,
       { keyId, eraseHer },
       SIGNED_RPC_TIMEOUT_MS,
+      eraseHer ? { types: [SIGNING_TYPES.ADMIN_COMMAND] } : undefined,
     );
   }
 
@@ -578,6 +594,7 @@ export class HarmonyClient {
       SetMCPAllowedResponseSchema,
       { allowed },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ROOT_CERT] },
     );
   }
 
@@ -600,6 +617,7 @@ export class HarmonyClient {
       EraseEverythingResponseSchema,
       {},
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ERASE_ORDER] },
     );
   }
 
@@ -623,6 +641,7 @@ export class HarmonyClient {
       RenameMachineResponseSchema,
       { machineId, machineName },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 
@@ -633,6 +652,7 @@ export class HarmonyClient {
       SetMachinePausedResponseSchema,
       { machineId, paused },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 
@@ -650,6 +670,7 @@ export class HarmonyClient {
       RemoveMachineResponseSchema,
       { machineId, eraseHer },
       SIGNED_RPC_TIMEOUT_MS,
+      eraseHer ? { types: [SIGNING_TYPES.ADMIN_COMMAND] } : undefined,
     );
   }
 
@@ -678,7 +699,10 @@ export class HarmonyClient {
   }
 
   maintainProvider(init: MessageInitShape<typeof MaintainProviderRequestSchema>) {
-    return this.call("MaintainProvider", MaintainProviderRequestSchema, MaintainProviderResponseSchema, init, 60000);
+    const request = create(MaintainProviderRequestSchema, init);
+    return this.call("MaintainProvider", MaintainProviderRequestSchema, MaintainProviderResponseSchema, request, 60000,
+      request.operation ? { machine: request.machineId, operation: request.operation } : undefined,
+    );
   }
 
   setAgentDefaults(init: MessageInitShape<typeof SetAgentDefaultsRequestSchema>) {
@@ -712,7 +736,9 @@ export class HarmonyClient {
   }
 
   addProject(init: MessageInitShape<typeof AddProjectRequestSchema>) {
-    return this.call("AddProject", AddProjectRequestSchema, AddProjectResponseSchema, init, SIGNED_RPC_TIMEOUT_MS);
+    return this.call("AddProject", AddProjectRequestSchema, AddProjectResponseSchema, init, SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
+    );
   }
 
   removeProject(machineId: string, projectId: string) {
@@ -722,6 +748,7 @@ export class HarmonyClient {
       RemoveProjectResponseSchema,
       { machineId, projectId },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 
@@ -732,6 +759,7 @@ export class HarmonyClient {
       SetProjectGroupResponseSchema,
       init,
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 
@@ -792,6 +820,7 @@ export class HarmonyClient {
       CreateMachineFolderResponseSchema,
       { machineId, parent, name, gitInit },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 
@@ -824,6 +853,7 @@ export class HarmonyClient {
       UpdateClientResponseSchema,
       init,
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.GRANT] },
     );
   }
 
@@ -834,6 +864,7 @@ export class HarmonyClient {
       RenameClientResponseSchema,
       { grantId, label, ...extra },
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.GRANT] },
     );
   }
 
@@ -1387,7 +1418,9 @@ export class HarmonyClient {
 
   // --- Her Assistant ---
   setHer(init: MessageInitShape<typeof SetHerRequestSchema>) {
-    return this.call("SetHer", SetHerRequestSchema, SetHerResponseSchema, init, SIGNED_RPC_TIMEOUT_MS);
+    return this.call("SetHer", SetHerRequestSchema, SetHerResponseSchema, init, SIGNED_RPC_TIMEOUT_MS,
+      { types: init.enabled ? [SIGNING_TYPES.ADMIN_COMMAND, SIGNING_TYPES.GRANT] : [SIGNING_TYPES.ADMIN_COMMAND] },
+    );
   }
 
   setHerAssistantMode(init: MessageInitShape<typeof SetHerAssistantModeRequestSchema>) {

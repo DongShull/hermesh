@@ -431,6 +431,7 @@ export interface SigningBatchDto {
   reissue: boolean;
   deleteOnly?: boolean;
   createRootOnly?: boolean;
+  expected?: boolean;
   cards: SigningCard[];
   refusalError: string;
 }
@@ -3058,7 +3059,8 @@ export declare class HermeshEngine {
     code: string,
     kind: string,
     label: string,
-    scope?: GrantScopeEditorDto
+    scope?: GrantScopeEditorDto,
+    pairing?: PairingDto,
   ): Promise<void>;
   createJoinInviteUrl(deviceName: string): Promise<string>;
   loadEraseStatus(eraseId?: string): Promise<EraseStatusDto>;

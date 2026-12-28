@@ -15,6 +15,7 @@ import {
   EraseOrderSchema,
   GrantSchema,
   MachineCertSchema,
+  MaintainProviderSchema,
   OwnerDeviceCertSchema,
   PairingKind,
   PairingRequestSchema,
@@ -176,7 +177,7 @@ import {
   type SigningBatchDto,
 } from "./index.ts";
 import { projectRichSessionDetail, projectSessionSections } from "./sessionsController.ts";
-import { SIGNING_TYPES } from "./signingPreview.ts";
+import { SIGNING_TYPES, matchesSigningExpectation } from "./signingPreview.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
@@ -515,6 +516,14 @@ describe("SigningPreview Strict Validation & Refusal", () => {
     ];
     const cards = previewSigningBatch(allReqs);
     assert.equal(cards.length, 8);
+    const setup = { firstSetup: true } as const;
+    assert.ok(matchesSigningExpectation(setup, [rootReq, devReq], cards.slice(0, 2), true));
+    assert.ok(matchesSigningExpectation(setup, [devReq, allReqs[2]], cards.slice(1, 3), false));
+    assert.ok(!matchesSigningExpectation(setup, allReqs, cards, false));
+    assert.ok(!matchesSigningExpectation(setup, [], [], true));
+    assert.ok(matchesSigningExpectation({ code: cards[2].code! }, allReqs, cards, false));
+    assert.ok(!matchesSigningExpectation({ code: "wrong" }, allReqs, cards, false));
+    assert.ok(!matchesSigningExpectation({ types: [SIGNING_TYPES.GRANT] }, allReqs, cards, false));
     assert.match(verificationCode(PairingKind.MACHINE, samplePub, "o_abc123"), /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
     assert.match(joinMatch(rootBody), /^\d{2}$/);
   });
@@ -4264,5 +4273,177 @@ describe("High-Priority Group A: Push, Presence, Badge, App Linking & PasteButto
     assert.equal(accountPasteButtons.length, 2, "WakeSheet must render two PasteButton controls (URL and Key)");
     assert.ok(accountSrc.includes("PasteButtonOnClickResult.SUCCESS"));
     assert.doesNotMatch(accountSrc, /Button\(L\('Paste'\)\)/);
+  });
+});
+
+describe("Harmony signing and hosted agent identity", () => {
+  test("only one strict provider operation on the selected machine skips the sheet", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let emit!: (frame: ArrayBuffer) => void;
+    let finish!: (response: ArrayBuffer) => void;
+    const engine = HermeshEngine.createLive({
+      unary: () => new Promise<ArrayBuffer>((resolve) => { finish = resolve; }),
+      openStream(method, _bytes, frame) {
+        if (method === "WatchSigningRequests") emit = frame;
+        return 1;
+      },
+      closeStream() {},
+    });
+    const batches: SigningBatchDto[] = [];
+    engine.startWatching(() => {}, (batch) => batches.push(batch));
+    const operation = create(MaintainProviderSchema, {
+      provider: "claude", action: "update", requestId: "id", expectedVersion: "1", targetVersion: "2",
+    });
+    let id = 0;
+    function push(machine = "m", op = operation, corrupt = false, batchId = "") {
+      const body = toBinary(AdminCommandSchema, create(AdminCommandSchema, {
+        targetMachineId: machine, command: { case: "maintainProvider", value: op },
+      }));
+      const request = makeSignReq(SIGNING_TYPES.ADMIN_COMMAND, body, String(++id));
+      request.batchId = batchId;
+      if (corrupt) request.message[0] ^= 1;
+      emit(toBinary(SigningRequestSchema, request).slice().buffer);
+    }
+    try {
+      const pending = engine.client.maintainProvider({ machineId: "m", operation });
+      push("other");
+      for (const key of ["provider", "requestId", "expectedVersion", "targetVersion", "action"]) {
+        push("m", { ...operation, [key]: key === "action" ? "install" : "different" });
+      }
+      push("m", operation, true);
+      push("m", operation, false, "multi");
+      push("m", operation, false, "multi");
+      push();
+      push();
+      t.mock.timers.tick(150);
+      assert.ok(batches[6].refusalError);
+      assert.equal(batches[7].cards.length, 2);
+      assert.deepEqual(batches.map((b) => !!b.expected), [false, false, false, false, false, false, false, false, true, false]);
+      finish(new ArrayBuffer(0));
+      await pending;
+      const admin = engine.renameMachine("m", "new");
+      push();
+      t.mock.timers.tick(150);
+      assert.equal(batches.at(-1)?.expected, true);
+      finish(new ArrayBuffer(0));
+      await admin;
+      const unused = engine.renameMachine("m", "same");
+      finish(new ArrayBuffer(0));
+      await unused;
+      push();
+      t.mock.timers.tick(150);
+      assert.equal(batches.at(-1)?.expected, false);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("signing reconnects after 1s, survives open failure, and stops on logout or teardown", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let opens = 0;
+    let end!: (error: string) => void;
+    const engine = HermeshEngine.createLive({
+      unary: async () => new ArrayBuffer(0),
+      openStream(method, _bytes, _frame, onEnd) {
+        if (method === "WatchSigningRequests") {
+          if (++opens === 2) throw new Error("offline");
+          end = onEnd;
+        }
+        return opens;
+      },
+      closeStream() {},
+    });
+    engine.startWatching(() => {}, () => {});
+    end("offline");
+    t.mock.timers.tick(999);
+    assert.equal(opens, 1);
+    t.mock.timers.tick(1);
+    assert.equal(opens, 2);
+    t.mock.timers.tick(1000);
+    assert.equal(opens, 3);
+    end("");
+    await engine.signOutAccount();
+    t.mock.timers.tick(2000);
+    assert.equal(opens, 3);
+    await engine.setupNewAccount("relay");
+    assert.equal(opens, 4);
+    end("");
+    engine.stop();
+    t.mock.timers.tick(2000);
+    assert.equal(opens, 4);
+  });
+
+  test("ArkTS queue drains after rejection or remote cancellation and protects the digits", async () => {
+    // Node has no ArkUI window or HUKS. Run the actual model callbacks with those boundaries stubbed.
+    const src = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.doesNotMatch(src, /expectedSigningUntilMs|expectInAppSigning/);
+    assert.match(src, /await this\.setPrivacyScreen\(true\)[^]*?await eng\.submitSignatures[^]*?this\.joinMatchOverlay = matchInfo/);
+    assert.match(src, /await win\.setWindowPrivacyMode\(enabled\)/);
+    const methods = src.slice(src.indexOf("      (batch: SigningBatchDto) => {"), src.indexOf("  async confirmOwnerBiometric"));
+    const script = stripTypeScriptTypes(`
+      class Queue {
+        signingBatch = null; signingQueue = []; joinMatchOverlay = null; signingBusy = false;
+        notify() {} showProblem() {} setPrivacyScreen(value) { this.privacy = value; return this.allowed; }
+        engine = {
+          rejectSigningBatch: async () => {}, getSigningPayloads: () => [],
+          computeBatchJoinMatch: () => ({ digits: "12" }),
+          submitSignatures: async () => { this.submitted = true; }
+        };
+        bind(eng) { eng.startWatching(
+        ${methods}
+      }
+      const q = new Queue();
+      q.bind({ startWatching(push, cancel) { q.push = push; q.cancel = cancel; } });
+      q;
+    `);
+    const q = runInNewContext(script, { DEBUG: false, signBatchWithHuks: async () => [], L: String, Error });
+    for (const batchId of ["a", "b", "c", "d"]) q.push({ batchId, refusalError: "" });
+    q.cancel("c");
+    await q.cancelCurrentSigningBatch();
+    assert.equal(q.signingBatch.batchId, "b");
+    q.cancel("b");
+    assert.equal(q.signingBatch.batchId, "d");
+    assert.equal(q.privacy, true);
+    q.allowed = false;
+    await q.approveCurrentSigningBatch();
+    assert.equal(q.joinMatchOverlay, null);
+    assert.ok(!q.submitted);
+    q.allowed = true;
+    await q.approveCurrentSigningBatch();
+    assert.equal(q.joinMatchOverlay.digits, "12");
+    assert.ok(q.submitted);
+    q.push({ batchId: "e", refusalError: "" });
+    assert.equal(q.signingBatch, null);
+    q.dismissJoinMatchOverlay();
+    assert.equal(q.signingBatch.batchId, "e");
+    q.push({ batchId: "f", refusalError: "" });
+    q.submitted = false;
+    const signing = q.approveCurrentSigningBatch();
+    q.cancel("e");
+    await signing;
+    assert.equal(q.submitted, false);
+    assert.equal(q.signingBatch.batchId, "f");
+    q.cancel("f");
+    assert.equal(q.privacy, false);
+  });
+
+  test("hosted logo requires the exact app and an official domain or subdomain", () => {
+    const src = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+    const functions = src.slice(src.indexOf("const hostedAgentDomains"), src.indexOf("function hsvToHex"));
+    const icon = runInNewContext(stripTypeScriptTypes(functions.replace(/^export /gm, "") + "\nrawfileIconForAgent"));
+    for (const [name, domain, key] of [
+      ["Claude", "claude.ai", "claude"], ["Muse", "meta.ai", "muse"], ["ChatGPT", "chatgpt.com", "codex"],
+      ["Cursor", "cursor.com", "cursor"], ["Grok Bot", "cursor.com", "grokbot"],
+      ["Grok Bot", "anysphere.cursor-mcp", "grokbot"],
+    ]) {
+      for (const prefix of ["", "auth."]) assert.equal(icon(`${name} (${prefix}${domain})`), `icons/logo_${key}.png`);
+      for (const host of ["evil.com", "x" + domain, domain + ".evil.com", "x/." + domain]) {
+        assert.equal(icon(`${name} (${host})`), "");
+      }
+    }
+    for (const id of ["Claude (chatgpt.com)", "Gemini (google.com)", "Claude Code (claude.ai)", "Claude(evil.com)"]) {
+      assert.equal(icon(id), "");
+    }
+    assert.equal(icon("Claude Code"), "icons/logo_claude.png");
   });
 });

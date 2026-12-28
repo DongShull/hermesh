@@ -2,7 +2,7 @@
 // Parses the exact bytes to be signed with @bufbuild/protobuf v2, refuses any message containing unknown fields
 // ($unknown) or non-canonical wire encoding, and builds human-verifiable confirmation cards.
 
-import { fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
+import { equals, fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import {
   AdminCommandSchema,
   AgentSpeed,
@@ -10,6 +10,8 @@ import {
   EraseOrderSchema,
   GrantSchema,
   MachineCertSchema,
+  MaintainProviderSchema,
+  type MaintainProvider,
   OwnerDeviceCertSchema,
   PairingKind,
   PairingRequestSchema,
@@ -47,6 +49,32 @@ export const SIGNING_TYPES = {
   ERASE_ORDER: "hermesh.identity.v1.EraseOrder",
   SHARE: "hermesh.identity.v1.Share",
 } as const;
+
+export type SigningExpectation =
+  | { code: string }
+  | { types: string[] }
+  | { machine: string; operation: MaintainProvider }
+  | { firstSetup: true };
+
+// Only called with cards produced by previewSigningBatch from these exact requests.
+export function matchesSigningExpectation(
+  expected: SigningExpectation,
+  requests: SigningRequest[],
+  cards: SigningCard[],
+  firstSetup: boolean,
+): boolean {
+  if (!cards.length || cards.length !== requests.length) return false;
+  if ("code" in expected) return !!expected.code && cards.some((card) => card.code === expected.code);
+  if ("types" in expected) return requests.every((r) => expected.types.includes(r.type));
+  if ("operation" in expected) {
+    if (requests.length !== 1 || requests[0].type !== SIGNING_TYPES.ADMIN_COMMAND) return false;
+    const command = strictDecode(requests[0], AdminCommandSchema);
+    return command.targetMachineId === expected.machine && command.command.case === "maintainProvider" &&
+      equals(MaintainProviderSchema, command.command.value, expected.operation);
+  }
+  return firstSetup || requests.every((r) =>
+    r.type === SIGNING_TYPES.PAIRING_REQUEST || r.type === SIGNING_TYPES.OWNER_DEVICE_CERT);
+}
 
 export type SigningCardRowKind =
   | "Project"

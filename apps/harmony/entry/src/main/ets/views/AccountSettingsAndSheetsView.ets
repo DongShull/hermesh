@@ -1375,6 +1375,7 @@ struct AccountDetailRoutePane {
       } else {
         await eng.signOutAccount();
       }
+      AppStore.instance.resetSigning();
       this.confirmSignOutOpen = false;
       AppStore.instance.routeStack = [];
       AppStore.instance.selectedSessionId = '';
@@ -2887,7 +2888,6 @@ struct TrustedDevicesRoutePane {
     this.busyRemoving = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.removeDevice(target.keyId);
       this.removingDevice = null;
     } catch (err) {
@@ -4864,7 +4864,6 @@ struct TwoStepEraseRoutePane {
     AppStore.instance.eraseInProgress = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       const id = await eng.startTwoStepErase();
       if (this.unmounted) return;
       this.eraseId = id;
@@ -4907,8 +4906,8 @@ struct TwoStepEraseRoutePane {
     this.errorText = '';
     AppStore.instance.eraseInProgress = true;
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.finishTwoStepErase();
+      AppStore.instance.resetSigning();
       this.working = false;
       AppStore.instance.eraseInProgress = false;
       AppStore.instance.routeStack = [];
@@ -6566,7 +6565,6 @@ struct AddProjectSheetPane {
     triggerLightHaptic();
     try {
       const parent = this.browserListing !== null ? this.browserListing.path : this.browsePath;
-      AppStore.instance.expectInAppSigning();
       const createdPath = await eng.createRemoteFolder(
         this.selectedMachineId,
         parent,
@@ -6657,7 +6655,6 @@ struct AddProjectSheetPane {
     this.saving = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.saveProjectConfig(
         this.selectedMachineId,
         pid,
@@ -8235,13 +8232,11 @@ struct AddProjectGroupSheetPane {
     this.saving = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       const memberIds: Array<string> = [];
       const defaultIds: Array<string> = [];
       for (let i = 0; i < picked.length; i++) {
         const c = picked[i];
         if (!c.existing) {
-          AppStore.instance.expectInAppSigning();
           await eng.saveProjectConfig(this.targetMachineId, c.projectId, c.path, true, '', '');
         }
         memberIds.push(c.projectId);
@@ -8252,7 +8247,6 @@ struct AddProjectGroupSheetPane {
       if (defaultIds.length === 0 && memberIds.length > 0) {
         defaultIds.push(memberIds[0]);
       }
-      AppStore.instance.expectInAppSigning();
       await eng.saveProjectGroupConfig(
         this.targetMachineId,
         gid,
@@ -8764,7 +8758,6 @@ struct GrantScopeSheetPane {
     this.saving = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.saveGrantScope(this.sheet.id, this.buildChoiceDto());
       AppStore.instance.showToast(L('“%@” works with the new settings', label));
       AppStore.instance.closeSheet();
@@ -9173,7 +9166,6 @@ struct RenewGrantSheetPane {
     this.busy = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.renewGrantTtl(this.sheet.id, days);
       AppStore.instance.showToast(L('Renewed “%@” for %lld days', label, days));
       AppStore.instance.closeSheet();
@@ -10691,7 +10683,6 @@ struct McpOnDisclosureSheetPane {
     this.busy = true;
     triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.setMcpAllowed(true);
       this.returnOrClose(true);
     } catch (err) {

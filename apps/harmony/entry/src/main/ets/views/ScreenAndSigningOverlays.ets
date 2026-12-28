@@ -3166,8 +3166,7 @@ export struct PairingApprovalSheetView {
 
     try {
       const label = p.kind === 'machine' ? this.machineNameDraft.trim() : p.label;
-      AppStore.instance.expectInAppSigning();
-      await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined);
+      await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined, p);
       const snap = eng.snapshot();
       if (p.kind === 'client') {
         this.knownGrantIdsBeforeApproval = beforeGrantIds;
@@ -3210,7 +3209,6 @@ export struct PairingApprovalSheetView {
         AppStore.instance.closeSheet();
       }
     } catch (err) {
-      AppStore.instance.expectInAppSigning(0);
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.busy = false;

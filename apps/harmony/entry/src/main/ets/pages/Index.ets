@@ -437,7 +437,8 @@ struct Index {
       }
 
       // HUKS Hardware Signing Modal (hidden when silent root creation is running)
-      if (this.signingBatch !== null && !(this.signingBusy && this.signingError.length === 0 && AppStore.instance.e2eAllowNoPin)) {
+      if (this.signingBatch !== null && !(this.signingBusy && this.signingError.length === 0 &&
+        (this.signingBatch.expected === true || AppStore.instance.e2eAllowNoPin))) {
         SigningModalOverlay({
           batch: this.signingBatch,
           busy: this.signingBusy,

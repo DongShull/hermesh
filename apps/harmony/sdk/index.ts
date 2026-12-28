@@ -388,6 +388,8 @@ import {
   sha256,
 } from "./sha256.ts";
 import {
+  SIGNING_TYPES,
+  matchesSigningExpectation,
   SigningRefusalBatchError,
   SigningRefusalError,
   codingAgentTitle,
@@ -855,6 +857,7 @@ export interface SigningBatchDto {
   reissue: boolean;
   deleteOnly?: boolean;
   createRootOnly?: boolean;
+  expected?: boolean;
   cards: SigningCard[];
   refusalError: string;
 }
@@ -2300,7 +2303,7 @@ export class HermeshEngine {
   private worldStream: StreamHandle | null = null;
   private worldReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private signStream: StreamHandle | null = null;
-  private signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private resumeSigning?: () => void;
   private worldState: World = emptyWorld;
   private onWorldListener: ((world: WorldSnapshotDto) => void) | null = null;
   private pendingSignReqs = new Map<string, SigningRequest>();
@@ -2363,12 +2366,8 @@ export class HermeshEngine {
     }
     this.worldStream?.close();
     this.worldStream = null;
-    this.signStream?.close();
-    this.signStream = null;
-    for (const timer of this.signSettleTimers.values()) {
-      clearTimeout(timer);
-    }
-    this.signSettleTimers.clear();
+    this.stopSigningWatch();
+    this.resumeSigning = undefined;
     this.onWorldListener = null;
     this.her.stop();
     this.readTracker.dispose();
@@ -2580,15 +2579,29 @@ export class HermeshEngine {
     };
     openWorldWatch();
 
+    this.stopSigningWatch();
+    this.resumeSigning = () => {
+      if (!this.signStream) this.signStream = this.watchSigning(onSigningBatch, onCancelBatch);
+    };
+    this.resumeSigning();
+  }
+
+  private stopSigningWatch(): void {
     this.signStream?.close();
-    for (const timer of this.signSettleTimers.values()) {
-      clearTimeout(timer);
-    }
-    this.signSettleTimers.clear();
+    this.signStream = null;
+    this.client.expectedSigning = undefined;
+    this.pendingSignReqs.clear();
+  }
+
+  private watchSigning(
+    onSigningBatch: (batch: SigningBatchDto) => void,
+    onCancelBatch?: (batchId: string) => void,
+  ): StreamHandle {
+    const signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const queuedByBatch = new Map<string, SigningRequest[]>();
 
     const flushBatch = (bid: string) => {
-      this.signSettleTimers.delete(bid);
+      signSettleTimers.delete(bid);
       const batch = queuedByBatch.get(bid);
       queuedByBatch.delete(bid);
       if (!batch || batch.length === 0) return;
@@ -2625,7 +2638,11 @@ export class HermeshEngine {
       const reissue = signable.length > 0 ? isReissueBatch(signable, hints) : false;
       try {
         const cards = signable.length > 0 ? previewSigningBatch(signable, hints) : [];
+        const expectation = this.client.expectedSigning;
+        const expected = !!expectation && matchesSigningExpectation(expectation, batch, cards, firstSetup);
+        if (expected) this.client.expectedSigning = undefined;
         onSigningBatch({
+          expected,
           batchId: bid,
           requestIds: batch.map((r) => r.requestId),
           reason: signingAuthReason(cards, caller, reissue, firstSetup),
@@ -2659,79 +2676,100 @@ export class HermeshEngine {
       }
     };
 
-    this.signStream = this.client.watchSigningRequests(
-      (req) => {
-        if (req.cancel) {
-          const cancelId = req.batchId || req.requestId;
-          if (req.batchId) {
-            const existingTimer = this.signSettleTimers.get(req.batchId);
-            if (existingTimer) {
-              clearTimeout(existingTimer);
-              this.signSettleTimers.delete(req.batchId);
+    const receive = (req: SigningRequest) => {
+      if (req.cancel) {
+        const cancelId = req.batchId || req.requestId;
+        if (req.batchId) {
+          const existingTimer = signSettleTimers.get(req.batchId);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            signSettleTimers.delete(req.batchId);
+          }
+          queuedByBatch.delete(req.batchId);
+          for (const [rid, pending] of this.pendingSignReqs) {
+            if (pending.batchId === req.batchId) {
+              this.pendingSignReqs.delete(rid);
             }
-            queuedByBatch.delete(req.batchId);
-            for (const [rid, pending] of this.pendingSignReqs) {
-              if (pending.batchId === req.batchId) {
-                this.pendingSignReqs.delete(rid);
+          }
+        }
+        if (req.requestId) {
+          this.pendingSignReqs.delete(req.requestId);
+          for (const [bid, list] of queuedByBatch) {
+            const filtered = list.filter((x) => x.requestId !== req.requestId);
+            if (filtered.length === 0) {
+              queuedByBatch.delete(bid);
+              const t = signSettleTimers.get(bid);
+              if (t) {
+                clearTimeout(t);
+                signSettleTimers.delete(bid);
               }
+            } else if (filtered.length !== list.length) {
+              queuedByBatch.set(bid, filtered);
             }
           }
-          if (req.requestId) {
-            this.pendingSignReqs.delete(req.requestId);
-            for (const [bid, list] of queuedByBatch) {
-              const filtered = list.filter((x) => x.requestId !== req.requestId);
-              if (filtered.length === 0) {
-                queuedByBatch.delete(bid);
-                const t = this.signSettleTimers.get(bid);
-                if (t) {
-                  clearTimeout(t);
-                  this.signSettleTimers.delete(bid);
-                }
-              } else if (filtered.length !== list.length) {
-                queuedByBatch.set(bid, filtered);
-              }
-            }
-          }
-          if (cancelId) {
-            onCancelBatch?.(cancelId);
-          }
-          return;
         }
+        if (cancelId) {
+          onCancelBatch?.(cancelId);
+        }
+        return;
+      }
 
-        if (req.show) {
-          return;
-        }
-        if (!req.requestId || this.pendingSignReqs.has(req.requestId)) {
-          return;
-        }
+      if (req.show) {
+        return;
+      }
+      if (!req.requestId || this.pendingSignReqs.has(req.requestId)) {
+        return;
+      }
 
-        const bid = req.batchId || req.requestId;
-        const list = queuedByBatch.get(bid) ?? [];
-        if (list.some((x) => x.requestId === req.requestId)) {
-          return;
-        }
-        list.push(req);
-        queuedByBatch.set(bid, list);
+      const bid = req.batchId || req.requestId;
+      const list = queuedByBatch.get(bid) ?? [];
+      if (list.some((x) => x.requestId === req.requestId)) {
+        return;
+      }
+      list.push(req);
+      queuedByBatch.set(bid, list);
 
-        const prevTimer = this.signSettleTimers.get(bid);
-        if (prevTimer) {
-          clearTimeout(prevTimer);
-        }
-        if (req.createRootKey || req.deleteRootKey) {
+      const prevTimer = signSettleTimers.get(bid);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+      }
+      if (req.createRootKey || req.deleteRootKey) {
+        flushBatch(bid);
+        return;
+      }
+      signSettleTimers.set(
+        bid,
+        setTimeout(() => {
           flushBatch(bid);
-          return;
-        }
-        this.signSettleTimers.set(
-          bid,
-          setTimeout(() => {
-            flushBatch(bid);
-          }, 150),
-        );
+        }, 150),
+      );
+    };
+
+    let stream: StreamHandle | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const reconnect = () => {
+      if (closed || this.isDemo || retry !== undefined) return;
+      retry = setTimeout(open, 1000);
+    };
+    const open = () => {
+      retry = undefined;
+      if (closed) return;
+      try {
+        stream = this.client.watchSigningRequests(receive, reconnect);
+      } catch {
+        reconnect();
+      }
+    };
+    open();
+    return {
+      close: () => {
+        closed = true;
+        clearTimeout(retry);
+        stream?.close();
+        for (const timer of signSettleTimers.values()) clearTimeout(timer);
       },
-      () => {
-        // Signing stream ended
-      },
-    );
+    };
   }
 
   getSigningPayloads(requestIds: readonly string[]): SigningPayloadItem[] {
@@ -2894,9 +2932,11 @@ export class HermeshEngine {
 
   async signOutAccount(): Promise<void> {
     await this.client.signOut();
+    this.stopSigningWatch();
   }
 
   async setupNewAccount(relayUrl: string, claimCode: string = ""): Promise<StatusDto> {
+    this.resumeSigning?.();
     await this.client.setup({ relayUrl, claimCode, rootPlatform: "harmonyos" });
     const st = await this.client.getStatus();
     this.worldState = { ...this.worldState, status: st };
@@ -2909,6 +2949,7 @@ export class HermeshEngine {
     claimVerifier: string,
     deviceLabel: string,
   ): Promise<StatusDto> {
+    this.resumeSigning?.();
     await this.client.setup({
       relayUrl,
       claimCode,
@@ -2926,6 +2967,7 @@ export class HermeshEngine {
     ownerId: string,
     deviceLabel: string,
   ): Promise<JoinTicket> {
+    this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
       ownerId,
@@ -2945,6 +2987,7 @@ export class HermeshEngine {
       inviteKeyBase64Url && inviteKeyBase64Url.trim().length > 0
         ? base64Decode(inviteKeyBase64Url.trim())
         : undefined;
+    this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
       ownerId,
@@ -3020,18 +3063,24 @@ export class HermeshEngine {
     kind: string,
     label: string,
     scope?: GrantScopeEditorDto,
+    pairing?: PairingDto,
   ): Promise<void> {
+    const type = kind === "device" ? SIGNING_TYPES.ROOT_CERT :
+      kind === "machine" ? SIGNING_TYPES.MACHINE_CERT : SIGNING_TYPES.GRANT;
+    const expected = pairing && pairing.code === code && pairing.kind === kind
+      ? pairing.confirmed ? { types: [type] } : { code: pairing.verificationCode }
+      : undefined;
     if (kind === "device") {
-      await this.client.approveDevicePairing(code);
+      await this.client.approveDevicePairing(code, expected);
       return;
     }
     if (kind === "machine") {
-      await this.client.approveMachinePairing(code, label);
+      await this.client.approveMachinePairing(code, label, expected);
       return;
     }
     const effectiveScope = scope ?? { ...defaultGrantScope(), allProjects: true, isComplete: true };
     const spec = buildGrantSpecFromScope(label, effectiveScope);
-    await this.client.approveClientPairing({ code, spec });
+    await this.client.approveClientPairing({ code, spec }, expected);
   }
 
   async createJoinInviteUrl(deviceName: string): Promise<string> {
@@ -3075,6 +3124,7 @@ export class HermeshEngine {
 
   async finishTwoStepErase(): Promise<void> {
     await this.client.finishErase();
+    this.stopSigningWatch();
   }
 
   async getDiagnosticsText(): Promise<string> {
@@ -5279,6 +5329,7 @@ export class HermeshEngine {
 
   async leaveAccount(): Promise<void> {
     await this.client.leave();
+    this.stopSigningWatch();
   }
 
   async eraseEverything(): Promise<void> {

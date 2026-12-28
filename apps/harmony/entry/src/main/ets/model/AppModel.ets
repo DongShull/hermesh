@@ -407,7 +407,6 @@ export class AppStore {
   private syncHideTimer: number = -1;
   private syncTickTimer: number = -1;
   private watchedLive: boolean = false;
-  private expectedSigningUntilMs: number = 0;
   private signingQueue: Array<SigningBatchDto> = [];
   private dismissedPairingCodes: Set<string> = new Set<string>();
   private readonly listeners: Set<() => void> = new Set<() => void>();
@@ -435,6 +434,7 @@ export class AppStore {
 
   attachWindow(win: window.Window): void {
     this.mainWindow = win;
+    if (this.signingBatch !== null || this.joinMatchOverlay !== null) this.setPrivacyScreen(true);
     this.updateSystemBars();
   }
 
@@ -459,14 +459,15 @@ export class AppStore {
     }
   }
 
-  setPrivacyScreen(enabled: boolean): void {
-    if (this.mainWindow === null) {
-      return;
-    }
+  async setPrivacyScreen(enabled: boolean): Promise<boolean> {
+    const win = this.mainWindow;
+    if (win === null) return false;
     try {
-      this.mainWindow.setWindowPrivacyMode(enabled).catch(() => hilog.warn(0, 'Hermesh', 'Window privacy update failed'));
+      await win.setWindowPrivacyMode(enabled);
+      return win === this.mainWindow;
     } catch {
       hilog.warn(0, 'Hermesh', 'Window privacy update failed');
+      return false;
     }
   }
 
@@ -929,10 +930,6 @@ export class AppStore {
     return this.dismissedPairingCodes.has(code);
   }
 
-  expectInAppSigning(durationMs: number = 15000): void {
-    this.expectedSigningUntilMs = Date.now() + durationMs;
-  }
-
   reconnectNetworkNow(): void {
     try {
       napi.coreNetworkChanged();
@@ -1364,7 +1361,16 @@ export class AppStore {
     }
   }
 
-  private detachEngine(): void {
+  resetSigning(): void {
+    this.signingQueue = [];
+    this.signingBatch = null;
+    this.signingBusy = false;
+    this.signingError = '';
+    this.dismissJoinMatchOverlay();
+  }
+
+  detachEngine(): void {
+    this.resetSigning();
     this.watchedLive = false;
     this.stopActivityHeartbeat();
     if (this.herUnsub !== null) {
@@ -1516,43 +1522,38 @@ export class AppStore {
         if (batch.refusalError.length > 0) {
           eng.rejectSigningBatch(batch.requestIds).catch(() => hilog.warn(0, 'Hermesh', 'Signing rejection failed'));
           this.showProblem(batch.refusalError);
+          this.drainNextSigningBatch();
           return;
         }
-        if (this.signingBusy || this.signingBatch !== null) {
-          this.signingQueue.push(batch);
-          return;
-        }
-        this.presentOrAutoApproveSigningBatch(batch);
+        this.signingQueue.push(batch);
+        this.drainNextSigningBatch();
       },
       (cancelledBatchId: string) => {
-        const filtered: Array<SigningBatchDto> = [];
-        for (let i = 0; i < this.signingQueue.length; i++) {
-          if (this.signingQueue[i].batchId !== cancelledBatchId) {
-            filtered.push(this.signingQueue[i]);
-          }
-        }
-        this.signingQueue = filtered;
-        if (this.signingBatch !== null && this.signingBatch.batchId === cancelledBatchId && !this.signingBusy) {
+        this.signingQueue = this.signingQueue.filter((b: SigningBatchDto) => b.batchId !== cancelledBatchId);
+        if (this.signingBatch?.batchId === cancelledBatchId) {
           this.signingBatch = null;
           this.signingError = '';
-          this.setPrivacyScreen(false);
-          this.notify();
         }
+        this.drainNextSigningBatch();
       }
     );
   }
 
-  private presentOrAutoApproveSigningBatch(batch: SigningBatchDto): void {
-    const expectedNow = Date.now() <= this.expectedSigningUntilMs;
-    if (batch.deleteOnly === true || (DEBUG && this.e2eAllowNoPin) || expectedNow) {
-      this.signingBatch = batch;
-      this.signingError = '';
-      this.approveCurrentSigningBatch();
+  private drainNextSigningBatch(): void {
+    if (this.signingBusy || this.signingBatch !== null || this.joinMatchOverlay !== null) return;
+    const batch = this.signingQueue.shift();
+    if (!batch) {
+      this.setPrivacyScreen(false);
+      this.notify();
       return;
     }
     this.signingBatch = batch;
     this.signingError = '';
     this.setPrivacyScreen(true);
+    if (batch.deleteOnly === true || (DEBUG && this.e2eAllowNoPin) || batch.expected === true) {
+      this.approveCurrentSigningBatch();
+      return;
+    }
     this.notify();
   }
 
@@ -1566,7 +1567,7 @@ export class AppStore {
       await this.cancelCurrentSigningBatch();
       return;
     }
-    const activeBatchId = batch.batchId;
+    const active = (): boolean => this.engine === eng && this.signingBatch === batch;
     this.signingBusy = true;
     this.signingError = '';
     this.notify();
@@ -1579,41 +1580,40 @@ export class AppStore {
         batch.reason,
         DEBUG && this.e2eAllowNoPin
       );
-      await eng.submitSignatures(signed);
-      if (this.signingBatch !== null && this.signingBatch.batchId === activeBatchId) {
-        this.signingBatch = null;
+      if (!active()) return;
+      if (matchInfo !== null && !(await this.setPrivacyScreen(true))) {
+        throw new Error(L('Could not protect the pairing code from screenshots. Try again.'));
       }
-      this.signingBusy = false;
+      if (!active()) return;
+      await eng.submitSignatures(signed);
+      if (!active()) return;
+      this.signingBatch = null;
       if (matchInfo !== null) {
         this.joinMatchOverlay = matchInfo;
-      } else if (this.signingQueue.length === 0) {
-        this.setPrivacyScreen(false);
       }
-      if (this.signingQueue.length > 0 && this.signingBatch === null) {
-        const nextBatch = this.signingQueue.shift()!;
-        this.presentOrAutoApproveSigningBatch(nextBatch);
-        return;
-      }
-      this.notify();
     } catch (err) {
-      this.signingBusy = false;
+      if (!active()) return;
       const msg = err instanceof Error ? err.message : JSON.stringify(err);
       this.signingError =
         msg === 'DEVICE_LOCK_REQUIRED'
           ? L('Set a screen lock PIN or biometric in HarmonyOS Settings to protect your Hermesh owner key.')
           : msg;
-      this.notify();
+    } finally {
+      if (this.engine === eng) {
+        this.signingBusy = false;
+        this.drainNextSigningBatch();
+        this.notify();
+      }
     }
   }
 
   async cancelCurrentSigningBatch(): Promise<void> {
+    if (this.signingBusy) return;
     const batch = this.signingBatch;
     const eng = this.engine;
     this.signingBatch = null;
-    this.signingBusy = false;
     this.signingError = '';
-    this.setPrivacyScreen(false);
-    this.notify();
+    this.drainNextSigningBatch();
     if (batch !== null && eng !== null) {
       await eng.rejectSigningBatch(batch.requestIds);
     }
@@ -1621,8 +1621,7 @@ export class AppStore {
 
   dismissJoinMatchOverlay(): void {
     this.joinMatchOverlay = null;
-    this.setPrivacyScreen(false);
-    this.notify();
+    this.drainNextSigningBatch();
   }
 
   async confirmOwnerBiometric(promptTitle: string): Promise<boolean> {

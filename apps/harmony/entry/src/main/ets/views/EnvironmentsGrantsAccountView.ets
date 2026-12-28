@@ -1040,7 +1040,6 @@ struct MachineDetailRouteView {
     if (eng === null || this.busyAction) return;
     this.busyAction = true;
     this.showRemoveConfirm = false;
-    AppStore.instance.expectInAppSigning();
     eng
       .removeEnvironmentOrDevice(this.machineId, eraseHer)
       .then(() => {
@@ -1323,7 +1322,6 @@ struct MachineDetailRouteView {
                 triggerLightHaptic();
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
-                  AppStore.instance.expectInAppSigning();
                   eng.setMachinePaused(this.machineId, false).catch((e: Error) => {
                     AppStore.instance.showProblem(e.message);
                   });
@@ -2143,7 +2141,6 @@ struct EnvironmentNameRouteView {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.saving = true;
-    AppStore.instance.expectInAppSigning();
     eng
       .renameMachine(this.machineId, this.normalized())
       .then(() => {
@@ -2257,7 +2254,6 @@ struct EnvironmentHerRouteView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
     this.busy = true;
-    AppStore.instance.expectInAppSigning();
     eng.her
       .enableHerOnMachine(this.machineId)
       .catch((e: Error) => {
@@ -2275,7 +2271,6 @@ struct EnvironmentHerRouteView {
     this.busy = true;
     this.showTurnOffModal = false;
     this.showEraseModal = false;
-    AppStore.instance.expectInAppSigning();
     eng.her
       .disableHerOnMachine(this.machineId, erase)
       .then(() => {
@@ -2888,7 +2883,6 @@ struct ProvidersRouteView {
     const reqId: string = nextProviderOpRequestId(this.machineId, provider);
     this.maintainingAgent = provider;
     this.installConfirmAgent = '';
-    AppStore.instance.expectInAppSigning();
     eng
       .maintainAgentProvider(
         this.machineId,
@@ -2913,7 +2907,6 @@ struct ProvidersRouteView {
     const p: MachineProviderDetailDto | null = this.findProvider(detail, provider);
     const reqId: string = getLastProviderOpRequestId(this.machineId, provider);
     this.cancellingAgent = provider;
-    AppStore.instance.expectInAppSigning();
     eng
       .maintainAgentProvider(
         this.machineId,
@@ -3893,7 +3886,6 @@ struct MachineAgentRouteView {
         ? getLastProviderOpRequestId(this.machineId, p.name)
         : nextProviderOpRequestId(this.machineId, p.name);
     this.maintaining = true;
-    AppStore.instance.expectInAppSigning();
     eng
       .maintainAgentProvider(this.machineId, p.name, action, reqId, p.managedVersion, p.targetVersion)
       .catch((e: Error) => {
@@ -6999,7 +6991,6 @@ struct ProjectsRouteView {
             this.confirmRemoveProject = null;
             const eng = AppStore.instance.getEngine();
             if (eng !== null && target !== null) {
-              AppStore.instance.expectInAppSigning();
               eng.removeProject(this.machineId, target.projectId).catch((e: Error) => {
                 AppStore.instance.showProblem(e.message);
               });
@@ -7098,7 +7089,6 @@ struct ProjectDetailRouteView {
     if (p.useWorktree === useWorktree) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    AppStore.instance.expectInAppSigning();
     eng
       .saveProjectConfig(
         this.machineId,
@@ -7132,7 +7122,6 @@ struct ProjectDetailRouteView {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.defaultMemberIds = nextDefaults;
-    AppStore.instance.expectInAppSigning();
     eng
       .saveProjectGroupConfig(
         this.machineId,
@@ -7822,7 +7811,6 @@ struct ProjectDetailRouteView {
             this.showConfirmRemove = false;
             const eng = AppStore.instance.getEngine();
             if (eng !== null) {
-              AppStore.instance.expectInAppSigning();
               eng
                 .removeProject(this.machineId, targetId)
                 .then(() => {
@@ -10041,7 +10029,6 @@ struct GrantsListRouteView {
             this.showConfirmMcpOff = false;
             const eng = AppStore.instance.getEngine();
             if (eng !== null) {
-              AppStore.instance.expectInAppSigning();
               eng.setMcpAllowed(false).catch((e: Error) => {
                 AppStore.instance.showProblem(e.message);
               });
@@ -10689,7 +10676,6 @@ struct GrantDetailRouteView {
                 nextName !== d.grant.label &&
                 nextName !== this.displayLabel(d.grant.label)
               ) {
-                AppStore.instance.expectInAppSigning();
                 eng.renameGrantLabel(d.grant.grantId, nextName).catch((e: Error) => {
                   AppStore.instance.showProblem(e.message);
                 });

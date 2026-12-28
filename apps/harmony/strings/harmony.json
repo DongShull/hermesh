@@ -361,6 +361,13 @@
     "ko": "원격 데스크톱에 텍스트 입력 또는 붙여넣기…",
     "de": "Text an den Remote-Desktop eingeben oder einfügen…"
   },
+  "Could not protect the pairing code from screenshots. Try again.": {
+    "en": "Could not protect the pairing code from screenshots. Try again.",
+    "zh-Hans": "无法为配对核对码开启防截屏保护，请重试。",
+    "ja": "ペアリングコードのスクリーンショット防止機能を有効にできませんでした。もう一度お試しください。",
+    "ko": "페어링 코드의 스크린샷 방지 기능을 켤 수 없습니다. 다시 시도하세요.",
+    "de": "Der Kopplungscode konnte nicht vor Screenshots geschützt werden. Versuche es erneut."
+  },
   "Signing…": {
     "en": "Signing…",
     "zh-Hans": "正在签名…",

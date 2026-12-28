@@ -181,14 +181,28 @@ export function copyTextToClipboard(text: string): void {
   }
 }
 
+const hostedAgentDomains: Map<string, string[]> = new Map<string, string[]>([
+  ['Muse', ['meta.ai']],
+  ['ChatGPT', ['chatgpt.com']],
+  ['Claude', ['claude.ai']],
+  ['Grok Bot', ['cursor.com', 'anysphere.cursor-mcp']],
+  ['Cursor', ['cursor.com']]
+]);
+
 export function normalizeAgentKey(agentId: string): string {
-  let clean: string = agentId.trim().toLowerCase();
-  const parenIdx: number = clean.indexOf('(');
-  if (parenIdx > 0) {
-    clean = clean.slice(0, parenIdx).trim();
+  let name = agentId.trim();
+  const open = name.lastIndexOf(' (');
+  if (open > 0 && name.endsWith(')')) {
+    const host = name.slice(open + 2, -1);
+    const app = name.slice(0, open);
+    const domains = hostedAgentDomains.get(app);
+    if (!domains || !/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(host) ||
+      !domains.some((domain: string) => host === domain || host.endsWith('.' + domain))) {
+      return name;
+    }
+    name = app;
   }
-  clean = clean.replace(/[\s_]+/g, '-');
-  return clean;
+  return name.toLowerCase().replace(/[\s_]+/g, '-');
 }
 
 export function rawfileIconForAgent(agentId: string): string {

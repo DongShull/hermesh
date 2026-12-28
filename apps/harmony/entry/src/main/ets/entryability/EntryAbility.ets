@@ -177,6 +177,10 @@ export default class EntryAbility extends UIAbility {
     });
   }
 
+  override onDestroy(): void {
+    AppStore.instance.detachEngine();
+  }
+
   override onWindowStageDestroy(): void {
     this.windowDestroyed = true;
     const win = this.mainWindow;
