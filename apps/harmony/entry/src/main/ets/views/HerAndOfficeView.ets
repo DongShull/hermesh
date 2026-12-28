@@ -327,55 +327,6 @@ const WAVE_PAW_TOE_BEANS: Array<ToeBeanSpec> = [
   { tx: 3.3, ty: -2.0, rotDeg: 18.0, rx: 1.3, ry: 1.6 },
 ];
 
-// --- Crisp `waveform.path.ecg` Progress Icon (`HerEcgIconView`) ---
-
-@Component
-struct HerEcgIconView {
-  @Prop sizeVp: number = 20;
-  @Prop @Watch('onIconPropsChanged') strokeHex: string = '#171717';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  onIconPropsChanged(): void {
-    if (this.ready) {
-      this.drawEcg();
-    }
-  }
-
-  private drawEcg(): void {
-    const s: number = Math.max(12, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    const scale: number = s / 20.0;
-    this.ctx.save();
-    this.ctx.scale(scale, scale);
-    this.ctx.strokeStyle = this.strokeHex;
-    this.ctx.lineWidth = 1.85;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(1.8, 10.5);
-    this.ctx.lineTo(5.6, 10.5);
-    this.ctx.lineTo(8.0, 3.8);
-    this.ctx.lineTo(10.6, 16.2);
-    this.ctx.lineTo(13.0, 7.8);
-    this.ctx.lineTo(14.6, 10.5);
-    this.ctx.lineTo(18.2, 10.5);
-    this.ctx.stroke();
-    this.ctx.restore();
-  }
-
-  build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawEcg();
-      })
-  }
-}
 
 // --- Animated Vector Lavender Cat Avatar (`HerAvatarView`) ---
 
@@ -3537,10 +3488,9 @@ export struct HerPane {
             if (this.sessionId.length === 0 && this.herState.botId.length > 0) {
               Stack({ alignContent: Alignment.TopEnd }) {
                 Row() {
-                  HerEcgIconView({
-                    sizeVp: 20,
-                    strokeHex: this.palette.ink,
-                  })
+                  SymbolGlyph($r('sys.symbol.waveform'))
+                    .fontSize(20)
+                    .fontColor([this.palette.ink])
                 }
                 .width(44)
                 .height(44)

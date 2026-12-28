@@ -260,13 +260,17 @@ export struct SideChatPanel {
             .id('side-main-status').maxLines(1).fontSize(12).fontColor(this.palette.inkSecondary)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (this.sideId.length > 0) {
-          Button('•••').id('side-more').accessibilityText(L('Side Chat Menu'))
-            .backgroundColor(this.palette.surface).fontColor(this.palette.ink)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.more')).fontSize(20).fontColor([this.palette.ink])
+          }.width(40).height(40).id('side-more').accessibilityText(L('Side Chat Menu'))
+            .backgroundColor(this.palette.surface)
             .enabled(!this.busy)
             .bindMenu(this.actions())
         }
-        Button('×').id('side-close').accessibilityText(L('Close')).fontSize(22)
-          .backgroundColor(this.palette.surface).fontColor(this.palette.ink)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.xmark')).fontSize(20).fontColor([this.palette.ink])
+        }.width(40).height(40).id('side-close').accessibilityText(L('Close'))
+          .backgroundColor(this.palette.surface)
           .onClick(() => { this.close(); })
       }.width('100%')
       if (this.mainStatus === 'waiting') {
@@ -334,11 +338,19 @@ export struct SideChatPanel {
       if (!this.info.archived) {
         Column({ space: 6 }) {
           ForEach(this.quotes, (q: MessageQuoteDto, idx: number) => {
-            Text('×  ' + q.text).maxLines(2).fontColor(this.palette.inkSecondary)
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.inkSecondary])
+              Text(q.text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                .fontColor(this.palette.inkSecondary)
+            }.width('100%')
               .onClick(() => { this.quotes.splice(idx, 1); this.persist(); })
           })
           ForEach(this.files, (file: AttachmentRefDto, idx: number) => {
-            Text('×  ' + file.name).fontColor(this.palette.brandAccent)
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.brandAccent])
+              Text(file.name).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                .fontColor(this.palette.brandAccent)
+            }.width('100%')
               .onClick(() => { this.files.splice(idx, 1); this.persist(); })
           })
           TextArea({ text: this.draft, placeholder: this.sideId ? L('Ask more…') : L('Ask something…') })
@@ -350,7 +362,9 @@ export struct SideChatPanel {
             if (this.detail?.session?.status === 'running') {
               Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
             }
-            Button('↑').id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor(['#FFFFFF'])
+            }.width(40).height(40).id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
               .enabled(!this.isMachineOffline() && (this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0))
               .onClick(() => { this.act('send'); })
           }.width('100%')

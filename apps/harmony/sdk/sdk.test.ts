@@ -2666,6 +2666,31 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     engine.stop();
   });
 
+  test("Harmony native icons preserve button IDs and limit Canvas to custom symbols", () => {
+    const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+    const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
+    assert.deepEqual([...renderer.matchAll(/n === '([^']+)'/g)].map((match) => match[1]).sort(),
+      ["arrow.triangle.branch", "brain", "faceid", "git.branch", "globe"]);
+    for (const name of ["terminal", "chart.bar", "wifi.exclamationmark", "plusminus", "keyboard.chevron.down",
+      "clock.badge.xmark", "list.bullet.clipboard"]) {
+      assert.ok(theme.includes(`case '${name}':`), name);
+    }
+    assert.match(theme, /SymbolGlyph\(\$r\('sys\.symbol\.checkmark_shield_fill'\)\)/);
+    assert.match(theme, /SymbolGlyph\(\$r\('sys\.symbol\.folder_fill'\)\)/);
+    assert.match(theme, /SymbolRenderingStrategy\.MULTIPLE_COLOR/);
+    const side = fs.readFileSync(path.join(etsRootDir, "views/SideChatPanel.ets"), "utf8");
+    const detail = fs.readFileSync(path.join(etsRootDir, "views/SessionDetailView.ets"), "utf8");
+    for (const [id, symbol] of Object.entries({
+      "side-more": "more", "side-close": "xmark", "side-send": "arrow_up", "session-bottom": "arrow_down",
+    })) {
+      const view = id === "session-bottom" ? detail : side;
+      const button = view.split(`.id('${id}')`);
+      assert.equal(button.length, 2);
+      assert.ok(button[0]?.split("Button(").at(-1)?.includes(`SymbolGlyph($r('sys.symbol.${symbol}'))`), id);
+    }
+    assert.doesNotMatch(side, /Text\('×/);
+  });
+
   test("Theme.ets uses native HarmonyOS SymbolGlyph for refresh & standard icons and P0/P1/P2 source guards hold", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     assert.match(theme, /SymbolGlyph\(/);

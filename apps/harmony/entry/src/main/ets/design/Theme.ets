@@ -912,59 +912,15 @@ export struct EnvironmentBadgeView {
 
 @Component
 export struct TrustedShieldGlyphView {
-  @Prop @Watch('redraw') sizeVp: number = 18;
-  @Prop @Watch('redraw') color: string = '#16794B';
-  @Prop @Watch('redraw') checkColor: string = '#FFFFFF';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawShield();
-    }
-  }
-
-  private drawShield(): void {
-    const s: number = Math.max(10, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    const k: number = s / 24.0;
-    this.ctx.scale(k, k);
-
-    this.ctx.fillStyle = this.color;
-    this.ctx.beginPath();
-    this.ctx.moveTo(12.0, 2.4);
-    this.ctx.lineTo(19.6, 5.4);
-    this.ctx.lineTo(19.6, 11.4);
-    this.ctx.quadraticCurveTo(19.6, 17.8, 12.0, 21.6);
-    this.ctx.quadraticCurveTo(4.4, 17.8, 4.4, 11.4);
-    this.ctx.lineTo(4.4, 5.4);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    this.ctx.strokeStyle = this.checkColor;
-    this.ctx.lineWidth = 2.1;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(8.7, 12.1);
-    this.ctx.lineTo(11.1, 14.5);
-    this.ctx.lineTo(15.6, 9.6);
-    this.ctx.stroke();
-
-    this.ctx.restore();
-  }
+  @Prop sizeVp: number = 18;
+  @Prop color: string = '#16794B';
+  @Prop checkColor: string = '#FFFFFF';
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawShield();
-      })
+    SymbolGlyph($r('sys.symbol.checkmark_shield_fill'))
+      .fontSize(this.sizeVp)
+      .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_COLOR)
+      .fontColor([this.color, this.checkColor])
   }
 }
 
@@ -1045,13 +1001,19 @@ export struct FolderBadgeIconView {
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawFolder();
-      })
+    if (this.badge.length === 0) {
+      SymbolGlyph($r('sys.symbol.folder_fill'))
+        .fontSize(this.sizeVp)
+        .fontColor([this.color])
+    } else {
+      Canvas(this.ctx)
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .onReady(() => {
+          this.ready = true;
+          this.drawFolder();
+        })
+    }
   }
 }
 
@@ -1465,8 +1427,6 @@ export struct RunningWaveDotsView {
 }
 
 // Maps Hermesh symbol names to native HarmonyOS `sys.symbol.*` resources (verified against OHOS SDK sysResource.js).
-// Returns null only for app-specific symbols with no direct system glyph (git.branch, terminal, chart.bar, brain,
-// plusminus, wifi.exclamationmark, clock.badge.xmark, keyboard.chevron.down).
 function resolveSystemSymbol(rawName: string): Resource | null {
   const n: string = rawName.trim().toLowerCase();
   switch (n) {
@@ -1494,7 +1454,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'arrow.up.right':
       return $r('sys.symbol.arrow_up_right');
     case 'arrow.up.right.square':
-      return $r('sys.symbol.share');
+      return $r('sys.symbol.arrow_outward_and_rectangle');
     case 'arrow.down.right.and.arrow.up.left':
     case 'collapse.diagonal':
       return $r('sys.symbol.arrow_down_right_and_arrow_up_left');
@@ -1642,6 +1602,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.delete_left');
     case 'return':
       return $r('sys.symbol.return_down_left');
+    case 'keyboard.chevron.down':
     case 'keyboard':
       return $r('sys.symbol.keyboard');
     case 'display':
@@ -1659,7 +1620,6 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'server.rack':
     case 'externaldrive':
       return $r('sys.symbol.externaldrive');
-    case 'globe':
     case 'safari':
     case 'browser':
       return $r('sys.symbol.compass');
@@ -1670,6 +1630,8 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'line.3.horizontal.decrease':
     case 'filter':
       return $r('sys.symbol.funnel');
+    case 'list.bullet.clipboard':
+      return $r('sys.symbol.text_clipboard');
     case 'checklist':
       return $r('sys.symbol.list_checkmark');
     case 'gauge':
@@ -1694,20 +1656,28 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'puzzle':
     case 'puzzlepiece':
     case 'puzzlepiece.extension':
-    case 'connector':
       return $r('sys.symbol.puzzle');
+    case 'connector':
     case 'powerplug':
       return $r('sys.symbol.powercord');
     case 'biometric':
-    case 'faceid':
       return $r('sys.symbol.touchid');
     case 'appearance':
     case 'circle.lefthalf.filled':
       return $r('sys.symbol.contrast');
+    case 'clock.badge.xmark':
     case 'clock':
       return $r('sys.symbol.clock');
     case 'waveform':
       return $r('sys.symbol.waveform');
+    case 'terminal':
+      return $r('sys.symbol.code_square');
+    case 'chart.bar':
+      return $r('sys.symbol.histogram');
+    case 'wifi.exclamationmark':
+      return $r('sys.symbol.wifi_badge_exclamationmark');
+    case 'plusminus':
+      return $r('sys.symbol.difference');
     case 'code':
       return $r('sys.symbol.code');
     case 'book':
@@ -1785,377 +1755,7 @@ export struct HermeshSymbol {
 
     const n: string = this.name.trim().toLowerCase();
 
-    if (n === 'sidebar.left' || n === 'sidebar.menu' || n === 'menu') {
-      // Hermesh staggered 2.5-bar menu
-      ctx.beginPath();
-      ctx.moveTo(4.0, 6.8); ctx.lineTo(20.0, 6.8);
-      ctx.moveTo(4.0, 12.0); ctx.lineTo(15.5, 12.0);
-      ctx.moveTo(4.0, 17.2); ctx.lineTo(18.0, 17.2);
-      ctx.stroke();
-    } else if (n === 'chevron.left') {
-      ctx.beginPath();
-      ctx.moveTo(14.8, 5.5); ctx.lineTo(8.3, 12.0); ctx.lineTo(14.8, 18.5);
-      ctx.stroke();
-    } else if (n === 'chevron.right') {
-      ctx.beginPath();
-      ctx.moveTo(9.2, 5.5); ctx.lineTo(15.7, 12.0); ctx.lineTo(9.2, 18.5);
-      ctx.stroke();
-    } else if (n === 'chevron.up') {
-      ctx.beginPath();
-      ctx.moveTo(5.5, 14.8); ctx.lineTo(12.0, 8.3); ctx.lineTo(18.5, 14.8);
-      ctx.stroke();
-    } else if (n === 'chevron.down') {
-      ctx.beginPath();
-      ctx.moveTo(5.5, 9.2); ctx.lineTo(12.0, 15.7); ctx.lineTo(18.5, 9.2);
-      ctx.stroke();
-    } else if (n === 'arrow.up') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 19.0); ctx.lineTo(12.0, 5.2);
-      ctx.moveTo(6.2, 10.8); ctx.lineTo(12.0, 5.0); ctx.lineTo(17.8, 10.8);
-      ctx.stroke();
-    } else if (n === 'arrow.down') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 5.0); ctx.lineTo(12.0, 18.8);
-      ctx.moveTo(6.2, 13.2); ctx.lineTo(12.0, 19.0); ctx.lineTo(17.8, 13.2);
-      ctx.stroke();
-    } else if (n === 'arrow.left') {
-      ctx.beginPath();
-      ctx.moveTo(19.0, 12.0); ctx.lineTo(5.2, 12.0);
-      ctx.moveTo(10.8, 6.2); ctx.lineTo(5.0, 12.0); ctx.lineTo(10.8, 17.8);
-      ctx.stroke();
-    } else if (n === 'arrow.right') {
-      ctx.beginPath();
-      ctx.moveTo(5.0, 12.0); ctx.lineTo(18.8, 12.0);
-      ctx.moveTo(13.2, 6.2); ctx.lineTo(19.0, 12.0); ctx.lineTo(13.2, 17.8);
-      ctx.stroke();
-    } else if (n === 'arrow.up.right') {
-      ctx.beginPath();
-      ctx.moveTo(7.0, 17.0); ctx.lineTo(17.0, 7.0);
-      ctx.moveTo(8.8, 7.0); ctx.lineTo(17.0, 7.0); ctx.lineTo(17.0, 15.2);
-      ctx.stroke();
-    } else if (n === 'arrow.up.right.square') {
-      drawRoundedRectPath(ctx, 3.8, 3.8, 16.4, 16.4, 3.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(8.8, 15.2); ctx.lineTo(15.2, 8.8);
-      ctx.moveTo(10.2, 8.8); ctx.lineTo(15.2, 8.8); ctx.lineTo(15.2, 13.8);
-      ctx.stroke();
-    } else if (n === 'arrow.up.arrow.down') {
-      ctx.beginPath();
-      ctx.moveTo(8.0, 18.5); ctx.lineTo(8.0, 5.5);
-      ctx.moveTo(4.8, 8.8); ctx.lineTo(8.0, 5.5); ctx.lineTo(11.2, 8.8);
-      ctx.moveTo(16.0, 5.5); ctx.lineTo(16.0, 18.5);
-      ctx.moveTo(12.8, 15.2); ctx.lineTo(16.0, 18.5); ctx.lineTo(19.2, 15.2);
-      ctx.stroke();
-    } else if (n === 'arrow.left.arrow.right') {
-      ctx.beginPath();
-      ctx.moveTo(18.5, 8.0); ctx.lineTo(5.5, 8.0);
-      ctx.moveTo(8.8, 4.8); ctx.lineTo(5.5, 8.0); ctx.lineTo(8.8, 11.2);
-      ctx.moveTo(5.5, 16.0); ctx.lineTo(18.5, 16.0);
-      ctx.moveTo(15.2, 12.8); ctx.lineTo(18.5, 16.0); ctx.lineTo(15.2, 19.2);
-      ctx.stroke();
-    } else if (n === 'arrow.uturn.backward' || n === 'undo') {
-      ctx.beginPath();
-      ctx.moveTo(5.0, 9.0); ctx.lineTo(14.5, 9.0);
-      ctx.arc(14.5, 13.5, 4.5, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(8.5, 18.0);
-      ctx.moveTo(8.8, 5.5); ctx.lineTo(5.0, 9.0); ctx.lineTo(8.8, 12.5);
-      ctx.stroke();
-    } else if (n === 'arrowshape.turn.up.left' || n === 'reply') {
-      ctx.beginPath();
-      ctx.moveTo(4.5, 10.2); ctx.lineTo(10.2, 5.2);
-      ctx.moveTo(4.5, 10.2); ctx.lineTo(10.2, 15.2);
-      ctx.moveTo(4.8, 10.2); ctx.lineTo(13.8, 10.2);
-      ctx.quadraticCurveTo(19.2, 10.2, 19.2, 17.8);
-      ctx.stroke();
-    } else if (n === 'plus') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 5.2); ctx.lineTo(12.0, 18.8);
-      ctx.moveTo(5.2, 12.0); ctx.lineTo(18.8, 12.0);
-      ctx.stroke();
-    } else if (n === 'minus') {
-      ctx.beginPath();
-      ctx.moveTo(5.5, 12.0); ctx.lineTo(18.5, 12.0);
-      ctx.stroke();
-    } else if (n === 'plusminus') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 4.8); ctx.lineTo(12.0, 13.2);
-      ctx.moveTo(7.8, 9.0); ctx.lineTo(16.2, 9.0);
-      ctx.moveTo(7.8, 18.0); ctx.lineTo(16.2, 18.0);
-      ctx.stroke();
-    } else if (n === 'xmark' || n === 'close') {
-      ctx.beginPath();
-      ctx.moveTo(6.5, 6.5); ctx.lineTo(17.5, 17.5);
-      ctx.moveTo(17.5, 6.5); ctx.lineTo(6.5, 17.5);
-      ctx.stroke();
-    } else if (n === 'xmark.circle.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 9.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(8.8, 8.8); ctx.lineTo(15.2, 15.2);
-      ctx.moveTo(15.2, 8.8); ctx.lineTo(8.8, 15.2);
-      ctx.stroke();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (n === 'checkmark') {
-      ctx.beginPath();
-      ctx.moveTo(5.2, 12.6); ctx.lineTo(9.8, 17.2); ctx.lineTo(18.8, 7.2);
-      ctx.stroke();
-    } else if (n === 'checkmark.circle') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(8.3, 12.2); ctx.lineTo(10.9, 14.8); ctx.lineTo(15.8, 9.5);
-      ctx.stroke();
-    } else if (n === 'checkmark.circle.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 9.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 2.1;
-      ctx.beginPath();
-      ctx.moveTo(8.1, 12.3); ctx.lineTo(10.9, 15.1); ctx.lineTo(16.1, 9.3);
-      ctx.stroke();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (n === 'checkmark.square') {
-      drawRoundedRectPath(ctx, 4.0, 4.0, 16.0, 16.0, 4.0);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(8.0, 12.2); ctx.lineTo(10.8, 15.0); ctx.lineTo(16.2, 9.2);
-      ctx.stroke();
-    } else if (n === 'square') {
-      drawRoundedRectPath(ctx, 4.0, 4.0, 16.0, 16.0, 4.0);
-      ctx.stroke();
-    } else if (n === 'ellipsis' || n === 'more') {
-      ctx.beginPath();
-      ctx.arc(6.0, 12.0, 1.75, 0, Math.PI * 2);
-      ctx.arc(12.0, 12.0, 1.75, 0, Math.PI * 2);
-      ctx.arc(18.0, 12.0, 1.75, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'magnifyingglass' || n === 'search') {
-      ctx.beginPath();
-      ctx.arc(10.6, 10.6, 6.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(15.2, 15.2); ctx.lineTo(19.8, 19.8);
-      ctx.stroke();
-    } else if (n === 'line.3.horizontal.decrease' || n === 'filter') {
-      ctx.beginPath();
-      ctx.moveTo(4.0, 7.0); ctx.lineTo(20.0, 7.0);
-      ctx.moveTo(7.0, 12.0); ctx.lineTo(17.0, 12.0);
-      ctx.moveTo(10.0, 17.0); ctx.lineTo(14.0, 17.0);
-      ctx.stroke();
-    } else if (n === 'delete.left' || n === 'backspace') {
-      ctx.beginPath();
-      ctx.moveTo(8.6, 6.2); ctx.lineTo(19.5, 6.2);
-      ctx.quadraticCurveTo(20.8, 6.2, 20.8, 7.5);
-      ctx.lineTo(20.8, 16.5);
-      ctx.quadraticCurveTo(20.8, 17.8, 19.5, 17.8);
-      ctx.lineTo(8.6, 17.8);
-      ctx.lineTo(3.5, 12.0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(11.5, 9.6); ctx.lineTo(16.3, 14.4);
-      ctx.moveTo(16.3, 9.6); ctx.lineTo(11.5, 14.4);
-      ctx.stroke();
-    } else if (n === 'return') {
-      ctx.beginPath();
-      ctx.moveTo(19.0, 7.0); ctx.lineTo(19.0, 13.5);
-      ctx.quadraticCurveTo(19.0, 15.5, 17.0, 15.5);
-      ctx.lineTo(5.5, 15.5);
-      ctx.moveTo(9.2, 11.8); ctx.lineTo(5.2, 15.5); ctx.lineTo(9.2, 19.2);
-      ctx.stroke();
-    } else if (n === 'gauge') {
-      ctx.beginPath();
-      ctx.arc(12.0, 13.4, 8.2, Math.PI * 0.85, Math.PI * 2.15);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 13.4); ctx.lineTo(16.6, 8.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 13.4, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'chart.bar') {
-      drawRoundedRectPath(ctx, 4.2, 12.5, 3.6, 7.2, 1.2);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 10.2, 8.2, 3.6, 11.5, 1.2);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 16.2, 4.8, 3.6, 14.9, 1.2);
-      ctx.stroke();
-    } else if (n === 'gearshape' || n === 'gear' || n === 'settings') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 3.2, 0, Math.PI * 2);
-      ctx.stroke();
-      for (let i = 0; i < 8; i++) {
-        const a: number = (i * Math.PI) / 4.0;
-        ctx.beginPath();
-        ctx.moveTo(12.0 + Math.cos(a) * 6.2, 12.0 + Math.sin(a) * 6.2);
-        ctx.lineTo(12.0 + Math.cos(a) * 8.8, 12.0 + Math.sin(a) * 8.8);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 6.4, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (n === 'bell' || n === 'bell.slash') {
-      ctx.beginPath();
-      ctx.moveTo(6.2, 16.2);
-      ctx.lineTo(17.8, 16.2);
-      ctx.quadraticCurveTo(16.4, 14.5, 16.4, 10.4);
-      ctx.arc(12.0, 10.0, 4.4, 0, Math.PI, true);
-      ctx.quadraticCurveTo(7.6, 14.5, 6.2, 16.2);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 18.2, 1.8, 0.1, Math.PI - 0.1);
-      ctx.stroke();
-      if (n === 'bell.slash') {
-        ctx.beginPath();
-        ctx.moveTo(4.5, 4.5); ctx.lineTo(19.5, 19.5);
-        ctx.stroke();
-      }
-    } else if (n === 'circle.lefthalf.filled' || n === 'appearance') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.5, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.closePath();
-      ctx.fill();
-    } else if (n === 'laptopcomputer') {
-      drawRoundedRectPath(ctx, 4.8, 5.5, 14.4, 10.2, 1.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(2.6, 18.2); ctx.lineTo(21.4, 18.2);
-      ctx.stroke();
-    } else if (n === 'laptopcomputer.and.iphone') {
-      drawRoundedRectPath(ctx, 3.2, 6.0, 12.8, 9.2, 1.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(1.8, 17.5); ctx.lineTo(14.5, 17.5);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 15.8, 9.2, 5.4, 9.6, 1.4);
-      ctx.stroke();
-    } else if (n === 'desktopcomputer' || n === 'display') {
-      drawRoundedRectPath(ctx, 3.6, 4.6, 16.8, 11.6, 2.0);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 16.2); ctx.lineTo(12.0, 19.6);
-      ctx.moveTo(8.2, 19.6); ctx.lineTo(15.8, 19.6);
-      ctx.stroke();
-    } else if (n === 'iphone') {
-      drawRoundedRectPath(ctx, 6.8, 3.2, 10.4, 17.6, 2.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(10.5, 18.0); ctx.lineTo(13.5, 18.0);
-      ctx.stroke();
-    } else if (n === 'server.rack' || n === 'server') {
-      drawRoundedRectPath(ctx, 4.0, 5.0, 16.0, 5.8, 1.8);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 4.0, 13.2, 16.0, 5.8, 1.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(7.4, 7.9, 1.0, 0, Math.PI * 2);
-      ctx.arc(7.4, 16.1, 1.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(13.5, 7.9); ctx.lineTo(16.8, 7.9);
-      ctx.moveTo(13.5, 16.1); ctx.lineTo(16.8, 16.1);
-      ctx.stroke();
-    } else if (n === 'externaldrive') {
-      drawRoundedRectPath(ctx, 3.5, 7.5, 17.0, 9.0, 2.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.8, 13.2); ctx.lineTo(20.2, 13.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(16.8, 15.0, 0.9, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'key' || n === 'key.fill') {
-      ctx.beginPath();
-      ctx.arc(8.4, 12.0, 4.0, 0, Math.PI * 2);
-      if (n === 'key.fill') ctx.fill();
-      else ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.4, 12.0); ctx.lineTo(20.2, 12.0);
-      ctx.moveTo(17.2, 12.0); ctx.lineTo(17.2, 15.0);
-      ctx.moveTo(19.8, 12.0); ctx.lineTo(19.8, 14.4);
-      ctx.stroke();
-    } else if (n === 'lock' || n === 'lock.fill') {
-      drawRoundedRectPath(ctx, 5.5, 10.6, 13.0, 9.6, 2.4);
-      if (n === 'lock.fill') ctx.fill();
-      else ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 8.2, 3.6, Math.PI, 0);
-      ctx.lineTo(15.6, 10.6);
-      ctx.moveTo(8.4, 8.2); ctx.lineTo(8.4, 10.6);
-      ctx.stroke();
-    } else if (n === 'person' || n === 'person.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 8.2, 3.6, 0, Math.PI * 2);
-      if (n === 'person.fill') ctx.fill();
-      else ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 20.2, 6.8, Math.PI * 1.12, Math.PI * 1.88);
-      if (n === 'person.fill') {
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.stroke();
-      }
-    } else if (n === 'person.crop.circle') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 9.0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 9.6, 2.8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 19.2, 5.4, Math.PI * 1.16, Math.PI * 1.84);
-      ctx.stroke();
-    } else if (n === 'person.2' || n === 'person.2.fill') {
-      ctx.beginPath();
-      ctx.arc(9.2, 8.6, 3.0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(9.2, 19.4, 5.6, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(15.8, 9.4, 2.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(16.2, 19.4, 4.4, Math.PI * 1.2, Math.PI * 1.88);
-      ctx.stroke();
-    } else if (n === 'person.badge.plus') {
-      ctx.beginPath();
-      ctx.arc(9.6, 8.2, 3.3, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(9.6, 19.8, 6.0, Math.PI * 1.12, Math.PI * 1.86);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(18.0, 10.5); ctx.lineTo(18.0, 16.5);
-      ctx.moveTo(15.0, 13.5); ctx.lineTo(21.0, 13.5);
-      ctx.stroke();
-    } else if (n === 'shield' || n === 'checkmark.shield' || n === 'shield.check.fill') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 3.2);
-      ctx.lineTo(19.2, 6.0);
-      ctx.lineTo(19.2, 11.5);
-      ctx.quadraticCurveTo(19.2, 17.6, 12.0, 21.0);
-      ctx.quadraticCurveTo(4.8, 17.6, 4.8, 11.5);
-      ctx.lineTo(4.8, 6.0);
-      ctx.closePath();
-      ctx.stroke();
-      if (n !== 'shield') {
-        ctx.beginPath();
-        ctx.moveTo(8.8, 12.0); ctx.lineTo(11.1, 14.3); ctx.lineTo(15.4, 9.6);
-        ctx.stroke();
-      }
-    } else if (n === 'faceid' || n === 'biometric') {
+    if (n === 'faceid') {
       ctx.beginPath();
       ctx.moveTo(4.2, 8.2); ctx.lineTo(4.2, 5.8); ctx.quadraticCurveTo(4.2, 4.2, 5.8, 4.2); ctx.lineTo(8.2, 4.2);
       ctx.moveTo(15.8, 4.2); ctx.lineTo(18.2, 4.2); ctx.quadraticCurveTo(19.8, 4.2, 19.8, 5.8); ctx.lineTo(19.8, 8.2);
@@ -2166,70 +1766,7 @@ export struct HermeshSymbol {
       ctx.moveTo(12.0, 9.4); ctx.lineTo(12.0, 13.0); ctx.lineTo(11.0, 13.0);
       ctx.moveTo(9.0, 15.4); ctx.quadraticCurveTo(12.0, 17.6, 15.0, 15.4);
       ctx.stroke();
-    } else if (n === 'qrcode' || n === 'qrcode.viewfinder') {
-      ctx.beginPath();
-      ctx.moveTo(3.8, 8.0); ctx.lineTo(3.8, 5.4); ctx.quadraticCurveTo(3.8, 3.8, 5.4, 3.8); ctx.lineTo(8.0, 3.8);
-      ctx.moveTo(16.0, 3.8); ctx.lineTo(18.6, 3.8); ctx.quadraticCurveTo(20.2, 3.8, 20.2, 5.4); ctx.lineTo(20.2, 8.0);
-      ctx.moveTo(20.2, 16.0); ctx.lineTo(20.2, 18.6); ctx.quadraticCurveTo(20.2, 20.2, 18.6, 20.2); ctx.lineTo(16.0, 20.2);
-      ctx.moveTo(8.0, 20.2); ctx.lineTo(5.4, 20.2); ctx.quadraticCurveTo(3.8, 20.2, 3.8, 18.6); ctx.lineTo(3.8, 16.0);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 7.2, 7.2, 3.8, 3.8, 0.8);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 13.0, 7.2, 3.8, 3.8, 0.8);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 7.2, 13.0, 3.8, 3.8, 0.8);
-      ctx.stroke();
-      ctx.fillRect(13.2, 13.2, 3.4, 3.4);
-    } else if (n === 'number' || n === 'hash') {
-      ctx.beginPath();
-      ctx.moveTo(9.5, 4.5); ctx.lineTo(7.5, 19.5);
-      ctx.moveTo(16.5, 4.5); ctx.lineTo(14.5, 19.5);
-      ctx.moveTo(4.8, 9.5); ctx.lineTo(19.5, 9.5);
-      ctx.moveTo(4.5, 14.5); ctx.lineTo(19.2, 14.5);
-      ctx.stroke();
-    } else if (n === 'link') {
-      ctx.beginPath();
-      ctx.moveTo(10.0, 14.0); ctx.lineTo(14.0, 10.0);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(8.2, 15.8, 3.6, Math.PI * 0.25, Math.PI * 1.25);
-      ctx.lineTo(10.2, 11.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(15.8, 8.2, 3.6, -Math.PI * 0.75, Math.PI * 0.25);
-      ctx.lineTo(13.8, 12.8);
-      ctx.stroke();
-    } else if (n === 'wifi' || n === 'wifi.slash' || n === 'wifi.exclamationmark') {
-      ctx.beginPath();
-      ctx.arc(12.0, 17.6, 10.5, -Math.PI * 0.76, -Math.PI * 0.24);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 17.6, 6.6, -Math.PI * 0.75, -Math.PI * 0.25);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 17.4, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      if (n === 'wifi.slash') {
-        ctx.beginPath();
-        ctx.moveTo(4.5, 4.5); ctx.lineTo(19.5, 19.5);
-        ctx.stroke();
-      }
-    } else if (n === 'icloud.slash' || n === 'cloud.fill' || n === 'cloud') {
-      ctx.beginPath();
-      ctx.moveTo(6.8, 17.8);
-      ctx.lineTo(17.4, 17.8);
-      ctx.arc(17.4, 14.2, 3.6, Math.PI * 0.5, -Math.PI * 0.45, true);
-      ctx.arc(12.4, 10.4, 4.8, -Math.PI * 0.1, Math.PI * 1.05, true);
-      ctx.arc(6.8, 14.4, 3.4, -Math.PI * 0.5, Math.PI * 0.5, true);
-      ctx.closePath();
-      if (n === 'cloud.fill') ctx.fill();
-      else ctx.stroke();
-      if (n === 'icloud.slash') {
-        ctx.beginPath();
-        ctx.moveTo(4.5, 4.5); ctx.lineTo(19.5, 19.5);
-        ctx.stroke();
-      }
-    } else if (n === 'globe' || n === 'safari') {
+    } else if (n === 'globe') {
       ctx.beginPath();
       ctx.arc(12.0, 12.0, 8.6, 0, Math.PI * 2);
       ctx.stroke();
@@ -2238,155 +1775,6 @@ export struct HermeshSymbol {
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(3.6, 12.0); ctx.lineTo(20.4, 12.0);
-      ctx.stroke();
-    } else if (n === 'bolt' || n === 'bolt.fill' || n === 'bolt.circle.fill') {
-      ctx.beginPath();
-      ctx.moveTo(13.2, 3.2);
-      ctx.lineTo(6.2, 13.2);
-      ctx.lineTo(11.6, 13.2);
-      ctx.lineTo(10.8, 20.8);
-      ctx.lineTo(17.8, 10.8);
-      ctx.lineTo(12.4, 10.8);
-      ctx.closePath();
-      if (n === 'bolt') ctx.stroke();
-      else ctx.fill();
-    } else if (n === 'folder' || n === 'folder.fill') {
-      ctx.beginPath();
-      ctx.moveTo(3.4, 6.8);
-      ctx.quadraticCurveTo(3.4, 5.0, 5.2, 5.0);
-      ctx.lineTo(9.4, 5.0);
-      ctx.lineTo(11.2, 7.0);
-      ctx.lineTo(18.8, 7.0);
-      ctx.quadraticCurveTo(20.6, 7.0, 20.6, 8.8);
-      ctx.lineTo(20.6, 17.2);
-      ctx.quadraticCurveTo(20.6, 19.0, 18.8, 19.0);
-      ctx.lineTo(5.2, 19.0);
-      ctx.quadraticCurveTo(3.4, 19.0, 3.4, 17.2);
-      ctx.closePath();
-      if (n === 'folder.fill') ctx.fill();
-      else ctx.stroke();
-    } else if (n === 'tray' || n === 'tray.and.arrow.up') {
-      drawRoundedRectPath(ctx, 3.6, 6.0, 16.8, 13.0, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.8, 14.0); ctx.lineTo(8.6, 14.0);
-      ctx.quadraticCurveTo(9.4, 16.4, 12.0, 16.4);
-      ctx.quadraticCurveTo(14.6, 16.4, 15.4, 14.0);
-      ctx.lineTo(20.2, 14.0);
-      ctx.stroke();
-      if (n === 'tray.and.arrow.up') {
-        ctx.beginPath();
-        ctx.moveTo(12.0, 12.2); ctx.lineTo(12.0, 4.2);
-        ctx.moveTo(9.2, 6.8); ctx.lineTo(12.0, 4.0); ctx.lineTo(14.8, 6.8);
-        ctx.stroke();
-      }
-    } else if (n === 'archivebox') {
-      drawRoundedRectPath(ctx, 3.4, 4.8, 17.2, 3.8, 1.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(4.8, 8.6); ctx.lineTo(4.8, 17.6);
-      ctx.quadraticCurveTo(4.8, 19.2, 6.4, 19.2);
-      ctx.lineTo(17.6, 19.2);
-      ctx.quadraticCurveTo(19.2, 19.2, 19.2, 17.6);
-      ctx.lineTo(19.2, 8.6);
-      ctx.moveTo(9.6, 12.6); ctx.lineTo(14.4, 12.6);
-      ctx.stroke();
-    } else if (n === 'square.stack.3d.up' || n === 'layers') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 4.0); ctx.lineTo(20.0, 8.2); ctx.lineTo(12.0, 12.4); ctx.lineTo(4.0, 8.2); ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(4.2, 12.4); ctx.lineTo(12.0, 16.4); ctx.lineTo(19.8, 12.4);
-      ctx.moveTo(4.2, 16.2); ctx.lineTo(12.0, 20.2); ctx.lineTo(19.8, 16.2);
-      ctx.stroke();
-    } else if (n === 'doc' || n === 'doc.text') {
-      ctx.beginPath();
-      ctx.moveTo(5.6, 3.4);
-      ctx.lineTo(13.8, 3.4);
-      ctx.lineTo(18.4, 8.0);
-      ctx.lineTo(18.4, 19.0);
-      ctx.quadraticCurveTo(18.4, 20.6, 16.8, 20.6);
-      ctx.lineTo(7.2, 20.6);
-      ctx.quadraticCurveTo(5.6, 20.6, 5.6, 19.0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(13.6, 3.6); ctx.lineTo(13.6, 8.2); ctx.lineTo(18.2, 8.2);
-      if (n === 'doc.text') {
-        ctx.moveTo(8.6, 12.4); ctx.lineTo(15.4, 12.4);
-        ctx.moveTo(8.6, 16.0); ctx.lineTo(13.6, 16.0);
-      }
-      ctx.stroke();
-    } else if (n === 'doc.on.doc' || n === 'copy') {
-      drawRoundedRectPath(ctx, 8.2, 6.8, 10.6, 13.2, 2.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(5.8, 16.4);
-      ctx.lineTo(5.2, 16.4);
-      ctx.quadraticCurveTo(4.0, 16.4, 4.0, 15.0);
-      ctx.lineTo(4.0, 5.2);
-      ctx.quadraticCurveTo(4.0, 3.8, 5.4, 3.8);
-      ctx.lineTo(13.4, 3.8);
-      ctx.quadraticCurveTo(14.8, 3.8, 14.8, 5.0);
-      ctx.stroke();
-    } else if (n === 'photo' || n === 'image') {
-      drawRoundedRectPath(ctx, 3.6, 4.6, 16.8, 14.8, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(8.4, 9.2, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(4.4, 17.2);
-      ctx.lineTo(9.8, 12.2);
-      ctx.lineTo(13.4, 15.4);
-      ctx.lineTo(16.2, 13.0);
-      ctx.lineTo(19.6, 17.2);
-      ctx.stroke();
-    } else if (n === 'paperclip') {
-      ctx.beginPath();
-      ctx.moveTo(15.8, 7.6);
-      ctx.lineTo(8.8, 14.6);
-      ctx.arc(10.2, 16.0, 2.0, Math.PI * 1.25, Math.PI * 0.25, true);
-      ctx.lineTo(18.6, 9.0);
-      ctx.arc(16.0, 6.4, 3.7, Math.PI * 0.25, Math.PI * 1.25, true);
-      ctx.lineTo(6.4, 13.4);
-      ctx.arc(9.8, 16.8, 4.8, Math.PI * 1.25, Math.PI * 0.25, true);
-      ctx.stroke();
-    } else if (n === 'square.and.arrow.up' || n === 'share') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 14.6); ctx.lineTo(12.0, 3.8);
-      ctx.moveTo(8.4, 7.2); ctx.lineTo(12.0, 3.6); ctx.lineTo(15.6, 7.2);
-      ctx.moveTo(7.4, 10.2); ctx.lineTo(5.8, 10.2);
-      ctx.quadraticCurveTo(4.4, 10.2, 4.4, 11.8);
-      ctx.lineTo(4.4, 18.6);
-      ctx.quadraticCurveTo(4.4, 20.2, 6.0, 20.2);
-      ctx.lineTo(18.0, 20.2);
-      ctx.quadraticCurveTo(19.6, 20.2, 19.6, 18.6);
-      ctx.lineTo(19.6, 11.8);
-      ctx.quadraticCurveTo(19.6, 10.2, 18.2, 10.2);
-      ctx.lineTo(16.6, 10.2);
-      ctx.stroke();
-    } else if (n === 'square.and.pencil' || n === 'compose') {
-      ctx.beginPath();
-      ctx.moveTo(12.2, 5.2); ctx.lineTo(6.2, 5.2);
-      ctx.quadraticCurveTo(4.4, 5.2, 4.4, 7.0);
-      ctx.lineTo(4.4, 17.8);
-      ctx.quadraticCurveTo(4.4, 19.6, 6.2, 19.6);
-      ctx.lineTo(17.0, 19.6);
-      ctx.quadraticCurveTo(18.8, 19.6, 18.8, 17.8);
-      ctx.lineTo(18.8, 11.8);
-      ctx.moveTo(16.8, 4.2); ctx.lineTo(19.8, 7.2);
-      ctx.lineTo(11.6, 15.4); ctx.lineTo(8.4, 15.6); ctx.lineTo(8.6, 12.4);
-      ctx.closePath();
-      ctx.stroke();
-    } else if (n === 'pencil' || n === 'highlighter') {
-      ctx.beginPath();
-      ctx.moveTo(16.2, 4.4);
-      ctx.lineTo(19.6, 7.8);
-      ctx.lineTo(8.8, 18.6);
-      ctx.lineTo(4.6, 19.4);
-      ctx.lineTo(5.4, 15.2);
-      ctx.closePath();
       ctx.stroke();
     } else if (n === 'brain') {
       ctx.beginPath();
@@ -2402,98 +1790,6 @@ export struct HermeshSymbol {
       ctx.quadraticCurveTo(18.6, 18.4, 14.4, 18.8);
       ctx.quadraticCurveTo(12.6, 19.0, 12.0, 17.8);
       ctx.stroke();
-    } else if (n === 'book') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 6.6);
-      ctx.quadraticCurveTo(8.2, 5.2, 3.8, 6.0);
-      ctx.lineTo(3.8, 18.2);
-      ctx.quadraticCurveTo(8.2, 17.4, 12.0, 18.8);
-      ctx.quadraticCurveTo(15.8, 17.4, 20.2, 18.2);
-      ctx.lineTo(20.2, 6.0);
-      ctx.quadraticCurveTo(15.8, 5.2, 12.0, 6.6);
-      ctx.moveTo(12.0, 6.6); ctx.lineTo(12.0, 18.8);
-      ctx.stroke();
-    } else if (n === 'bookmark') {
-      ctx.beginPath();
-      ctx.moveTo(6.4, 4.2);
-      ctx.lineTo(17.6, 4.2);
-      ctx.lineTo(17.6, 20.0);
-      ctx.lineTo(12.0, 15.8);
-      ctx.lineTo(6.4, 20.0);
-      ctx.closePath();
-      ctx.stroke();
-    } else if (n === 'macwindow' || n === 'browser') {
-      drawRoundedRectPath(ctx, 3.4, 4.8, 17.2, 14.4, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.6, 9.2); ctx.lineTo(20.4, 9.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(6.4, 7.0, 0.8, 0, Math.PI * 2);
-      ctx.arc(9.0, 7.0, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'checklist') {
-      ctx.beginPath();
-      ctx.moveTo(4.2, 8.2); ctx.lineTo(6.0, 10.0); ctx.lineTo(9.0, 6.6);
-      ctx.moveTo(11.6, 8.4); ctx.lineTo(19.6, 8.4);
-      ctx.moveTo(4.2, 15.6); ctx.lineTo(6.0, 17.4); ctx.lineTo(9.0, 14.0);
-      ctx.moveTo(11.6, 15.8); ctx.lineTo(19.6, 15.8);
-      ctx.stroke();
-    } else if (n === 'puzzlepiece' || n === 'puzzle' || n === 'puzzlepiece.extension') {
-      ctx.beginPath();
-      ctx.moveTo(5.6, 7.4);
-      ctx.lineTo(9.8, 7.4);
-      ctx.arc(11.8, 6.2, 2.0, Math.PI * 0.85, Math.PI * 0.15, false);
-      ctx.lineTo(17.4, 7.4);
-      ctx.lineTo(17.4, 11.4);
-      ctx.arc(18.6, 13.4, 2.0, -Math.PI * 0.65, Math.PI * 0.65, false);
-      ctx.lineTo(17.4, 19.0);
-      ctx.lineTo(5.6, 19.0);
-      ctx.closePath();
-      ctx.stroke();
-    } else if (n === 'powerplug' || n === 'connector') {
-      ctx.beginPath();
-      ctx.moveTo(9.0, 4.2); ctx.lineTo(9.0, 8.6);
-      ctx.moveTo(15.0, 4.2); ctx.lineTo(15.0, 8.6);
-      ctx.moveTo(6.2, 8.6); ctx.lineTo(17.8, 8.6);
-      ctx.lineTo(17.8, 12.6);
-      ctx.arc(12.0, 12.6, 5.8, 0, Math.PI);
-      ctx.closePath();
-      ctx.moveTo(12.0, 18.4); ctx.lineTo(12.0, 21.0);
-      ctx.stroke();
-    } else if (n === 'sparkles') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 3.6);
-      ctx.quadraticCurveTo(12.4, 10.6, 19.4, 11.2);
-      ctx.quadraticCurveTo(12.4, 11.8, 12.0, 18.8);
-      ctx.quadraticCurveTo(11.6, 11.8, 4.6, 11.2);
-      ctx.quadraticCurveTo(11.6, 10.6, 12.0, 3.6);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(18.2, 4.0); ctx.lineTo(18.2, 7.2);
-      ctx.moveTo(16.6, 5.6); ctx.lineTo(19.8, 5.6);
-      ctx.stroke();
-    } else if (n === 'envelope' || n === 'mail') {
-      drawRoundedRectPath(ctx, 3.6, 5.8, 16.8, 12.4, 2.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(4.2, 6.8); ctx.lineTo(12.0, 12.6); ctx.lineTo(19.8, 6.8);
-      ctx.stroke();
-    } else if (n === 'bubble.left' || n === 'text.bubble' || n === 'chat') {
-      ctx.beginPath();
-      ctx.moveTo(6.2, 5.0);
-      ctx.lineTo(17.8, 5.0);
-      ctx.quadraticCurveTo(20.2, 5.0, 20.2, 7.4);
-      ctx.lineTo(20.2, 14.4);
-      ctx.quadraticCurveTo(20.2, 16.8, 17.8, 16.8);
-      ctx.lineTo(9.8, 16.8);
-      ctx.lineTo(5.6, 20.0);
-      ctx.lineTo(6.2, 16.8);
-      ctx.quadraticCurveTo(3.8, 16.8, 3.8, 14.4);
-      ctx.lineTo(3.8, 7.4);
-      ctx.quadraticCurveTo(3.8, 5.0, 6.2, 5.0);
-      ctx.stroke();
     } else if (n === 'git.branch' || n === 'arrow.triangle.branch') {
       ctx.beginPath();
       ctx.arc(7.0, 5.6, 2.2, 0, Math.PI * 2);
@@ -2508,248 +1804,6 @@ export struct HermeshSymbol {
       ctx.moveTo(7.0, 7.8); ctx.lineTo(7.0, 16.2);
       ctx.moveTo(17.0, 10.2); ctx.quadraticCurveTo(17.0, 14.0, 7.0, 14.2);
       ctx.stroke();
-    } else if (n === 'clock' || n === 'clock.arrow.circlepath' || n === 'clock.badge.xmark') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 7.2); ctx.lineTo(12.0, 12.2); ctx.lineTo(15.6, 14.4);
-      ctx.stroke();
-    } else if (n === 'waveform') {
-      ctx.beginPath();
-      ctx.moveTo(4.2, 12.0); ctx.lineTo(7.2, 12.0);
-      ctx.lineTo(9.4, 6.2); ctx.lineTo(12.6, 17.8);
-      ctx.lineTo(15.4, 9.2); ctx.lineTo(17.2, 12.0); ctx.lineTo(19.8, 12.0);
-      ctx.stroke();
-    } else if (n === 'terminal') {
-      drawRoundedRectPath(ctx, 3.6, 4.8, 16.8, 14.4, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(7.2, 9.2); ctx.lineTo(10.2, 12.0); ctx.lineTo(7.2, 14.8);
-      ctx.moveTo(12.2, 14.8); ctx.lineTo(16.4, 14.8);
-      ctx.stroke();
-    } else if (n === 'code') {
-      ctx.beginPath();
-      ctx.moveTo(8.0, 7.6); ctx.lineTo(3.8, 12.0); ctx.lineTo(8.0, 16.4);
-      ctx.moveTo(16.0, 7.6); ctx.lineTo(20.2, 12.0); ctx.lineTo(16.0, 16.4);
-      ctx.moveTo(13.6, 6.0); ctx.lineTo(10.4, 18.0);
-      ctx.stroke();
-    } else if (n === 'play.fill') {
-      ctx.beginPath();
-      ctx.moveTo(7.0, 5.2); ctx.lineTo(18.6, 12.0); ctx.lineTo(7.0, 18.8);
-      ctx.closePath();
-      ctx.fill();
-    } else if (n === 'play.circle') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(10.0, 8.4); ctx.lineTo(15.8, 12.0); ctx.lineTo(10.0, 15.6);
-      ctx.closePath();
-      ctx.fill();
-    } else if (n === 'stop.fill') {
-      drawRoundedRectPath(ctx, 6.2, 6.2, 11.6, 11.6, 2.6);
-      ctx.fill();
-    } else if (n === 'stop.circle') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 9.0, 9.0, 6.0, 6.0, 1.4);
-      ctx.fill();
-    } else if (n === 'pause.circle.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 9.0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(10.0, 8.8); ctx.lineTo(10.0, 15.2);
-      ctx.moveTo(14.0, 8.8); ctx.lineTo(14.0, 15.2);
-      ctx.stroke();
-    } else if (n === 'pin' || n === 'pin.fill' || n === 'pin.slash') {
-      ctx.beginPath();
-      ctx.moveTo(9.0, 4.6); ctx.lineTo(15.0, 4.6);
-      ctx.lineTo(14.4, 10.6); ctx.lineTo(17.2, 13.4);
-      ctx.lineTo(6.8, 13.4); ctx.lineTo(9.6, 10.6);
-      ctx.closePath();
-      if (n === 'pin.fill') ctx.fill();
-      else ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 13.4); ctx.lineTo(12.0, 20.0);
-      if (n === 'pin.slash') {
-        ctx.moveTo(4.6, 4.6); ctx.lineTo(19.4, 19.4);
-      }
-      ctx.stroke();
-    } else if (n === 'trash') {
-      ctx.beginPath();
-      ctx.moveTo(4.8, 6.8); ctx.lineTo(19.2, 6.8);
-      ctx.moveTo(9.2, 6.8); ctx.lineTo(9.2, 4.8);
-      ctx.quadraticCurveTo(9.2, 3.8, 10.4, 3.8);
-      ctx.lineTo(13.6, 3.8);
-      ctx.quadraticCurveTo(14.8, 3.8, 14.8, 4.8);
-      ctx.lineTo(14.8, 6.8);
-      ctx.moveTo(6.6, 6.8); ctx.lineTo(7.4, 18.8);
-      ctx.quadraticCurveTo(7.5, 20.2, 9.0, 20.2);
-      ctx.lineTo(15.0, 20.2);
-      ctx.quadraticCurveTo(16.5, 20.2, 16.6, 18.8);
-      ctx.lineTo(17.4, 6.8);
-      ctx.moveTo(10.2, 10.4); ctx.lineTo(10.4, 16.8);
-      ctx.moveTo(13.8, 10.4); ctx.lineTo(13.6, 16.8);
-      ctx.stroke();
-    } else if (n === 'exclamationmark.triangle' || n === 'exclamationmark.triangle.fill') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 4.0);
-      ctx.lineTo(20.6, 19.0);
-      ctx.lineTo(3.4, 19.0);
-      ctx.closePath();
-      if (n === 'exclamationmark.triangle.fill') {
-        ctx.fill();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.lineWidth = 2.0;
-      } else {
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.moveTo(12.0, 9.4); ctx.lineTo(12.0, 13.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 16.6, 1.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (n === 'exclamationmark.circle' || n === 'exclamationmark.circle.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      if (n === 'exclamationmark.circle.fill') {
-        ctx.fill();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.lineWidth = 2.0;
-      } else {
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.moveTo(12.0, 7.6); ctx.lineTo(12.0, 12.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 16.0, 1.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (n === 'info.circle' || n === 'info.circle.fill') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      if (n === 'info.circle.fill') {
-        ctx.fill();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.lineWidth = 2.0;
-      } else {
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.moveTo(12.0, 11.2); ctx.lineTo(12.0, 16.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 8.0, 1.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalCompositeOperation = 'source-over';
-    } else if (n === 'questionmark.circle') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 9.6, 2.2, Math.PI * 0.9, Math.PI * 0.15, false);
-      ctx.quadraticCurveTo(14.2, 11.6, 12.0, 12.8);
-      ctx.lineTo(12.0, 13.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 16.4, 1.0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'eye' || n === 'eye.slash') {
-      ctx.beginPath();
-      ctx.moveTo(3.0, 12.0);
-      ctx.quadraticCurveTo(12.0, 5.2, 21.0, 12.0);
-      ctx.quadraticCurveTo(12.0, 18.8, 3.0, 12.0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 2.6, 0, Math.PI * 2);
-      ctx.stroke();
-      if (n === 'eye.slash') {
-        ctx.beginPath();
-        ctx.moveTo(4.6, 4.6); ctx.lineTo(19.4, 19.4);
-        ctx.stroke();
-      }
-    } else if (n === 'collapse.diagonal' || n === 'arrow.down.right.and.arrow.up.left') {
-      ctx.beginPath();
-      ctx.moveTo(4.5, 4.5); ctx.lineTo(10.0, 10.0);
-      ctx.moveTo(5.6, 10.0); ctx.lineTo(10.0, 10.0); ctx.lineTo(10.0, 5.6);
-      ctx.moveTo(19.5, 19.5); ctx.lineTo(14.0, 14.0);
-      ctx.moveTo(18.4, 14.0); ctx.lineTo(14.0, 14.0); ctx.lineTo(14.0, 18.4);
-      ctx.stroke();
-    } else if (n === 'expand.diagonal') {
-      ctx.beginPath();
-      ctx.moveTo(14.0, 10.0); ctx.lineTo(19.5, 4.5);
-      ctx.moveTo(15.0, 4.5); ctx.lineTo(19.5, 4.5); ctx.lineTo(19.5, 9.0);
-      ctx.moveTo(10.0, 14.0); ctx.lineTo(4.5, 19.5);
-      ctx.moveTo(9.0, 19.5); ctx.lineTo(4.5, 19.5); ctx.lineTo(4.5, 15.0);
-      ctx.stroke();
-    } else if (n === 'cursor.motion' || n === 'cursorarrow.motionlines' || n === 'trackpad') {
-      ctx.beginPath();
-      ctx.moveTo(6.5, 4.8);
-      ctx.lineTo(6.5, 17.6);
-      ctx.lineTo(10.2, 14.2);
-      ctx.lineTo(13.0, 19.4);
-      ctx.lineTo(15.2, 18.3);
-      ctx.lineTo(12.4, 13.2);
-      ctx.lineTo(17.2, 13.2);
-      ctx.closePath();
-      ctx.stroke();
-    } else if (n === 'hand.tap' || n === 'touch') {
-      ctx.beginPath();
-      ctx.arc(11.0, 6.6, 3.0, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(9.4, 13.4); ctx.lineTo(9.4, 7.6);
-      ctx.arc(11.0, 7.6, 1.6, Math.PI, 0);
-      ctx.lineTo(12.6, 12.2);
-      ctx.lineTo(16.8, 12.8);
-      ctx.quadraticCurveTo(18.6, 13.2, 18.4, 15.4);
-      ctx.lineTo(17.8, 18.6);
-      ctx.quadraticCurveTo(17.4, 20.2, 15.4, 20.2);
-      ctx.lineTo(9.8, 20.2);
-      ctx.quadraticCurveTo(7.8, 20.2, 6.8, 18.2);
-      ctx.lineTo(5.6, 15.4);
-      ctx.stroke();
-    } else if (n === 'hand.raised') {
-      ctx.beginPath();
-      ctx.moveTo(7.5, 13.0); ctx.lineTo(7.5, 7.4);
-      ctx.moveTo(10.5, 12.2); ctx.lineTo(10.5, 5.2);
-      ctx.moveTo(13.5, 12.2); ctx.lineTo(13.5, 5.8);
-      ctx.moveTo(16.5, 13.4); ctx.lineTo(16.5, 7.8);
-      ctx.moveTo(7.5, 13.0);
-      ctx.lineTo(6.4, 15.2);
-      ctx.quadraticCurveTo(6.2, 19.8, 12.0, 19.8);
-      ctx.quadraticCurveTo(17.6, 19.8, 17.2, 13.4);
-      ctx.stroke();
-    } else if (n === 'viewfinder') {
-      ctx.beginPath();
-      ctx.moveTo(4.4, 8.6); ctx.lineTo(4.4, 5.8); ctx.quadraticCurveTo(4.4, 4.4, 5.8, 4.4); ctx.lineTo(8.6, 4.4);
-      ctx.moveTo(15.4, 4.4); ctx.lineTo(18.2, 4.4); ctx.quadraticCurveTo(19.6, 4.4, 19.6, 5.8); ctx.lineTo(19.6, 8.6);
-      ctx.moveTo(19.6, 15.4); ctx.lineTo(19.6, 18.2); ctx.quadraticCurveTo(19.6, 19.6, 18.2, 19.6); ctx.lineTo(15.4, 19.6);
-      ctx.moveTo(8.6, 19.6); ctx.lineTo(5.8, 19.6); ctx.quadraticCurveTo(4.4, 19.6, 4.4, 18.2); ctx.lineTo(4.4, 15.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 2.2, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (n === 'keyboard' || n === 'keyboard.chevron.down') {
-      const topY: number = n === 'keyboard.chevron.down' ? 4.4 : 6.0;
-      drawRoundedRectPath(ctx, 3.2, topY, 17.6, 11.4, 2.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(6.6, topY + 3.6); ctx.lineTo(8.0, topY + 3.6);
-      ctx.moveTo(11.3, topY + 3.6); ctx.lineTo(12.7, topY + 3.6);
-      ctx.moveTo(16.0, topY + 3.6); ctx.lineTo(17.4, topY + 3.6);
-      ctx.moveTo(8.0, topY + 7.6); ctx.lineTo(16.0, topY + 7.6);
-      if (n === 'keyboard.chevron.down') {
-        ctx.moveTo(9.2, 18.4); ctx.lineTo(12.0, 21.0); ctx.lineTo(14.8, 18.4);
-      }
-      ctx.stroke();
     } else {
       // Clean fallback circle dot so unknown symbol names never look broken
       ctx.beginPath();
@@ -2760,11 +1814,17 @@ export struct HermeshSymbol {
     ctx.restore();
   }
 
+  private hasCutout(): boolean {
+    return ['xmark.circle.fill', 'checkmark.circle.fill', 'info.circle.fill', 'exclamationmark.circle.fill',
+      'exclamationmark.triangle.fill', 'shield.check.fill'].includes(this.name.trim().toLowerCase());
+  }
+
   build() {
     if (resolveSystemSymbol(this.name) !== null) {
       SymbolGlyph(resolveSystemSymbol(this.name)!)
         .fontSize(this.sizeVp)
-        .fontColor([this.color])
+        .renderingStrategy(this.hasCutout() ? SymbolRenderingStrategy.MULTIPLE_COLOR : SymbolRenderingStrategy.SINGLE)
+        .fontColor(this.hasCutout() ? [this.color, '#FFFFFF'] : [this.color])
         .fontWeight(this.strokeWidth >= 1.75 ? FontWeight.Medium : FontWeight.Regular)
     } else {
       Canvas(this.ctx)

@@ -3737,10 +3737,12 @@ export struct SessionDetailView {
           Stack({ alignContent: Alignment.BottomEnd }) {
             this.renderTranscriptList()
             if (!this.followEnd) {
-              Button('↓', { type: ButtonType.Circle })
+              Button({ type: ButtonType.Circle }) {
+                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+              }
                 .id('session-bottom')
                 .accessibilityText(L('Scroll to bottom'))
-                .width(44).height(44).fontSize(22)
+                .width(44).height(44)
                 .backgroundColor(this.palette.brandAccent)
                 .margin({ right: 16, bottom: 12 })
                 .onClick(() => {
