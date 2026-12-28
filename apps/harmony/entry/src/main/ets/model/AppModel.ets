@@ -359,15 +359,25 @@ export class AppStore {
     this.updateSystemBars();
   }
 
+  detachWindow(win?: window.Window | null): void {
+    if (win === undefined || win === null || this.mainWindow === win) {
+      this.mainWindow = null;
+    }
+  }
+
   private updateSystemBars(): void {
-    if (!this.mainWindow) return;
+    if (this.mainWindow === null) return;
     const ink = this.darkMode ? '#FFFFFF' : '#111111';
-    this.mainWindow.setWindowSystemBarProperties({
-      statusBarColor: '#00000000',
-      navigationBarColor: '#00000000',
-      statusBarContentColor: ink,
-      navigationBarContentColor: ink,
-    }).catch(() => {});
+    try {
+      this.mainWindow.setWindowSystemBarProperties({
+        statusBarColor: '#00000000',
+        navigationBarColor: '#00000000',
+        statusBarContentColor: ink,
+        navigationBarContentColor: ink,
+      }).catch(() => {});
+    } catch {
+      // Window may already be destroyed or unavailable
+    }
   }
 
   setPrivacyScreen(enabled: boolean): void {

@@ -3643,8 +3643,12 @@ export struct NewSessionView {
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
 
   aboutToAppear(): void {
-    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    try {
+      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
+    }
     this.restoreNewDraft();
     this.initializeTargetFromStore();
     this.unsubscribe = AppStore.instance.subscribe(() => {

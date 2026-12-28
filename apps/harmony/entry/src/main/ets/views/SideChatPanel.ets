@@ -109,7 +109,13 @@ export struct SideChatPanel {
       if (this.atEnd && this.timer < 0) {
         this.timer = setTimeout(() => {
           this.timer = -1;
-          if (this.atEnd) this.scroller.scrollEdge(Edge.Bottom);
+          if (this.atEnd) {
+            try {
+              this.scroller.scrollEdge(Edge.Bottom);
+            } catch {
+              // Scroller may not be attached
+            }
+          }
         }, 60);
       }
     }, () => {

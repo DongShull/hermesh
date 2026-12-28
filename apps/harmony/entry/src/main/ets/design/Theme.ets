@@ -1451,7 +1451,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'arrow.up.right':
       return $r('sys.symbol.arrow_up_right');
     case 'arrow.up.right.square':
-      return $r('sys.symbol.arrow_outward_and_rectangle');
+      return $r('sys.symbol.arrow_right_up_and_square');
     case 'arrow.down.right.and.arrow.up.left':
     case 'collapse.diagonal':
       return $r('sys.symbol.arrow_down_right_and_arrow_up_left');
@@ -1626,7 +1626,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'list.bullet.clipboard':
       return $r('sys.symbol.text_clipboard');
     case 'checklist':
-      return $r('sys.symbol.list_checkmark');
+      return $r('sys.symbol.list_checkmask');
     case 'gauge':
       return $r('sys.symbol.gauge_with_dots_needle_33percent');
     case 'layers':
@@ -1661,8 +1661,6 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.histogram');
     case 'wifi.exclamationmark':
       return $r('sys.symbol.wifi_badge_exclamationmark');
-    case 'code':
-      return $r('sys.symbol.code');
     case 'book':
       return $r('sys.symbol.book');
     case 'bookmark':
@@ -1855,6 +1853,12 @@ export struct HermeshSymbol {
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(12.0, 7.2); ctx.lineTo(12.0, 12.2); ctx.lineTo(15.6, 14.4);
+      ctx.stroke();
+    } else if (n === 'code') {
+      ctx.beginPath();
+      ctx.moveTo(8.0, 7.6); ctx.lineTo(3.8, 12.0); ctx.lineTo(8.0, 16.4);
+      ctx.moveTo(16.0, 7.6); ctx.lineTo(20.2, 12.0); ctx.lineTo(16.0, 16.4);
+      ctx.moveTo(13.6, 6.0); ctx.lineTo(10.4, 18.0);
       ctx.stroke();
     } else if (n === 'terminal') {
       drawRoundedRectPath(ctx, 3.6, 4.8, 16.8, 14.4, 2.6);

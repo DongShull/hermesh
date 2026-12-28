@@ -10,10 +10,10 @@
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { motion } from '@kit.MultimodalAwarenessKit';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
+import { GripHoldManager } from '../model/GripHoldManager';
 import {
   AgentLogoView,
   copyTextToClipboard,
@@ -2086,24 +2086,27 @@ export struct HerPane {
   private lastRowScrollSig: string = '';
   private scrollTimer: number = -1;
 
-  @State private heldLeft: boolean = false;
-  private listeningForGrip: boolean = false;
-  private readonly onGripChanged = (hand: motion.HoldingHandStatus): void => {
-    if (hand === motion.HoldingHandStatus.LEFT_HAND_HELD) this.heldLeft = true;
-    if (hand === motion.HoldingHandStatus.RIGHT_HAND_HELD) this.heldLeft = false;
-  };
+  @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
+  private alive: boolean = false;
+  private gripUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
-    if (canIUse('SystemCapability.MultimodalAwareness.Motion')) {
+    this.alive = true;
+    this.heldLeft = GripHoldManager.instance.isHeldLeft();
+    this.gripUnsub = GripHoldManager.instance.subscribe((left: boolean) => {
+      if (!this.alive) return;
       try {
-        motion.on('holdingHandChanged', this.onGripChanged);
-        this.listeningForGrip = true;
+        this.heldLeft = left;
       } catch {
-        // Some devices expose motion without grip detection. Keep the button on the right.
+        // Ignore state updates during teardown
       }
+    });
+    try {
+      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
     }
-    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     this.activeDraftKey = this.draftKey();
     const savedAnchor = herScrollAnchors.get(this.activeDraftKey);
     if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.yOffset > 0) {
@@ -2123,13 +2126,10 @@ export struct HerPane {
   }
 
   aboutToDisappear(): void {
-    if (this.listeningForGrip) {
-      try {
-        motion.off('holdingHandChanged', this.onGripChanged);
-      } catch {
-        // The motion service may already be unavailable.
-      }
-      this.listeningForGrip = false;
+    this.alive = false;
+    if (this.gripUnsub !== null) {
+      this.gripUnsub();
+      this.gripUnsub = null;
     }
     this.savePreviewReadingPlace();
     if (AppStore.instance.routeStack.length > 0) {
@@ -2262,7 +2262,10 @@ export struct HerPane {
 
   private currentChatYOffset(): number {
     try {
-      return Math.max(0, this.chatScroller.currentOffset().yOffset);
+      const off = this.chatScroller.currentOffset();
+      return off !== undefined && off !== null && Number.isFinite(off.yOffset)
+        ? Math.max(0, off.yOffset)
+        : 0;
     } catch {
       return 0;
     }
@@ -2883,7 +2886,11 @@ export struct HerPane {
     triggerLightHaptic();
     try {
       await eng.her.sendMessage(payload.text, payload.options);
-      this.chatScroller.scrollEdge(Edge.Bottom);
+      try {
+        this.chatScroller.scrollEdge(Edge.Bottom);
+      } catch {
+        // Scroller may not be attached
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -2948,14 +2955,22 @@ export struct HerPane {
   private alignPreview(): void {
     const span = this.previewHeight - this.previewViewport;
     if (this.previewMoved || this.previewViewport <= 0 || span <= 0 || !this.previewSheetOpen) return;
-    this.previewScroll.scrollTo({ xOffset: 0, yOffset: span * this.previewPlace / 10000, animation: false });
+    try {
+      this.previewScroll.scrollTo({ xOffset: 0, yOffset: span * this.previewPlace / 10000, animation: false });
+    } catch {
+      // Preview scroller may not be attached
+    }
   }
 
   private computePreviewPlace(): number {
     const span = this.previewHeight - this.previewViewport;
     if (span <= 0) return this.previewPlace;
     try {
-      return Math.max(0, Math.min(10000, Math.round(this.previewScroll.currentOffset().yOffset * 10000 / span)));
+      const off = this.previewScroll.currentOffset();
+      if (off === undefined || off === null || !Number.isFinite(off.yOffset)) {
+        return this.previewPlace;
+      }
+      return Math.max(0, Math.min(10000, Math.round(off.yOffset * 10000 / span)));
     } catch {
       return this.previewPlace;
     }
@@ -3479,7 +3494,11 @@ export struct HerPane {
               .backgroundColor(this.palette.brandAccent)
               .onClick(() => {
                 this.followEnd = true;
-                this.chatScroller.scrollEdge(Edge.Bottom);
+                try {
+                  this.chatScroller.scrollEdge(Edge.Bottom);
+                } catch {
+                  // Scroller may not be attached
+                }
               })
             }
           }.width('100%').layoutWeight(1)
@@ -4233,7 +4252,11 @@ export struct HerPane {
           this.alignChatToEnd();
         } else if (growth > 0 && first !== this.firstChatKey &&
           rows.some((row: HerConversationRowDto) => row.key === this.firstChatKey)) {
-          this.chatScroller.scrollBy(0, growth);
+          try {
+            this.chatScroller.scrollBy(0, growth);
+          } catch {
+            // Scroller may not be attached
+          }
         }
         this.firstChatKey = first;
       })
@@ -4254,7 +4277,15 @@ export struct HerPane {
     .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
       if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
         source === ScrollSource.EDGE_EFFECT || this.chatViewportHeight <= 0) return;
-      const y = this.chatScroller.currentOffset().yOffset + dy;
+      let curY: number;
+      try {
+        const off = this.chatScroller.currentOffset();
+        if (off === undefined || off === null || !Number.isFinite(off.yOffset)) return;
+        curY = off.yOffset;
+      } catch {
+        return;
+      }
+      const y = curY + dy;
       const remaining = this.chatContentHeight - this.chatViewportHeight - y;
       if (remaining > 20) this.followEnd = false;
       if (remaining <= 10) this.followEnd = true;
@@ -6985,7 +7016,11 @@ export struct HerPane {
             source !== ScrollSource.EDGE_EFFECT) {
             this.previewMoved = true;
             try {
-              const curY = this.previewScroll.currentOffset().yOffset;
+              const off = this.previewScroll.currentOffset();
+              if (off === undefined || off === null || !Number.isFinite(off.yOffset)) {
+                return;
+              }
+              const curY = off.yOffset;
               if (dy > 4 && curY > 60 && !this.previewToolbarHidden) {
                 this.previewToolbarHidden = true;
               } else if ((dy < -4 || curY <= 0) && this.previewToolbarHidden) {

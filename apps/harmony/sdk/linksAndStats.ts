@@ -1478,9 +1478,16 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
     return L("Starts counting when first used");
   }
   const hhmm = `${padTwo(w.resetsAt.getHours())}:${padTwo(w.resetsAt.getMinutes())}`;
-  const date = currentLanguage() === "zh-Hans"
-    ? `${w.resetsAt.getMonth() + 1}月${w.resetsAt.getDate()}日`
-    : new Intl.DateTimeFormat(currentBcp47Locale(), { month: "short", day: "numeric" }).format(w.resetsAt);
+  let date: string;
+  if (currentLanguage() === "zh-Hans") {
+    date = `${w.resetsAt.getMonth() + 1}月${w.resetsAt.getDate()}日`;
+  } else {
+    try {
+      date = new Intl.DateTimeFormat(currentBcp47Locale(), { month: "short", day: "numeric" }).format(w.resetsAt);
+    } catch {
+      date = `${w.resetsAt.getMonth() + 1}/${w.resetsAt.getDate()}`;
+    }
+  }
   const atText = L("Resets %@ %@", date, hhmm);
   const minsLeft = Math.max(1, Math.ceil((w.resetsAt.getTime() - now.getTime()) / 60_000));
   let leftText: string;

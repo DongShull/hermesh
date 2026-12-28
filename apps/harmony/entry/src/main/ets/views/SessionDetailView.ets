@@ -933,8 +933,12 @@ export struct SessionDetailView {
 
   aboutToAppear(): void {
     AppStore.instance.sessionBackHandler = this.closeSessionOverlay;
-    this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    try {
+      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
+    }
     this.syncFromAppStore();
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.syncFromAppStore();
@@ -950,7 +954,11 @@ export struct SessionDetailView {
   aboutToDisappear(): void {
     if (AppStore.instance.sessionBackHandler === this.closeSessionOverlay) {
       AppStore.instance.sessionBackHandler = null;
-      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+      try {
+        this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+      } catch {
+        // Best-effort restore
+      }
     }
     clearTimeout(this.followTimer);
     if (this.thumbPreloadTimer >= 0) {
@@ -1233,7 +1241,11 @@ export struct SessionDetailView {
     const totalCount = this.transcriptHeaderCount() + this.visibleSteps().length + this.transcriptTrailingCount();
     if (totalCount > 0) {
       this.followEnd = true;
-      this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
+      try {
+        this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
+      } catch {
+        // Scroller may not be attached
+      }
     }
   }
 
@@ -2064,7 +2076,13 @@ export struct SessionDetailView {
       this.visibleStepLimit = Math.max(this.visibleStepLimit, steps.length - foundIdx);
       const listIndex = this.transcriptHeaderCount() + foundIdx - Math.max(0, steps.length - this.visibleStepLimit);
       this.followEnd = false;
-      setTimeout(() => { this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.CENTER); }, 0);
+      setTimeout(() => {
+        try {
+          this.listScroller.scrollToIndex(listIndex, true, ScrollAlign.CENTER);
+        } catch {
+          // Scroller may not be attached
+        }
+      }, 0);
       this.flashedItemId = matchedKey;
       setTimeout(() => {
         if (this.flashedItemId === matchedKey) {
@@ -11072,7 +11090,11 @@ export struct SessionFileRouteView {
     if (startLine > 0) {
       const scrollTarget = Math.max(0, startLine - 5);
       setTimeout(() => {
-        this.codeScroller.scrollToIndex(scrollTarget, false, ScrollAlign.START);
+        try {
+          this.codeScroller.scrollToIndex(scrollTarget, false, ScrollAlign.START);
+        } catch {
+          // Scroller may not be attached
+        }
       }, 60);
     }
   }

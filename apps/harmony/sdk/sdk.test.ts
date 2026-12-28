@@ -2716,8 +2716,8 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     assert.match(her, /this\.chatScroller\.scrollEdge\(Edge\.Bottom\)/);
     assert.match(her, /this\.chatScroller\.scrollBy\(0, growth\)/);
     assert.match(her, /createRouteEntry\('Progress'\)/);
-    assert.ok(her.includes("motion.on('holdingHandChanged', this.onGripChanged)"));
-    assert.ok(her.includes("motion.off('holdingHandChanged', this.onGripChanged)"));
+    assert.ok(her.includes("GripHoldManager.instance.subscribe("));
+    assert.ok(!her.includes("import { motion } from '@kit.MultimodalAwarenessKit'"));
     assert.ok(her.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
     assert.match(her, /HerEcgIconView\(\{/);
     const progress = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
@@ -3018,8 +3018,9 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
     assert.match(her, /herScrollAnchors\.set\(this\.activeDraftKey/);
     const appearBody = her.split("aboutToAppear(): void {")[1]?.split("aboutToDisappear(): void {")[0] ?? "";
     assert.doesNotMatch(appearBody, /scheduleScrollToEnd\(\)/);
-    // Huawei smart grip jump-to-bottom button preserved
-    assert.ok(her.includes("motion.on('holdingHandChanged', this.onGripChanged)"));
+    // Huawei smart grip jump-to-bottom button preserved via single-point GripHoldManager
+    assert.ok(her.includes("GripHoldManager.instance.subscribe("));
+    assert.ok(!her.includes("import { motion } from '@kit.MultimodalAwarenessKit'"));
     assert.ok(her.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
     assert.ok(her.includes(".id('to-end')"));
     // Her file putAway pill + auto-hide preview toolbar + 6-line folding
@@ -3055,5 +3056,408 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
     // Batch 2: Provider detail official version lookup
     const envView = fs.readFileSync(path.join(etsRootDir, "views/EnvironmentsGrantsAccountView.ets"), "utf8");
     assert.ok(envView.includes("lookUpOfficialReleases"));
+  });
+});
+
+describe("Harmony Crash-Hardening Regression Suite", () => {
+  function listEtsFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "gen") continue;
+        out.push(...listEtsFiles(full));
+      } else if (ent.name.endsWith(".ets")) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  test("1) Smart grip defers @kit.MultimodalAwarenessKit load, gates on API >= 20 + canIUse, shares one subscription, and isolates errors", async () => {
+    const herSrc = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.doesNotMatch(herSrc, /@kit\.MultimodalAwarenessKit/);
+    assert.ok(herSrc.includes("GripHoldManager.instance.subscribe("));
+    assert.ok(herSrc.includes("if (!this.alive) return;"));
+    assert.ok(herSrc.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
+    assert.ok(herSrc.includes(".margin({ left: 16, right: 16, bottom: 12 })"));
+
+    const bridgeSrc = fs.readFileSync(path.join(etsRootDir, "model/GripMotionBridge.ets"), "utf8");
+    const managerSrc = fs.readFileSync(path.join(etsRootDir, "model/GripHoldManager.ets"), "utf8");
+    assert.match(managerSrc, /deviceInfo\.sdkApiVersion\s*<\s*20/);
+    assert.match(managerSrc, /canIUse\('SystemCapability\.MultimodalAwareness\.Motion'\)/);
+    assert.match(managerSrc, /import\('\.\/GripMotionBridge'\)/);
+
+    const bridgeJs = stripTypeScriptTypes(
+      bridgeSrc
+        .replace(/^import .*;$/gm, "")
+        .replace(/^export interface [\s\S]*?\n\}\n/m, "")
+        .replace(/^export /gm, ""),
+    );
+    const managerJs = stripTypeScriptTypes(
+      managerSrc
+        .replace(/^import .*;$/gm, "")
+        .replace("import('./GripMotionBridge')", "__loadBridge()")
+        .replace(/^export /gm, ""),
+    );
+
+    const makeHarness = (sdkApiVersion: number, syscap: boolean, motionMock: Record<string, unknown>) => {
+      let loadCalls = 0;
+      const bridgeFactory = runInNewContext(bridgeJs + "\ncreateGripMotionBridge", {
+        motion: motionMock,
+        canIUse: () => syscap,
+      }) as () => unknown;
+      const ManagerCtor = runInNewContext(managerJs + "\nGripHoldManager", {
+        deviceInfo: { sdkApiVersion },
+        canIUse: () => syscap,
+        __loadBridge: () => {
+          loadCalls += 1;
+          return Promise.resolve({ createGripMotionBridge: bridgeFactory });
+        },
+      }) as { new (): { isHeldLeft(): boolean; subscribe(fn: (left: boolean) => void): () => void } };
+      return { mgr: new ManagerCtor(), getLoadCalls: () => loadCalls };
+    };
+
+    // (a) API < 20 must never dynamically import the Motion kit
+    {
+      const { mgr, getLoadCalls } = makeHarness(19, true, {});
+      const unsub = mgr.subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(getLoadCalls(), 0);
+      assert.equal(mgr.isHeldLeft(), false);
+      unsub();
+    }
+
+    // (b) API >= 20 without syscap must never load the Motion kit
+    {
+      const { mgr, getLoadCalls } = makeHarness(20, false, {});
+      const unsub = mgr.subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(getLoadCalls(), 0);
+      unsub();
+    }
+
+    // (c) API >= 20 with syscap shares one motion.on/off across multiple HerPane instances
+    {
+      let onCalls = 0;
+      let offCalls = 0;
+      let activeCb: ((hand: number) => void) | null = null;
+      const motionMock = {
+        HoldingHandStatus: {
+          NOT_HELD: 0,
+          LEFT_HAND_HELD: 1,
+          RIGHT_HAND_HELD: 2,
+          BOTH_HANDS_HELD: 3,
+          UNKNOWN_STATUS: 16,
+        },
+        on(type: string, cb: (hand: number) => void) {
+          assert.equal(type, "holdingHandChanged");
+          onCalls += 1;
+          activeCb = cb;
+        },
+        off(type: string, cb?: (hand: number) => void) {
+          assert.equal(type, "holdingHandChanged");
+          assert.equal(cb, activeCb);
+          offCalls += 1;
+          activeCb = null;
+        },
+      };
+      const { mgr, getLoadCalls } = makeHarness(20, true, motionMock);
+      const seenA: boolean[] = [];
+      const seenB: boolean[] = [];
+      const unsubA = mgr.subscribe((v) => seenA.push(v));
+      const unsubB = mgr.subscribe((v) => seenB.push(v));
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(getLoadCalls(), 1);
+      assert.equal(onCalls, 1);
+      assert.ok(activeCb !== null);
+
+      // Left -> true; both/unknown/not-held -> keep last (true); right -> false
+      const emit = activeCb as ((hand: number) => void) | null;
+      assert.ok(emit !== null);
+      emit(1);
+      emit(3);
+      emit(16);
+      emit(0);
+      emit(2);
+      assert.deepEqual(seenA, [true, false]);
+      assert.deepEqual(seenB, [true, false]);
+      assert.equal(mgr.isHeldLeft(), false);
+
+      unsubA();
+      assert.equal(offCalls, 0);
+      unsubB();
+      assert.equal(offCalls, 1);
+    }
+
+    // (d) Missing HoldingHandStatus enum fails safely without throwing
+    {
+      const { mgr } = makeHarness(20, true, { on: () => {}, off: () => {} });
+      const unsub = mgr.subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(mgr.isHeldLeft(), false);
+      unsub();
+    }
+  });
+
+  test("2) No ETS file directly chains .currentOffset().yOffset, and Her/SideChat/Detail scroller calls are try/catch guarded", () => {
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      const rel = path.relative(etsRootDir, file);
+      assert.doesNotMatch(src, /\.currentOffset\(\)\s*\.\s*yOffset/, `${rel} must null-check currentOffset() before reading yOffset`);
+    }
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    assert.match(her, /const off = this\.chatScroller\.currentOffset\(\);\s*\n\s*if \(off === undefined \|\| off === null/);
+    assert.match(her, /try\s*\{\s*\n\s*this\.chatScroller\.scrollBy\(0, growth\);\s*\n\s*\}\s*catch/);
+    assert.match(her, /try\s*\{\s*\n\s*this\.chatScroller\.scrollEdge\(Edge\.Bottom\);\s*\n\s*\}\s*catch/);
+    const side = fs.readFileSync(path.join(etsRootDir, "views/SideChatPanel.ets"), "utf8");
+    assert.match(side, /try\s*\{\s*\n\s*this\.scroller\.scrollEdge\(Edge\.Bottom\);\s*\n\s*\}\s*catch/);
+  });
+
+  test("3) Immersive system bars wrap setWindowSystemBarProperties in sync try/catch and EntryAbility cleans up onWindowStageDestroy", async () => {
+    const modelSrc = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    const sysBarsBody = modelSrc.split("private updateSystemBars(): void {")[1]?.split("setPrivacyScreen(")[0] ?? "";
+    assert.match(sysBarsBody, /try\s*\{[\s\S]*setWindowSystemBarProperties\([\s\S]*\}\s*catch/);
+    assert.match(modelSrc, /detachWindow\(/);
+
+    const entrySrc = fs.readFileSync(path.join(etsRootDir, "entryability/EntryAbility.ets"), "utf8");
+    assert.match(entrySrc, /override onWindowStageDestroy\(\): void/);
+    const entryJs = stripTypeScriptTypes(entrySrc.replace(/^import .*;$/gm, "").replace("export default ", ""));
+
+    const events: string[] = [];
+    let attachedWin: unknown = null;
+    const listeners = new Map<string, Set<unknown>>();
+    const mockWin = {
+      setWindowLayoutFullScreen: () => Promise.resolve(),
+      getWindowProperties: () => ({ windowRect: { width: 1080 } }),
+      getWindowAvoidArea: () => ({ topRect: { height: 108 }, bottomRect: { height: 60 } }),
+      on(ev: string, cb: unknown) {
+        events.push(`on:${ev}`);
+        const s = listeners.get(ev) ?? new Set<unknown>();
+        s.add(cb);
+        listeners.set(ev, s);
+      },
+      off(ev: string, cb: unknown) {
+        events.push(`off:${ev}`);
+        listeners.get(ev)?.delete(cb);
+      },
+    };
+    const mockStore = {
+      bootError: "",
+      attachWindow(w: unknown) {
+        events.push("attachWindow");
+        attachedWin = w;
+      },
+      detachWindow(w: unknown) {
+        events.push("detachWindow");
+        if (attachedWin === w) attachedWin = null;
+      },
+      setLayoutMetrics() {},
+      notify() {},
+    };
+    let loadCb: ((err?: { code?: number; message?: string }) => void) | null = null;
+    const mockStage = {
+      loadContent(_page: string, cb: (err?: { code?: number; message?: string }) => void) {
+        events.push("loadContent");
+        loadCb = cb;
+      },
+      getMainWindow() {
+        events.push("getMainWindow");
+        return Promise.resolve(mockWin);
+      },
+    };
+
+    const ability = runInNewContext(entryJs + "\nnew EntryAbility()", {
+      DEBUG: false,
+      UIAbility: class {},
+      AppStore: { instance: mockStore },
+      display: { getDefaultDisplaySync: () => ({ densityPixels: 3 }) },
+      window: { AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_NAVIGATION_INDICATOR: 5 } },
+    }) as {
+      onWindowStageCreate(stage: unknown): void;
+      onWindowStageDestroy(): void;
+    };
+
+    ability.onWindowStageCreate(mockStage);
+    // Window attachment must wait until loadContent callback succeeds
+    assert.deepEqual(events, ["loadContent"]);
+    const finishLoad = loadCb as ((err?: { code?: number; message?: string }) => void) | null;
+    assert.ok(finishLoad !== null);
+    finishLoad();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(attachedWin, mockWin);
+    assert.equal(listeners.get("avoidAreaChange")?.size, 1);
+    assert.equal(listeners.get("windowSizeChange")?.size, 1);
+
+    ability.onWindowStageDestroy();
+    assert.equal(attachedWin, null);
+    assert.equal(listeners.get("avoidAreaChange")?.size, 0);
+    assert.equal(listeners.get("windowSizeChange")?.size, 0);
+    assert.ok(events.includes("off:avoidAreaChange"));
+    assert.ok(events.includes("off:windowSizeChange"));
+    assert.ok(events.includes("detachWindow"));
+  });
+
+  test("4) All sys.symbol.* references exist in OpenHarmony 6.0.0 (API 20) symbol.json (ID <= 125835556)", () => {
+    // Verified against OpenHarmony-v6.0-Release systemres/main/resources/base/element/symbol.json & id_defined.json
+    // (3,347 symbols, max symbol ID 125835556). Any new sys.symbol.* added to ETS must be verified against API 20 first.
+    const API20_MAX_SYMBOL_ID = 125835556;
+    const VERIFIED_API20_SYMBOLS = new Set<string>([
+      "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_down",
+      "arrow_down_right_and_arrow_up_left", "arrow_left", "arrow_left_arrow_right",
+      "arrow_right", "arrow_right_up_and_square", "arrow_up",
+      "arrow_up_left_and_arrow_down_right", "arrow_up_right", "arrowshape_turn_up_left",
+      "barcode_viewfinder", "bell", "bell_slash", "bolt", "bolt_circle_fill", "bolt_fill",
+      "book", "bookmark", "checkmark", "checkmark_circle", "checkmark_circle_fill",
+      "checkmark_shield", "checkmark_shield_fill", "checkmark_square",
+      "chevron_down", "chevron_left", "chevron_right", "chevron_up",
+      "clock", "cloud", "cloud_fill", "compass", "contrast", "delete_left",
+      "desktop", "display", "doc", "doc_text", "ellipsis_message", "envelope",
+      "exclamationmark_circle", "exclamationmark_circle_fill",
+      "exclamationmark_triangle", "exclamationmark_triangle_fill",
+      "externaldrive", "eye", "eye_slash", "folder", "folder_fill", "funnel",
+      "gauge_with_dots_needle_33percent", "gearshape",
+      "hand_point_up_tap", "hand_raised_fingers_spread", "hash",
+      "highlighter_line", "histogram", "icloud_slash", "inbox",
+      "info_circle", "info_circle_fill", "key", "key_fill", "keyboard",
+      "line_3_horizontal", "link", "list_checkmask", "lock", "lock_fill",
+      "magnifyingglass", "minus", "more", "open_sidebar", "paperclip",
+      "pause_circle_fill", "pc", "pc_and_phone_fill", "pencil_line",
+      "person", "person_2", "person_2_fill", "person_badge_plus",
+      "person_crop_circle_fill", "person_fill", "phone", "picture",
+      "pin", "pin_fill", "pin_slash", "play_circle", "play_fill", "plus",
+      "powercord", "puzzle", "qrcode", "questionmark_circle",
+      "rectangle_on_rectangle", "return_down_left", "security_shield", "share",
+      "square", "square_and_pencil", "square_fill", "square_stack_3d",
+      "stop_circle", "text_clipboard", "touchid", "touchpad", "trash", "undo",
+      "waveform", "wifi", "wifi_badge_exclamationmark", "wifi_slash",
+      "xmark", "xmark_circle_fill",
+    ]);
+
+    const used = new Map<string, string[]>();
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      const rel = path.relative(etsRootDir, file);
+      for (const m of src.matchAll(/sys\.symbol\.([A-Za-z0-9_]+)/g)) {
+        const name = m[1]!;
+        const list = used.get(name) ?? [];
+        list.push(rel);
+        used.set(name, list);
+      }
+    }
+
+    const unverified: string[] = [];
+    for (const [name, files] of used.entries()) {
+      if (!VERIFIED_API20_SYMBOLS.has(name)) {
+        unverified.push(`${name} (${files.join(", ")})`);
+      }
+    }
+    assert.deepEqual(unverified, [], `Unverified or >API 20 sys.symbol.* found: ${unverified.join("; ")}`);
+
+    // Explicitly ensure the >API 20 symbols replaced in this fix do not creep back
+    for (const forbidden of ["arrow_outward_and_rectangle", "list_checkmark", "code"]) {
+      assert.equal(used.has(forbidden), false, `>API 20 symbol sys.symbol.${forbidden} must not be used`);
+    }
+
+    // Verify Theme.ets Canvas fallback for 'code' and API 20 mappings
+    const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+    assert.ok(theme.includes("return $r('sys.symbol.arrow_right_up_and_square')"));
+    assert.ok(theme.includes("return $r('sys.symbol.list_checkmask')"));
+    assert.ok(theme.includes("} else if (n === 'code') {"));
+
+    // If a local HarmonyOS SDK sysResource.js is configured via env, also verify numeric IDs <= API 20 ceiling
+    const sdkHome = process.env["DEVECO_SDK_HOME"] || process.env["HOS_SDK_HOME"] || "";
+    const sysResPath = sdkHome
+      ? path.join(sdkHome, "default/openharmony/ets/build-tools/ets-loader/sysResource.js")
+      : "";
+    if (sysResPath && fs.existsSync(sysResPath)) {
+      const sysResText = fs.readFileSync(sysResPath, "utf8");
+      const mod = { exports: {} as { sys?: { symbol?: Record<string, number> } } };
+      runInNewContext(sysResText, { module: mod, exports: mod.exports });
+      const table = mod.exports.sys?.symbol ?? {};
+      for (const name of used.keys()) {
+        const id = table[name];
+        assert.ok(typeof id === "number", `sys.symbol.${name} missing from local sysResource.js`);
+        assert.ok(
+          id <= API20_MAX_SYMBOL_ID,
+          `sys.symbol.${name} (id=${id}) exceeds API 20 max ID ${API20_MAX_SYMBOL_ID}`,
+        );
+      }
+    }
+  });
+
+  test("5) Every getKeyboardAvoidMode / setKeyboardAvoidMode call is guarded by try/catch", () => {
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      const rel = path.relative(etsRootDir, file);
+      const lines = src.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (/getKeyboardAvoidMode\(|setKeyboardAvoidMode\(/.test(lines[i]!)) {
+          const windowBefore = lines.slice(Math.max(0, i - 6), i + 1).join("\n");
+          const windowAfter = lines.slice(i, Math.min(lines.length, i + 6)).join("\n");
+          assert.match(windowBefore, /\btry\s*\{/, `${rel}:${i + 1} missing try before KeyboardAvoidMode call`);
+          assert.match(windowAfter, /\}\s*catch\b/, `${rel}:${i + 1} missing catch after KeyboardAvoidMode call`);
+        }
+      }
+    }
+  });
+
+  test("6) core_napi.cpp erases StreamHandle from g_streams under g_streamsMu in StreamEndJsCb and guards CoreStreamClose", () => {
+    const cpp = fs.readFileSync(path.join(appDir, "entry/src/main/cpp/core_napi.cpp"), "utf8");
+    const endCb = cpp.split("static void StreamEndJsCb(")[1]?.split("static void *StreamReaderThread(")[0] ?? "";
+    assert.match(endCb, /std::lock_guard<std::mutex>\s+lk\(g_streamsMu\)/);
+    assert.match(endCb, /g_streams\.erase\(/);
+    assert.ok(endCb.indexOf("g_streams.erase(") < endCb.indexOf("delete h;"));
+
+    const closeFn = cpp.split("static napi_value CoreStreamClose(")[1]?.split("} // namespace")[0] ?? "";
+    assert.match(closeFn, /if\s*\(argc\s*>=\s*1\)/);
+    assert.match(closeFn, /if\s*\(it->second\s*!=\s*nullptr\)/);
+  });
+
+  test("7) formatLimitResetText falls back to numeric M/D format when Intl.DateTimeFormat throws", () => {
+    loadAllSyncedStringTables();
+    useLanguage(["en"]);
+    const nowSec = Math.floor(Date.UTC(2026, 4, 10, 10, 0, 0) / 1000);
+    const resetDate = new Date((nowSec + 2 * 3600) * 1000);
+    const expectedDate = `${resetDate.getMonth() + 1}/${resetDate.getDate()}`;
+    const expectedTime = `${String(resetDate.getHours()).padStart(2, "0")}:${String(resetDate.getMinutes()).padStart(2, "0")}`;
+    const machines = [
+      create(MachineSchema, {
+        machineId: "m-intl",
+        machineName: "Mac",
+        online: true,
+        status: create(MachineStatusSchema, {
+          agents: [
+            create(AgentStatusSchema, {
+              name: "codex",
+              available: true,
+              loggedIn: true,
+              limits: {
+                observedAt: { seconds: BigInt(nowSec - 30) },
+                windows: [{ minutes: 300, resetsAt: { seconds: BigInt(nowSec + 2 * 3600) } }],
+              },
+            }),
+          ],
+        }),
+      }),
+    ];
+
+    const origDtf = Intl.DateTimeFormat;
+    try {
+      (Intl as unknown as { DateTimeFormat: unknown }).DateTimeFormat = function () {
+        throw new RangeError("simulated missing ICU data");
+      };
+      const cards = computeAgentLimits(machines, nowSec);
+      const codex = cards.find((c) => c.agent === "codex");
+      assert.ok(codex && codex.bars.length === 1);
+      assert.ok(
+        codex.bars[0]!.resetLabel.includes(expectedDate),
+        `expected numeric date fallback ${expectedDate}, got: ${codex.bars[0]!.resetLabel}`,
+      );
+      assert.ok(codex.bars[0]!.resetLabel.includes(expectedTime));
+      assert.match(codex.bars[0]!.resetLabel, /2 hr left/);
+    } finally {
+      (Intl as unknown as { DateTimeFormat: unknown }).DateTimeFormat = origDtf;
+    }
   });
 });

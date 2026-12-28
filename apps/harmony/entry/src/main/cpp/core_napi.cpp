@@ -385,6 +385,9 @@ struct StreamHandle {
     napi_threadsafe_function endTsfn = nullptr;
 };
 
+static std::mutex g_streamsMu;
+static std::unordered_map<long long, StreamHandle *> g_streams;
+
 static void StreamFrameJsCb(napi_env env, napi_value jsCb, void *, void *data) {
     auto *f = static_cast<StreamFrame *>(data);
     if (env && jsCb && f) {
@@ -404,6 +407,13 @@ static void StreamFrameJsCb(napi_env env, napi_value jsCb, void *, void *data) {
 static void StreamEndJsCb(napi_env env, napi_value jsCb, void *context, void *data) {
     auto *e = static_cast<StreamEnd *>(data);
     auto *h = static_cast<StreamHandle *>(context);
+    if (h) {
+        std::lock_guard<std::mutex> lk(g_streamsMu);
+        auto it = g_streams.find(h->sid);
+        if (it != g_streams.end() && it->second == h) {
+            g_streams.erase(it);
+        }
+    }
     if (env && jsCb && e) {
         napi_value arg = NapiMakeString(env, e->err);
         napi_value undef = nullptr;
@@ -455,9 +465,6 @@ static void *StreamReaderThread(void *arg) {
     return nullptr;
 }
 
-static std::mutex g_streamsMu;
-static std::unordered_map<long long, StreamHandle *> g_streams;
-
 static napi_value CoreStreamOpen(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value argv[4];
@@ -506,13 +513,17 @@ static napi_value CoreStreamClose(napi_env env, napi_callback_info info) {
     napi_value argv[1];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     int64_t sid = 0;
-    napi_get_value_int64(env, argv[0], &sid);
+    if (argc >= 1) {
+        napi_get_value_int64(env, argv[0], &sid);
+    }
     if (sid > 0) {
         {
             std::lock_guard<std::mutex> lk(g_streamsMu);
             auto it = g_streams.find(sid);
             if (it != g_streams.end()) {
-                it->second->closed.store(true);
+                if (it->second != nullptr) {
+                    it->second->closed.store(true);
+                }
                 g_streams.erase(it);
             }
         }

@@ -17,6 +17,10 @@ export default class EntryAbility extends UIAbility {
   private bundleLibDir: string = '';
   private el2FilesDir: string = '';
   private tempDir: string = '';
+  private mainWindow: window.Window | null = null;
+  private windowDestroyed: boolean = false;
+  private avoidAreaListener: ((_data: window.AvoidAreaOptions) => void) | null = null;
+  private windowSizeListener: ((_size: window.Size) => void) | null = null;
   private launchParams: LaunchAutomationParams = {
     autoDemo: false,
     e2eSetupRelay: '',
@@ -96,39 +100,92 @@ export default class EntryAbility extends UIAbility {
   }
 
   override onWindowStageCreate(windowStage: window.WindowStage): void {
-    windowStage.getMainWindow().then((win: window.Window) => {
-      AppStore.instance.attachWindow(win);
-      try {
-        const updateMetrics = () => {
-          try {
-            const props = win.getWindowProperties();
-            const density = display.getDefaultDisplaySync().densityPixels || 3.0;
-            const widthVp = props.windowRect.width / density;
-            const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-            const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-            const topVp = Math.max(24, Math.round(sysArea.topRect.height / density));
-            const botVp = Math.max(12, Math.round(navArea.bottomRect.height / density));
-            AppStore.instance.setLayoutMetrics(widthVp >= 600, topVp, botVp, widthVp);
-          } catch {
-            AppStore.instance.setLayoutMetrics(false, 36, 20, 390);
-          }
-        };
-        win.setWindowLayoutFullScreen(true).then(updateMetrics).catch(updateMetrics);
-        win.on('avoidAreaChange', updateMetrics);
-        win.on('windowSizeChange', () => {
-          updateMetrics();
-        });
-      } catch {
-        // Fallback layout metrics remain active
-      }
-    }).catch(() => {});
-
+    this.windowDestroyed = false;
     windowStage.loadContent('pages/Index', (err) => {
       if (err && err.code) {
         AppStore.instance.bootError = err.message ?? 'Failed to load pages/Index';
         AppStore.instance.notify();
+        return;
+      }
+      if (this.windowDestroyed) {
+        return;
+      }
+      try {
+        windowStage.getMainWindow().then((win: window.Window) => {
+          if (this.windowDestroyed) {
+            return;
+          }
+          this.unbindWindowListeners();
+          this.mainWindow = win;
+          try {
+            AppStore.instance.attachWindow(win);
+            const updateMetrics = (): void => {
+              if (this.windowDestroyed || this.mainWindow !== win) {
+                return;
+              }
+              try {
+                const props = win.getWindowProperties();
+                const density = display.getDefaultDisplaySync().densityPixels || 3.0;
+                const widthVp = props.windowRect.width / density;
+                const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+                const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+                const topVp = Math.max(24, Math.round(sysArea.topRect.height / density));
+                const botVp = Math.max(12, Math.round(navArea.bottomRect.height / density));
+                AppStore.instance.setLayoutMetrics(widthVp >= 600, topVp, botVp, widthVp);
+              } catch {
+                AppStore.instance.setLayoutMetrics(false, 36, 20, 390);
+              }
+            };
+            this.avoidAreaListener = (_data: window.AvoidAreaOptions): void => {
+              updateMetrics();
+            };
+            this.windowSizeListener = (_size: window.Size): void => {
+              updateMetrics();
+            };
+            win.setWindowLayoutFullScreen(true).then(updateMetrics).catch(updateMetrics);
+            win.on('avoidAreaChange', this.avoidAreaListener);
+            win.on('windowSizeChange', this.windowSizeListener);
+          } catch {
+            // Fallback layout metrics remain active
+          }
+        }).catch(() => {});
+      } catch {
+        // Fallback layout metrics remain active
       }
     });
+  }
+
+  override onWindowStageDestroy(): void {
+    this.windowDestroyed = true;
+    const win = this.mainWindow;
+    this.unbindWindowListeners();
+    this.mainWindow = null;
+    AppStore.instance.detachWindow(win);
+  }
+
+  private unbindWindowListeners(): void {
+    const win = this.mainWindow;
+    if (win === null) {
+      this.avoidAreaListener = null;
+      this.windowSizeListener = null;
+      return;
+    }
+    if (this.avoidAreaListener !== null) {
+      try {
+        win.off('avoidAreaChange', this.avoidAreaListener);
+      } catch {
+        // Window may already be destroyed
+      }
+      this.avoidAreaListener = null;
+    }
+    if (this.windowSizeListener !== null) {
+      try {
+        win.off('windowSizeChange', this.windowSizeListener);
+      } catch {
+        // Window may already be destroyed
+      }
+      this.windowSizeListener = null;
+    }
   }
 
   override onForeground(): void {
