@@ -930,6 +930,7 @@ export interface SessionTreeRowDto {
   indentLevel: number;
   childCount: number;
   hiddenChildCount: number;
+  moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: string;
 }

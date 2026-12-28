@@ -142,7 +142,7 @@ import {
   type NoticeCryptoProvider,
   type SigningBatchDto,
 } from "./index.ts";
-import { projectRichSessionDetail } from "./sessionsController.ts";
+import { projectRichSessionDetail, projectSessionSections } from "./sessionsController.ts";
 import { SIGNING_TYPES } from "./signingPreview.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1805,6 +1805,51 @@ describe("Harmony release safeguards", () => {
       releaseSigner(true).signBatchWithHuks([{ createRootKey: true }], "test", false),
       /authentication cancelled/,
     );
+  });
+});
+
+describe("Drawer session tree", () => {
+  function drawer(count: number, expanded: string[] = [], selected?: string) {
+    const parent = create(SessionSchema, {
+      sessionId: "parent", agent: "her", title: "PR 341", status: SessionStatus.RUNNING,
+    });
+    const children = Array.from({ length: count }, (_, i) => create(SessionSchema, {
+      sessionId: `child-${i}`, agent: "codex", status: SessionStatus.IDLE,
+      lineage: { relationship: "her", parentSessionId: parent.sessionId },
+      updatedAt: { seconds: BigInt(100 - i) },
+    }));
+    return projectSessionSections(
+      { ...emptyWorld, sessions: [parent, ...children] },
+      { grouping: "status", sort: "default", nest: true, showArchived: false },
+      new Set(), new Set(expanded), new Set(), selected,
+    ).find((section) => section.key === "status:active")!.rows;
+  }
+
+  test("six tasks put Show more (1) after the five visible children, including a selected older task", () => {
+    const rows = drawer(6, [], "child-5");
+    assert.deepEqual(rows.map((row) => row.sessionId), ["parent", "child-0", "child-1", "child-2", "child-3", "child-5"]);
+    assert.deepEqual(rows.filter((row) => row.moreChildrenAfter).map((row) =>
+      [row.sessionId, row.parentSessionId, row.moreChildrenAfter]), [["child-5", "parent", 1]]);
+    const all = drawer(6, [rows.at(-1)!.parentSessionId]);
+    assert.equal(all.length, 7);
+    assert.ok(all.every((row) => !row.moreChildrenAfter));
+  });
+
+  test("empty, collapsed and fully visible trees have no trailing child control", () => {
+    for (const rows of [drawer(0), drawer(6, ["collapsed:parent"])]) {
+      assert.deepEqual(rows.map((row) => row.sessionId), ["parent"]);
+      assert.equal(rows[0].moreChildrenAfter, undefined);
+    }
+    assert.ok(drawer(5).every((row) => !row.moreChildrenAfter));
+  });
+
+  test("drawer child rows and Show more do not size a tree line against the scroll viewport", () => {
+    const source = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    for (const builder of ["renderSessionTreeRow", "renderShowMoreRow"]) {
+      const body = source.split("  " + builder + "(")[1]?.split("  @Builder")[0];
+      assert.ok(body, builder);
+      assert.doesNotMatch(body, /\.height\(['"]100%['"]\)/, builder);
+    }
   });
 });
 

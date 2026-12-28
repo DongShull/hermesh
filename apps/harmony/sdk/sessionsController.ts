@@ -402,6 +402,7 @@ export interface SessionTreeRowDto {
   indentLevel: 0 | 1;
   childCount: number;
   hiddenChildCount: number;
+  moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: "" | "waiting" | "failed" | "unread";
 }
@@ -692,6 +693,11 @@ export function projectSessionSections(
             now: currentNow,
           }),
         );
+      }
+      // The drawer's "Show more" belongs after the last visible child, not
+      // on the parent (which also counts hidden children while collapsed).
+      if (childSlice.hiddenCount > 0 && childSlice.visible.length > 0) {
+        rows[rows.length - 1]!.moreChildrenAfter = childSlice.hiddenCount;
       }
     }
 

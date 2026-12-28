@@ -673,6 +673,13 @@ export struct DrawerSidebarView {
     );
   }
 
+  private sectionTreeKey(sec: SessionSectionDto): string {
+    // A sixth child changes the footer without changing the visible row count.
+    return sec.rows.map((row: SessionTreeRowDto) =>
+      `${row.sessionId}:${row.indentLevel}:${row.childCount}:${row.moreChildrenAfter ?? 0}`
+    ).join(',');
+  }
+
   private sharingOverview(): SharingOverviewDto | null {
     const eng = AppStore.instance.getEngine();
     if (eng === null) {
@@ -1211,7 +1218,7 @@ export struct DrawerSidebarView {
                 this.renderSessionSection(sec)
               },
               (sec: SessionSectionDto) =>
-                `sec-${sec.key}-${sec.rows.length}-${sec.hiddenCount}-${sec.urgentMark}-${this.isSectionOpen(sec.key)}-${this.showMetadata}`
+                `sec-${sec.key}-${this.sectionTreeKey(sec)}-${sec.hiddenCount}-${sec.urgentMark}-${this.isSectionOpen(sec.key)}-${this.showMetadata}`
             )
 
             // Shared with Me section
@@ -1683,19 +1690,17 @@ export struct DrawerSidebarView {
               (row: SessionTreeRowDto) => {
                 Column({ space: 0 }) {
                   this.renderSessionTreeRow(row)
-                  if (
-                    row.indentLevel === 0 &&
-                    row.hiddenChildCount > 0 &&
-                    !this.isParentTreeShut(row.sessionId)
-                  ) {
-                    this.renderShowMoreRow(row.hiddenChildCount, true, () => {
-                      this.expandParentChildren(row.sessionId);
+                  if (row.moreChildrenAfter) {
+                    this.renderShowMoreRow(row.moreChildrenAfter, true, () => {
+                      this.expandParentChildren(row.parentSessionId);
                     })
                   }
                 }
+                .width('100%')
+                .padding({ left: row.indentLevel > 0 ? 28 : 10, right: 10 })
               },
               (row: SessionTreeRowDto) =>
-                `tree-row-${sec.key}-${row.sessionId}-${row.status}-${row.unread}-${row.pinned}-${row.timeText}-${row.collapsedMark}-${row.gitMarkKind}-${row.gitPrState}-${this.showMetadata}-${this.isParentTreeShut(row.sessionId)}`
+                `tree-row-${sec.key}-${row.sessionId}-${row.moreChildrenAfter ?? 0}-${row.status}-${row.unread}-${row.pinned}-${row.timeText}-${row.collapsedMark}-${row.gitMarkKind}-${row.gitPrState}-${this.showMetadata}-${this.isParentTreeShut(row.sessionId)}`
             )
           }
           .width('100%')
@@ -1714,20 +1719,9 @@ export struct DrawerSidebarView {
 
   @Builder
   renderSessionTreeRow(row: SessionTreeRowDto) {
-    Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
-      // Continuous 100%-height 1.5vp child subtask vertical tree spine when indentLevel > 0
-      if (row.indentLevel > 0) {
-        Row() {
-          Row()
-            .width(1.5)
-            .height('100%')
-            .backgroundColor(hexWithAlpha(this.palette.ink, 0.14))
-        }
-        .width(26)
-        .padding({ left: 18 })
-        .flexShrink(0)
-      }
-
+    // The border follows the measured row. A percentage-height child inside
+    // the drawer Scroll would make the tree line participate in row sizing.
+    Row() {
       // Main session pill (titles flush-left; parent subtask twist chevron on trailing right edge)
       Stack({ alignContent: this.showMetadata ? Alignment.TopEnd : Alignment.End }) {
         Column({ space: 2 }) {
@@ -1853,10 +1847,11 @@ export struct DrawerSidebarView {
           })
         }
       }
-      .width(row.indentLevel > 0 ? 'calc(100% - 26vp)' : '100%')
+      .layoutWeight(1)
     }
     .width('100%')
-    .padding({ left: 10, right: 10 })
+    .border({ width: { left: row.indentLevel > 0 ? 1.5 : 0 }, color: hexWithAlpha(this.palette.ink, 0.14) })
+    .padding({ left: row.indentLevel > 0 ? 6.5 : 0 })
   }
 
   @Builder
@@ -1921,31 +1916,16 @@ export struct DrawerSidebarView {
 
   @Builder
   renderShowMoreRow(hiddenCount: number, isChild: boolean, onTap: () => void) {
-    Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
-      if (isChild) {
-        Row() {
-          Row()
-            .width(1.5)
-            .height('100%')
-            .backgroundColor(hexWithAlpha(this.palette.ink, 0.14))
-        }
-        .width(26)
-        .padding({ left: 18 })
-        .flexShrink(0)
-      }
-      Row() {
-        Text(L('Show more (%lld)', hiddenCount))
-          .fontSize(12.5)
-          .fontFeature('"tnum" 1')
-          .fontColor(this.palette.inkSecondary)
-      }
-      .width(isChild ? 'calc(100% - 26vp)' : '100%')
-      .constraintSize({ minHeight: 34 })
-      .padding({ left: isChild ? 12 : 16, right: 16, top: 7, bottom: 7 })
-      .borderRadius(999)
+    Row() {
+      Text(L('Show more (%lld)', hiddenCount))
+        .fontSize(12.5)
+        .fontFeature('"tnum" 1')
+        .fontColor(this.palette.inkSecondary)
     }
     .width('100%')
-    .padding({ left: 10, right: 10 })
+    .constraintSize({ minHeight: isChild ? 34 : 36 })
+    .border({ width: { left: isChild ? 1.5 : 0 }, color: hexWithAlpha(this.palette.ink, 0.14) })
+    .padding({ left: isChild ? 18.5 : 26, right: isChild ? 16 : 26, top: 7, bottom: 7 })
     .onClick(() => {
       triggerLightHaptic();
       onTap();
