@@ -1,6 +1,7 @@
 // Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Canvas LinkMapView, Recently Finished / Through),
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
 
+import { launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 import { notificationManager } from '@kit.NotificationKit';
 import {
   AgentLogoView,
@@ -4948,6 +4949,11 @@ export struct OverviewPane {
     .offset({ x: node.x, y: node.y })
   }
 
+  private pickedDesktop(): MachineDto | undefined {
+    return this.world.machines.find((m: MachineDto) =>
+      this.pickedNodeId === `e:${m.machineId}` && machineSupportsRemoteDesktop(m));
+  }
+
   @Builder
   renderThroughNodeSection() {
     Column({ space: 8 }) {
@@ -4957,6 +4963,20 @@ export struct OverviewPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.inkSecondary)
           .layoutWeight(1)
+
+        if (this.pickedDesktop() !== undefined) {
+          Text(L('Remote Desktop'))
+            .id('through-remote-desktop')
+            .fontSize(13)
+            .fontColor(this.palette.brandAccent)
+            .padding({ right: 12, top: 10, bottom: 10 })
+            .enabled(this.pickedDesktop()!.online)
+            .opacity(this.pickedDesktop()!.online ? 1 : 0.5)
+            .onClick(() => {
+              const m = this.pickedDesktop();
+              if (m) launchRemoteDesktopForMachine(m);
+            })
+        }
 
         Text(L('Show All'))
           .fontSize(13)
@@ -5148,6 +5168,14 @@ export struct UsageLimitsSheetView {
   @Prop @Watch('onWorldChanged') world: WorldSnapshotDto = AppStore.instance.world;
   @Prop @Watch('onPaletteChanged') palette: HermeshPalette = LIGHT_PALETTE;
 
+  @Prop wideLayout: boolean = false;
+  @State refreshing: boolean = false;
+  @State limitCards: Array<AgentLimitCardDto> = [];
+  private workVersion: number = 0;
+  private reloadTimer: number = -1;
+  private dayTimer: number = -1;
+  private day: string = '';
+
   @State activeTab: string = 'limits'; // 'limits' (default) | 'usage'
   @State usageRange: string = 'week'; // 'today' | 'week' | 'month'
   @State usageGroup: string = 'agent'; // 'total' | 'agent' (iOS default) | 'place'
@@ -5162,6 +5190,7 @@ export struct UsageLimitsSheetView {
 
   @State usageView: UsageViewDto | null = null;
   @State loadingUsage: boolean = false;
+  @State usageFailed: boolean = false;
   @State soloPartId: string = '';
   @State pickedSessionsBucketIdx: number = -1;
   @State pickedTokensBucketIdx: number = -1;
@@ -5182,10 +5211,21 @@ export struct UsageLimitsSheetView {
         this.usageRange = savedPeriod;
       }
     }
+    this.workVersion = this.world.workVersion;
+    this.limitCards = this.agentLimitCards();
     this.refreshLimitsNow();
+    this.day = new Date().toDateString();
+    this.dayTimer = setInterval(() => {
+      const today = new Date().toDateString();
+      if (today !== this.day && this.activeTab === 'usage') this.reloadUsageData();
+      this.day = today;
+    }, 30000);
   }
 
   aboutToDisappear(): void {
+    clearInterval(this.dayTimer);
+    clearTimeout(this.reloadTimer);
+    this.usageReqToken++;
     if (this.heatmapResizeTimerId >= 0) {
       clearTimeout(this.heatmapResizeTimerId);
       this.heatmapResizeTimerId = -1;
@@ -5193,8 +5233,18 @@ export struct UsageLimitsSheetView {
   }
 
   onWorldChanged(): void {
-    if (this.activeTab === 'usage') {
-      this.reloadUsageData();
+    this.limitCards = this.agentLimitCards();
+    if (this.world.workVersion === this.workVersion) return;
+    this.workVersion = this.world.workVersion;
+    this.scheduleUsageReload();
+  }
+
+  private scheduleUsageReload(): void {
+    if (this.activeTab === 'usage' && !this.loadingUsage && this.reloadTimer < 0) {
+      this.reloadTimer = setTimeout(() => {
+        this.reloadTimer = -1;
+        if (this.activeTab === 'usage') this.reloadUsageData();
+      }, 1000);
     }
   }
 
@@ -5202,10 +5252,20 @@ export struct UsageLimitsSheetView {
     this.drawHeatmapCanvas();
   }
 
-  private refreshLimitsNow(): void {
+  private async refreshLimitsNow(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
-      eng.refreshAgentLimits().catch(() => {});
+      await eng.refreshAgentLimits();
+      this.limitCards = this.agentLimitCards();
+    }
+  }
+
+  private async refreshCurrent(): Promise<void> {
+    try {
+      if (this.activeTab === 'usage') await this.reloadUsageData();
+      else await this.refreshLimitsNow();
+    } finally {
+      this.refreshing = false;
     }
   }
 
@@ -5223,6 +5283,11 @@ export struct UsageLimitsSheetView {
     }
     triggerLightHaptic();
     this.activeTab = tab;
+    if (tab !== 'usage') {
+      this.usageReqToken++;
+      this.loadingUsage = false;
+      this.heatmapReady = false;
+    }
     if (tab === 'usage') {
       this.reloadUsageData();
     } else {
@@ -5235,9 +5300,13 @@ export struct UsageLimitsSheetView {
     if (eng === null) {
       return;
     }
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = -1;
     const token: number = this.usageReqToken + 1;
+    const version = this.workVersion;
     this.usageReqToken = token;
     this.loadingUsage = true;
+    this.usageFailed = false;
     try {
       const data: UsageViewDto = await eng.queryUsageView(
         this.usageRange,
@@ -5245,17 +5314,25 @@ export struct UsageLimitsSheetView {
         this.filterAgent,
         this.filterMachineId,
         this.filterProjectId,
-        this.filterClient
+        this.filterClient,
+        (cached: UsageViewDto | null) => {
+          if (this.usageReqToken === token) {
+            this.usageView = cached;
+            if (cached) this.drawHeatmapCanvas();
+            else this.heatmapReady = false;
+          }
+        }
       );
       if (this.usageReqToken === token) {
         this.usageView = data;
         this.drawHeatmapCanvas();
       }
     } catch {
-      // Keep prior view on transient error
+      if (this.usageReqToken === token) this.usageFailed = true;
     } finally {
       if (this.usageReqToken === token) {
         this.loadingUsage = false;
+        if (version !== this.workVersion) this.scheduleUsageReload();
       }
     }
   }
@@ -5721,6 +5798,16 @@ export struct UsageLimitsSheetView {
     }
   }
 
+  @Builder
+  wideTitle(tab: string, label: string) {
+    Text(label)
+      .fontSize(24)
+      .fontWeight(FontWeight.Bold)
+      .fontColor(this.activeTab === tab ? this.palette.ink : this.palette.inkTertiary)
+      .padding({ left: 8, top: 6, bottom: 6 })
+      .onClick(() => { this.switchTab(tab); })
+  }
+
   build() {
     Column() {
       // Top 36x4vp drag grabber pill
@@ -5756,45 +5843,51 @@ export struct UsageLimitsSheetView {
           AppStore.instance.closeSheet();
         })
 
-        Blank()
+        if (this.wideLayout) {
+          this.wideTitle('limits', L('Limits'))
+          this.wideTitle('usage', L('Usage'))
+          Blank()
+        } else {
+          Blank()
 
-        // Directly reactive [Limits | Usage] segmented control inside build() (no @Builder pass-by-value)
-        Row({ space: 2 }) {
-          Row() {
-            Text(L('Limits'))
-              .fontSize(13.5)
-              .fontWeight(this.activeTab === 'limits' ? FontWeight.Bold : FontWeight.Medium)
-              .fontColor(
-                this.activeTab === 'limits' ? this.palette.ink : this.palette.inkSecondary
-              )
-          }
-          .padding({ left: 18, right: 18, top: 6, bottom: 6 })
-          .backgroundColor(this.activeTab === 'limits' ? this.palette.surface : 'transparent')
-          .borderRadius(15)
-          .onClick(() => {
-            this.switchTab('limits');
-          })
+          // Directly reactive [Limits | Usage] segmented control inside build() (no @Builder pass-by-value)
+          Row({ space: 2 }) {
+            Row() {
+              Text(L('Limits'))
+                .fontSize(13.5)
+                .fontWeight(this.activeTab === 'limits' ? FontWeight.Bold : FontWeight.Medium)
+                .fontColor(
+                  this.activeTab === 'limits' ? this.palette.ink : this.palette.inkSecondary
+                )
+            }
+            .padding({ left: 18, right: 18, top: 6, bottom: 6 })
+            .backgroundColor(this.activeTab === 'limits' ? this.palette.surface : 'transparent')
+            .borderRadius(15)
+            .onClick(() => {
+              this.switchTab('limits');
+            })
 
-          Row() {
-            Text(L('Usage'))
-              .fontSize(13.5)
-              .fontWeight(this.activeTab === 'usage' ? FontWeight.Bold : FontWeight.Medium)
-              .fontColor(
-                this.activeTab === 'usage' ? this.palette.ink : this.palette.inkSecondary
-              )
+            Row() {
+              Text(L('Usage'))
+                .fontSize(13.5)
+                .fontWeight(this.activeTab === 'usage' ? FontWeight.Bold : FontWeight.Medium)
+                .fontColor(
+                  this.activeTab === 'usage' ? this.palette.ink : this.palette.inkSecondary
+                )
+            }
+            .padding({ left: 18, right: 18, top: 6, bottom: 6 })
+            .backgroundColor(this.activeTab === 'usage' ? this.palette.surface : 'transparent')
+            .borderRadius(15)
+            .onClick(() => {
+              this.switchTab('usage');
+            })
           }
-          .padding({ left: 18, right: 18, top: 6, bottom: 6 })
-          .backgroundColor(this.activeTab === 'usage' ? this.palette.surface : 'transparent')
-          .borderRadius(15)
-          .onClick(() => {
-            this.switchTab('usage');
-          })
+          .padding(3)
+          .backgroundColor(this.palette.surfaceElevated)
+          .borderRadius(18)
+
+          Blank()
         }
-        .padding(3)
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(18)
-
-        Blank()
 
         Row() {
           HermeshSymbol({
@@ -5809,33 +5902,33 @@ export struct UsageLimitsSheetView {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Refresh'))
+        .id('stats-refresh').accessibilityText(L('Refresh'))
         .onClick(() => {
           triggerLightHaptic();
-          if (this.activeTab === 'usage') {
-            this.reloadUsageData();
-          } else {
-            this.refreshLimitsNow();
-          }
+          this.refreshCurrent();
         })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 6, bottom: 10 })
 
-      Scroll() {
-        Column({ space: 14 }) {
-          if (this.activeTab === 'limits') {
-            this.renderLimitsTab()
-          } else {
-            this.renderUsageTab()
+      Refresh({ refreshing: $$this.refreshing }) {
+        Scroll() {
+          Column({ space: 14 }) {
+            if (this.activeTab === 'limits') {
+              this.renderLimitsTab()
+            } else {
+              this.renderUsageTab()
+            }
           }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 4, bottom: 36 })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 4, bottom: 36 })
+        .height('100%')
+        .align(Alignment.Top)
       }
-      .width('100%')
       .layoutWeight(1)
-      .align(Alignment.Top)
+      .onRefreshing(() => { this.refreshCurrent(); })
     }
     .width('100%')
     .height('100%')
@@ -5846,12 +5939,12 @@ export struct UsageLimitsSheetView {
   renderLimitsTab() {
     Column({ space: 12 }) {
       ForEach(
-        this.agentLimitCards(),
+        this.limitCards,
         (card: AgentLimitCardDto) => {
           this.renderAgentLimitCard(card)
         },
         (card: AgentLimitCardDto) =>
-          `lim-card-${card.agent}-${card.observedAtSec}-${card.reportedByLine}-${card.lowestLeftPercent}-${card.bars.length}-${this.palette.isDark}`
+          `lim-card-${card.machineId}-${card.agent}-${card.observedAtSec}-${card.observedText}-${card.stale}-${card.lowestLeftPercent}-${this.palette.isDark}`
       )
 
       Text(
@@ -6169,6 +6262,9 @@ export struct UsageLimitsSheetView {
         .width('100%')
       }
 
+      if (this.usageFailed) {
+        Text(L('Something went wrong')).fontColor(this.palette.danger).fontSize(14)
+      }
       if (this.usageView !== null) {
         // Sessions Measure Card (72vp stacked bar chart)
         this.renderMeasureSection(false)

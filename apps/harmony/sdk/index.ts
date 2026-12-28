@@ -79,6 +79,9 @@ import {
   type SessionProjection,
 } from "@hermesh/proto/session";
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
+import { finishedTurns } from "@hermesh/core/unread";
+import { sideChatUnread } from "@hermesh/core/sideChat";
+export { sideCommand } from "@hermesh/core/sideChat";
 import { isProjectGroup } from "@hermesh/core/groups";
 import { addedTo, asksOf, canPublish, newerTurns } from "@hermesh/core/published";
 import {
@@ -2215,6 +2218,21 @@ function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boo
 
 // --- High-level Runtime Controller for ArkTS AppModel ---
 
+export interface SideModelDto {
+  instanceId: string;
+  model: string;
+  label: string;
+}
+
+export interface SideChatInfoDto {
+  ready: boolean;
+  archived: boolean;
+  id: string;
+  unread: boolean;
+  turns: number;
+  models: SideModelDto[];
+}
+
 export class HermeshEngine {
   readonly client: HarmonyClient;
   readonly isDemo: boolean;
@@ -2222,12 +2240,15 @@ export class HermeshEngine {
   readonly readTracker: SessionReadTracker;
 
   private demoCtrl: DemoController | null;
+  private foreground = true;
+  private markVisibleSideSeen?: () => void;
   private worldStream: StreamHandle | null = null;
   private signStream: StreamHandle | null = null;
   private signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private worldState: World = emptyWorld;
   private onWorldListener: ((world: WorldSnapshotDto) => void) | null = null;
   private pendingSignReqs = new Map<string, SigningRequest>();
+  private usagePages = new Map<string, UsageViewDto>();
   private cachedProjections = new Map<string, SessionProjection>();
   private cachedProvidersByMachine = new Map<string, ProviderInstance[]>();
   private resolvedFilesBySession = new Map<string, Record<string, ResolvedFileMetaDto>>();
@@ -2267,6 +2288,8 @@ export class HermeshEngine {
   }
 
   stop(): void {
+    this.markVisibleSideSeen = undefined;
+    this.usagePages.clear();
     this.worldStream?.close();
     this.worldStream = null;
     this.signStream?.close();
@@ -2628,6 +2651,7 @@ export class HermeshEngine {
     filterMachineId: string,
     filterProjectId: string,
     filterClient: string,
+    onCached?: (view: UsageViewDto | null) => void,
   ): Promise<UsageViewDto> {
     const normRange: "today" | "week" | "month" =
       range === "week" || range === "month" ? range : "today";
@@ -2639,13 +2663,17 @@ export class HermeshEngine {
       projectId: filterMachineId ? filterProjectId : "",
       client: filterClient,
     };
-    const queries = buildUsageQueries(normRange, normGroup, filter);
+    const now = new Date();
+    const key = JSON.stringify([now.toDateString(), currentLanguage(), normRange, normGroup, filter]);
+    // A miss clears any chart left over from a different filter or day.
+    onCached?.(this.usagePages.get(key) ?? null);
+    const queries = buildUsageQueries(normRange, normGroup, filter, now);
     const [pageRes, menusRes, weeksRes] = await Promise.all([
       this.client.queryWork(queries.pageReq),
       this.client.queryWork(queries.menusReq),
       this.client.queryWork(queries.weeksReq),
     ]);
-    return projectUsageView(
+    const view = projectUsageView(
       pageRes,
       menusRes,
       weeksRes,
@@ -2654,7 +2682,12 @@ export class HermeshEngine {
       filter,
       this.machineNames(),
       this.clientNames(),
+      now,
     );
+    this.usagePages.delete(key);
+    this.usagePages.set(key, view);
+    if (this.usagePages.size > 16) this.usagePages.delete(this.usagePages.keys().next().value!);
+    return view;
   }
 
   // --- Onboarding, OAuth PKCE, Profiles, QR, Diagnostics & Two-Step Erase ---
@@ -2893,7 +2926,9 @@ export class HermeshEngine {
   }
 
   async reportForegroundActivity(awake: boolean, alerts: boolean = true): Promise<void> {
+    this.foreground = awake;
     this.readTracker.setForeground(awake);
+    if (awake) this.markVisibleSideSeen?.();
     await this.client.reportActivity({ awake, idleSeconds: 0, alerts });
   }
 
@@ -3303,16 +3338,55 @@ export class HermeshEngine {
     );
   }
 
+  sideChatInfo(parentId: string): SideChatInfoDto | null {
+    const parent = this.worldState.sessions.find((s) => s.sessionId === parentId)
+      ?? this.cachedProjections.get(parentId)?.session;
+    if (!parent || parent.offlineQueued || isHerConversation(parent) ||
+        this.worldState.sharing?.sharedWithMe.some((s) => s.sessionId === parentId)) return null;
+    const archived = parent.status === SessionStatus.ARCHIVED;
+    const turns = parent.sideChat?.turnCount ?? 0;
+    const ready = this.worldState.machines.find((m) => m.machineId === parent.machineId)
+      ?.status?.abilities.includes("side_chat") === true;
+    const providers = this.cachedProvidersByMachine.get(parent.machineId) ?? [];
+    const agent = providers.find((p) => p.instanceId === (parent.modelSelection?.instanceId || parent.agent));
+    if (archived ? !turns : ready && agent && !agent.capabilities?.sideChat) return null;
+    const models = providers.filter((p) => p.enabled && p.capabilities?.sideChat).flatMap((p) =>
+      p.models.map((m) => ({ instanceId: p.instanceId, model: m.slug, label: m.name || m.slug })));
+    return { ready, archived, turns, id: parent.sideChat?.sessionId ?? "", unread: sideChatUnread(parent.sideChat), models };
+  }
+
+  async openSideChat(parentId: string): Promise<string> {
+    const info = this.sideChatInfo(parentId);
+    if (!info?.ready || info.archived) throw new Error(L("Side chat is unavailable for this session."));
+    const id = info.id || (await this.client.openSideChat(parentId)).session?.sessionId;
+    if (!id || id === parentId) throw new Error(L("Side chat is unavailable for this session."));
+    return id;
+  }
+
   subscribeRichSessionDetail(
     machineId: string,
     sessionId: string,
     onUpdate: (detail: RichSessionDetailDto) => void,
+    sideClosed?: () => void,
   ): StreamHandle {
     let closed = false;
     let currentProj: SessionProjection =
       this.cachedProjections.get(sessionId) ?? create(SessionProjectionSchema, {});
     let innerHandle: StreamHandle | null = null;
     let resolvingFiles = false;
+
+    // A side panel follows a second stream without taking the main session's read tracker.
+    let seen = 0;
+    const trackRead = () => {
+      const session = currentProj.session;
+      if (!sideClosed) return this.readTracker.beginViewing(session);
+      if (!session || !this.foreground) return;
+      const turns = finishedTurns(session);
+      if (turns <= Math.max(seen, session.seenTurns)) return;
+      seen = turns;
+      void this.client.markSessionsSeen({ sessions: [{ sessionId, turns }] }).catch(() => { seen = 0; });
+    };
+    if (sideClosed) this.markVisibleSideSeen = trackRead;
 
     const emitCurrent = () => {
       if (closed) return;
@@ -3364,7 +3438,7 @@ export class HermeshEngine {
         if (res.projection) {
           currentProj = res.projection;
           this.cachedProjections.set(sessionId, currentProj);
-          this.readTracker.beginViewing(currentProj.session);
+          trackRead();
           emitCurrent();
           scheduleResolveFiles(false);
         }
@@ -3376,7 +3450,7 @@ export class HermeshEngine {
             currentProj = applySessionEvent(currentProj, ev);
             this.cachedProjections.set(sessionId, currentProj);
             if (ev.session) {
-              this.readTracker.beginViewing(currentProj.session);
+              trackRead();
             }
             emitCurrent();
             if (ev.item && !ev.item.streaming && ev.item.kind === TurnItemKind.ASSISTANT_MESSAGE) {
@@ -3384,12 +3458,12 @@ export class HermeshEngine {
             }
           },
           () => {
-            // Stream closed or interrupted
+            if (!closed) sideClosed?.();
           },
         );
       })
       .catch((err: unknown) => {
-        // Initial GetSession failure leaves cached projection if available
+        if (!closed) sideClosed?.();
         void err;
       });
 
@@ -3397,7 +3471,8 @@ export class HermeshEngine {
       close: () => {
         if (closed) return;
         closed = true;
-        this.readTracker.stopViewing();
+        if (!sideClosed) this.readTracker.stopViewing();
+        if (this.markVisibleSideSeen === trackRead) this.markVisibleSideSeen = undefined;
         innerHandle?.close();
         innerHandle = null;
       },
@@ -3412,6 +3487,7 @@ export class HermeshEngine {
     quotes?: MessageQuoteDto[],
     interactionMode?: string,
     runtimeMode?: string,
+    sideModel?: SideModelDto,
   ): Promise<void> {
     const protoAtts = (attachments ?? []).map((a) =>
       create(AttachmentRefSchema, {
@@ -3436,6 +3512,7 @@ export class HermeshEngine {
       sessionId,
       text,
       attachments: protoAtts,
+      ...(sideModel ? { modelSelection: { instanceId: sideModel.instanceId, model: sideModel.model } } : {}),
       quotes: protoQuotes,
       interactionMode: parseInteractionModeString(interactionMode),
       runtimeMode: parseRuntimeModeString(runtimeMode),

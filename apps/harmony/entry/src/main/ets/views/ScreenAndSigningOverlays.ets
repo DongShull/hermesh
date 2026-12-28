@@ -944,7 +944,7 @@ export struct ScreenControlOverlay {
     }
   }
 
-  private startStreamingSession(): void {
+  private startStreamingSession(allowFlow: boolean = true): void {
     this.stopSession();
     this.endedReason = '';
     this.machineError = '';
@@ -962,25 +962,34 @@ export struct ScreenControlOverlay {
     }
     this.live = false;
     this.linkPhase = 'connecting';
-    this.sessionId = napi.screenOpen(
+    const machine = AppStore.instance.world.machines.find((m: MachineDto) => m.machineId === this.config.machineId);
+    const flow = allowFlow && AppStore.instance.getBoolPref('screen-slow-networks', false) &&
+      (machine?.platform.toLowerCase().startsWith('darwin') ?? false);
+    const opened: number = napi.screenOpen(
       AppStore.instance.screenSocket,
       AppStore.instance.coreToken,
       this.config.machineId,
       'HUAWEI HarmonyOS',
       this.screenMode === 'direct',
+      flow,
       (json: string) => {
-        this.handleStatusJson(json);
+        if (this.sessionId === opened) this.handleStatusJson(json);
       },
       (proto: ArrayBuffer) => {
-        this.handleScreenEvent(proto);
+        if (this.sessionId === opened) this.handleScreenEvent(proto);
       }
     );
+    this.sessionId = opened;
   }
 
   private handleStatusJson(json: string): void {
     try {
       const st = JSON.parse(json) as ScreenLinkStatusJson;
       const phase = st.phase ?? st.state ?? 'connecting';
+      if (phase === 'fallback') {
+        this.startStreamingSession(false);
+        return;
+      }
       if (phase === 'failed') {
         this.linkPhase = 'failed';
         this.endedReason = st.error ?? '';

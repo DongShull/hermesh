@@ -251,6 +251,8 @@ import {
   DispatchMessageResponseSchema,
   DownloadBlobRequestSchema,
   DownloadBlobResponseSchema,
+  OpenSideChatRequestSchema,
+  OpenSideChatResponseSchema,
   ForkSessionRequestSchema,
   ForkSessionResponseSchema,
   GetDiffRequestSchema,
@@ -1025,6 +1027,16 @@ export class HarmonyClient {
       CheckArchiveRequestSchema,
       CheckArchiveResponseSchema,
       init,
+    );
+  }
+
+  openSideChat(parentSessionId: string) {
+    return this.call(
+      `${SESSION_SERVICE_PREFIX}OpenSideChat`,
+      OpenSideChatRequestSchema,
+      OpenSideChatResponseSchema,
+      { parentSessionId },
+      20000,
     );
   }
 

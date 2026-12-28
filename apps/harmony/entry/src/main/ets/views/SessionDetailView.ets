@@ -63,6 +63,8 @@ import {
   SettledQuestionChoiceDto,
   SettledQuestionRowDto,
   StartRichSessionParamsDto,
+  sideCommand,
+  SideChatInfoDto,
   StreamHandle,
   stripTerminalEscapes,
   TerminalColor,
@@ -82,6 +84,7 @@ import {
   createSheetEntry,
   PickedLocalFileDto,
 } from '../model/AppModel';
+import { SideChatPanel } from './SideChatPanel';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
 
@@ -887,10 +890,17 @@ export struct SessionDetailView {
   private boundSessionId: string = '';
   private catalogLoadedForKey: string = '';
   private runtimeModeUserPicked: boolean = false;
+  @State sideInfo: SideChatInfoDto | null = null;
+  @State showingSide: boolean = false;
+  @State sideWide: boolean = false;
   @State followEnd: boolean = true;
   private followTimer: number = -1;
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private readonly closeSessionOverlay = (): boolean => {
+    if (this.showingSide) {
+      this.showingSide = false;
+      return true;
+    }
     if (this.actionModalBusy) return true;
     if (this.attachSheetOpen) this.attachSheetOpen = false;
     else if (this.deleteModalOpen) this.deleteModalOpen = false;
@@ -955,6 +965,7 @@ export struct SessionDetailView {
     if (this.sessionId === this.boundSessionId) {
       return;
     }
+    this.showingSide = false;
     this.resetTransientSessionState();
     this.bindSession();
   }
@@ -1012,7 +1023,26 @@ export struct SessionDetailView {
     return resolveSessionMachineId(this.machineId, this.sessionId);
   }
 
+  private syncSideInfo(): void {
+    const eng = AppStore.instance.getEngine();
+    this.sideInfo = eng ? eng.sideChatInfo(this.sessionId) : null;
+    if (!this.sideInfo) this.showingSide = false;
+  }
+
+  private openSide(): boolean {
+    this.moreMenuOpen = false;
+    this.syncSideInfo();
+    if (!this.sideInfo?.ready) {
+      AppStore.instance.showToast(L('Hermesh on %@ needs an update before it can have side chats',
+        this.detail?.session?.machineName ?? this.effectiveMachineId()));
+      return false;
+    }
+    this.showingSide = true;
+    return true;
+  }
+
   private syncFromAppStore(): void {
+    this.syncSideInfo();
     this.syncText = AppStore.instance.syncText;
     this.syncOffline = AppStore.instance.syncOffline;
     this.sidebarExpanded = AppStore.instance.isSidebarExpanded();
@@ -1060,6 +1090,7 @@ export struct SessionDetailView {
         return;
       }
       this.detail = d;
+      this.syncSideInfo();
       this.liveNowSec = Math.floor(Date.now() / 1000);
       this.syncSessionConfigAndCatalog(d);
       this.preloadTranscriptImageThumbs(d);
@@ -1898,6 +1929,17 @@ export struct SessionDetailView {
         }
       }, 1800);
     }
+  }
+
+  private askAside(step: RichTranscriptStepDto, text: string): void {
+    if (this.showingSide || this.sideInfo?.archived || !this.openSide()) return;
+    const key = this.sessionId + ':side';
+    const draft = AppStore.instance.getComposerDraft(key);
+    const quote: MessageQuoteDto = {
+      itemId: step.itemId, text: text, own: step.isMine, partial: text !== step.text, note: '', mark: false,
+    };
+    draft.quotes = [...draft.quotes, quote];
+    AppStore.instance.saveComposerDraft(key, draft);
   }
 
   private handleQuoteSelection(step: RichTranscriptStepDto, selectedText: string, annotate: boolean, own: boolean): void {
@@ -2970,6 +3012,41 @@ export struct SessionDetailView {
     const text = this.composerText.trim();
     const atts = this.draftAttachments.slice();
     const quotes = this.draftQuotes.slice();
+    const aside = sideCommand(text);
+    if (aside !== null) {
+      if (this.sideInfo === null || this.sideInfo.archived) {
+        AppStore.instance.showToast(L('Read-only'));
+        return;
+      }
+      const parent = this.sessionId;
+      const mid = this.effectiveMachineId();
+      if (!this.sideInfo.ready) {
+        this.openSide();
+        return;
+      }
+      this.sendingMessage = true;
+      try {
+        if (aside || atts.length || quotes.length) {
+          const id = await eng.openSideChat(parent);
+          await eng.sendRichMessage(mid, id, aside || (quotes.length ? L('Explain this part.') : ''), atts, quotes);
+          if (this.sessionId !== parent) return;
+          this.syncSideInfo();
+          if (this.sideInfo) this.sideInfo.id = id;
+        }
+        if (this.composerText.trim() === text) {
+          this.composerText = '';
+          this.draftAttachments = [];
+          this.draftQuotes = [];
+          this.persistDraftToStore();
+        }
+        this.showingSide = true;
+      } catch (err) {
+        AppStore.instance.showToast(err instanceof Error ? err.message : L('Something went wrong'));
+      } finally {
+        this.sendingMessage = false;
+      }
+      return;
+    }
     const interaction = this.planMode ? 'plan' : 'code';
     const rMode = this.detail?.shareInfo.isSharedWithMe ? undefined : this.runtimeMode;
 
@@ -3522,6 +3599,41 @@ export struct SessionDetailView {
   }
 
   build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row() {
+        Column() {
+          this.mainSession()
+        }.layoutWeight(1).height('100%')
+        if (this.showingSide && this.sideWide && this.sideInfo !== null) {
+          Column() {
+            this.sidePanel()
+          }.width('45%').height('100%').border({ width: { left: 1 }, color: this.palette.border })
+        }
+      }.width('100%').height('100%')
+      if (this.showingSide && !this.sideWide && this.sideInfo !== null) {
+        Column().width('100%').height('100%').backgroundColor('#55000000')
+          .onClick(() => { this.showingSide = false; })
+        Column() {
+          this.sidePanel()
+        }.width('100%').height('82%').borderRadius({ topLeft: 22, topRight: 22 }).clip(true)
+      }
+    }.width('100%').height('100%')
+    .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+      this.sideWide = Number(next.width) >= 840;
+    })
+  }
+
+  @Builder
+  sidePanel() {
+    SideChatPanel({
+      parentId: this.sessionId, machineId: this.effectiveMachineId(), info: this.sideInfo!,
+      palette: this.palette, mainStatus: this.detail?.session?.status ?? '',
+      close: () => { this.showingSide = false; },
+    })
+  }
+
+  @Builder
+  mainSession() {
     Stack() {
       Column() {
         // Top Bar (0 params, reads this.detail directly)
@@ -3623,6 +3735,13 @@ export struct SessionDetailView {
   }
 
   // --- Top Bar, Collaborator Faces & Anchored Action Menu ---
+
+  @Builder
+  unreadSideBadge() {
+    if (this.sideInfo?.unread && !this.showingSide) {
+      Row().width(10).height(10).borderRadius(5).backgroundColor(this.palette.brandAccent)
+    }
+  }
 
   @Builder
   renderAgentIcon(agentIdOrName: string, sizeVp: number) {
@@ -3738,7 +3857,8 @@ export struct SessionDetailView {
             offsetY: 2,
           })
           .id('session-more')
-          .accessibilityText(L('Session actions'))
+          .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
+          .overlay(this.unreadSideBadge(), { align: Alignment.TopEnd })
           .onClick(() => {
             triggerLightHaptic();
             this.moreMenuOpen = !this.moreMenuOpen;
@@ -3905,6 +4025,7 @@ export struct SessionDetailView {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+    .id(iconName === 'bubble.left' ? 'session-side-chat' : '')
     .onClick(() => {
       action();
     })
@@ -3922,7 +4043,38 @@ export struct SessionDetailView {
         })
 
       if (this.detail !== null && this.detail.session !== null) {
+        Scroll() {
+          this.moreActions()
+        }
+        .constraintSize({ maxHeight: '82%' })
+        .width(236)
+        .margin({ top: 54, right: 14 })
+        .backgroundColor(this.palette.surface)
+        .borderRadius(16)
+        .clip(true)
+        .border({ width: 0.5, color: this.palette.border })
+        .shadow({
+          radius: 28,
+          color: this.palette.isDark ? '#58000000' : '#26000000',
+          offsetX: 0,
+          offsetY: 10,
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  moreActions() {
+    if (this.detail !== null && this.detail.session !== null) {
         Column() {
+          if (this.sideInfo !== null) {
+            this.renderMoreMenuRow('bubble.left', L('Side Chat'), this.sideInfo.unread ? L('New answer') :
+              this.sideInfo.turns > 0 ? L('%lld questions', this.sideInfo.turns) : L('Read-only'), false, () => {
+              this.openSide();
+            })
+          }
           this.renderMoreMenuRow('wifi', L('Network Diagnostics'), '', false, () => {
             this.moreMenuOpen = false;
             AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
@@ -4053,22 +4205,8 @@ export struct SessionDetailView {
             })
           }
         }
-        .width(236)
-        .margin({ top: 54, right: 14 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(16)
-        .clip(true)
-        .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 28,
-          color: this.palette.isDark ? '#58000000' : '#26000000',
-          offsetX: 0,
-          offsetY: 10,
-        })
-      }
+        .width('100%')
     }
-    .width('100%')
-    .height('100%')
   }
 
   // --- Scrollable Transcript List (Steps + Inline Active Spine, Git Capsule, Queue, Question & Plan Review) ---
@@ -4353,6 +4491,11 @@ export struct SessionDetailView {
         this.renderMoreMenuRow('arrowshape.turn.up.left', L('Reply'), '', false, () => {
           this.handleQuoteSelection(step, step.text, false, step.isMine);
         })
+        if (!this.showingSide && this.sideInfo && !this.sideInfo.archived) {
+          this.renderMoreMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
+            this.askAside(step, step.text);
+          })
+        }
         this.renderMoreMenuRow('pencil', L('Mark'), '', false, () => {
           this.handleQuoteSelection(step, step.text, true, step.isMine);
         })
@@ -4607,6 +4750,8 @@ export struct SessionDetailView {
     Column({ space: 6 }) {
       MarkdownView({
         markdown: step.text,
+        allowAside: !this.showingSide && this.sideInfo !== null && !this.sideInfo.archived,
+        onAskAside: (text: string) => { this.askAside(step, text); },
         streaming: step.streaming,
         palette: this.palette,
         onQuoteReply: (selectedText: string, annotate: boolean) => {
@@ -7864,6 +8009,9 @@ export struct SessionDetailView {
         // Outer wrapper on page bg; inside is ONE unified floating Column({ space: 6 }) card
         Column() {
           Column({ space: 6 }) {
+            if (this.sideInfo && !this.sideInfo.archived && sideCommand(this.composerText) !== null) {
+              Text(L('Goes to the side chat')).fontSize(12).fontColor(this.palette.brandAccent)
+            }
             // 1. DraftQuotesTray directly inside card top (zero nested grey box)
             if (this.draftQuotes.length > 0) {
               this.renderDraftQuotesTray()

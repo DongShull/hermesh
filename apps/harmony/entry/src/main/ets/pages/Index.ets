@@ -820,6 +820,7 @@ struct Index {
         Column() {
           if (sheet.kind === 'UsageLimits') {
             UsageLimitsSheetView({
+              wideLayout: this.wideLayout,
               world: this.world,
               palette: paletteForMode(this.darkMode),
             })

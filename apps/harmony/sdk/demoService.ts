@@ -281,6 +281,8 @@ import {
   FileEntrySchema,
   FileNow,
   FileRefKind,
+  OpenSideChatRequestSchema,
+  OpenSideChatResponseSchema,
   ForkSessionRequestSchema,
   ForkSessionResponseSchema,
   GetDiffRequestSchema,
@@ -360,6 +362,7 @@ import {
   SearchSessionsResponseSchema,
   SessionEventSchema,
   SessionLineageSchema,
+  SideChatSummarySchema,
   SessionProgressSchema,
   SessionProjectionSchema,
   SessionPullRequestSchema,
@@ -692,6 +695,7 @@ function makeReasoningDescriptor(choices: readonly string[], defaultChoice: stri
 
 function buildProviderCatalog(withHer: boolean = false): ProviderInstance[] {
   const fullCaps = create(ProviderCapabilitiesSchema, {
+    sideChat: true,
     inSessionModelSwitch: true,
     inSessionOptionSwitch: true,
     inSessionModeSwitch: true,
@@ -882,7 +886,7 @@ export function createDemoController(): DemoController {
     version: "1.0.0",
     deviceKeyId: "demo-harmony",
     mcpAllowed: true,
-    abilities: ["session_quotes", "session_migration", "session_publish", "sharing"],
+    abilities: ["side_chat", "session_quotes", "session_migration", "session_publish", "sharing"],
   });
 
   const profiles: Profile[] = [
@@ -936,7 +940,7 @@ export function createDemoController(): DemoController {
         version: "1.0.0",
         maxSessions: 4,
         maxRuntimeMode: RuntimeMode.FULL_ACCESS,
-        abilities: ["session_quotes", "session_migration", "git"],
+        abilities: ["side_chat", "session_quotes", "session_migration", "git"],
         methods: [
           "ListWorkspaces",
           "ReleaseWorkspaces",
@@ -5182,6 +5186,24 @@ export function createDemoController(): DemoController {
             toBinary(SearchSessionsResponseSchema, create(SearchSessionsResponseSchema, { hits: limited })),
           );
         }
+        case "OpenSideChat": {
+          const { parentSessionId } = fromBinary(OpenSideChatRequestSchema, reqBytes);
+          const parent = sessions.find((s) => s.sessionId === parentSessionId);
+          if (!parent) throw new Error("Session not found");
+          const sessionId = `demo-side-${parentSessionId}`;
+          if (!projections.has(sessionId)) {
+            const session = create(SessionSchema, {
+              sessionId, machineId: parent.machineId, projectId: parent.projectId,
+              agent: parent.agent, status: SessionStatus.IDLE, progress: {},
+            });
+            projections.set(sessionId, create(SessionProjectionSchema, { session }));
+            parent.sideChat = create(SideChatSummarySchema, { sessionId });
+            broadcastWorld();
+          }
+          return toAb(toBinary(OpenSideChatResponseSchema, create(OpenSideChatResponseSchema, {
+            session: projections.get(sessionId)?.session,
+          })));
+        }
         case "GetSession": {
           const r = fromBinary(GetSessionRequestSchema, reqBytes);
           const shared = sharing.sharedWithMe.find((x) => x.sessionId === r.sessionId)?.session;
@@ -5323,7 +5345,22 @@ export function createDemoController(): DemoController {
                 updatedAt: ts(nowSec()),
               }),
             );
-            completeSessionTurn(r.sessionId, runId, r.text.slice(0, 40) || "Hello, world!");
+            const parent = sessions.find((s) => s.sideChat?.sessionId === r.sessionId);
+            if (parent?.sideChat && proj.session) {
+              parent.sideChat.turnCount++;
+              nextRun.status = RunStatus.COMPLETED;
+              proj.session.progress = create(SessionProgressSchema, { turnCount: proj.runs.length, lastEventSeq: seq + 1n });
+              proj.items.push(create(TurnItemSchema, {
+                itemId: `it-${r.sessionId}-${seq + 1n}`, sessionId: r.sessionId, runId, seq: seq + 1n,
+                kind: TurnItemKind.ASSISTANT_MESSAGE, status: "completed", text: L("Simulated side chat answer in Demo Mode. The main conversation isn’t interrupted."), createdAt: ts(nowSec()),
+              }));
+              for (const item of proj.items.slice(-2)) {
+                emitSessionEvent(r.sessionId, create(SessionEventSchema, { seq: item.seq, session: proj.session, item, run: nextRun }));
+              }
+              broadcastWorld();
+            } else {
+              completeSessionTurn(r.sessionId, runId, r.text.slice(0, 40) || "Hello, world!");
+            }
           }
           return toAb(
             toBinary(
@@ -5618,12 +5655,23 @@ export function createDemoController(): DemoController {
           const r = fromBinary(MarkSessionsSeenRequestSchema, reqBytes);
           for (const seen of r.sessions) {
             const s = sessions.find((x) => x.sessionId === seen.sessionId);
+            const side = sessions.find((x) => x.sideChat?.sessionId === seen.sessionId)?.sideChat;
+            if (side && seen.turns > side.seenTurns) {
+              side.seenTurns = seen.turns;
+              broadcastWorld();
+            }
             if (s) s.seenTurns = Math.max(s.seenTurns, seen.turns);
           }
           return toAb(toBinary(MarkSessionsSeenResponseSchema, create(MarkSessionsSeenResponseSchema)));
         }
         case "DeleteSession": {
           const r = fromBinary(DeleteSessionRequestSchema, reqBytes);
+          const parent = sessions.find((s) => s.sideChat?.sessionId === r.sessionId);
+          if (parent) {
+            parent.sideChat = undefined;
+            projections.delete(r.sessionId);
+            broadcastWorld();
+          }
           const idx = sessions.findIndex((s) => s.sessionId === r.sessionId);
           if (idx >= 0) {
             sessions.splice(idx, 1);
@@ -5647,7 +5695,7 @@ export function createDemoController(): DemoController {
         }
         case "ForkSession": {
           const r = fromBinary(ForkSessionRequestSchema, reqBytes);
-          const src = sessions.find((s) => s.sessionId === r.sourceSessionId) ?? sessions[0]!;
+          const src = projections.get(r.sourceSessionId)?.session ?? sessions.find((s) => s.sessionId === r.sourceSessionId) ?? sessions[0]!;
           const forkId = `demo-fork-${sessions.length + 1}`;
           const forkedFromOrd =
             r.beforeRunOrdinal > 0

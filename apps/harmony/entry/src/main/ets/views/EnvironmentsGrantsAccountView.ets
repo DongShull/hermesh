@@ -175,11 +175,11 @@ function canManageProviderOnMachine(
   return true;
 }
 
-function machineSupportsRemoteDesktop(m: MachineDto): boolean {
+export function machineSupportsRemoteDesktop(m: MachineDto): boolean {
   return !m.local && (m.screenAvailable || m.screenOff || m.screenError.length > 0);
 }
 
-function launchRemoteDesktopForMachine(m: MachineDto): void {
+export function launchRemoteDesktopForMachine(m: MachineDto): void {
   if (m.local || !m.online) return;
   if (m.screenOff) {
     AppStore.instance.showToast(
@@ -2552,6 +2552,7 @@ struct EnvironmentHerRouteView {
 
 @Component
 struct RemoteDesktopRouteView {
+  @State slowNetworks: boolean = AppStore.instance.getBoolPref('screen-slow-networks', false);
   @Prop machineId: string = '';
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
@@ -2667,6 +2668,21 @@ struct RemoteDesktopRouteView {
         .width('100%')
 
         if (!this.mustMachine().screenOff) {
+          if (this.mustMachine().platform.toLowerCase().startsWith('darwin')) {
+            Row({ space: 12 }) {
+              Text(L('Optimize for Slow Networks')).layoutWeight(1).fontColor(this.palette.ink)
+              Toggle({ type: ToggleType.Switch, isOn: this.slowNetworks })
+                .id('env-screen-slow-networks')
+                .accessibilityText(L('Optimize for Slow Networks'))
+                .onChange((value: boolean) => {
+                  this.slowNetworks = value;
+                  if (!AppStore.instance.isDemo) AppStore.instance.setBoolPref('screen-slow-networks', value);
+                })
+            }
+            .width('100%').padding(16).borderRadius(18).backgroundColor(this.palette.surface)
+            Text(L('Shows the screen in parts and sharpens it as bandwidth allows. Applies from the next connection.'))
+              .fontSize(12.5).fontColor(this.palette.inkSecondary).width('100%')
+          }
           Column({ space: 8 }) {
             Row({ space: 8 }) {
               HermeshSymbol({

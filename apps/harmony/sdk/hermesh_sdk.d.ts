@@ -2923,7 +2923,26 @@ export declare class HerController {
 
 // --- High-level HermeshEngine Facade ---
 
+export interface SideModelDto {
+  instanceId: string;
+  model: string;
+  label: string;
+}
+
+export interface SideChatInfoDto {
+  ready: boolean;
+  archived: boolean;
+  id: string;
+  unread: boolean;
+  turns: number;
+  models: SideModelDto[];
+}
+
+export declare function sideCommand(text: string): string | null;
+
 export declare class HermeshEngine {
+  sideChatInfo(parentId: string): SideChatInfoDto | null;
+  openSideChat(parentId: string): Promise<string>;
   readonly isDemo: boolean;
   readonly her: HerController;
   readonly readTracker: SessionReadTracker;
@@ -2954,7 +2973,8 @@ export declare class HermeshEngine {
     filterAgent: string,
     filterMachineId: string,
     filterProjectId: string,
-    filterClient: string
+    filterClient: string,
+    onCached?: (view: UsageViewDto | null) => void
   ): Promise<UsageViewDto>;
 
   // Onboarding, OAuth PKCE, Profiles, QR, Diagnostics & Two-Step Erase
@@ -3050,7 +3070,8 @@ export declare class HermeshEngine {
   subscribeRichSessionDetail(
     machineId: string,
     sessionId: string,
-    onUpdate: (detail: RichSessionDetailDto) => void
+    onUpdate: (detail: RichSessionDetailDto) => void,
+    sideClosed?: () => void
   ): StreamHandle;
   sendRichMessage(
     machineId: string,
@@ -3059,7 +3080,8 @@ export declare class HermeshEngine {
     attachments?: AttachmentRefDto[],
     quotes?: MessageQuoteDto[],
     interactionMode?: string,
-    runtimeMode?: string
+    runtimeMode?: string,
+    sideModel?: SideModelDto
   ): Promise<void>;
   downloadBlobBytes(machineId: string, sessionId: string, blobSha256: string): Promise<Uint8Array>;
   readWholeSessionFileBytes(

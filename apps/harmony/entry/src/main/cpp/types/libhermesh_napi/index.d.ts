@@ -43,6 +43,7 @@ export function screenOpen(
   machineId: string,
   deviceName: string,
   pointer: boolean,
+  flow: boolean,
   onStatus: (json: string) => void,
   onStateEvent: (proto: ArrayBuffer) => void
 ): number;

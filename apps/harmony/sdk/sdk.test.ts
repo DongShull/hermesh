@@ -78,6 +78,7 @@ import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
   HermeshEngine,
+  sideCommand,
   L,
   NamedKey,
   SCRATCH_PROJECT,
@@ -1738,5 +1739,107 @@ describe("Harmony release safeguards", () => {
       releaseSigner(true).signBatchWithHuks([{ createRootKey: true }], "test", false),
       /authentication cancelled/,
     );
+  });
+});
+
+describe("Overview and side chat parity", () => {
+  async function demo() {
+    const engine = HermeshEngine.createDemo();
+    await new Promise<void>((resolve) => engine.startWatching((w) => {
+      if (w.loaded && w.sessions.length) resolve();
+    }, () => {}));
+    return engine;
+  }
+
+  test("usage restores only matching filters while refreshing and bounds the cache", async () => {
+    const engine = await demo();
+    try {
+      const first = await engine.queryUsageView("week", "agent", "", "", "", "");
+      let cached = 0;
+      const again = engine.queryUsageView("week", "agent", "", "", "", "", (view) => {
+        assert.equal(view, first);
+        cached++;
+      });
+      assert.equal(cached, 1);
+      assert.notEqual(await again, first);
+      for (let i = 0; i < 16; i++) {
+        await engine.queryUsageView("week", "agent", "", "", "", String(i), (view) => assert.equal(view, null));
+      }
+      await engine.queryUsageView("week", "agent", "", "", "", "", (view) => assert.equal(view, null));
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("side commands preserve normal messages and accept multiline questions", () => {
+    assert.equal(sideCommand(" /btw  first\nsecond "), "first\nsecond");
+    assert.equal(sideCommand("/side"), "");
+    assert.equal(sideCommand("/sideways"), null);
+    assert.equal(sideCommand("mention /btw"), null);
+  });
+
+  test("side subscription streams answers, marks seen, and leaves main read tracking alone", { timeout: 5000 }, async () => {
+    const engine = await demo();
+    try {
+      const parent = "demo-question-session";
+      const mid = "demo-mac";
+      const id = await engine.openSideChat(parent);
+      await engine.sendRichMessage(mid, id, "one");
+      assert.equal(engine.sideChatInfo(parent)?.unread, true);
+      let mainReadChanges = 0;
+      engine.readTracker.beginViewing = () => { mainReadChanges++; };
+      engine.readTracker.stopViewing = () => { mainReadChanges++; };
+      let gotFirst!: () => void;
+      let gotSecond!: () => void;
+      const first = new Promise<void>((resolve) => { gotFirst = resolve; });
+      const second = new Promise<void>((resolve) => { gotSecond = resolve; });
+      const stream = engine.subscribeRichSessionDetail(mid, id, (detail) => {
+        const count = detail.steps.filter((step) => step.kind === "agent").length;
+        if (count === 1) gotFirst();
+        if (count === 2) gotSecond();
+      }, () => assert.fail("stream ended unexpectedly"));
+      await first;
+      assert.equal(engine.sideChatInfo(parent)?.unread, false);
+      await engine.reportForegroundActivity(false);
+      await engine.sendRichMessage(mid, id, "two");
+      await second;
+      assert.equal(engine.sideChatInfo(parent)?.unread, true);
+      await engine.reportForegroundActivity(true);
+      stream.close();
+      assert.equal(mainReadChanges, 0);
+      assert.equal(engine.sideChatInfo(parent)?.unread, false);
+      await engine.sendRichMessage(mid, id, "three");
+      assert.equal(engine.sideChatInfo(parent)?.unread, true);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("side questions stay out of the parent and session list, can be forked and cleared", async () => {
+    const engine = await demo();
+    try {
+      const parent = "demo-question-session";
+      const mid = "demo-mac";
+      const before = await engine.loadRichSessionDetail(mid, parent);
+      assert.equal(engine.sideChatInfo("demo-shared-session"), null);
+      await assert.rejects(engine.openSideChat("demo-shared-session"));
+      const id = await engine.openSideChat(parent);
+      assert.notEqual(id, parent);
+      assert.equal(await engine.openSideChat(parent), id);
+      await engine.sendRichMessage(mid, id, "aside");
+      const side = await engine.loadRichSessionDetail(mid, id);
+      assert.ok(side.steps.some((step) => step.text === "aside"));
+      assert.ok(side.steps.some((step) => step.kind === "agent"));
+      assert.equal(engine.sideChatInfo(parent)?.unread, true);
+      assert.ok(!engine.snapshot().sessions.some((s) => s.sessionId === id));
+      const fork = await engine.forkFromTurn(mid, id, 0, "");
+      assert.ok(fork && fork !== id && fork !== parent);
+      await engine.deleteSession(mid, id);
+      assert.equal(engine.sideChatInfo(parent)?.id, "");
+      const after = await engine.loadRichSessionDetail(mid, parent);
+      assert.deepEqual(after.steps.map((s) => s.text), before.steps.map((s) => s.text));
+    } finally {
+      engine.stop();
+    }
   });
 });

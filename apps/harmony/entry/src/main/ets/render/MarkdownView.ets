@@ -488,6 +488,8 @@ export struct MarkdownView {
   @Prop markdown: string = '';
   @Prop streaming: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop allowAside: boolean = false;
+  onAskAside: (text: string) => void = () => {};
   onQuoteReply: (selectedText: string, annotate: boolean) => void = () => {};
   onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => void = () => {};
   onRunShell: (command: string, destructive: boolean) => void = () => {};
@@ -561,6 +563,7 @@ export struct MarkdownView {
   private buildSelectionMenu(fullPlainText: string): EditMenuOptions {
     const replyId = TextMenuItemId.of('hermesh_quote_reply');
     const markId = TextMenuItemId.of('hermesh_quote_mark');
+    const asideId = TextMenuItemId.of('hermesh_ask_aside');
     const self = this;
     const opts: EditMenuOptions = {
       onCreateMenu(menuItems: Array<TextMenuItem>): Array<TextMenuItem> {
@@ -573,6 +576,7 @@ export struct MarkdownView {
           content: L('Mark'),
         };
         const combined: Array<TextMenuItem> = [replyItem, markItem];
+        if (self.allowAside) combined.push({ id: asideId, content: L('Ask Aside') });
         for (let i = 0; i < menuItems.length; i++) {
           combined.push(menuItems[i]);
         }
@@ -582,6 +586,10 @@ export struct MarkdownView {
         const start = range.start ?? 0;
         const end = range.end ?? fullPlainText.length;
         const snippet = fullPlainText.slice(Math.max(0, start), Math.max(start, end)).trim();
+        if (menuItem.id.equals(asideId)) {
+          if (snippet) self.onAskAside(snippet);
+          return true;
+        }
         if (menuItem.id.equals(replyId)) {
           if (snippet.length > 0) {
             self.onQuoteReply(snippet, false);

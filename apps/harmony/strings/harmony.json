@@ -1,5 +1,19 @@
 {
   "_comment": "HarmonyOS wording for iOS strings that name Face ID, Secure Enclave, Safari or iPhone, plus Harmony-specific UI keys across all 5 supported languages (en, zh-Hans, ja, ko, de).",
+  "Side chat is unavailable for this session.": {
+    "en": "Side chat is unavailable for this session.",
+    "zh-Hans": "此会话无法使用旁聊。",
+    "ja": "このセッションではサイドチャットを利用できません。",
+    "ko": "이 세션에서는 사이드 채팅을 사용할 수 없습니다.",
+    "de": "Für diese Sitzung ist kein Nebenchat verfügbar."
+  },
+  "Shows the screen in parts and sharpens it as bandwidth allows. Applies from the next connection.": {
+    "en": "Shows the screen in parts and sharpens it as bandwidth allows. Applies from the next connection.",
+    "zh-Hans": "分块显示画面，并根据可用带宽逐步提升清晰度。下次连接时生效。",
+    "ja": "画面を分割して表示し、帯域幅に応じて鮮明にします。次回の接続から適用されます。",
+    "ko": "화면을 분할하여 표시하고 대역폭에 따라 선명도를 높입니다. 다음 연결부터 적용됩니다.",
+    "de": "Zeigt den Bildschirm in Teilen und erhöht die Schärfe je nach Bandbreite. Gilt ab der nächsten Verbindung."
+  },
   "Scroll to bottom": {
     "en": "Scroll to bottom",
     "zh-Hans": "回到底部",

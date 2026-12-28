@@ -1,10 +1,13 @@
 // Computer Control transport & hardware H.264 decoder for HarmonyOS:
 //   - Connects to the core's abstract Unix socket (@hermesh-screen-*) and verifies SO_PEERCRED
 //     (peer PID == getpid() && peer UID == getuid()) BEFORE sending the secret Bearer token.
-//   - Upgrades to hermesh-screen bidirectional binary framing ('v', 'e', 'p' in; 'i', 'm', 'k' out).
+//   - Upgrades to hermesh-screen bidirectional binary framing ('v', 'g', 'e', 'p' in; 'i', 'm', 'k' out).
 //   - Binds OH_VideoDecoder ("video/avc") directly to XComponent's OHNativeWindow* with low-latency mode
 //     and automatic standard-mode fallback.
 #include "napi_common.h"
+#include "screen_parts.h"
+#include <native_buffer/native_buffer.h>
+#include <poll.h>
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <native_window/external_window.h>
 #include <multimedia/player_framework/native_avcodec_videodecoder.h>
@@ -54,6 +57,44 @@ static OH_NativeXComponent_Callback g_xcCallback = {
     .DispatchTouchEvent = DispatchTouchEventCB,
 };
 
+static bool presentParts(const ScreenParts &parts) {
+    OHNativeWindow *win;
+    {
+        std::lock_guard<std::mutex> lk(g_surfaceMu);
+        win = g_surfaceWindow;
+        if (!win || OH_NativeWindow_NativeObjectReference(win) != 0) return false;
+    }
+    OHNativeWindowBuffer *buf = nullptr;
+    int fence = -1;
+    const uint64_t usage = NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_HW_TEXTURE;
+    bool ok = OH_NativeWindow_NativeWindowHandleOpt(win, SET_BUFFER_GEOMETRY, parts.width, parts.height) == 0 &&
+              OH_NativeWindow_NativeWindowHandleOpt(win, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888) == 0 &&
+              OH_NativeWindow_NativeWindowHandleOpt(win, SET_USAGE, usage) == 0 &&
+              OH_NativeWindow_NativeWindowRequestBuffer(win, &buf, &fence) == 0;
+    if (fence >= 0) {
+        pollfd wait{fence, POLLIN, 0};
+        ok = ok && poll(&wait, 1, 250) > 0 && (wait.revents & POLLIN);
+        ::close(fence);
+    }
+    if (ok) {
+        const auto *handle = OH_NativeWindow_GetBufferHandleFromNative(buf);
+        OH_NativeBuffer *buffer = nullptr;
+        void *data = nullptr;
+        ok = handle && handle->format == NATIVEBUFFER_PIXEL_FMT_RGBA_8888 &&
+             handle->stride >= parts.width * 4 && int64_t(handle->stride) * parts.height <= handle->size &&
+             OH_NativeBuffer_FromNativeWindowBuffer(buf, &buffer) == 0 &&
+             OH_NativeBuffer_Map(buffer, &data) == 0;
+        if (ok) {
+            parts.draw(static_cast<uint8_t *>(data), handle->stride);
+            OH_NativeBuffer_Unmap(buffer);
+            ok = OH_NativeWindow_NativeWindowFlushBuffer(win, buf, -1, Region{}) == 0;
+        }
+    }
+    if (!ok && buf) OH_NativeWindow_NativeWindowAbortBuffer(win, buf);
+    OH_NativeWindow_NativeObjectUnreference(win);
+    return ok;
+}
+
 struct AvcDecoder {
     OH_AVCodec *dec = nullptr;
     std::mutex qMu;
@@ -61,6 +102,10 @@ struct AvcDecoder {
     std::deque<uint32_t> freeIn;
     std::deque<OH_AVBuffer *> freeBuf;
     bool running = false;
+    bool partsMode = false;
+    OH_AVBuffer *output = nullptr;
+    uint32_t outputIndex = 0;
+    ScreenParts parts;
 
     static void OnError(OH_AVCodec *, int32_t, void *) {}
     static void OnStreamChanged(OH_AVCodec *, OH_AVFormat *, void *) {}
@@ -71,11 +116,22 @@ struct AvcDecoder {
         self->freeBuf.push_back(buffer);
         self->qCv.notify_one();
     }
-    static void OnNewOutputBuffer(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *, void *) {
-        OH_VideoDecoder_RenderOutputBuffer(codec, index);
+    static void OnNewOutputBuffer(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, void *context) {
+        auto *self = static_cast<AvcDecoder *>(context);
+        if (!self->partsMode) {
+            OH_VideoDecoder_RenderOutputBuffer(codec, index);
+            return;
+        }
+        // Only one picture is submitted at a time. The worker must apply its
+        // mask before processing any subsequent save/restore message.
+        std::lock_guard<std::mutex> lk(self->qMu);
+        self->output = buffer;
+        self->outputIndex = index;
+        self->qCv.notify_one();
     }
 
-    bool start() {
+    bool start(bool flow = false) {
+        partsMode = flow;
         OHNativeWindow *win = nullptr;
         {
             std::lock_guard<std::mutex> lk(g_surfaceMu);
@@ -105,7 +161,7 @@ struct AvcDecoder {
             dec = nullptr;
             return false;
         }
-        if (win) {
+        if (win && !flow) {
             OH_VideoDecoder_SetSurface(dec, win);
         }
         if (OH_VideoDecoder_Prepare(dec) != AV_ERR_OK || OH_VideoDecoder_Start(dec) != AV_ERR_OK) {
@@ -117,16 +173,16 @@ struct AvcDecoder {
         return true;
     }
 
-    void feed(const uint8_t *annexB, size_t len, bool isKey) {
-        if (!running || !dec || len == 0) return;
+    bool feed(const uint8_t *annexB, size_t len, bool isKey) {
+        if (!running || !dec || len == 0) return false;
         uint32_t idx = 0;
         OH_AVBuffer *buf = nullptr;
         {
             std::unique_lock<std::mutex> lk(qMu);
             if (!qCv.wait_for(lk, std::chrono::milliseconds(150), [&]() { return !freeIn.empty() || !running; })) {
-                return;
+                return false;
             }
-            if (!running || freeIn.empty()) return;
+            if (!running || freeIn.empty()) return false;
             idx = freeIn.front();
             buf = freeBuf.front();
             freeIn.pop_front();
@@ -134,7 +190,7 @@ struct AvcDecoder {
         }
         uint8_t *dst = OH_AVBuffer_GetAddr(buf);
         int32_t cap = OH_AVBuffer_GetCapacity(buf);
-        if (!dst || cap < static_cast<int32_t>(len)) return;
+        if (!dst || cap < static_cast<int32_t>(len)) return false;
         memcpy(dst, annexB, len);
         OH_AVCodecBufferAttr attr = {};
         attr.pts = 0;
@@ -142,7 +198,40 @@ struct AvcDecoder {
         attr.offset = 0;
         attr.flags = isKey ? AVCODEC_BUFFER_FLAGS_SYNC_FRAME : AVCODEC_BUFFER_FLAGS_NONE;
         OH_AVBuffer_SetBufferAttr(buf, &attr);
-        OH_VideoDecoder_PushInputBuffer(dec, idx);
+        return OH_VideoDecoder_PushInputBuffer(dec, idx) == AV_ERR_OK;
+    }
+
+    bool takeParts(const uint8_t *msg, size_t size) {
+        if (size < 13) return false;
+        if (*msg == 's' || *msg == 'r') {
+            return size >= 14 && parts.page(*msg, msg[13]) && (*msg == 's' || presentParts(parts));
+        }
+        // Optional word/caret previews do not change the H.264 reference chain.
+        if (*msg != 'p') return true;
+        bool key = size > 17 && (msg[17] & 31) == 7;
+        if (!running && (!key || !start(true))) return false;
+        if (!partsMode || !feed(msg + 13, size - 13, key)) return false;
+        std::unique_lock<std::mutex> lock(qMu);
+        if (!qCv.wait_for(lock, std::chrono::milliseconds(800), [&] { return output != nullptr; })) return false;
+        auto *buf = output;
+        uint32_t index = outputIndex;
+        output = nullptr;
+        lock.unlock();
+        OH_AVFormat *fmt = OH_VideoDecoder_GetOutputDescription(dec);
+        int32_t w = 0, h = 0, stride = 0, slice = 0, format = 0;
+        if (fmt) {
+            OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_VIDEO_PIC_WIDTH, &w);
+            OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_VIDEO_PIC_HEIGHT, &h);
+            OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_VIDEO_STRIDE, &stride);
+            OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_VIDEO_SLICE_HEIGHT, &slice);
+            OH_AVFormat_GetIntValue(fmt, OH_MD_KEY_PIXEL_FORMAT, &format);
+            OH_AVFormat_Destroy(fmt);
+        }
+        uint32_t mask = (uint32_t(msg[10]) << 16) | (uint32_t(msg[11]) << 8) | msg[12];
+        bool ok = format == AV_PIXEL_FORMAT_NV12 && parts.update(mask, OH_AVBuffer_GetAddr(buf),
+            OH_AVBuffer_GetCapacity(buf), w, h, stride, slice);
+        OH_VideoDecoder_FreeOutputBuffer(dec, index);
+        return ok && presentParts(parts);
     }
 
     void stop() {
@@ -182,6 +271,7 @@ struct ScreenSessionHandle {
     std::string machineId;
     std::string deviceName;
     bool pointer = false;
+    bool flow = false;
 
     int fd = -1;
     std::mutex writeMu;
@@ -335,6 +425,7 @@ static void *ScreenWorkerThread(void *arg) {
     std::string req = "GET /screen/" + urlEncode(s->machineId) +
                       "?name=" + urlEncode(s->deviceName) +
                       "&pointer=" + (s->pointer ? "1" : "0") +
+                      "&flow=" + (s->flow ? "1" : "0") +
                       " HTTP/1.1\r\nHost: hermesh\r\nAuthorization: Bearer " + s->token +
                       "\r\nConnection: Upgrade\r\nUpgrade: hermesh-screen\r\n\r\n";
     if (sock >= 0) {
@@ -366,7 +457,7 @@ static void *ScreenWorkerThread(void *arg) {
                     }
                     buf.erase(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(i + 4));
                     upgraded = true;
-                    decoderStarted = decoder.start();
+                    // Wait for the first video message to select surface or buffer mode.
                     break;
                 }
             }
@@ -379,12 +470,24 @@ static void *ScreenWorkerThread(void *arg) {
                                 (static_cast<uint32_t>(buf[pos + 1]) << 16) |
                                 (static_cast<uint32_t>(buf[pos + 2]) << 8) |
                                 static_cast<uint32_t>(buf[pos + 3]);
-                if (mlen < 1 || buf.size() - pos < 4 + mlen) break;
+                if (mlen < 1 || mlen > 32 * 1024 * 1024) {
+                    s->closed.store(true);
+                    break;
+                }
+                if (buf.size() - pos < 4 + mlen) break;
                 uint8_t kind = buf[pos + 4];
                 const uint8_t *payload = buf.data() + pos + 5;
                 size_t plen = mlen - 1;
 
-                if (kind == 0x76) { // 'v': [1B flags + 8B ts + Annex-B H.264]
+                if (kind == 'g' && s->flow) {
+                    if (!decoder.takeParts(payload, plen)) {
+                        // Unsupported decoder layout, lost reference or surface failure.
+                        // Reconnect without flow rather than showing an incomplete page.
+                        s->emitStatus(R"({"phase":"fallback"})");
+                        s->closed.store(true);
+                        break;
+                    }
+                } else if (kind == 0x76) { // 'v': [1B flags + 8B ts + Annex-B H.264]
                     if (plen > 9) {
                         if (!decoderStarted) decoderStarted = decoder.start();
                         bool isKey = (payload[0] & 1) != 0;
@@ -420,8 +523,8 @@ static void *ScreenWorkerThread(void *arg) {
 }
 
 static napi_value ScreenOpen(napi_env env, napi_callback_info info) {
-    size_t argc = 7;
-    napi_value argv[7];
+    size_t argc = 8;
+    napi_value argv[8];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
 
     auto *s = new ScreenSessionHandle();
@@ -431,11 +534,12 @@ static napi_value ScreenOpen(napi_env env, napi_callback_info info) {
     s->machineId = NapiGetString(env, argv[2]);
     s->deviceName = NapiGetString(env, argv[3]);
     napi_get_value_bool(env, argv[4], &s->pointer);
+    napi_get_value_bool(env, argv[5], &s->flow);
 
     napi_value n1 = NapiMakeString(env, "HermeshScreenStatus");
     napi_value n2 = NapiMakeString(env, "HermeshScreenEvent");
-    napi_create_threadsafe_function(env, argv[5], nullptr, n1, 64, 1, s, nullptr, s, StatusJsCb, &s->statusTsfn);
-    napi_create_threadsafe_function(env, argv[6], nullptr, n2, 64, 1, s, nullptr, s, EventJsCb, &s->eventTsfn);
+    napi_create_threadsafe_function(env, argv[6], nullptr, n1, 64, 1, s, nullptr, s, StatusJsCb, &s->statusTsfn);
+    napi_create_threadsafe_function(env, argv[7], nullptr, n2, 64, 1, s, nullptr, s, EventJsCb, &s->eventTsfn);
 
     {
         std::lock_guard<std::mutex> lk(g_sessMu);

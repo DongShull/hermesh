@@ -1,0 +1,274 @@
+// The side session owns its transcript and draft, independently of the session underneath.
+import { HermeshPalette, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
+import {
+  AttachmentRefDto, L, MessageQuoteDto, RichSessionDetailDto, RichTranscriptStepDto,
+  SideChatInfoDto, SideModelDto, StreamHandle,
+} from '../gen/hermesh_sdk';
+import { AppStore } from '../model/AppModel';
+import { MarkdownView } from '../render/MarkdownView';
+
+@Component
+export struct SideChatPanel {
+  @Prop parentId: string = '';
+  @Prop machineId: string = '';
+  @Prop @Watch('syncParent') info: SideChatInfoDto;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop mainStatus: string = '';
+  close: () => void = () => {};
+  @State detail: RichSessionDetailDto | null = null;
+  @State draft: string = '';
+  @State files: Array<AttachmentRefDto> = [];
+  @State quotes: Array<MessageQuoteDto> = [];
+  @State model: SideModelDto | undefined = undefined;
+  @State confirming: boolean = false;
+  @State busy: boolean = false;
+  @State problem: string = '';
+  @State retrying: boolean = false;
+  @State sideId: string = '';
+  private stream: StreamHandle | null = null;
+  private timer: number = -1;
+  private retryTimer: number = -1;
+  private alive: boolean = false;
+  private knownId: string = '';
+  private atEnd: boolean = true;
+  private scroller: Scroller = new Scroller();
+
+  aboutToAppear(): void {
+    this.alive = true;
+    const saved = AppStore.instance.getComposerDraft(this.parentId + ':side');
+    this.draft = saved.text;
+    this.files = saved.attachments;
+    this.quotes = saved.quotes;
+    this.syncParent();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
+    this.stream?.close();
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+  }
+
+  private persist(): void {
+    AppStore.instance.saveComposerDraft(this.parentId + ':side', {
+      text: this.draft, attachments: this.files, quotes: this.quotes, planMode: false,
+    });
+  }
+
+  syncParent(): void {
+    if (this.info.id === this.knownId) return;
+    this.knownId = this.info.id;
+    if (this.sideId !== this.knownId) this.follow(this.knownId);
+  }
+
+  private follow(id: string): void {
+    this.stream?.close();
+    clearTimeout(this.retryTimer);
+    this.retrying = false;
+    if (id !== this.sideId) this.detail = null;
+    this.sideId = id;
+    const eng = AppStore.instance.getEngine();
+    if (!eng || !id || !this.alive || id === this.parentId) return;
+    this.stream = eng.subscribeRichSessionDetail(this.machineId, id, (next: RichSessionDetailDto) => {
+      this.detail = next;
+      if (this.atEnd && this.timer < 0) {
+        this.timer = setTimeout(() => {
+          this.timer = -1;
+          if (this.atEnd) this.scroller.scrollEdge(Edge.Bottom);
+        }, 60);
+      }
+    }, () => {
+      this.retrying = true;
+      this.retryTimer = setTimeout(() => { this.follow(id); }, 3000);
+    });
+  }
+
+  private async act(action: string): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (!eng || this.busy) return;
+    const id = this.sideId;
+    if (id === this.parentId) return;
+    this.problem = '';
+    this.busy = true;
+    try {
+      if (action === 'send') {
+        const target = id || await eng.openSideChat(this.parentId);
+        if (!this.alive) return;
+        this.atEnd = true;
+        if (this.sideId !== target) this.follow(target);
+        await eng.sendRichMessage(this.machineId, target, this.draft.trim() || (this.quotes.length ? L('Explain this part.') : ''),
+          this.files, this.quotes, undefined, undefined, this.model);
+        if (!this.alive) return;
+        this.draft = '';
+        this.quotes = [];
+        this.files = [];
+        this.persist();
+        triggerHaptic('success');
+      } else if (action === 'stop' && id) {
+        await eng.interruptSession(this.machineId, id);
+      } else if (action === 'clear' && id) {
+        await eng.deleteSession(this.machineId, id);
+        this.follow('');
+        this.confirming = false;
+        this.model = undefined;
+        this.quotes = [];
+        this.persist();
+      } else if (action === 'fork' && id) {
+        const created = await eng.forkFromTurn(this.machineId, id, 0, '');
+        if (created && this.alive) {
+          this.close();
+          AppStore.instance.openSessionById(created, this.machineId);
+        }
+      } else if (action === 'earlier' && id && this.detail) {
+        this.atEnd = false;
+        const older = await eng.loadRichSessionDetail(this.machineId, id, this.detail.earliestItemSeq);
+        if (this.sideId === id) this.detail = older;
+      }
+    } catch (err) {
+      this.problem = err instanceof Error ? err.message : L('Something went wrong');
+      triggerHaptic('warning');
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  @Builder
+  message(step: RichTranscriptStepDto) {
+    if (step.kind === 'user') {
+      Column({ space: 4 }) {
+        ForEach(step.quotes, (q: MessageQuoteDto) => {
+          Text(q.text).fontSize(12).fontColor(this.palette.inkSecondary).maxLines(3)
+        })
+        ForEach(step.attachments, (file: AttachmentRefDto) => {
+          Text(file.name).fontSize(13).fontColor(this.palette.brandAccent)
+        })
+        Text(step.text).fontColor(this.palette.ink).copyOption(CopyOptions.LocalDevice)
+      }
+      .padding(12).backgroundColor(this.palette.brandAccentSoft).borderRadius(16)
+      .alignSelf(ItemAlign.End)
+    } else if (step.kind === 'agent') {
+      MarkdownView({
+        markdown: step.text, streaming: step.streaming, palette: this.palette,
+        onQuoteReply: (text: string) => {
+          if (this.info.archived || this.busy) return;
+          const quote: MessageQuoteDto = {
+            text: text, itemId: step.itemId, own: false, partial: text !== step.text, note: '', mark: false,
+          };
+          this.quotes = [...this.quotes, quote];
+          this.persist();
+        },
+      })
+    } else if (step.stepSummary.length > 0) {
+      Text(step.stepSummary).fontSize(13).fontColor(this.palette.inkSecondary)
+    }
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        Column() {
+          Text(L('Side Chat')).fontWeight(FontWeight.Bold).fontSize(19).fontColor(this.palette.ink)
+          Text(this.mainStatus === 'running' ? L('The main chat is working') :
+            this.mainStatus === 'waiting' ? L('The main chat is waiting for you') : L('The main chat is done'))
+            .id('side-main-status').maxLines(1).fontSize(12).fontColor(this.palette.inkSecondary)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        if (this.sideId.length > 0) {
+          Button('•••').id('side-more').accessibilityText(L('Side Chat Menu'))
+            .backgroundColor(this.palette.surface).fontColor(this.palette.ink)
+            .enabled(!this.busy)
+            .bindMenu(this.actions())
+        }
+        Button('×').id('side-close').accessibilityText(L('Close')).fontSize(22)
+          .backgroundColor(this.palette.surface).fontColor(this.palette.ink)
+          .onClick(() => { this.close(); })
+      }.width('100%')
+      if (this.mainStatus === 'waiting') {
+        Text(L('The main chat is waiting for you')).fontColor(this.palette.brandAccent)
+          .onClick(() => { this.close(); })
+      }
+      if (this.confirming) {
+        Text(L('Clear this side chat?')).fontColor(this.palette.ink)
+        Text(L('Its questions and answers are deleted and can’t be restored. The main conversation isn’t affected.'))
+          .fontSize(13).fontColor(this.palette.inkSecondary)
+        Row({ space: 10 }) {
+          Button(L('Cancel')).onClick(() => { this.confirming = false; })
+          Button(L('Clear Side Chat')).id('side-clear-confirm').backgroundColor(this.palette.danger)
+            .onClick(() => { this.act('clear'); })
+        }
+      }
+      Scroll(this.scroller) {
+        Column({ space: 14 }) {
+          if (!this.sideId || (this.detail !== null && this.detail.steps.length === 0)) {
+            Text(L('Ask anything without interrupting')).fontWeight(FontWeight.Bold).fontSize(20).fontColor(this.palette.ink)
+            Text(L('The side chat knows where the main conversation stands and can read the project’s files, but it changes nothing.'))
+              .fontSize(15).lineHeight(22).fontColor(this.palette.inkSecondary)
+          } else if (this.detail) {
+            if (this.detail.hasEarlierItems) {
+              Button(L('Load More')).onClick(() => { this.act('earlier'); })
+            }
+            ForEach(this.detail.steps, (step: RichTranscriptStepDto) => {
+              this.message(step)
+            }, (step: RichTranscriptStepDto) =>
+              `${step.id}-${step.text.length}-${step.streaming}-${step.runningToolCount}-${step.stepSummary.length}`)
+            if (this.detail.sessionFailure) {
+              Text(this.detail.sessionFailure.message).fontColor(this.palette.danger)
+            }
+          } else {
+            LoadingProgress().width(32)
+          }
+        }.width('100%').padding({ top: 14, bottom: 14 })
+      }.layoutWeight(1).width('100%').align(Alignment.Top)
+      .onWillScroll((offset: number) => { if (offset < 0) this.atEnd = false; })
+      .onReachEnd(() => { this.atEnd = true; })
+      if (this.retrying || this.problem) {
+        Text(this.problem || L('Retrying…')).fontSize(13).fontColor(this.palette.danger)
+      }
+      if (!this.info.archived) {
+        Column({ space: 6 }) {
+          ForEach(this.quotes, (q: MessageQuoteDto, idx: number) => {
+            Text('×  ' + q.text).maxLines(2).fontColor(this.palette.inkSecondary)
+              .onClick(() => { this.quotes.splice(idx, 1); this.persist(); })
+          })
+          ForEach(this.files, (file: AttachmentRefDto, idx: number) => {
+            Text('×  ' + file.name).fontColor(this.palette.brandAccent)
+              .onClick(() => { this.files.splice(idx, 1); this.persist(); })
+          })
+          TextArea({ text: this.draft, placeholder: this.sideId ? L('Ask more…') : L('Ask something…') })
+            .id('side-input').maxLines(6).fontColor(this.palette.ink).backgroundColor(this.palette.surface)
+            .onChange((text: string) => { this.draft = text; this.persist(); })
+          Row({ space: 8 }) {
+            Text(this.model?.label ?? L('Model')).id('side-model').maxLines(1).layoutWeight(1)
+              .fontColor(this.palette.brandAccent).bindMenu(this.modelMenu())
+            if (this.detail?.session?.status === 'running') {
+              Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
+            }
+            Button('↑').id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
+              .enabled(this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0)
+              .onClick(() => { this.act('send'); })
+          }.width('100%')
+        }.enabled(!this.busy && !this.confirming)
+      }
+    }
+    .id('side-chat').padding(16).backgroundColor(this.palette.bg).height('100%').width('100%')
+  }
+
+  @Builder
+  actions() {
+    Menu() {
+      if (!this.info.archived) {
+        MenuItem({ content: L('Turn into a Session') }).id('side-promote').onClick(() => { this.act('fork'); })
+      }
+      MenuItem({ content: L('Clear Side Chat') }).id('side-clear').onClick(() => { this.confirming = true; })
+    }
+  }
+
+  @Builder
+  modelMenu() {
+    Menu() {
+      MenuItem({ content: L('Default') }).onClick(() => { this.model = undefined; })
+      ForEach(this.info.models, (model: SideModelDto) => {
+        MenuItem({ content: model.label }).onClick(() => { this.model = model; })
+      })
+    }
+  }
+}
