@@ -86,6 +86,7 @@ import {
   createSheetEntry,
   PickedLocalFileDto,
 } from '../model/AppModel';
+import { GripHoldManager } from '../model/GripHoldManager';
 import { SideChatPanel } from './SideChatPanel';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
@@ -930,8 +931,21 @@ export struct SessionDetailView {
   private thumbPreloadTimer: number = -1;
   private readonly thumbInFlight: Set<string> = new Set<string>();
   private readonly listScroller: Scroller = new Scroller();
+  @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
+  private alive: boolean = false;
+  private gripUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
+    this.alive = true;
+    this.heldLeft = GripHoldManager.instance.isHeldLeft();
+    this.gripUnsub = GripHoldManager.instance.subscribe((left: boolean) => {
+      if (!this.alive) return;
+      try {
+        this.heldLeft = left;
+      } catch {
+        // Ignore state updates during teardown
+      }
+    });
     AppStore.instance.sessionBackHandler = this.closeSessionOverlay;
     try {
       this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
@@ -952,6 +966,11 @@ export struct SessionDetailView {
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
+    if (this.gripUnsub !== null) {
+      this.gripUnsub();
+      this.gripUnsub = null;
+    }
     if (AppStore.instance.sessionBackHandler === this.closeSessionOverlay) {
       AppStore.instance.sessionBackHandler = null;
       try {
@@ -4028,7 +4047,7 @@ export struct SessionDetailView {
           .justifyContent(FlexAlign.Center)
         } else {
           // Main Scrollable Transcript List (includes inline active spine, git capsule, queue, question & plan review)
-          Stack({ alignContent: Alignment.BottomEnd }) {
+          Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderTranscriptList()
             if (!this.followEnd) {
               Button({ type: ButtonType.Circle }) {
@@ -4038,7 +4057,7 @@ export struct SessionDetailView {
                 .accessibilityText(L('Scroll to bottom'))
                 .width(44).height(44)
                 .backgroundColor(this.palette.brandAccent)
-                .margin({ right: 16, bottom: 12 })
+                .margin({ left: 16, right: 16, bottom: 12 })
                 .onClick(() => {
                   triggerLightHaptic();
                   this.scrollToTranscriptEnd(true);

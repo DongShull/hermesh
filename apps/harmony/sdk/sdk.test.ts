@@ -3085,13 +3085,36 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     return out;
   }
 
-  test("1) Smart grip defers @kit.MultimodalAwarenessKit load, gates on API >= 20 + canIUse, shares one subscription, and isolates errors", async () => {
-    const herSrc = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    assert.doesNotMatch(herSrc, /@kit\.MultimodalAwarenessKit/);
-    assert.ok(herSrc.includes("GripHoldManager.instance.subscribe("));
-    assert.ok(herSrc.includes("if (!this.alive) return;"));
-    assert.ok(herSrc.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"));
-    assert.ok(herSrc.includes(".margin({ left: 16, right: 16, bottom: 12 })"));
+  test("1) Smart grip defers @kit.MultimodalAwarenessKit load, gates on API >= 20 + canIUse, shares one subscription across all session views, and isolates errors", async () => {
+    // Every view with a Scroll-to-bottom button must bind GripHoldManager with symmetric margins and safe lifecycle cleanup
+    const scrollBottomFiles = listEtsFiles(etsRootDir).filter((file) =>
+      fs.readFileSync(file, "utf8").includes("L('Scroll to bottom')"),
+    );
+    const scrollBottomRels = scrollBottomFiles.map((f) => path.relative(etsRootDir, f)).sort();
+    assert.deepEqual(scrollBottomRels, ["views/HerAndOfficeView.ets", "views/SessionDetailView.ets"]);
+    for (const file of scrollBottomFiles) {
+      const src = fs.readFileSync(file, "utf8");
+      const rel = path.relative(etsRootDir, file);
+      assert.doesNotMatch(src, /@kit\.MultimodalAwarenessKit/, `${rel} must not statically import MultimodalAwarenessKit`);
+      assert.ok(src.includes("GripHoldManager.instance.isHeldLeft()"), `${rel} must seed heldLeft from GripHoldManager`);
+      assert.ok(src.includes("GripHoldManager.instance.subscribe("), `${rel} must subscribe to GripHoldManager`);
+      assert.ok(src.includes("if (!this.alive) return;"), `${rel} must guard grip callback with alive check`);
+      assert.ok(src.includes("this.gripUnsub()"), `${rel} must unsubscribe grip listener on disappear`);
+      assert.ok(
+        src.includes("this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd"),
+        `${rel} must align scroll-to-bottom stack by heldLeft`,
+      );
+      assert.ok(
+        src.includes(".margin({ left: 16, right: 16, bottom: 12 })"),
+        `${rel} must apply symmetric left/right margins to scroll-to-bottom button`,
+      );
+    }
+    assert.ok(
+      fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8").includes(".id('to-end')"),
+    );
+    assert.ok(
+      fs.readFileSync(path.join(etsRootDir, "views/SessionDetailView.ets"), "utf8").includes(".id('session-bottom')"),
+    );
 
     const bridgeSrc = fs.readFileSync(path.join(etsRootDir, "model/GripMotionBridge.ets"), "utf8");
     const managerSrc = fs.readFileSync(path.join(etsRootDir, "model/GripHoldManager.ets"), "utf8");
@@ -3195,10 +3218,26 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       assert.deepEqual(seenB, [true, false]);
       assert.equal(mgr.isHeldLeft(), false);
 
+      // Leave grip in left-hand state, unmount both views, then mount a new session view
+      emit(1);
+      assert.equal(mgr.isHeldLeft(), true);
       unsubA();
       assert.equal(offCalls, 0);
       unsubB();
       assert.equal(offCalls, 1);
+
+      // Next mounted session view immediately inherits heldLeft === true and re-attaches without re-importing bridge
+      const seenC: boolean[] = [];
+      assert.equal(mgr.isHeldLeft(), true);
+      const unsubC = mgr.subscribe((v) => seenC.push(v));
+      assert.equal(getLoadCalls(), 1);
+      assert.equal(onCalls, 2);
+      assert.ok(activeCb !== null);
+      (activeCb as (hand: number) => void)(2);
+      assert.deepEqual(seenC, [false]);
+      assert.equal(mgr.isHeldLeft(), false);
+      unsubC();
+      assert.equal(offCalls, 2);
     }
 
     // (d) Missing HoldingHandStatus enum fails safely without throwing

@@ -1,8 +1,8 @@
 // Single-point manager for Huawei smart-grip holding hand detection (API 20+).
 // Shares one underlying motion.on('holdingHandChanged') subscription across all
-// mounted HerPane instances and defers loading @kit.MultimodalAwarenessKit until
-// deviceInfo.sdkApiVersion >= 20 and SystemCapability.MultimodalAwareness.Motion
-// are both confirmed at runtime.
+// mounted session views (HerPane, SessionDetailView, etc.) and defers loading
+// @kit.MultimodalAwarenessKit until deviceInfo.sdkApiVersion >= 20 and
+// SystemCapability.MultimodalAwareness.Motion are both confirmed at runtime.
 import { deviceInfo } from '@kit.BasicServicesKit';
 import type { GripMotionBridgeApi } from './GripMotionBridge';
 
