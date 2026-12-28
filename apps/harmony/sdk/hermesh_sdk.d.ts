@@ -2806,6 +2806,7 @@ export declare class HerController {
   disableHerOnMachine(machineId: string, erase?: boolean): Promise<void>;
   pause(): void;
   resume(): void;
+  wakeRetries(): void;
   reconnectNow(): void;
   stop(): void;
   getState(): HerMainStateDto;
@@ -3561,3 +3562,42 @@ export declare function hexToBytes(hex: string): Uint8Array;
 export declare function bytesToHex(bytes: Uint8Array): string;
 export declare function base64Encode(bytes: Uint8Array): string;
 export declare function base64Decode(b64: string): Uint8Array;
+
+// Network State Machine
+export declare const HARMONY_BEARER_CELLULAR: number;
+export declare const HARMONY_BEARER_WIFI: number;
+export declare const HARMONY_BEARER_BLUETOOTH: number;
+export declare const HARMONY_BEARER_ETHERNET: number;
+export declare const HARMONY_BEARER_VPN: number;
+export declare const HARMONY_NET_CAP_INTERNET: number;
+export declare const HARMONY_NET_CAP_VALIDATED: number;
+export declare const HARMONY_NET_CAP_PORTAL: number;
+
+export interface NetworkTransitionResult {
+  networkKind: string;
+  cellularOnly: boolean;
+  action: string;
+  wakeHerRetries: boolean;
+}
+
+export declare function networkSignatureFromCapabilities(
+  bearerTypes?: number[] | null,
+  networkCap?: number[] | null
+): string | null;
+
+export declare function isCellularOnlySignature(sig: string | null): boolean;
+
+export declare class NetworkMonitorTracker {
+  networkKind: string;
+  networkSeen: string | null;
+  networkPending: boolean;
+  seedInitial(sig: string | null): NetworkTransitionResult;
+  onSignature(
+    sig: string | null,
+    active: boolean,
+    ready: boolean,
+    isLinkPropsOrNewNetId?: boolean
+  ): NetworkTransitionResult;
+  onForegroundReconcile(currentSig: string | null, ready: boolean): NetworkTransitionResult;
+  flushPending(active: boolean, ready: boolean): boolean;
+}

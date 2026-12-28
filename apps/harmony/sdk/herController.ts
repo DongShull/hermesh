@@ -1803,6 +1803,29 @@ export class HerController {
     this.emit();
   }
 
+  /**
+   * Wakes exponential backoff retry timers immediately after network recovery
+   * or relay reconnection (aligned with iOS HerChat.wakeRetry).
+   */
+  wakeRetries(): void {
+    if (this.pausedState || this.stoppedState) return;
+    const hadPendingRetry = this.envTimer !== null || this.convTimer !== null || !this.envHandle || !this.convHandle;
+    this.envFailures = 0;
+    this.convFailures = 0;
+    if (this.envTimer !== null) {
+      clearTimeout(this.envTimer);
+      this.envTimer = null;
+    }
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    if (hadPendingRetry) {
+      this.ensureStreams();
+      this.emit();
+    }
+  }
+
   reconnectNow(): void {
     this.stoppedState = false;
     this.pausedState = false;

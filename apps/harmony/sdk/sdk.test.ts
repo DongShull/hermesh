@@ -84,8 +84,19 @@ import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, Resp
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   HER_CURATED_CONNECTOR_CATALOG,
+  HARMONY_BEARER_BLUETOOTH,
+  HARMONY_BEARER_CELLULAR,
+  HARMONY_BEARER_ETHERNET,
+  HARMONY_BEARER_VPN,
+  HARMONY_BEARER_WIFI,
+  HARMONY_NET_CAP_INTERNET,
+  HARMONY_NET_CAP_PORTAL,
+  HARMONY_NET_CAP_VALIDATED,
   HerController,
   HermeshEngine,
+  NetworkMonitorTracker,
+  isCellularOnlySignature,
+  networkSignatureFromCapabilities,
   sideCommand,
   sideAnswerQuote,
   L,
@@ -2378,8 +2389,8 @@ describe("Session list loading performance safeguards", () => {
   test("AppModel, PushManager and session lists guard against Watch storms, sync fsync and eager rendering", () => {
     const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
     assert.match(model, /coreStartAsync/);
-    assert.match(model, /initialAvailableSeen/);
-    assert.match(model, /BEARER_WIFI/);
+    assert.match(model, /seedInitial/);
+    assert.match(model, /networkSignatureFromCapabilities/);
     assert.match(model, /scheduleSaveCachedWorld/);
     assert.doesNotMatch(model, /this\.saveCachedWorld\(/);
 
@@ -3459,5 +3470,245 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     } finally {
       (Intl as unknown as { DateTimeFormat: unknown }).DateTimeFormat = origDtf;
     }
+  });
+});
+
+describe("HarmonyOS network state machine, Her retry wake, and background grace alignment", () => {
+  test("networkSignatureFromCapabilities & isCellularOnlySignature match iOS cell && !wifi && !wired", () => {
+    // Wi-Fi only -> not cellular-only
+    const wifiSig = networkSignatureFromCapabilities([HARMONY_BEARER_WIFI], [HARMONY_NET_CAP_INTERNET, HARMONY_NET_CAP_VALIDATED]);
+    assert.equal(wifiSig, "wifi");
+    assert.equal(isCellularOnlySignature(wifiSig), false);
+
+    // 5G cellular only -> cellular-only
+    const cellSig = networkSignatureFromCapabilities([HARMONY_BEARER_CELLULAR], [HARMONY_NET_CAP_INTERNET, HARMONY_NET_CAP_VALIDATED]);
+    assert.equal(cellSig, "cell");
+    assert.equal(isCellularOnlySignature(cellSig), true);
+
+    // Wi-Fi + Cellular dual bearer (e.g. WLAN+ / Link Turbo) -> NOT cellular-only
+    const dualSig = networkSignatureFromCapabilities(
+      [HARMONY_BEARER_CELLULAR, HARMONY_BEARER_WIFI],
+      [HARMONY_NET_CAP_INTERNET, HARMONY_NET_CAP_VALIDATED],
+    );
+    assert.equal(dualSig, "wifi+cell");
+    assert.equal(isCellularOnlySignature(dualSig), false);
+
+    // Ethernet + Cellular -> NOT cellular-only
+    const wiredDual = networkSignatureFromCapabilities([HARMONY_BEARER_CELLULAR, HARMONY_BEARER_ETHERNET]);
+    assert.equal(wiredDual, "cell+wired");
+    assert.equal(isCellularOnlySignature(wiredDual), false);
+
+    // Cellular + VPN -> cellular-only; Wi-Fi + VPN -> not cellular-only
+    const cellVpn = networkSignatureFromCapabilities([HARMONY_BEARER_CELLULAR, HARMONY_BEARER_VPN]);
+    assert.equal(cellVpn, "cell+other");
+    assert.equal(isCellularOnlySignature(cellVpn), true);
+    const wifiVpn = networkSignatureFromCapabilities([HARMONY_BEARER_WIFI, HARMONY_BEARER_VPN]);
+    assert.equal(wifiVpn, "wifi+other");
+    assert.equal(isCellularOnlySignature(wifiVpn), false);
+
+    // Bluetooth-only / empty bearers
+    assert.equal(networkSignatureFromCapabilities([HARMONY_BEARER_BLUETOOTH]), "other");
+    assert.equal(networkSignatureFromCapabilities([]), null);
+
+    // Non-internet IMS/MMS bearer (cap=0) and unvalidated captive portal are ignored
+    assert.equal(networkSignatureFromCapabilities([HARMONY_BEARER_CELLULAR], [0]), null);
+    assert.equal(
+      networkSignatureFromCapabilities([HARMONY_BEARER_WIFI], [HARMONY_NET_CAP_INTERNET, HARMONY_NET_CAP_PORTAL]),
+      null,
+    );
+    // LAN-only Wi-Fi with INTERNET capability (no portal) and validated portal both remain usable
+    assert.equal(networkSignatureFromCapabilities([HARMONY_BEARER_WIFI], [HARMONY_NET_CAP_INTERNET]), "wifi");
+    assert.equal(
+      networkSignatureFromCapabilities([HARMONY_BEARER_WIFI], [HARMONY_NET_CAP_VALIDATED, HARMONY_NET_CAP_PORTAL]),
+      "wifi",
+    );
+  });
+
+  test("NetworkMonitorTracker handles cold start seeding, signature diffing, netLost, and background/foreground reconcile", () => {
+    // 1. Cold start on Wi-Fi seeds cellularOnly=false without redundant reconnect
+    const t = new NetworkMonitorTracker();
+    const seed = t.seedInitial("wifi");
+    assert.deepEqual(seed, {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "none",
+      wakeHerRetries: false,
+    });
+    assert.equal(t.networkSeen, "wifi");
+    assert.equal(t.networkPending, false);
+
+    // Duplicate netAvailable/netCapabilitiesChange with same signature is a no-op (no netGen thrash)
+    assert.deepEqual(t.onSignature("wifi", true, true, false), {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "none",
+      wakeHerRetries: false,
+    });
+
+    // Link properties change (e.g. SLAAC IPv6 arrived or new Wi-Fi netId) calls pathChanged only
+    assert.deepEqual(t.onSignature("wifi", true, true, true), {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "pathChanged",
+      wakeHerRetries: false,
+    });
+
+    // Foreground switch Wi-Fi -> 5G triggers cellularOnly=true + networkChanged + wakeHerRetries
+    assert.deepEqual(t.onSignature("cell", true, true, false), {
+      networkKind: "cell",
+      cellularOnly: true,
+      action: "networkChanged",
+      wakeHerRetries: true,
+    });
+
+    // netLost marks offline & networkPending=true without calling pathChanged on a dead network
+    assert.deepEqual(t.onSignature(null, true, true, false), {
+      networkKind: "offline",
+      cellularOnly: false,
+      action: "none",
+      wakeHerRetries: false,
+    });
+    assert.equal(t.networkPending, true);
+
+    // Same network returns after netLost -> networkPending forces networkChanged + wakeHerRetries
+    assert.deepEqual(t.onSignature("cell", true, true, false), {
+      networkKind: "cell",
+      cellularOnly: true,
+      action: "networkChanged",
+      wakeHerRetries: true,
+    });
+    assert.equal(t.networkPending, false);
+
+    // 2. Background network switch defers reconnect until foreground
+    assert.deepEqual(t.onSignature("wifi", false, true, false), {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "none",
+      wakeHerRetries: false,
+    });
+    assert.equal(t.networkPending, true);
+    assert.deepEqual(t.onForegroundReconcile("wifi", true), {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "networkChanged",
+      wakeHerRetries: true,
+    });
+    assert.equal(t.networkPending, false);
+
+    // 3. RSS-frozen background switch (no callback fired while frozen): foreground reconcile detects wifi -> cell
+    assert.deepEqual(t.onForegroundReconcile("cell", true), {
+      networkKind: "cell",
+      cellularOnly: true,
+      action: "networkChanged",
+      wakeHerRetries: true,
+    });
+
+    // 4. Short grace-window return with unchanged network is a 0ms no-op
+    assert.deepEqual(t.onForegroundReconcile("cell", true), {
+      networkKind: "cell",
+      cellularOnly: true,
+      action: "none",
+      wakeHerRetries: false,
+    });
+
+    // 5. Offline cold start sets networkPending=true so first connectivity wakes Go backoff immediately
+    const tOff = new NetworkMonitorTracker();
+    const seedOff = tOff.seedInitial(null);
+    assert.equal(seedOff.networkKind, "offline");
+    assert.equal(tOff.networkPending, true);
+    assert.deepEqual(tOff.onSignature("wifi", true, true, false), {
+      networkKind: "wifi",
+      cellularOnly: false,
+      action: "networkChanged",
+      wakeHerRetries: true,
+    });
+  });
+
+  test("HerController.wakeRetries immediately cancels backoff timer and re-opens environment stream", async () => {
+    let openCalls = 0;
+    const endCallbacks: Array<(err: string) => void> = [];
+    const transport: FfiTransport = {
+      unary: async () => new ArrayBuffer(0),
+      openStream: (method, _req, _onFrame, onEnd) => {
+        if (method === "HerOpen") {
+          openCalls += 1;
+          endCallbacks.push(onEnd);
+          return openCalls;
+        }
+        return 100;
+      },
+      closeStream: () => {},
+    };
+    const eng = HermeshEngine.createLive(transport);
+    try {
+      eng.applyWatchEvent(
+        create(WatchResponseSchema, {
+          reset: true,
+          machines: [
+            create(MachineSchema, {
+              machineId: "m-wake",
+              machineName: "Mac",
+              online: true,
+              status: create(MachineStatusSchema, {
+                her: { enabled: true, running: true, modelReady: true },
+              }),
+            }),
+          ],
+        }),
+      );
+      assert.equal(openCalls, 1, "initial HerOpen should fire once");
+
+      // Simulate stream failure -> async iterator ends -> onClose arms 1s backoff timer
+      endCallbacks[0]!("unavailable: network switched");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(openCalls, 1, "should be waiting on backoff timer before wakeRetries");
+
+      // Calling wakeRetries() wakes backoff immediately without waiting 1s+
+      eng.her.wakeRetries();
+      assert.equal(openCalls, 2, "wakeRetries() must immediately reopen HerOpen");
+
+      // While paused, wakeRetries() must remain a safe no-op
+      eng.her.pause();
+      eng.her.wakeRetries();
+      assert.equal(openCalls, 2, "wakeRetries() must not open streams while paused");
+    } finally {
+      eng.stop();
+    }
+  });
+
+  test("AppModel.ets aligns network monitor, 15s background grace, foreground pre-resume networkChanged, and Her retry wake", () => {
+    const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const appModel = fs.readFileSync(path.join(appDir, "entry/src/main/ets/model/AppModel.ets"), "utf8");
+
+    // 1. Default network queried synchronously at startup and in callbacks
+    const monitorFn = appModel.split("private startNetworkMonitor(): void {")[1] ?? "";
+    assert.match(monitorFn, /this\.queryDefaultNetworkSignature\(\)/);
+    assert.match(monitorFn, /this\.networkTracker\.seedInitial\(/);
+    assert.match(monitorFn, /this\.isCurrentDefaultNet\(/);
+    assert.match(monitorFn, /nc\.on\('netUnavailable'/);
+    // netLost must not call corePathChanged directly
+    const netLostBlock = monitorFn.split("nc.on('netLost'")[1]?.split("nc.on('netUnavailable'")[0] ?? "";
+    assert.doesNotMatch(netLostBlock, /corePathChanged/);
+
+    // 2. 15s background grace via requestSuspendDelay with immediate fallback to performFullPause
+    assert.match(appModel, /BACKGROUND_GRACE_MS:\s*number\s*=\s*15000/);
+    const onBgFn = appModel.split("onBackground(): void {")[1]?.split("private queryDefaultNetworkSignature")[0] ?? "";
+    assert.match(onBgFn, /backgroundTaskManager\.requestSuspendDelay\(/);
+    assert.match(onBgFn, /this\.performFullPause\(\)/);
+    assert.match(onBgFn, /flushCachedWorldAsync\(\)/);
+
+    // 3. Foreground reconciles default network, supports 0ms grace return, and calls coreNetworkChanged before coreResume
+    const onFgFn = appModel.split("onForeground(): void {")[1]?.split("onBackground(): void {")[0] ?? "";
+    assert.match(onFgFn, /this\.queryDefaultNetworkSignature\(\)/);
+    assert.match(onFgFn, /this\.networkTracker\.onForegroundReconcile\(/);
+    assert.match(onFgFn, /hadPendingGrace\s*&&\s*!this\.isBackgroundPaused/);
+    const fullPausePart = onFgFn.split("Returning from full pause")[1] ?? "";
+    const netChangedIdx = fullPausePart.indexOf("napi.coreNetworkChanged()");
+    const resumeIdx = fullPausePart.indexOf("napi.coreResume()");
+    assert.ok(netChangedIdx > 0 && resumeIdx > netChangedIdx, "coreNetworkChanged() must be posted before coreResume()");
+
+    // 4. Watch relayConnected false -> true wakes Her retries
+    assert.match(appModel, /!wasRelayConnected\s*&&\s*snapshot\.status\.relayConnected/);
+    assert.match(appModel, /eng\.her\.wakeRetries\(\)/);
   });
 });

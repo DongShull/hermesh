@@ -12,6 +12,7 @@ import { DEBUG } from '../../../../build/default/generated/profile/default/Build
 import { common, Want } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { image } from '@kit.ImageKit';
@@ -31,6 +32,9 @@ import {
   JoinMatchResult,
   L,
   MessageQuoteDto,
+  NetworkMonitorTracker,
+  networkSignatureFromCapabilities,
+  NetworkTransitionResult,
   ParsedDeepLinkDto,
   parseHermeshDeepLink,
   QuestionStepAnswerInputDto,
@@ -262,6 +266,7 @@ export class AppStore {
   eraseInProgress: boolean = false;
   onboardingHoldActive: boolean = false;
   isBackgrounded: boolean = false;
+  networkKind: string = '';
   knownHerSessionIds: Set<string> = new Set<string>();
   sessionBackHandler: (() => boolean) | null = null;
   sheetBackHandler: (() => boolean) | null = null;
@@ -319,6 +324,12 @@ export class AppStore {
   private abilityCtx: common.UIAbilityContext | null = null;
   private mainWindow: window.Window | null = null;
   private netConn: connection.NetConnection | null = null;
+  private lastDefaultNetId: number = 0;
+  private isBackgroundPaused: boolean = false;
+  private pauseGraceTimer: number = -1;
+  private bgSuspendDelayId: number = -1;
+  private readonly networkTracker: NetworkMonitorTracker = new NetworkMonitorTracker();
+  private static readonly BACKGROUND_GRACE_MS: number = 15000;
   private toastTimer: number = -1;
   private prefsMap: Record<string, string> = {};
   private draftsMap: Record<string, ComposerDraftDto> = {};
@@ -1337,6 +1348,7 @@ export class AppStore {
     let initialPushTriggered = false;
     eng.startWatching(
       (snapshot: WorldSnapshotDto) => {
+        const wasRelayConnected = this.world.status.relayConnected;
         this.watchedLive = true;
         this.world = snapshot;
         this.scheduleTidy();
@@ -1354,6 +1366,12 @@ export class AppStore {
           const wasOnboarding = this.phase !== 'Ready';
           if (!this.onboardingHoldActive) {
             this.phase = 'Ready';
+          }
+          if (!this.isDemo && !wasRelayConnected && snapshot.status.relayConnected) {
+            eng.her.wakeRetries();
+          }
+          if (wasOnboarding && this.phase === 'Ready') {
+            this.flushPendingNetworkChange();
           }
           if (!initialRootPicked && !this.isDemo) {
             initialRootPicked = true;
@@ -1963,13 +1981,92 @@ export class AppStore {
     }
   }
 
+  private endBackgroundSuspendDelay(): void {
+    if (this.bgSuspendDelayId >= 0) {
+      const id = this.bgSuspendDelayId;
+      this.bgSuspendDelayId = -1;
+      try {
+        backgroundTaskManager.cancelSuspendDelay(id);
+      } catch {
+        // Suspend delay may already have expired
+      }
+    }
+  }
+
+  private performFullPause(): void {
+    if (this.pauseGraceTimer >= 0) {
+      clearTimeout(this.pauseGraceTimer);
+      this.pauseGraceTimer = -1;
+    }
+    if (!this.isBackgrounded) {
+      this.endBackgroundSuspendDelay();
+      return;
+    }
+    if (!this.isBackgroundPaused) {
+      this.isBackgroundPaused = true;
+      if (this.engine !== null) {
+        this.engine.her.pause();
+      }
+      if (!this.isDemo) {
+        napi.corePause();
+      }
+    }
+    this.endBackgroundSuspendDelay();
+    this.notify();
+  }
+
   onForeground(): void {
     this.isBackgrounded = false;
-    if (!this.isDemo) {
-      napi.coreResume();
+    const hadPendingGrace = this.pauseGraceTimer >= 0;
+    if (this.pauseGraceTimer >= 0) {
+      clearTimeout(this.pauseGraceTimer);
+      this.pauseGraceTimer = -1;
     }
+    this.endBackgroundSuspendDelay();
+
+    if (this.isDemo) {
+      this.isBackgroundPaused = false;
+      if (this.engine !== null) {
+        this.engine.her.resume();
+      }
+      this.notify();
+      return;
+    }
+
+    const fgSig = this.queryDefaultNetworkSignature();
+    const netRes = this.networkTracker.onForegroundReconcile(fgSig, this.phase === 'Ready');
+    this.networkKind = netRes.networkKind;
+    napi.coreSetCellular(netRes.cellularOnly);
+
+    // Short app switch (< 15s): Go core and active streams stayed live during grace window.
+    if (hadPendingGrace && !this.isBackgroundPaused) {
+      if (netRes.action === 'networkChanged') {
+        napi.coreNetworkChanged();
+      }
+      if (this.engine !== null) {
+        if (netRes.wakeHerRetries) {
+          this.engine.her.wakeRetries();
+        }
+        this.engine.her.resume();
+        this.scheduleTidy();
+        if (this.phase === 'Ready') this.refreshPushRegistration();
+      }
+      this.notify();
+      return;
+    }
+
+    // Returning from full pause: if the network changed while suspended/frozen, notify Go
+    // before coreResume so stale old-interface kept sockets are dropped upfront.
+    if (netRes.action === 'networkChanged') {
+      napi.coreNetworkChanged();
+    }
+    napi.coreResume();
+    this.isBackgroundPaused = false;
     if (this.engine !== null) {
       this.engine.her.resume();
+      if (netRes.wakeHerRetries) {
+        this.engine.her.wakeRetries();
+      }
       this.scheduleTidy();
       if (this.phase === 'Ready') this.refreshPushRegistration();
     }
@@ -1979,58 +2076,160 @@ export class AppStore {
   onBackground(): void {
     this.isBackgrounded = true;
     this.backgroundEpoch += 1;
+    if (this.isDemo) {
+      this.performFullPause();
+      return;
+    }
     if (this.engine !== null) {
-      this.engine.her.pause();
       void this.engine.reportForegroundActivity(false, alertsEnabled()).catch(() => {});
     }
-    if (!this.isDemo) {
-      napi.corePause();
+    if (this.phase === 'Ready') {
+      this.pendingWorldToSave = this.world;
+      void this.flushCachedWorldAsync();
+    }
+    if (this.pauseGraceTimer >= 0) {
+      clearTimeout(this.pauseGraceTimer);
+      this.pauseGraceTimer = -1;
+    }
+    this.endBackgroundSuspendDelay();
+    try {
+      const delayInfo = backgroundTaskManager.requestSuspendDelay('hermesh.graceful-pause', () => {
+        this.performFullPause();
+      });
+      this.bgSuspendDelayId = delayInfo.requestId;
+      this.pauseGraceTimer = setTimeout(() => {
+        this.pauseGraceTimer = -1;
+        this.performFullPause();
+      }, AppStore.BACKGROUND_GRACE_MS);
+    } catch {
+      this.performFullPause();
+      return;
     }
     this.notify();
+  }
+
+  private queryDefaultNetworkSignature(): string | null {
+    try {
+      const defNet = connection.getDefaultNetSync();
+      if (!defNet || defNet.netId === 0) {
+        this.lastDefaultNetId = 0;
+        return null;
+      }
+      this.lastDefaultNetId = defNet.netId;
+      const caps = connection.getNetCapabilitiesSync(defNet);
+      return networkSignatureFromCapabilities(caps?.bearerTypes, caps?.networkCap);
+    } catch {
+      return null;
+    }
+  }
+
+  private isCurrentDefaultNet(netHandle?: connection.NetHandle | null): boolean {
+    if (!netHandle || netHandle.netId === 0) {
+      return false;
+    }
+    try {
+      const defNet = connection.getDefaultNetSync();
+      if (!defNet || defNet.netId === 0) {
+        return false;
+      }
+      return defNet.netId === netHandle.netId;
+    } catch {
+      return true;
+    }
+  }
+
+  private applyNetworkTransition(res: NetworkTransitionResult): void {
+    this.networkKind = res.networkKind;
+    if (!this.isDemo) {
+      napi.coreSetCellular(res.cellularOnly);
+      if (res.action === 'networkChanged') {
+        napi.coreNetworkChanged();
+      } else if (res.action === 'pathChanged') {
+        napi.corePathChanged();
+      }
+    }
+    if (res.wakeHerRetries && this.engine !== null) {
+      this.engine.her.wakeRetries();
+    }
+  }
+
+  private flushPendingNetworkChange(): void {
+    if (this.isDemo) {
+      return;
+    }
+    if (this.networkTracker.flushPending(!this.isBackgrounded, this.phase === 'Ready')) {
+      napi.coreNetworkChanged();
+      if (this.engine !== null) {
+        this.engine.her.wakeRetries();
+      }
+    }
   }
 
   private startNetworkMonitor(): void {
     if (this.netConn !== null) {
       return;
     }
+    // Seed initial default-network cellularOnly state synchronously before streams start dialing.
+    const initialSig = this.queryDefaultNetworkSignature();
+    this.applyNetworkTransition(this.networkTracker.seedInitial(initialSig));
+
     try {
       const nc = connection.createNetConnection();
-      let initialAvailableSeen = false;
-      let initialPropsSeen = false;
       nc.register(() => {});
-      nc.on('netAvailable', () => {
-        if (!initialAvailableSeen) {
-          initialAvailableSeen = true;
-          return;
+      nc.on('netAvailable', (netHandle: connection.NetHandle) => {
+        const prevNetId = this.lastDefaultNetId;
+        let sig: string | null = null;
+        if (this.isCurrentDefaultNet(netHandle)) {
+          this.lastDefaultNetId = netHandle.netId;
+          try {
+            const caps = connection.getNetCapabilitiesSync(netHandle);
+            sig = networkSignatureFromCapabilities(caps?.bearerTypes, caps?.networkCap);
+          } catch {
+            sig = this.queryDefaultNetworkSignature();
+          }
+        } else {
+          sig = this.queryDefaultNetworkSignature();
         }
-        napi.coreNetworkChanged();
+        const netIdChanged = prevNetId !== 0 && this.lastDefaultNetId !== 0 && prevNetId !== this.lastDefaultNetId;
+        const res = this.networkTracker.onSignature(
+          sig,
+          !this.isBackgrounded,
+          this.phase === 'Ready',
+          netIdChanged
+        );
+        this.applyNetworkTransition(res);
       });
       nc.on('netCapabilitiesChange', (data: connection.NetCapabilityInfo) => {
-        const bearers = data.netCap?.bearerTypes ?? [];
-        let hasCellular = false;
-        let hasWifiOrWired = false;
-        for (let i = 0; i < bearers.length; i++) {
-          const b = bearers[i];
-          if (b === connection.NetBearType.BEARER_CELLULAR) {
-            hasCellular = true;
-          } else if (
-            b === connection.NetBearType.BEARER_WIFI ||
-            b === connection.NetBearType.BEARER_ETHERNET
-          ) {
-            hasWifiOrWired = true;
-          }
+        let sig: string | null;
+        if (this.isCurrentDefaultNet(data.netHandle)) {
+          this.lastDefaultNetId = data.netHandle.netId;
+          sig = networkSignatureFromCapabilities(data.netCap?.bearerTypes, data.netCap?.networkCap);
+        } else {
+          sig = this.queryDefaultNetworkSignature();
         }
-        napi.coreSetCellular(hasCellular && !hasWifiOrWired);
+        const res = this.networkTracker.onSignature(sig, !this.isBackgrounded, this.phase === 'Ready', false);
+        this.applyNetworkTransition(res);
       });
-      nc.on('netConnectionPropertiesChange', () => {
-        if (!initialPropsSeen) {
-          initialPropsSeen = true;
+      nc.on('netConnectionPropertiesChange', (data: connection.NetConnectionPropertyInfo) => {
+        if (!this.isCurrentDefaultNet(data.netHandle)) {
           return;
         }
-        napi.corePathChanged();
+        const curSig = this.queryDefaultNetworkSignature() ?? this.networkTracker.networkSeen;
+        if (curSig === null) {
+          return;
+        }
+        const res = this.networkTracker.onSignature(curSig, !this.isBackgrounded, this.phase === 'Ready', true);
+        this.applyNetworkTransition(res);
       });
       nc.on('netLost', () => {
-        napi.corePathChanged();
+        const nextSig = this.queryDefaultNetworkSignature();
+        const res = this.networkTracker.onSignature(nextSig, !this.isBackgrounded, this.phase === 'Ready', false);
+        this.applyNetworkTransition(res);
+      });
+      nc.on('netUnavailable', () => {
+        this.lastDefaultNetId = 0;
+        const res = this.networkTracker.onSignature(null, !this.isBackgrounded, this.phase === 'Ready', false);
+        this.applyNetworkTransition(res);
       });
       this.netConn = nc;
     } catch {
