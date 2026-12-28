@@ -238,6 +238,7 @@ import {
   ScreenEventSchema,
   ShowPointerSchema,
   TextSchema,
+  ViewSchema,
   WheelSchema,
   type ScreenEvent,
 } from "@hermesh/proto/screen";
@@ -1768,6 +1769,25 @@ export function encodeScreenShowPointer(shown: boolean, order: number = 0): Uint
       event: {
         case: "showPointer",
         value: create(ShowPointerSchema, { shown }),
+      },
+    }),
+  );
+}
+
+export function encodeScreenView(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  order: number = 0,
+): Uint8Array {
+  return toBinary(
+    InputSchema,
+    create(InputSchema, {
+      order,
+      event: {
+        case: "view",
+        value: create(ViewSchema, { x, y, width, height }),
       },
     }),
   );

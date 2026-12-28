@@ -5,7 +5,7 @@
 // ScreenBarHost, and sticky-modifier ScreenKeyBar), plus PairingApprovalSheetView,
 // SigningModalOverlay, and 2-digit JoinMatchOverlay.
 
-import { window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import * as napi from 'libhermesh_napi.so';
 import {
@@ -34,6 +34,7 @@ import {
   encodeScreenMove,
   encodeScreenShowPointer,
   encodeScreenText,
+  encodeScreenView,
   encodeScreenWheel,
   GrantScopeEditorDto,
   isGrantScopeComplete,
@@ -45,7 +46,10 @@ import {
   PairingDto,
   ProjectDto,
   ScreenEventDto,
+  ScreenRectDto,
   ScreenTyping,
+  screenKeyBarInsertDelta,
+  screenViewportFraction,
   SigningBatchDto,
   SigningCard,
   SigningCardRow,
@@ -584,6 +588,11 @@ export struct ScreenControlOverlay {
 
   private prevInputText: string = '';
   private streamedText: string = '';
+  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
+  private tellsView: boolean = false;
+  private lookedView: ScreenRectDto | null = null;
+  private viewTellTimer: number = -1;
+  private keyBarFocusTimer: number = -1;
 
   private marksSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private marksCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.marksSettings);
@@ -592,6 +601,12 @@ export struct ScreenControlOverlay {
 
   aboutToAppear(): void {
     AppStore.instance.setKeepScreenOn(true);
+    try {
+      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
+    }
     this.applyWindowImmersiveState(true);
     const savedMode = AppStore.instance.getPref('screen-mode', 'direct');
     this.screenMode = savedMode === 'trackpad' ? 'trackpad' : 'direct';
@@ -618,6 +633,11 @@ export struct ScreenControlOverlay {
     this.clearTimers();
     this.stopSession();
     this.applyWindowImmersiveState(false);
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+    } catch {
+      // Best-effort restore
+    }
     AppStore.instance.setKeepScreenOn(false);
   }
 
@@ -674,6 +694,14 @@ export struct ScreenControlOverlay {
     if (this.rippleTimer >= 0) {
       clearInterval(this.rippleTimer);
       this.rippleTimer = -1;
+    }
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    if (this.keyBarFocusTimer >= 0) {
+      clearTimeout(this.keyBarFocusTimer);
+      this.keyBarFocusTimer = -1;
     }
   }
 
@@ -810,6 +838,7 @@ export struct ScreenControlOverlay {
     this.picH = Math.max(1, f.height);
     this.viewTransformed = this.viewport.isTransformed();
     this.redrawMarks();
+    this.tellView();
   }
 
   private resetViewportFit(): void {
@@ -999,10 +1028,69 @@ export struct ScreenControlOverlay {
     }
   }
 
+  private resetViewTell(): void {
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    this.tellsView = false;
+    this.lookedView = null;
+  }
+
+  private tellView(): void {
+    if (!this.tellsView) {
+      return;
+    }
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    this.viewTellTimer = setTimeout(() => {
+      this.viewTellTimer = -1;
+      if (!this.tellsView) {
+        return;
+      }
+      const frame = this.viewport.pictureFrame();
+      const picture: ScreenRectDto = {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
+      };
+      const bounds: ScreenRectDto = {
+        x: 0,
+        y: 0,
+        width: this.surfaceWidthVp,
+        height: this.surfaceHeightVp,
+      };
+      const part = screenViewportFraction(picture, bounds);
+      if (part === null) {
+        return;
+      }
+      const looked = this.lookedView;
+      if (
+        looked !== null &&
+        looked.x === part.x &&
+        looked.y === part.y &&
+        looked.width === part.width &&
+        looked.height === part.height
+      ) {
+        return;
+      }
+      this.lookedView = part;
+      // Keep the flow typing echo alive: reporting what is looked at is not pointer input.
+      const viewInput = encodeScreenView(part.x, part.y, part.width, part.height, this.nextInputOrder(true));
+      if (this.sessionId > 0 && !AppStore.instance.isDemo) {
+        napi.screenSendInput(this.sessionId, FRAME_KIND_INPUT, viewInput);
+      }
+    }, 100);
+  }
+
   private stopSession(): void {
     this.endTyping();
     this.typing = null;
     this.keySeq = 0;
+    this.resetViewTell();
     if (this.sessionId > 0) {
       napi.screenClose(this.sessionId);
       this.sessionId = 0;
@@ -1051,7 +1139,14 @@ export struct ScreenControlOverlay {
         if (this.sessionId !== opened) return;
         if (!preview) {
           this.handleScreenEvent(proto);
-        } else if (this.typing !== null) {
+          return;
+        }
+        if (!this.tellsView) {
+          this.tellsView = true;
+          this.lookedView = null;
+          this.tellView();
+        }
+        if (this.typing !== null) {
           const before = this.typing.echo;
           this.typing.take(proto, this.viewport.contentWidth, this.viewport.contentHeight);
           if (this.showKeyboardBar && this.canControl && before !== this.typing.echo) {
@@ -1616,41 +1711,57 @@ export struct ScreenControlOverlay {
     return true;
   }
 
+  private clearKeyBarText(): void {
+    this.textToSend = '';
+    this.prevInputText = '';
+    this.streamedText = '';
+  }
+
+  private sendCommittedKeyBarText(text: string): void {
+    if (text.length === 0) {
+      return;
+    }
+    if (this.hasActiveModifiers()) {
+      const mods = this.takeStickyModifiers();
+      this.sendFrame(
+        FRAME_KIND_INPUT,
+        encodeScreenKey(0, text.slice(0, 1), mods, this.nextInputOrder(), ++this.keySeq)
+      );
+      return;
+    }
+    this.sendFrame(FRAME_KIND_INPUT, this.textFrame(text, text.length === 1));
+  }
+
   private handleKeyBarTextChanged(nextVal: string, previewText?: PreviewText): void {
     this.textToSend = nextVal;
     if (previewText !== undefined && previewText.value.length > 0) {
+      // Still composing with the IME; wait for the committed value.
       return;
     }
     const prev = this.prevInputText;
     if (nextVal === prev) {
       return;
     }
-    if (this.streamedText === prev) {
-      if (nextVal.length === prev.length + 1 && nextVal.startsWith(prev)) {
-        const ch = nextVal.slice(prev.length);
-        this.sendSingleCharInput(ch);
-        this.prevInputText = nextVal;
-        this.streamedText = nextVal;
-        return;
-      }
-      if (prev.length === nextVal.length + 1 && prev.startsWith(nextVal)) {
-        this.pressNamedKey(NAMED_KEY_BACKSPACE);
-        this.prevInputText = nextVal;
-        this.streamedText = nextVal;
-        return;
-      }
+    const inserted = screenKeyBarInsertDelta(prev, nextVal);
+    if (inserted.length > 0) {
+      // Committed text of any length (including a Chinese word) goes out at once, then clears like iOS ScreenKeyField.
+      this.sendCommittedKeyBarText(inserted);
+      this.clearKeyBarText();
+      return;
     }
-    if (this.streamedText.length > 0 && !nextVal.startsWith(this.streamedText)) {
-      let common = 0;
-      const limit = Math.min(this.streamedText.length, nextVal.length);
-      while (common < limit && this.streamedText.charCodeAt(common) === nextVal.charCodeAt(common)) {
-        common += 1;
-      }
-      const deletedCount = this.streamedText.length - common;
-      for (let i = 0; i < deletedCount; i++) {
+    if (nextVal.length < prev.length && prev.startsWith(nextVal)) {
+      const removedCount = prev.length - nextVal.length;
+      for (let i = 0; i < removedCount; i++) {
         this.pressNamedKey(NAMED_KEY_BACKSPACE);
       }
-      this.streamedText = this.streamedText.slice(0, common);
+      this.prevInputText = nextVal;
+      this.streamedText = nextVal;
+      return;
+    }
+    if (nextVal.length > 0) {
+      this.sendCommittedKeyBarText(nextVal);
+      this.clearKeyBarText();
+      return;
     }
     this.prevInputText = nextVal;
   }
@@ -1707,6 +1818,35 @@ export struct ScreenControlOverlay {
     this.terminalPaste = isTerm;
     this.showPasteMenu = false;
     AppStore.instance.setBoolPref('screen-paste-terminal', isTerm);
+  }
+
+  private cancelKeyBarFocusTimer(): void {
+    if (this.keyBarFocusTimer >= 0) {
+      clearTimeout(this.keyBarFocusTimer);
+      this.keyBarFocusTimer = -1;
+    }
+  }
+
+  private requestKeyBarFocus(): void {
+    if (!this.showKeyboardBar) {
+      return;
+    }
+    const focusInput = (): void => {
+      if (!this.showKeyboardBar) {
+        return;
+      }
+      try {
+        focusControl.requestFocus('screen-key-input');
+      } catch {
+        // Best-effort focus request while the key bar is being attached
+      }
+    };
+    focusInput();
+    this.cancelKeyBarFocusTimer();
+    this.keyBarFocusTimer = setTimeout(() => {
+      this.keyBarFocusTimer = -1;
+      focusInput();
+    }, 50);
   }
 
   private setFolded(next: boolean): void {
@@ -2527,10 +2667,15 @@ export struct ScreenControlOverlay {
     .accessibilityText(L('Keyboard'))
     .onClick(() => {
       triggerLightHaptic();
-      this.showKeyboardBar = !this.showKeyboardBar;
+      const next = !this.showKeyboardBar;
+      this.showKeyboardBar = next;
       this.endTyping();
       this.showPasteMenu = false;
+      this.cancelKeyBarFocusTimer();
       this.recomputeViewportLayout();
+      if (next) {
+        this.requestKeyBarFocus();
+      }
     })
   }
 
@@ -2589,6 +2734,7 @@ export struct ScreenControlOverlay {
       // Text input box row for remote typing / IME composition
       Row({ space: 8 }) {
         TextInput({ text: this.textToSend, placeholder: this.config.machineName })
+          .id('screen-key-input')
           .layoutWeight(1)
           .height(36)
           .fontSize(13.5)
@@ -2691,6 +2837,7 @@ export struct ScreenControlOverlay {
           .onClick(() => {
             triggerLightHaptic();
             this.showKeyboardBar = false;
+            this.cancelKeyBarFocusTimer();
             this.endTyping();
             this.showPasteMenu = false;
             this.recomputeViewportLayout();

@@ -83,7 +83,13 @@ import {
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
 import { finishedTurns } from "@hermesh/core/unread";
 import { sideChatUnread } from "@hermesh/core/sideChat";
-export { ScreenTyping, type ScreenEcho } from "./screenTyping.ts";
+export {
+  ScreenTyping,
+  screenKeyBarInsertDelta,
+  screenViewportFraction,
+  type ScreenEcho,
+  type ScreenRectDto,
+} from "./screenTyping.ts";
 export { sideCommand } from "@hermesh/core/sideChat";
 import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
 export { hasProviderUpdate } from "@hermesh/core/machines";
@@ -281,6 +287,7 @@ import {
   encodeScreenMove,
   encodeScreenShowPointer,
   encodeScreenText,
+  encodeScreenView,
   encodeScreenWheel,
   newCommandId,
   type FfiTransport,
@@ -5907,6 +5914,7 @@ export {
   encodeScreenText,
   encodeScreenClipboard,
   encodeScreenShowPointer,
+  encodeScreenView,
   decodeScreenEvent,
   // Crypto & Bytes
   sha256,

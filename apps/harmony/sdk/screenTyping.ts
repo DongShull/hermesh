@@ -91,3 +91,40 @@ export class ScreenTyping {
     }
   }
 }
+
+export interface ScreenRectDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The part of the picture that fits in `bounds`, as fractions of the picture:
+ * what ScreenSurface reports to a flow machine as Screen.V1.View, mirroring iOS tellView().
+ */
+export function screenViewportFraction(picture: ScreenRectDto, bounds: ScreenRectDto): ScreenRectDto | null {
+  if (picture.width <= 0 || picture.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return null;
+  const left = Math.max(picture.x, bounds.x);
+  const top = Math.max(picture.y, bounds.y);
+  const right = Math.min(picture.x + picture.width, bounds.x + bounds.width);
+  const bottom = Math.min(picture.y + picture.height, bounds.y + bounds.height);
+  if (right <= left || bottom <= top) return null;
+  return {
+    x: (left - picture.x) / picture.width,
+    y: (top - picture.y) / picture.height,
+    width: (right - left) / picture.width,
+    height: (bottom - top) / picture.height,
+  };
+}
+
+/**
+ * Newly committed key-bar text: any non-empty append after the previous committed value,
+ * not only the single-character increment the old streaming path accepted.
+ */
+export function screenKeyBarInsertDelta(previous: string, next: string): string {
+  if (next.length > previous.length && next.startsWith(previous)) {
+    return next.slice(previous.length);
+  }
+  return "";
+}

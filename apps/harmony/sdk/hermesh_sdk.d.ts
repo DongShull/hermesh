@@ -3686,6 +3686,16 @@ export interface ScreenEcho {
   ink: string;
 }
 
+export interface ScreenRectDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export declare function screenViewportFraction(picture: ScreenRectDto, bounds: ScreenRectDto): ScreenRectDto | null;
+export declare function screenKeyBarInsertDelta(previous: string, next: string): string;
+
 export declare class ScreenTyping {
   echo: ScreenEcho | null;
   typed(number: number, text: string): void;
@@ -3712,6 +3722,13 @@ export declare function encodeScreenClipboard(
   order?: number
 ): Uint8Array;
 export declare function encodeScreenShowPointer(shown: boolean, order?: number): Uint8Array;
+export declare function encodeScreenView(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  order?: number
+): Uint8Array;
 export declare function decodeScreenEventToDto(protoBytes: ArrayBuffer | Uint8Array): ScreenEventDto;
 
 // Crypto & Encoding

@@ -151,8 +151,11 @@ import {
   encodeScreenClipboard,
   encodeScreenKey,
   encodeScreenText,
+  encodeScreenView,
   ScreenTyping,
   encodeScreenShowPointer,
+  screenKeyBarInsertDelta,
+  screenViewportFraction,
   extractSealedNoticeFromPushPayload,
   formatNoticeContent,
   hasHiddenBidiChars,
@@ -5437,5 +5440,85 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
     assert.match(sub, /this\.reorderingSources \? L\('Done'\) : herL\('Reorder'\)/);
     assert.match(sub, /moveWebSearchSourceOrder\(ids, idx, to\)/);
     assert.match(sub, /eng\.her\.setWebSearchOrder\(nextOrder\)/);
+  });
+});
+
+
+describe("High-Priority Group F: Computer Control viewport, keyboard avoid & key bar", () => {
+  test("20a. encodeScreenView matches Screen.V1.View and reports the visible picture fraction", () => {
+    const bytes = encodeScreenView(0.1, 0.2, 0.3, 0.4, 7);
+    const input = fromBinary(InputSchema, bytes);
+    assert.equal(input.order, 7);
+    assert.equal(input.event.case, "view");
+    if (input.event.case === "view") {
+      assert.deepEqual(
+        [input.event.value.x, input.event.value.y, input.event.value.width, input.event.value.height],
+        [0.1, 0.2, 0.3, 0.4],
+      );
+    }
+    assert.deepEqual(
+      screenViewportFraction(
+        { x: 0, y: 0, width: 100, height: 100 },
+        { x: 0, y: 0, width: 100, height: 100 },
+      ),
+      { x: 0, y: 0, width: 1, height: 1 },
+    );
+    assert.deepEqual(
+      screenViewportFraction(
+        { x: -50, y: -60, width: 200, height: 200 },
+        { x: 0, y: 0, width: 100, height: 100 },
+      ),
+      { x: 0.25, y: 0.3, width: 0.5, height: 0.5 },
+    );
+    assert.equal(
+      screenViewportFraction(
+        { x: 200, y: 0, width: 100, height: 100 },
+        { x: 0, y: 0, width: 100, height: 100 },
+      ),
+      null,
+    );
+    assert.equal(
+      screenViewportFraction(
+        { x: 0, y: 0, width: 0, height: 100 },
+        { x: 0, y: 0, width: 100, height: 100 },
+      ),
+      null,
+    );
+
+    // ArkUI overlay owns the 100ms debounce timer and only reports after a flow preview
+    // frame enables tellsView; these widget/lifecycle paths are asserted at source level.
+    const screenSrc = fs.readFileSync(path.join(etsRootDir, "views/ScreenAndSigningOverlays.ets"), "utf8");
+    assert.ok(screenSrc.includes("encodeScreenView(part.x, part.y, part.width, part.height"));
+    assert.ok(screenSrc.includes("screenViewportFraction(picture, bounds)"));
+    assert.match(screenSrc, /this\.tellsView = true;[\s\S]*?this\.tellView\(\);/);
+    assert.match(screenSrc, /this\.viewTellTimer = setTimeout\(\(\) => \{[\s\S]*?\}, 100\);/);
+    assert.ok(screenSrc.includes("this.lookedView = part;"));
+    assert.match(screenSrc, /this\.resetViewTell\(\);/);
+    assert.match(screenSrc, /this\.redrawMarks\(\);\s*this\.tellView\(\);/);
+  });
+
+  test("20b. key bar sends any committed non-empty delta (including Chinese words) and clears input", () => {
+    assert.equal(screenKeyBarInsertDelta("", "a"), "a");
+    assert.equal(screenKeyBarInsertDelta("", "你好"), "你好");
+    assert.equal(screenKeyBarInsertDelta("你", "你好"), "好");
+    assert.equal(screenKeyBarInsertDelta("ab", "abc"), "c");
+    assert.equal(screenKeyBarInsertDelta("ab", "a"), "");
+    assert.equal(screenKeyBarInsertDelta("ab", "xy"), "");
+
+    // ArkUI TextInput/focus/keyboard avoidance cannot be rendered in Node tests; assert the
+    // expected state-machine hooks and lifecycle guards in the ArkTS source.
+    const screenSrc = fs.readFileSync(path.join(etsRootDir, "views/ScreenAndSigningOverlays.ets"), "utf8");
+    assert.ok(screenSrc.includes("KeyboardAvoidMode.RESIZE"));
+    assert.ok(screenSrc.includes("this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode()"));
+    assert.ok(screenSrc.includes("this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode)"));
+    assert.ok(screenSrc.includes(".id('screen-key-input')"));
+    assert.ok(screenSrc.includes("focusControl.requestFocus('screen-key-input')"));
+    assert.match(screenSrc, /this\.showKeyboardBar = next;[\s\S]*?this\.requestKeyBarFocus\(\);/);
+    assert.ok(screenSrc.includes("const inserted = screenKeyBarInsertDelta(prev, nextVal)"));
+    assert.ok(screenSrc.includes("this.sendCommittedKeyBarText(inserted)"));
+    assert.ok(screenSrc.includes("this.clearKeyBarText()"));
+    assert.ok(screenSrc.includes("previewText.value.length > 0"));
+    assert.ok(screenSrc.includes("this.textToSend = '';"));
+    assert.ok(!screenSrc.includes("nextVal.length === prev.length + 1"));
   });
 });
