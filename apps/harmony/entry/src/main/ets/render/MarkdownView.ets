@@ -4,6 +4,7 @@
 // guarded runnable shell blocks, external link opening, and native in-place text selection
 // with "回复" (Reply) & "标记" (Mark) menu items.
 
+import { BlockRun, InlineTerminalDrawer } from './InlineTerminalDrawer';
 import { image } from '@kit.ImageKit';
 import * as napi from 'libhermesh_napi.so';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../design/Theme';
 import {
   buildMarkdownBlocks,
+  decoratedRuns,
   cleanShellCommand,
   EffectiveCodeLang,
   effectiveCodeLang,
@@ -107,7 +109,8 @@ struct CodeFenceCard {
   @Prop @Watch('onCodeChanged') code: string = '';
   @Prop @Watch('onCodeChanged') isDark: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
-  onRunShell: (command: string, destructive: boolean) => void = () => {};
+  @Prop canRun: boolean = false;
+  @State run: BlockRun | null = null;
 
   @State highlighted: HighlightedCode = { lines: [] };
   @State copied: boolean = false;
@@ -213,7 +216,7 @@ struct CodeFenceCard {
           })
         }
 
-        if (this.currentShellPlan() !== null) {
+        if (this.canRun && this.run !== null && this.currentShellPlan() !== null) {
           this.renderRunButton()
         }
 
@@ -278,6 +281,9 @@ struct CodeFenceCard {
       .scrollable(ScrollDirection.Horizontal)
       .align(Alignment.TopStart)
       .width('100%')
+      if (this.canRun && this.run !== null) {
+        InlineTerminalDrawer({ run: this.run, palette: this.palette, canSend: this.canRun })
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -307,7 +313,7 @@ struct CodeFenceCard {
         const plan = this.currentShellPlan();
         if (plan !== null) {
           triggerLightHaptic();
-          this.onRunShell(plan.command, plan.destructive);
+          this.run?.run(plan.command, plan.destructive);
         }
       })
     }
@@ -320,6 +326,8 @@ struct MermaidCardView {
   @Prop @Watch('onSourceChanged') isDark: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  @State failed: boolean = false;
+  private generation: number = 0;
   @State diagramPm: image.PixelMap | null = null;
   @State showRaw: boolean = false;
   @State copied: boolean = false;
@@ -335,8 +343,13 @@ struct MermaidCardView {
   }
 
   private loadDiagram(): void {
+    this.failed = false;
+    this.showRaw = false;
+    const request = ++this.generation;
     this.diagramPm = RenderBridgeManager.instance.getCachedDiagram(this.source, this.isDark);
-    RenderBridgeManager.instance.renderMermaidPdfToPixelMap(this.source, this.isDark, (pm: image.PixelMap) => {
+    RenderBridgeManager.instance.renderMermaidPdfToPixelMap(this.source, this.isDark, (pm: image.PixelMap | null) => {
+      if (request !== this.generation) return;
+      this.failed = pm === null;
       this.diagramPm = pm;
     });
   }
@@ -403,7 +416,7 @@ struct MermaidCardView {
               this.zoomScale = 1.0;
               this.zoomModalOpen = true;
             })
-        } else if (!this.showRaw) {
+        } else if (!this.showRaw && !this.failed) {
           Row() {
             MovingMarkView({
               sizeVp: 26,
@@ -416,6 +429,9 @@ struct MermaidCardView {
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
         } else {
+          if (this.failed) {
+            Button(L('Retry')).onClick(() => { this.loadDiagram(); })
+          }
           CodeFenceCard({
             lang: 'mermaid',
             code: this.source,
@@ -430,61 +446,123 @@ struct MermaidCardView {
       .borderRadius(10)
       .clip(true)
       .border({ width: 0.5, color: this.palette.separator })
-
-      if (this.zoomModalOpen && this.diagramPm !== null) {
-        Column() {
-          Row() {
-            Text(L('Diagram'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-            Blank()
-            Text(L('Done'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.accentText)
-              .padding({ left: 10, right: 6, top: 6, bottom: 6 })
-              .onClick(() => {
-                this.zoomModalOpen = false;
-              })
-          }
-          .width('100%')
-          .padding({ left: 16, right: 12, top: 8, bottom: 8 })
-          .border({ width: { bottom: 0.5 }, color: this.palette.separator })
-
-          Scroll() {
-            Image(this.diagramPm)
-              .width(`${Math.round(100 * this.zoomScale)}%`)
-              .objectFit(ImageFit.Contain)
-              .padding(14)
-          }
-          .scrollable(ScrollDirection.Free)
-          .layoutWeight(1)
-          .width('100%')
-          .onClick(() => {
-            this.zoomScale = this.zoomScale > 1.2 ? 1.0 : 2.0;
-          })
-          .gesture(
-            PinchGesture()
-              .onActionUpdate((ev: GestureEvent) => {
-                this.zoomScale = Math.min(6.0, Math.max(1.0, ev.scale));
-              })
-          )
-        }
-        .width('100%')
-        .height(380)
-        .backgroundColor(this.isDark ? this.palette.surfaceCode : '#FFFFFF')
-        .borderRadius(14)
-        .clip(true)
-        .border({ width: 0.5, color: this.palette.border })
-      }
     }
     .width('100%')
+    .bindContentCover($$this.zoomModalOpen, this.fullDiagram)
+  }
+
+  @Builder
+  fullDiagram() {
+    if (this.diagramPm !== null) {
+      Column() {
+        Row() {
+          Text(L('Diagram'))
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+          Blank()
+          Text(L('Done'))
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.accentText)
+            .padding({ left: 10, right: 6, top: 6, bottom: 6 })
+            .onClick(() => {
+              this.zoomModalOpen = false;
+            })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 12, top: 8, bottom: 8 })
+        .border({ width: { bottom: 0.5 }, color: this.palette.separator })
+
+        Scroll() {
+          Image(this.diagramPm)
+            .width(`${Math.round(100 * this.zoomScale)}%`)
+            .objectFit(ImageFit.Contain)
+            .padding(14)
+        }
+        .scrollable(ScrollDirection.Free)
+        .layoutWeight(1)
+        .width('100%')
+        .onClick(() => {
+          this.zoomScale = this.zoomScale > 1.2 ? 1.0 : 2.0;
+        })
+        .gesture(
+          PinchGesture()
+            .onActionUpdate((ev: GestureEvent) => {
+              this.zoomScale = Math.min(6.0, Math.max(1.0, ev.scale));
+            })
+        )
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.isDark ? this.palette.surfaceCode : '#FFFFFF')
+      .borderRadius(14)
+      .clip(true)
+      .border({ width: 0.5, color: this.palette.border })
+    }
   }
 }
 
 @Component
 export struct MarkdownView {
+  @Prop marks: string[] = [];
+  @Prop flash: string = '';
+  @Prop machineId: string = '';
+  @Prop sessionId: string = '';
+  @Prop runId: string = '';
+  @Prop basePath: string = '';
+  @State galleryOpen: boolean = false;
+  @State galleryIndex: number = 0;
+  @State galleryItems: string[] = [];
+  @State imageSources: Record<string, string> = {};
+  private loading: Set<string> = new Set<string>();
+
+  private imageSource(path: string): string {
+    if (/^(https?:\/\/|data:image\/)/i.test(path)) return path;
+    return this.imageSources['img:' + path] ?? '';
+  }
+
+  private async loadWorkspaceImage(path: string): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (!eng || !this.sessionId || !path || this.loading.has(path) || this.imageSource(path) ||
+      /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) return;
+    this.loading.add(path);
+    try {
+      const result = await eng.readSessionFileDetail(this.machineId, this.sessionId, this.runId, path);
+      if (result.kind === 'image' && result.imageBase64 && /^image\/[\w.+-]+$/.test(result.mimeType)) {
+        this.imageSources['img:' + path] = `data:${result.mimeType};base64,${result.imageBase64}`;
+      }
+    } catch {
+      // Keep the file chip if unavailable or access was denied.
+    } finally {
+      this.loading.delete(path);
+    }
+  }
+
+  private galleryPaths(blocks: MdBlock[]): string[] {
+    const paths: string[] = [];
+    blocks.forEach((block: MdBlock) => {
+      block.images.forEach((item: MdImageItem) => {
+        if (this.imageSource(item.path) && !paths.includes(item.path)) paths.push(item.path);
+      });
+      if (block.blocks.length) paths.push(...this.galleryPaths(block.blocks));
+      block.items.forEach((item: MdListItem) => paths.push(...this.galleryPaths(item.blocks)));
+    });
+    return paths;
+  }
+
+  @Builder
+  gallery() {
+    Column() {
+      Button(L('Done')).onClick(() => { this.galleryOpen = false; })
+      Swiper() {
+        ForEach(this.galleryItems, (path: string) => {
+          Image(this.imageSource(path)).width('100%').height('100%').objectFit(ImageFit.Contain)
+        }, (path: string, i: number) => `${i}-${path}`)
+      }.index(this.galleryIndex).loop(false).layoutWeight(1).width('100%')
+    }.width('100%').height('100%').backgroundColor('#000000').padding({ top: 20, bottom: 24 })
+  }
+
   @Prop markdown: string = '';
   @Prop streaming: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
@@ -494,19 +572,20 @@ export struct MarkdownView {
   onAskAside: (text: string) => void = () => {};
   onQuoteReply: (selectedText: string, annotate: boolean) => void = () => {};
   onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => void = () => {};
-  onRunShell: (command: string, destructive: boolean) => void = () => {};
+  @Prop canRun: boolean = false;
+  runFor: (key: string) => BlockRun | null = () => null;
 
-  @State toggledDetails: Array<number> = [];
+  @State toggledDetails: Array<string> = [];
 
-  private isDetailsOpen(idx: number, defaultOpen: boolean): boolean {
+  private isDetailsOpen(idx: string, defaultOpen: boolean): boolean {
     const toggled = this.toggledDetails.includes(idx);
     return toggled ? !defaultOpen : defaultOpen;
   }
 
-  private toggleDetailsAt(idx: number): void {
+  private toggleDetailsAt(idx: string): void {
     triggerLightHaptic();
     if (this.toggledDetails.includes(idx)) {
-      const next: Array<number> = [];
+      const next: Array<string> = [];
       for (let i = 0; i < this.toggledDetails.length; i++) {
         if (this.toggledDetails[i] !== idx) {
           next.push(this.toggledDetails[i]);
@@ -524,6 +603,7 @@ export struct MarkdownView {
     }
     return buildMarkdownBlocks(this.markdown, (utf8: Uint8Array) => napi.markdownParse(utf8), {
       streaming: this.streaming,
+      basePath: this.basePath,
     });
   }
 
@@ -621,13 +701,14 @@ export struct MarkdownView {
       ForEach(
         this.parseBlocks(),
         (blk: MdBlock, idx: number) => {
-          this.renderBlock(blk, idx)
+          this.renderBlock(blk, idx, String(idx))
         },
         (blk: MdBlock, idx: number) => `${blk.kind}-${idx}-${blk.text.length}-${this.streaming}-${this.palette.isDark}`
       )
     }
     .constraintSize({ maxWidth: '100%' })
     .alignItems(HorizontalAlign.Start)
+    .bindContentCover($$this.galleryOpen, this.gallery)
   }
 
   @Builder
@@ -663,7 +744,7 @@ export struct MarkdownView {
   ) {
     Text() {
       ForEach(
-        runs,
+        decoratedRuns(runs, this.marks, this.flash),
         (r: MdInlineRun, _rIdx: number) => {
           if (r.style.math !== null) {
             this.renderInlineMathSpan(r.style.math.tex, fontSize)
@@ -687,12 +768,12 @@ export struct MarkdownView {
                     : this.palette.ink
               )
               .textBackgroundStyle(
-                r.style.code || r.style.file !== null
+                r.style.flash ? { color: this.palette.warningSoft, radius: 3 } : r.style.code || r.style.file !== null
                   ? { color: this.palette.fill2, radius: 4.5 }
                   : { color: '#00000000', radius: 0 }
               )
               .decoration({
-                type: r.style.strike ? TextDecorationType.LineThrough : TextDecorationType.None,
+                type: r.style.mark ? TextDecorationType.Underline : r.style.strike ? TextDecorationType.LineThrough : TextDecorationType.None,
               })
               .onClick(() => {
                 if (r.style.file !== null) {
@@ -708,7 +789,7 @@ export struct MarkdownView {
               })
           }
         },
-        (_r: MdInlineRun, rIdx: number) => `run-${rIdx}`
+        (_r: MdInlineRun, rIdx: number) => `run-${rIdx}-${_r.text}-${_r.style.mark}-${_r.style.flash}`
       )
     }
     .fontSize(fontSize)
@@ -722,7 +803,7 @@ export struct MarkdownView {
   }
 
   @Builder
-  renderBlock(blk: MdBlock, idx: number) {
+  renderBlock(blk: MdBlock, idx: number, blockPath: string) {
     if (blk.kind === 'heading') {
       Column() {
         this.renderRunsText(
@@ -758,7 +839,8 @@ export struct MarkdownView {
           code: blk.text,
           isDark: this.palette.isDark,
           palette: this.palette,
-          onRunShell: this.onRunShell,
+          canRun: this.canRun,
+          run: this.canRun && effectiveCodeLang(blk.lang, blk.text).shell ? this.runFor(`${blockPath}:${blk.text}`) : null,
         })
       }
     } else if (blk.kind === 'diagram') {
@@ -768,7 +850,6 @@ export struct MarkdownView {
           code: blk.text,
           isDark: this.palette.isDark,
           palette: this.palette,
-          onRunShell: this.onRunShell,
         })
       } else {
         MermaidCardView({
@@ -782,9 +863,14 @@ export struct MarkdownView {
         ForEach(
           blk.images,
           (img: MdImageItem, imgIdx: number) => {
-            if (img.path.startsWith('https://') || img.path.startsWith('http://') || img.path.startsWith('data:')) {
+            if (this.imageSource(img.path).length > 0) {
               Column({ space: 4 }) {
-                Image(img.path)
+                Image(this.imageSource(img.path))
+                  .onClick(() => {
+                    this.galleryItems = this.galleryPaths(this.parseBlocks());
+                    this.galleryIndex = Math.max(0, this.galleryItems.indexOf(img.path));
+                    this.galleryOpen = true;
+                  })
                   .width('100%')
                   .constraintSize({ maxHeight: 260 })
                   .objectFit(ImageFit.Contain)
@@ -819,6 +905,7 @@ export struct MarkdownView {
               .onClick(() => {
                 this.onOpenFileRef(img.path, null, null);
               })
+              .onAppear(() => { this.loadWorkspaceImage(img.path); })
             }
           },
           (img: MdImageItem, imgIdx: number) => `img-${idx}-${imgIdx}-${img.path}`
@@ -837,7 +924,7 @@ export struct MarkdownView {
         ForEach(
           blk.blocks,
           (inner: MdBlock, cIdx: number) => {
-            this.renderBlock(inner, cIdx)
+            this.renderBlock(inner, cIdx, `${blockPath}.${cIdx}`)
           },
           (_inner: MdBlock, cIdx: number) => `co-${idx}-${cIdx}`
         )
@@ -865,7 +952,7 @@ export struct MarkdownView {
             if (inner.kind === 'paragraph') {
               this.renderRunsText(inner.runs, 15, false, TextAlign.Start, this.palette.inkSecondary)
             } else {
-              this.renderBlock(inner, qIdx)
+              this.renderBlock(inner, qIdx, `${blockPath}.${qIdx}`)
             }
           },
           (_inner: MdBlock, qIdx: number) => `qt-${idx}-${qIdx}`
@@ -904,7 +991,7 @@ export struct MarkdownView {
                 ForEach(
                   item.blocks,
                   (ib: MdBlock, ibIdx: number) => {
-                    this.renderBlock(ib, ibIdx)
+                    this.renderBlock(ib, ibIdx, `${blockPath}.${itemIdx}.${ibIdx}`)
                   },
                   (_ib: MdBlock, ibIdx: number) => `li-${idx}-${itemIdx}-${ibIdx}`
                 )
@@ -977,7 +1064,7 @@ export struct MarkdownView {
       Column({ space: 8 }) {
         Row({ space: 7 }) {
           HermeshSymbol({
-            name: this.isDetailsOpen(idx, blk.open) ? 'chevron.down' : 'chevron.right',
+            name: this.isDetailsOpen(blockPath, blk.open) ? 'chevron.down' : 'chevron.right',
             sizeVp: 12,
             color: this.palette.inkSecondary,
             strokeWidth: 2.0,
@@ -997,14 +1084,14 @@ export struct MarkdownView {
         .width('100%')
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
-          this.toggleDetailsAt(idx);
+          this.toggleDetailsAt(blockPath);
         })
 
-        if (this.isDetailsOpen(idx, blk.open)) {
+        if (this.isDetailsOpen(blockPath, blk.open)) {
           ForEach(
             blk.blocks,
             (inner: MdBlock, dIdx: number) => {
-              this.renderBlock(inner, dIdx)
+              this.renderBlock(inner, dIdx, `${blockPath}.${dIdx}`)
             },
             (_inner: MdBlock, dIdx: number) => `dt-${idx}-${dIdx}`
           )

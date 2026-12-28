@@ -101,6 +101,11 @@ export interface HighlightedCode {
   lines: Array<Array<HighlightToken>>;
 }
 
+// Match Diagram.swift. Only the bundled strict renderer controls styling and resources.
+export function safeDiagram(source: string): boolean {
+  return source.length <= 20000 && !/%%\s*\{|^\s*---|\bclick\s|https?:|data:|javascript:|url\s*\(|\bimg\s*:|\bicon\s*:|@import/im.test(source);
+}
+
 interface DiagramDimensions {
   width?: number;
   height?: number;
@@ -293,15 +298,32 @@ export class RenderBridgeManager {
     return this.diagramCache.get(key) ?? null;
   }
 
-  async renderMermaidPdfToPixelMap(
+  private diagramQueue: Promise<void> = Promise.resolve();
+  private diagramSequence: number = 0;
+
+  renderMermaidPdfToPixelMap(source: string, isDark: boolean, onReady: (pm: image.PixelMap | null) => void): void {
+    if (!safeDiagram(source)) {
+      onReady(null);
+      return;
+    }
+    this.diagramQueue = this.diagramQueue.then(async () => {
+      const slot = `__diagram${++this.diagramSequence}`;
+      try {
+        await this.drawDiagram(source, isDark, slot);
+      } finally {
+        onReady(this.getCachedDiagram(source, isDark));
+      }
+    }).catch(() => {});
+  }
+
+  private async drawDiagram(
     source: string,
     isDark: boolean,
-    onReady: (pm: image.PixelMap) => void
+    slot: string
   ): Promise<void> {
     const key = `${isDark ? 'D' : 'L'}:${source}`;
     const cached = this.diagramCache.get(key);
     if (cached !== undefined) {
-      onReady(cached);
       return;
     }
     if (this.tempDir.length === 0) {
@@ -315,11 +337,22 @@ export class RenderBridgeManager {
     }
     try {
       await this.mermaidController.runJavaScript(
-        `window.__r = null; draw(${JSON.stringify(source)}, ${isDark ? 'true' : 'false'}).then(r => window.__r = JSON.stringify(r)).catch(e => window.__r = JSON.stringify({error: String(e)})); 1`
+        // A timed-out draw can still mutate the page. Chain inside ArkWeb as well,
+        // and skip requests whose slot was already released by the native poller.
+        `window.${slot} = null;
+         window.diagramJobs = (window.diagramJobs || Promise.resolve()).then(async () => {
+           if (window.${slot} !== null) return;
+           try {
+             const result = await draw(${JSON.stringify(source)}, ${isDark ? 'true' : 'false'});
+             if (window.${slot} === null) window.${slot} = JSON.stringify(result);
+           } catch {
+             if (window.${slot} === null) window.${slot} = '{}';
+           }
+         }); 1`
       );
       let rawAns = 'null';
       for (let poll = 0; poll < 80; poll++) {
-        const v = await this.mermaidController.runJavaScript('window.__r');
+        const v = await this.mermaidController.runJavaScript(`window.${slot}`);
         if (v !== 'null' && v !== '' && v !== 'undefined') {
           rawAns = v;
           break;
@@ -334,15 +367,10 @@ export class RenderBridgeManager {
       } catch {
         unquoted = rawAns;
       }
-      let wCss = 480;
-      let hCss = 260;
-      try {
-        const dim = JSON.parse(unquoted) as DiagramDimensions;
-        if (dim.width && dim.width > 0) wCss = dim.width;
-        if (dim.height && dim.height > 0) hCss = dim.height;
-      } catch {
-        // Default dimensions
-      }
+      const dim = JSON.parse(unquoted) as DiagramDimensions;
+      const wCss = dim.width ?? 0;
+      const hCss = dim.height ?? 0;
+      if (!(wCss > 0 && hCss > 0 && wCss * hCss <= 16000000 && Math.max(wCss, hCss) <= 16384)) return;
       const pdfConfig: webview.PdfConfiguration = {
         width: Math.max(2.0, wCss / 96.0 + 0.2),
         height: Math.max(1.5, hCss / 96.0 + 0.2),
@@ -375,7 +403,6 @@ export class RenderBridgeManager {
               if (first !== undefined) this.diagramCache.delete(first);
             }
             this.diagramCache.set(key, pm);
-            onReady(pm);
           }
         }
       } finally {
@@ -387,7 +414,9 @@ export class RenderBridgeManager {
         }
       }
     } catch {
-      // Diagram card shows clean Mermaid source view when headless ArkWeb PDF is unavailable
+      // A cache miss signals failure to the card.
+    } finally {
+      await this.mermaidController.runJavaScript(`delete window.${slot}`).catch(() => {});
     }
   }
 }

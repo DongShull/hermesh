@@ -492,6 +492,7 @@ export interface MdInlineStyle {
   strike: boolean;
   code: boolean;
   mark: boolean;
+  flash?: boolean;
   link: string | null;
   file: FileRefMark | null;
   math: MathSpan | null;
@@ -1330,6 +1331,8 @@ export interface BackgroundTaskDto {
 }
 
 export interface QueuedRunDto {
+  authorId: string;
+  attachments: AttachmentRefDto[];
   runId: string;
   ordinal: number;
   queueOrder: number;
@@ -1537,6 +1540,7 @@ export interface RichSessionFailureBannerDto {
   message: string;
 }
 
+export declare function preserveHistory(current: RichSessionDetailDto, live: RichSessionDetailDto): RichSessionDetailDto;
 export interface RichSessionDetailDto {
   session: SessionTreeRowDto | null;
   hasEarlierItems: boolean;
@@ -3157,7 +3161,8 @@ export declare class HermeshEngine {
   loadRichSessionDetail(
     machineId: string,
     sessionId: string,
-    beforeItemSeq?: string
+    beforeItemSeq?: string,
+    reading?: RichSessionDetailDto
   ): Promise<RichSessionDetailDto>;
   subscribeRichSessionDetail(
     machineId: string,
@@ -3536,6 +3541,8 @@ export interface MdBuildOptionsDto {
   basePath?: string;
 }
 
+export declare function decoratedPrompt(text: string, marks: string[], flash: string): MdInlineRun[];
+export declare function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string): MdInlineRun[];
 export declare function buildMarkdownBlocks(
   rawText: string,
   parseFn: (utf8: Uint8Array) => ArrayBuffer,

@@ -72,6 +72,9 @@ import {
   RuntimeRequestStatus,
   SessionCursorSchema,
   SessionProjectionSchema,
+  GetSessionResponseSchema,
+  ListOutboxResponseSchema,
+  RunStatus,
   SessionProgressSchema,
   SessionPullRequestSchema,
   SessionSchema,
@@ -117,6 +120,9 @@ import {
   buildHostedLoginUrl,
   buildJoinInviteUrl,
   buildMarkdownBlocks,
+  decoratedRuns,
+  preserveHistory,
+  type RichSessionDetailDto,
   buildNotificationWantParams,
   chooseLanguage,
   cleanClientDisplayLabel,
@@ -4633,5 +4639,180 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
     for (const m of ["TestNetworkProxy", "ListWorkspaces", "TestAgent", "ApplyAdminCommand"]) assert.ok(env.includes(m));
     assert.match(sheets, /ListFolders[^]*Type a Path/);
     for (const m of ["bots/memory", "skills/list", "channels/list", "deliveries/list"]) assert.ok(her.includes(m));
+  });
+});
+
+describe("Harmony session synchronization and rendering", () => {
+  // Node has no ArkUI layout, WebView, or NAPI. Exercise the state code with fake
+  // transports and cmark wire nodes, then check the bindings to native controls.
+  const source = (file: string) => fs.readFileSync(path.join(etsRootDir, file + ".ets"), "utf8");
+  const detail = source("views/SessionDetailView");
+  const markdown = source("render/MarkdownView");
+  test("15a. successful outbox snapshot expires only missing offline commands", async () => {
+    const engine = HermeshEngine.createLive({
+      unary: async method => {
+        if (method.endsWith("ListOutbox")) return toBinary(ListOutboxResponseSchema,
+          create(ListOutboxResponseSchema, { entries: [{ commandId: "pending" }] })).buffer;
+        if (method.endsWith("GetSession")) return toBinary(GetSessionResponseSchema,
+          create(GetSessionResponseSchema, { projection: {
+            session: { sessionId: "s", machineId: "m" },
+            runs: ["offline_gone", "offline_pending", "ordinary"].map(runId => ({
+              runId, status: RunStatus.QUEUED, author: { id: "owner" },
+              attachments: [{ name: "log.png", sizeBytes: 42n }],
+            })),
+          } })).buffer;
+        return new ArrayBuffer(0);
+      },
+      openStream: () => 1, closeStream() {},
+    });
+    engine.her.pause();
+    const updates: RichSessionDetailDto[] = [];
+    const handle = engine.subscribeRichSessionDetail("m", "s", d => updates.push(d));
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      const latest = updates.at(-1)!;
+      assert.equal(updates[0].queuedRuns.length, 3);
+      assert.deepEqual(latest.queuedRuns.map(q => q.runId), ["offline_pending", "ordinary"]);
+      assert.equal(latest.queuedRuns[0].authorId, "owner");
+      assert.equal(latest.queuedRuns[0].attachments[0].sizeBytes, 42);
+    } finally { handle.close(); engine.stop(); }
+  });
+
+  test("15b. reading history preserves the window, live controls and scroll offset until follow", () => {
+    const history = { steps: [{ id: "old" }], earliestItemSeq: "17", hasEarlierItems: true } as RichSessionDetailDto;
+    const live = { steps: [{ id: "new" }], queuePaused: true } as RichSessionDetailDto;
+    const visible = preserveHistory(history, live);
+    assert.equal(visible.steps, history.steps);
+    assert.equal(visible.queuePaused, true);
+    assert.equal(visible.earliestItemSeq, "17");
+    const resume = detail.slice(detail.indexOf("  private resumeTail"), detail.indexOf("  private scrollToTranscriptEnd"));
+    const page = runInNewContext(stripTypeScriptTypes(`new class { ${resume} scheduleFollowEnd() {} }`));
+    page.deferredTailProjection = live;
+    page.resumeTail();
+    assert.equal(page.detail, live);
+    assert.equal(page.deferredTailProjection, null);
+    assert.match(detail, /getItemRect\(.+\)\.y/);
+    assert.match(detail, /extraOffset: LengthMetrics.vp\(-offset\)/);
+    assert.match(detail, /restoreStepScrollAnchor\(anchor, this.backgroundOffset\)/);
+  });
+
+  test("15c. collaborators can only edit and withdraw their own runs", () => {
+    const start = detail.indexOf("  private ownsQueuedRun");
+    const method = detail.slice(start, detail.indexOf("  @Builder", start));
+    const page = runInNewContext(stripTypeScriptTypes(`new class { ${method} isObserverOnly() { return this.observer; } }`),
+      { AppStore: { instance: { world: { status: { ownerId: "me" } } } } });
+    page.detail = { shareInfo: { isSharedWithMe: true } };
+    for (const authorId of ["", "owner", "me"]) assert.equal(page.ownsQueuedRun({ authorId }), authorId === "me");
+    page.observer = true;
+    assert.equal(page.ownsQueuedRun({ authorId: "me" }), false);
+    assert.match(detail, /renderRunAttachments\(qr.runId, qr.attachments\)/);
+    assert.match(detail, /if \(this.ownsQueuedRun\(qr\)\) \{[^}]*L\('Withdraw'\)/);
+  });
+
+  test("16a. workspace images use the session file channel and swipe gallery", async () => {
+    const methods = markdown.slice(markdown.indexOf("  private imageSource"), markdown.indexOf("  @Builder\n  gallery"));
+    const paths: string[] = [];
+    const viewer = runInNewContext(stripTypeScriptTypes(`new class {
+      loading = new Set(); sessionId = "s"; imageSources = {}; ${methods}
+    }`), { AppStore: { instance: { getEngine: () => ({
+      readSessionFileDetail: async (_m: string, _s: string, _r: string, file: string) => {
+        paths.push(file);
+        return { kind: "image", mimeType: "image/png", imageBase64: "AQ==" };
+      },
+    }) } } });
+    for (const file of ["a.png", "a.png", "file:///x", "https://example.org/i", "b.png"]) await viewer.loadWorkspaceImage(file);
+    assert.deepEqual(paths, ["a.png", "b.png"]);
+    assert.equal(viewer.imageSource("a.png"), "data:image/png;base64,AQ==");
+    assert.match(markdown, /Swiper\(\)[\s\S]*ForEach\(this.galleryItems/);
+    assert.match(markdown, /bindContentCover\(\$\$this.galleryOpen/);
+  });
+
+  test("16b. collapsed terminals keep independent output, stop ignores late chunks, destructive commands wait", () => {
+    const src = source("render/InlineTerminalDrawer");
+    const callbacks: Array<(chunk: string, done: boolean, exit: number) => void> = [];
+    const cls = src.slice(src.indexOf("class BlockRun"), src.indexOf("@Component\nexport struct InlineTerminalDrawer"));
+    const Run = runInNewContext(stripTypeScriptTypes(cls + "\nBlockRun"), {
+      triggerLightHaptic() {}, AppStore: { instance: { getEngine: () => ({
+        runWorkspaceShell(_m: string, _s: string, _cmd: string, cb: typeof callbacks[number]) {
+          callbacks.push(cb); return { close() {} };
+        },
+      }) } },
+    });
+    const a = new Run(), b = new Run();
+    a.run("a", false);
+    a.expanded = false;
+    b.run("b", true);
+    assert.equal(callbacks.length, 1);
+    b.executeConfirmedShell();
+    callbacks[1]("B", true, 0);
+    callbacks[0]("A", false, 0);
+    assert.equal(a.shellRunning, true);
+    a.stopRunningShell();
+    callbacks[0]("late", true, 0);
+    assert.equal(a.shellRawOutput, "A");
+    assert.equal(b.shellRawOutput, "B");
+    assert.match(markdown, /InlineTerminalDrawer\(\{/);
+    assert.doesNotMatch(detail, /renderShellModal/);
+  });
+
+  test("16c. reject Mermaid directives and resource references, serialize draws with isolated slots", async () => {
+    const src = source("render/RenderEngines");
+    const safe = src.slice(src.indexOf("export function safeDiagram"), src.indexOf("interface DiagramDimensions")).replace("export ", "");
+    const methods = src.slice(src.indexOf("  private diagramQueue"), src.indexOf("  private async drawDiagram"));
+    const renderer = runInNewContext(stripTypeScriptTypes(`${safe}
+      new class { ${methods}
+        log = [];
+        getCachedDiagram(source) { return source; }
+        async drawDiagram(source, dark, slot) { this.log.push(slot); await Promise.resolve(); this.log.push(source); }
+      }`));
+    for (const value of ["%%{init: {}}", "---", "CLICK x", "data:x", "url(x)", "img: a", "@import", "x".repeat(20001)]) {
+      renderer.renderMermaidPdfToPixelMap(value, false, (result: unknown) => assert.equal(result, null));
+    }
+    for (const value of ["graph LR", "graph TD"]) renderer.renderMermaidPdfToPixelMap(value, false, () => {});
+    await renderer.diagramQueue;
+    assert.deepEqual([...renderer.log], ["__diagram1", "graph LR", "__diagram2", "graph TD"]);
+    assert.match(src, /window.diagramJobs = .*then/);
+    assert.match(src, /delete window\.\$\{slot\}/);
+    assert.match(markdown, /this.failed = pm === null/);
+    assert.match(markdown, /Button\(L\('Retry'\)\)/);
+    assert.match(markdown, /bindContentCover\(\$\$this.zoomModalOpen/);
+  });
+
+  test("16d. cmark footnotes, disclosure, CJK emphasis, bare links and cross-run marks", () => {
+    const node = (kind: number, literal = "", children: Buffer[] = []): Buffer => {
+      const bytes = Buffer.from(literal);
+      const header = Buffer.alloc(16);
+      header.writeInt32LE(kind);
+      header.writeInt32LE(bytes.length, 12);
+      const tail = Buffer.alloc(8);
+      tail.writeInt32LE(-1);
+      tail.writeInt32LE(children.length, 4);
+      return Buffer.concat([header, bytes, tail, ...children]);
+    };
+    const tree = node(0, "", [
+      node(5, "<details open><summary>Title</summary>"),
+      node(6, "", [node(9, "看\ue002\u200a"), node(15, "", [node(9, "“中文”")]),
+        node(9, "\u200a\ue002和https://example.org。www.test.org!"), node(24, "1")]),
+      node(5, "</details>"), node(25, "", [node(6, "", [node(9, "Note")])]),
+    ]);
+    let input = "";
+    const blocks = buildMarkdownBlocks("看**“中文”**和 `看**“代码”**和` [x](的**“路径”**和)", bytes => {
+      input = new TextDecoder().decode(bytes);
+      return Uint8Array.from(tree).buffer;
+    });
+    assert.equal(input, "看\ue002\u200a**“中文”**\u200a\ue002和 `看**“代码”**和` [x](的**“路径”**和)");
+    assert.equal(blocks[0].summary[0].text, "Title");
+    assert.ok(blocks[0].open);
+    const runs = blocks[0].blocks[0].runs;
+    assert.equal(runs[1].style.strong, true);
+    assert.equal(runs.find(r => r.style.link)?.style.link, "https://example.org");
+    assert.equal(runs.find(r => r.text === "www.test.org")?.style.link, "http://www.test.org");
+    assert.equal(runs.at(-1)?.text, "[1]");
+    assert.equal(blocks.at(-1)?.text, "[1] Note");
+    const marked = decoratedRuns(runs, ["看“中"], "中文");
+    assert.equal(marked.filter(r => r.style.mark).map(r => r.text).join(""), "看“中");
+    assert.equal(marked.filter(r => r.style.flash).map(r => r.text).join(""), "中文");
+    assert.match(detail, /editMenuOptions\(this.userSelectionMenu\(step\)\)/);
+    assert.match(fs.readFileSync(path.join(etsRootDir, "../cpp/markdown_napi.cpp"), "utf8"), /CMARK_OPT_FOOTNOTES/);
   });
 });

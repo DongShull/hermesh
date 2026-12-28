@@ -27,6 +27,7 @@ export interface MdInlineStyle {
   strike: boolean;
   code: boolean;
   mark: boolean;
+  flash?: boolean;
   link: string | null;
   file: FileRefMark | null;
   math: MathSpan | null;
@@ -164,6 +165,20 @@ export function sanitizeStreamingMarkdown(raw: string, streaming: boolean): stri
 
 /** Lifts `$$...$$`, `\[...\]`, `\(...\)`, and `$...$` outside code fences and inline code spans into PUA tokens. */
 export function liftMath(src: string): LiftedMath {
+  return prepareMarkdown(src, false);
+}
+
+// As in CjkMarkdown.swift, use hair spaces for cmark delimiter classification.
+// Share the math scanner so inline and fenced code bypass this transformation.
+const cjk = /[\u1100-\u11ff\u2e80-\u2fdf\u3040-\u31ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff65-\uff9f]/;
+const cjkPunct = /[\u2014\u2018-\u201f\u2026\u3000-\u303f\ufe10-\ufe1f\ufe30-\ufe6f\uff01-\uff64]/;
+const punctuation = /[\p{P}\p{S}]/u;
+function needsFlank(word: string, symbol: string): boolean {
+  return !!word && !/\s/.test(word) && !punctuation.test(word) && punctuation.test(symbol)
+    && (cjk.test(word) || cjkPunct.test(symbol));
+}
+
+function prepareMarkdown(src: string, flank: boolean): LiftedMath {
   const spans: MathSpan[] = [];
   const put = (tex: string, display: boolean): string => {
     const trimmed = tex.trim();
@@ -214,6 +229,36 @@ export function liftMath(src: string): LiftedMath {
       }
       out += delim;
       i += ticks;
+      atLineStart = false;
+      continue;
+    }
+
+    if (flank && ch === "]" && src[i + 1] === "(") {
+      let depth = 1;
+      let end = i + 2;
+      while (depth && end < src.length && src[end] !== "\n") {
+        const next = src[end++];
+        if (next === "\\") end++;
+        else if (next === "(") depth++;
+        else if (next === ")") depth--;
+      }
+      if (!depth) {
+        out += src.slice(i, end);
+        i = end;
+        atLineStart = false;
+        continue;
+      }
+    }
+    if (flank && (ch === "*" || ch === "~")) {
+      let end = i + 1;
+      while (src[end] === ch) end++;
+      const eligible = ch === "*" || end - i === 2;
+      const left = src[i - 1] ?? "";
+      const right = src[end] ?? "";
+      if (eligible && needsFlank(left, right)) out += "\ue002\u200a";
+      out += src.slice(i, end);
+      if (eligible && needsFlank(right, left)) out += "\u200a\ue002";
+      i = end;
       atLineStart = false;
       continue;
     }
@@ -316,6 +361,56 @@ const K_TABLE = 18;
 const K_TABLE_HEADER = 19;
 const K_TABLE_ROW = 20;
 const K_STRIKETHROUGH = 22;
+const K_NOTE_REF = 24;
+const K_NOTE = 25;
+
+// Apply only to literal nodes so fenced code, inline code and explicit destinations are untouched.
+function proseRuns(text: string, style: MdInlineStyle = emptyStyle()): MdInlineRun[] {
+  const runs: MdInlineRun[] = [];
+  const pattern = /(?:https?:\/\/|www\.)[^\s<>"`\u3000-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/gi;
+  let from = 0;
+  for (const m of text.matchAll(pattern)) {
+    if (m.index > from) runs.push({ text: text.slice(from, m.index), style });
+    const url = m[0].replace(/[.,:!?;'\])*_~]+$/, "");
+    const link = /^www\./i.test(url) ? "http://" + url : url;
+    runs.push({ text: url, style: style.link || style.file ? style : { ...style, link } });
+    from = m.index + url.length;
+  }
+  if (from < text.length) runs.push({ text: text.slice(from), style });
+  return runs;
+}
+
+export function decoratedPrompt(text: string, marks: string[], flash: string): MdInlineRun[] {
+  return decoratedRuns([{ text, style: emptyStyle() }], marks, flash);
+}
+
+export function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string): MdInlineRun[] {
+  if (!marks.length && !flash) return runs;
+  const text = runsText(runs);
+  const flags = new Uint8Array(text.length);
+  const apply = (part: string, mask: number) => {
+    if (!part) return;
+    const start = text.indexOf(part);
+    if (start < 0) return;
+    for (let i = start; i < start + part.length; i++) flags[i] |= mask;
+  };
+  for (const mark of marks) apply(mark, 1);
+  apply(flash, 2);
+  const result: MdInlineRun[] = [];
+  let pos = 0;
+  for (const run of runs) {
+    let start = 0;
+    for (let i = 1; i <= run.text.length; i++) {
+      const f = flags[pos + start];
+      if (i === run.text.length || (!run.style.math && flags[pos + i] !== f)) {
+        result.push({ text: run.text.slice(start, i), style: { ...run.style, mark: !!(f & 1), flash: !!(f & 2) } });
+        start = i;
+      }
+    }
+    pos += run.text.length;
+  }
+  return result;
+}
 
 export interface RawCMarkNode {
   kind: number;
@@ -462,7 +557,7 @@ export function buildMarkdownBlocks(
     return hit;
   }
   const sanitized = sanitizeStreamingMarkdown(rawText, streaming);
-  const lifted = liftMath(sanitized);
+  const lifted = prepareMarkdown(sanitized, true);
   const utf8 = new TextEncoder().encode(lifted.text);
   const tree = decodeCMarkTree(parseFn(utf8));
   if (!tree) return [];
@@ -473,8 +568,11 @@ export function buildMarkdownBlocks(
       switch (child.kind) {
         case K_TEXT:
           if (child.literal && child.literal.length > 0) {
-            out.push({ text: child.literal, style });
+            out.push(...proseRuns(child.literal.replace(/\ue002\u200a|\u200a\ue002/g, ""), style));
           }
+          break;
+        case K_NOTE_REF:
+          out.push({ text: `[${child.literal}]`, style: { ...style, strong: true } });
           break;
         case K_SOFTBREAK:
         case K_LINEBREAK:
@@ -548,7 +646,9 @@ export function buildMarkdownBlocks(
   };
 
   const convertChildren = (nodes: readonly RawCMarkNode[]): MdBlock[] => {
-    const blocks: MdBlock[] = [];
+    let blocks: MdBlock[] = [];
+    const parents: MdBlock[][] = [];
+    let note = 0;
     for (const n of nodes) {
       switch (n.kind) {
         case K_PARAGRAPH: {
@@ -696,9 +796,39 @@ export function buildMarkdownBlocks(
         case K_THEMATIC_BREAK:
           blocks.push(baseBlock("rule"));
           break;
+        case K_NOTE: {
+          if (!note) blocks.push(baseBlock("rule"));
+          const body = convertChildren(n.children);
+          if (body[0]?.kind !== "paragraph") body.unshift(baseBlock("paragraph"));
+          const label = `[${++note}] `;
+          body[0].runs.unshift({ text: label, style: { ...emptyStyle(), strong: true } });
+          body[0].text = label + body[0].text;
+          blocks.push(...body);
+          break;
+        }
         case K_HTML_BLOCK: {
           const raw = (n.literal ?? "").trim();
-          if (/^<hr\b[^>]*\/?>$/i.test(raw)) {
+          // cmark can split a disclosure across HTML and ordinary Markdown nodes.
+          if (/<\/?details\b|<summary\b/i.test(raw) && !raw.startsWith("<!--")) {
+            for (const fragment of raw.split(/(<details\b[^>]*>|<\/details\s*>|<summary\b[^>]*>[\s\S]*?<\/summary\s*>)/i)) {
+              const part = fragment.trim();
+              if (!part) continue;
+              if (/^<details\b/i.test(part)) {
+                const disclosure = baseBlock("details");
+                disclosure.open = /\bopen\b/i.test(part);
+                blocks.push(disclosure);
+                parents.push(blocks);
+                blocks = disclosure.blocks;
+              } else if (/^<\/details/i.test(part)) {
+                blocks = parents.pop() ?? blocks;
+              } else if (/^<summary\b/i.test(part) && parents.length) {
+                const parent = parents[parents.length - 1];
+                parent[parent.length - 1].summary = proseRuns(part.replace(/<[^>]+>/g, ""));
+              } else if (part !== raw) {
+                blocks.push(...buildMarkdownBlocks(part, parseFn, options));
+              }
+            }
+          } else if (/^<hr\b[^>]*\/?>$/i.test(raw)) {
             blocks.push(baseBlock("rule"));
           } else if (raw.length > 0 && !/^<!--[\s\S]*-->$/.test(raw)) {
             const stripped = raw.replace(/<[^>]+>/g, "").trim();
@@ -715,7 +845,7 @@ export function buildMarkdownBlocks(
           break;
       }
     }
-    return blocks;
+    return parents[0] ?? blocks;
   };
 
   const result = convertChildren(tree.children);

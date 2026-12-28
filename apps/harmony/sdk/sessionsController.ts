@@ -1702,6 +1702,8 @@ export interface BackgroundTaskDto {
 }
 
 export interface QueuedRunDto {
+  authorId: string;
+  attachments: AttachmentRefDto[];
   runId: string;
   ordinal: number;
   queueOrder: number;
@@ -2083,6 +2085,10 @@ function mapQueuedRun(proj: SessionProjection, run: Run): QueuedRunDto {
     runId: run.runId,
     ordinal: run.ordinal,
     queueOrder: run.queueOrder,
+    authorId: run.author?.id ?? "",
+    attachments: run.attachments.map(a => ({
+      blobSha256: a.blobSha256, name: a.name, mimeType: a.mimeType, sizeBytes: Number(a.sizeBytes),
+    })),
     text: queuedRunText(proj, run),
     sender: queuedRunSender(proj, run) ?? "",
     attachmentsCount: run.attachments.length,

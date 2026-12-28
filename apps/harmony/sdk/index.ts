@@ -100,7 +100,7 @@ import {
 } from "@hermesh/core/sessions";
 import { projectIdFromFolder as coreProjectIdFromFolder } from "@hermesh/core/signin";
 import { listTime } from "@hermesh/core/text";
-import { applySessionEvent, mergeSessionProjectionPage, pendingRequestOf } from "@hermesh/core/threads";
+import { applySessionEvent, mergeSessionProjectionPage, pendingRequestOf, queuedRunsOf } from "@hermesh/core/threads";
 import {
   activeTodoSteps,
   liveReasoningText,
@@ -270,6 +270,8 @@ import {
 } from "./localApi.ts";
 import {
   buildMarkdownBlocks,
+  decoratedPrompt,
+  decoratedRuns,
   liftMath,
   sanitizeStreamingMarkdown,
   unwrapCarousels,
@@ -2281,6 +2283,10 @@ const MD_INLINE_CODE_RE = /`([^`\n]{1,260})`/g;
 const SESSION_PAGE_ITEM_LIMIT = 80;
 const STREAM_BATCH_PACE_MS = 80;
 
+export function preserveHistory(current: RichSessionDetailDto, live: RichSessionDetailDto): RichSessionDetailDto {
+  return { ...live, steps: current.steps, earliestItemSeq: current.earliestItemSeq, hasEarlierItems: current.hasEarlierItems };
+}
+
 function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boolean): string[] {
   const out = new Set<string>();
   const start = Math.max(0, proj.items.length - 24);
@@ -3589,6 +3595,7 @@ export class HermeshEngine {
     machineId: string,
     sessionId: string,
     beforeItemSeq?: string,
+    reading?: RichSessionDetailDto,
   ): Promise<RichSessionDetailDto> {
     const beforeSeq =
       beforeItemSeq && /^\d+$/.test(beforeItemSeq.trim()) ? BigInt(beforeItemSeq.trim()) : 0n;
@@ -3600,6 +3607,20 @@ export class HermeshEngine {
       itemLimit: SESSION_PAGE_ITEM_LIMIT,
     });
     const incoming = res.projection ?? create(SessionProjectionSchema, {});
+    // A replacement tail may have no overlap with the window being paged.
+    // Prepend to that window without writing disconnected history into the live cache.
+    const firstLive = this.cachedProjections.get(sessionId)?.items[0]?.seq;
+    if (reading && beforeSeq > 0n && firstLive !== undefined && beforeSeq < firstLive) {
+      const older = projectRichSessionDetail(incoming, this.worldState, this.cachedProvidersByMachine.get(machineId),
+        this.resolvedFilesBySession.get(sessionId));
+      const shown = new Set(reading.steps.map(step => step.id));
+      return {
+        ...reading,
+        earliestItemSeq: older.earliestItemSeq,
+        hasEarlierItems: older.hasEarlierItems,
+        steps: [...older.steps.filter(step => !shown.has(step.id)), ...reading.steps],
+      };
+    }
     const merged =
       beforeSeq > 0n
         ? mergeSessionProjectionPage(this.cachedProjections.get(sessionId), incoming, beforeSeq).projection
@@ -3654,6 +3675,48 @@ export class HermeshEngine {
     let batchTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingEvents: SessionEvent[] = [];
 
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let reconciling = false;
+    let waitingFor = "";
+    const offlineIds = () => queuedRunsOf(currentProj).map(r => r.runId).filter(id => id.startsWith("offline_"));
+    let delay = 1000;
+    const reconcileOfflineQueue = async () => {
+      if (closed || reconciling) return;
+      const snapshot = offlineIds();
+      if (retry && waitingFor === snapshot.join("\n")) return;
+      clearTimeout(retry);
+      retry = undefined;
+      if (!snapshot.length) return;
+      reconciling = true;
+      try {
+        const outbox = await this.client.listOutbox({ machineId });
+        if (closed) return;
+        const pending = new Set(outbox.entries.map(e => "offline_" + e.commandId));
+        const expired = new Set(snapshot.filter(id => !pending.has(id)));
+        const latest = this.cachedProjections.get(sessionId) ?? currentProj;
+        const queued = new Set(queuedRunsOf(latest).map(r => r.runId));
+        const runs = latest.runs.filter(r => !queued.has(r.runId) || !expired.has(r.runId));
+        if (runs.length !== latest.runs.length) {
+          currentProj = { ...latest, runs };
+          this.cachedProjections.set(sessionId, currentProj);
+          emitCurrent();
+          delay = 1000;
+        }
+      } catch {
+        // A failed lookup says nothing about delivery.
+      } finally {
+        reconciling = false;
+      }
+      waitingFor = offlineIds().join("\n");
+      if (!closed && waitingFor) {
+        retry = setTimeout(() => {
+          retry = undefined;
+          void reconcileOfflineQueue();
+        }, delay);
+        delay = Math.min(15000, delay * 2);
+      } else delay = 1000;
+    };
+
     // A side panel follows a second stream without taking the main session's read tracker.
     let seen = 0;
     const trackRead = () => {
@@ -3669,6 +3732,7 @@ export class HermeshEngine {
 
     const emitCurrent = () => {
       if (closed) return;
+      void reconcileOfflineQueue();
       // Reuse only a settled snapshot while its inputs and relative time labels are unchanged.
       const providers = this.cachedProvidersByMachine.get(machineId);
       const files = this.resolvedFilesBySession.get(sessionId);
@@ -3846,6 +3910,7 @@ export class HermeshEngine {
           batchTimer = null;
         }
         pendingEvents = [];
+        clearTimeout(retry);
         if (!sideClosed) this.readTracker.stopViewing();
         if (this.markVisibleSideSeen === trackRead) this.markVisibleSideSeen = undefined;
         innerHandle?.close();
@@ -5781,6 +5846,8 @@ export {
   type NoticeDeliveryRecord,
   // Markdown & Terminal & Diff
   buildMarkdownBlocks,
+  decoratedPrompt,
+  decoratedRuns,
   liftMath,
   sanitizeStreamingMarkdown,
   unwrapCarousels,

@@ -4,7 +4,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -42,7 +42,6 @@ import {
   maskSecrets,
   MessageProposalDto,
   MessageQuoteDto,
-  parseTerminalLines,
   parseUnifiedDiff,
   PlanReviewDetailDto,
   QuestionStepAnswerInputDto,
@@ -50,6 +49,9 @@ import {
   RichPendingRequestDto,
   RichQuestionOptionDto,
   RichQuestionStepDto,
+  preserveHistory,
+  decoratedPrompt,
+  MdInlineRun,
   RichSessionDetailDto,
   RichSessionFailureBannerDto,
   RichTranscriptStepDto,
@@ -70,9 +72,6 @@ import {
   SideChatInfoDto,
   StreamHandle,
   stripTerminalEscapes,
-  TerminalColor,
-  TerminalLine,
-  TerminalSpan,
   TodoStepView,
   ToolApprovalDetailDto,
   ToolCallDetailDto,
@@ -89,6 +88,7 @@ import {
 } from '../model/AppModel';
 import { GripHoldManager } from '../model/GripHoldManager';
 import { SideChatPanel } from './SideChatPanel';
+import { applyAlphaToHex, AnsiTerminalTextView, BlockRun } from '../render/InlineTerminalDrawer';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
 
@@ -336,72 +336,6 @@ function formatElapsedDurationSec(totalSec: number): string {
   return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
 }
 
-function byteToHex2(n: number): string {
-  const clamped = Math.max(0, Math.min(255, Math.round(n)));
-  const hex = clamped.toString(16).toUpperCase();
-  return hex.length === 1 ? `0${hex}` : hex;
-}
-
-function applyAlphaToHex(hexColor: string, alphaHex: string): string {
-  if (hexColor.startsWith('#') && hexColor.length === 7) {
-    return `#${alphaHex}${hexColor.slice(1)}`;
-  }
-  return hexColor;
-}
-
-function resolveTerminalSpanColor(
-  c: TerminalColor | null,
-  diffKind: string | null,
-  dim: boolean,
-  isDark: boolean,
-  defaultHex: string
-): string {
-  let baseHex = defaultHex;
-  if (c !== null) {
-    if (c.kind === 'gray') {
-      baseHex = isDark ? '#A3A19A' : '#595853';
-    } else if (c.kind === 'red') {
-      baseHex = isDark ? '#F87171' : '#DC2626';
-    } else if (c.kind === 'green') {
-      baseHex = isDark ? '#4ADE80' : '#16A34A';
-    } else if (c.kind === 'yellow') {
-      baseHex = isDark ? '#FBBF24' : '#CA8A04';
-    } else if (c.kind === 'blue') {
-      baseHex = isDark ? '#60A5FA' : '#2563EB';
-    } else if (c.kind === 'magenta') {
-      baseHex = isDark ? '#C084FC' : '#9333EA';
-    } else if (c.kind === 'cyan') {
-      baseHex = isDark ? '#22D3EE' : '#0891B2';
-    } else if (c.kind === 'fg') {
-      baseHex = isDark ? '#F3F2EE' : '#171717';
-    } else if (c.kind === 'rgb') {
-      const r = c.r ?? 160;
-      const g = c.g ?? 160;
-      const b = c.b ?? 160;
-      baseHex = `#${byteToHex2(r)}${byteToHex2(g)}${byteToHex2(b)}`;
-    }
-  } else if (diffKind === 'add') {
-    baseHex = isDark ? '#4ADE80' : '#16A34A';
-  } else if (diffKind === 'del') {
-    baseHex = isDark ? '#F87171' : '#DC2626';
-  } else if (diffKind === 'hunk') {
-    baseHex = isDark ? '#22D3EE' : '#0891B2';
-  } else if (diffKind === 'meta') {
-    baseHex = isDark ? '#6E6D67' : '#8E8C84';
-  }
-  return dim ? applyAlphaToHex(baseHex, '99') : baseHex;
-}
-
-function resolveTerminalLineBg(diffKind: string | null, isDark: boolean): string {
-  if (diffKind === 'add') {
-    return isDark ? '#1F4ADE80' : '#1416A34A';
-  }
-  if (diffKind === 'del') {
-    return isDark ? '#1FF87171' : '#14DC2626';
-  }
-  return 'transparent';
-}
-
 function buildSandboxedWebIntercept(
   event: OnInterceptRequestEvent | undefined,
   bodyText: string,
@@ -427,85 +361,6 @@ function buildSandboxedWebIntercept(
   blocked.setResponseCode(403);
   blocked.setReasonMessage('Blocked');
   return blocked;
-}
-
-@Component
-struct AnsiTerminalTextView {
-  @Prop rawText: string = '';
-  @Prop palette: HermeshPalette = LIGHT_PALETTE;
-  @Prop forceDark: boolean = false;
-  @Prop fontSizeVp: number = 11.5;
-
-  private effectiveDark(): boolean {
-    return this.forceDark || this.palette.isDark;
-  }
-
-  private defaultFg(): string {
-    if (this.forceDark) {
-      return '#D6D5CE';
-    }
-    return this.palette.inkSecondary;
-  }
-
-  private parsedLines(): Array<TerminalLine> {
-    const masked = maskSecrets(this.rawText);
-    return parseTerminalLines(masked);
-  }
-
-  build() {
-    if (this.rawText.length > 32768) {
-      Text(stripTerminalEscapes(maskSecrets(this.rawText)))
-        .fontFamily('monospace')
-        .fontSize(this.fontSizeVp)
-        .lineHeight(Math.round(this.fontSizeVp * 1.48))
-        .fontColor(this.defaultFg())
-        .width('100%')
-        .copyOption(CopyOptions.LocalDevice)
-    } else {
-      Column({ space: 1 }) {
-        ForEach(
-          this.parsedLines(),
-          (ln: TerminalLine, lIdx: number) => {
-            Text() {
-              ForEach(
-                ln.spans,
-                (sp: TerminalSpan, sIdx: number) => {
-                  Span(sp.text.length > 0 ? sp.text : lIdx < this.parsedLines().length - 1 && ln.spans.length === 1 ? ' ' : '')
-                    .fontColor(
-                      resolveTerminalSpanColor(
-                        sp.style !== null ? sp.style.color : null,
-                        ln.diff,
-                        sp.style !== null && sp.style.dim,
-                        this.effectiveDark(),
-                        this.defaultFg()
-                      )
-                    )
-                    .fontWeight(sp.style !== null && sp.style.bold ? FontWeight.Bold : FontWeight.Regular)
-                    .fontStyle(sp.style !== null && sp.style.italic ? FontStyle.Italic : FontStyle.Normal)
-                    .decoration({
-                      type:
-                        sp.style !== null && sp.style.underline
-                          ? TextDecorationType.Underline
-                          : TextDecorationType.None,
-                    })
-                },
-                (_sp: TerminalSpan, sIdx: number) => `ts-${lIdx}-${sIdx}`
-              )
-            }
-            .fontFamily('monospace')
-            .fontSize(this.fontSizeVp)
-            .lineHeight(Math.round(this.fontSizeVp * 1.48))
-            .width('100%')
-            .backgroundColor(resolveTerminalLineBg(ln.diff, this.effectiveDark()))
-            .copyOption(CopyOptions.LocalDevice)
-          },
-          (_ln: TerminalLine, lIdx: number) => `tl-${lIdx}-${this.rawText.length}-${this.forceDark}`
-        )
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-    }
-  }
 }
 
 function decodeUtf8Safe(bytes: Uint8Array): string | null {
@@ -777,6 +632,7 @@ export struct SessionDetailView {
   @State syncedMigrationStepIds: Array<string> = [];
   @State syncingMigrationStepId: string = '';
   @State copiedReplyStepId: string = '';
+  @State flashedText: string = '';
   @State flashedItemId: string = '';
   @State reasoningExpanded: boolean = false;
 
@@ -874,20 +730,9 @@ export struct SessionDetailView {
   @State rewindMode: string = 'conversation_and_code';
   @State rewindBusy: boolean = false;
 
-  // Destructive-guarded Workspace Shell modal state
-  @State shellModalOpen: boolean = false;
-  @State pendingShellCmd: string = '';
-  @State pendingShellDestructive: boolean = false;
-  @State shellRawOutput: string = '';
-  @State shellRunning: boolean = false;
-  @State shellStopped: boolean = false;
-  @State shellExitCode: number = 0;
-  @State shellStartedAtMs: number = 0;
-  @State shellDurationMs: number = 0;
-  @State shellSentToChat: boolean = false;
+  private blockRuns: Map<string, BlockRun> = new Map<string, BlockRun>();
 
   private subHandle: StreamHandle | null = null;
-  private shellHandle: StreamHandle | null = null;
   private storeUnsub: (() => void) | null = null;
   private liveClockTimer: number = -1;
   private boundSessionId: string = '';
@@ -901,8 +746,9 @@ export struct SessionDetailView {
   @State followEnd: boolean = true;
   private followTimer: number = -1;
   private firstVisibleStepId: string = '';
+  private backgroundOffset: number = 0;
+  private deferredTailProjection: RichSessionDetailDto | null = null;
   private backgroundScrollStepId: string = '';
-  private lastBackgroundEpoch: number = -1;
   private lastProviderVersionsStamp: string = '';
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private readonly closeSessionOverlay = (): boolean => {
@@ -914,7 +760,6 @@ export struct SessionDetailView {
     }
     if (this.actionModalBusy) return true;
     if (this.attachSheetOpen) this.attachSheetOpen = false;
-    else if (this.shellModalOpen) this.shellModalOpen = false;
     else if (this.bgSheetOpen) this.bgSheetOpen = false;
     else if (this.rewindModalOpen) this.rewindModalOpen = false;
     else if (this.deleteModalOpen) this.deleteModalOpen = false;
@@ -930,7 +775,7 @@ export struct SessionDetailView {
   @State visibleStepLimit: number = 24;
   private thumbPreloadTimer: number = -1;
   private readonly thumbInFlight: Set<string> = new Set<string>();
-  private readonly listScroller: Scroller = new Scroller();
+  private readonly listScroller: ListScroller = new ListScroller();
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
@@ -958,7 +803,7 @@ export struct SessionDetailView {
       this.syncFromAppStore();
     });
     this.liveClockTimer = setInterval(() => {
-      if (this.isSessionRunning() || this.bgSheetOpen || this.shellRunning) {
+      if (this.isSessionRunning() || this.bgSheetOpen || Array.from(this.blockRuns.values()).some((run: BlockRun) => run.shellRunning)) {
         this.liveNowSec = Math.floor(Date.now() / 1000);
       }
     }, 1000);
@@ -996,10 +841,7 @@ export struct SessionDetailView {
       this.subHandle.close();
       this.subHandle = null;
     }
-    if (this.shellHandle !== null) {
-      this.shellHandle.close();
-      this.shellHandle = null;
-    }
+    this.clearBlockRuns();
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
       eng.stopViewingSession();
@@ -1022,10 +864,7 @@ export struct SessionDetailView {
   }
 
   private resetTransientSessionState(): void {
-    if (this.shellHandle !== null) {
-      this.shellHandle.close();
-      this.shellHandle = null;
-    }
+    this.clearBlockRuns();
     this.moreMenuOpen = false;
     this.gitPopoverOpen = false;
     this.gitActionsExpanded = false;
@@ -1041,8 +880,6 @@ export struct SessionDetailView {
     this.attachSheetOpen = false;
     this.markModalOpen = false;
     this.rewindModalOpen = false;
-    this.shellModalOpen = false;
-    this.shellRunning = false;
     this.bgSheetOpen = false;
     this.selectedBgTaskId = '';
     this.confirmStopAllBg = false;
@@ -1103,7 +940,17 @@ export struct SessionDetailView {
       .join('|');
   }
 
-  private restoreStepScrollAnchor(stepId: string): void {
+  private anchorOffset(stepId: string): number {
+    const index = this.visibleSteps().findIndex((step: RichTranscriptStepDto) => step.id === stepId);
+    if (index < 0) return 0;
+    try {
+      return this.listScroller.getItemRect(this.transcriptHeaderCount() + index).y;
+    } catch {
+      return 0;
+    }
+  }
+
+  private restoreStepScrollAnchor(stepId: string, offset: number = 0): void {
     if (stepId.length === 0 || this.detail === null) return;
     const steps = this.visibleSteps();
     for (let i = 0; i < steps.length; i++) {
@@ -1112,7 +959,7 @@ export struct SessionDetailView {
         setTimeout(() => {
           if (!this.followEnd) {
             try {
-              this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START);
+              this.listScroller.scrollToIndex(listIndex, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-offset) });
             } catch {
               // Scroller not yet attached
             }
@@ -1137,15 +984,13 @@ export struct SessionDetailView {
     if (AppStore.instance.isBackgrounded) {
       if (!this.followEnd && this.backgroundScrollStepId.length === 0 && this.firstVisibleStepId.length > 0) {
         this.backgroundScrollStepId = this.firstVisibleStepId;
+        this.backgroundOffset = this.anchorOffset(this.firstVisibleStepId);
       }
-    } else if (this.lastBackgroundEpoch >= 0 && AppStore.instance.backgroundEpoch !== this.lastBackgroundEpoch) {
-      if (!this.followEnd && this.backgroundScrollStepId.length > 0) {
-        const anchor = this.backgroundScrollStepId;
-        this.backgroundScrollStepId = '';
-        this.restoreStepScrollAnchor(anchor);
-      }
+    } else if (this.backgroundScrollStepId.length > 0) {
+      const anchor = this.backgroundScrollStepId;
+      this.backgroundScrollStepId = '';
+      if (!this.followEnd) this.restoreStepScrollAnchor(anchor, this.backgroundOffset);
     }
-    this.lastBackgroundEpoch = AppStore.instance.backgroundEpoch;
     const provStamp = this.currentMachineProviderVersionsStamp();
     if (provStamp.length > 0 && this.lastProviderVersionsStamp.length > 0 && provStamp !== this.lastProviderVersionsStamp) {
       this.catalogLoadedForKey = '';
@@ -1184,6 +1029,7 @@ export struct SessionDetailView {
     if (this.boundSessionId.length > 0 && eng !== null) {
       eng.stopViewingSession();
     }
+    this.deferredTailProjection = null;
     this.followEnd = true;
     this.visibleStepLimit = 24;
     this.boundSessionId = this.sessionId;
@@ -1207,7 +1053,17 @@ export struct SessionDetailView {
         return;
       }
       receivedSync = true;
-      this.detail = d;
+      // Keep the visible window stable. Queue, approvals and session status stay live.
+      if (!this.followEnd && this.detail !== null && this.detail.steps.length > 0 &&
+        (this.deferredTailProjection !== null || this.detail.steps.length !== d.steps.length ||
+        this.detail.steps[0].id !== d.steps[0].id ||
+        this.detail.steps[this.detail.steps.length - 1].id !== d.steps[d.steps.length - 1].id)) {
+        this.deferredTailProjection = d;
+        this.detail = preserveHistory(this.detail, d);
+      } else {
+        this.detail = d;
+      }
+      d.queuedRuns.forEach((qr: QueuedRunDto) => qr.attachments.forEach((a: AttachmentRefDto) => this.ensureAttachmentThumb(a)));
       this.syncSideInfo();
       this.liveNowSec = Math.floor(Date.now() / 1000);
       this.syncSessionConfigAndCatalog(d);
@@ -1253,13 +1109,23 @@ export struct SessionDetailView {
     }, 0);
   }
 
+  private resumeTail(): void {
+    this.followEnd = true;
+    if (this.deferredTailProjection !== null) {
+      this.detail = this.deferredTailProjection;
+      this.visibleStepLimit = 24;
+      this.deferredTailProjection = null;
+      this.scheduleFollowEnd();
+    }
+  }
+
   private scrollToTranscriptEnd(smooth: boolean): void {
+    this.resumeTail();
     if (this.detail === null) {
       return;
     }
     const totalCount = this.transcriptHeaderCount() + this.visibleSteps().length + this.transcriptTrailingCount();
     if (totalCount > 0) {
-      this.followEnd = true;
       try {
         this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
       } catch {
@@ -1947,10 +1813,11 @@ export struct SessionDetailView {
     const anchorStepId = this.firstVisibleStepId.length > 0
       ? this.firstVisibleStepId
       : (beforeVisible.length > 0 ? beforeVisible[0].id : '');
+    const offset = this.anchorOffset(anchorStepId);
     if (this.detail.steps.length > this.visibleStepLimit) {
       this.followEnd = false;
       this.visibleStepLimit += 24;
-      this.restoreStepScrollAnchor(anchorStepId);
+      this.restoreStepScrollAnchor(anchorStepId, offset);
       return;
     }
     if (!this.detail.hasEarlierItems || this.loadingEarlier) {
@@ -1964,14 +1831,14 @@ export struct SessionDetailView {
     this.followEnd = false;
     this.noteInteraction();
     try {
+      const sid = this.sessionId;
       const updated = await eng.loadRichSessionDetail(
-        this.effectiveMachineId(),
-        this.sessionId,
-        this.detail.earliestItemSeq
+        this.effectiveMachineId(), sid, this.detail.earliestItemSeq, this.detail
       );
-      this.visibleStepLimit += 24;
-      this.detail = updated;
-      this.restoreStepScrollAnchor(anchorStepId);
+      if (this.sessionId !== sid || this.followEnd || this.detail === null) return;
+      this.visibleStepLimit = updated.steps.length;
+      this.detail = preserveHistory(updated, this.detail);
+      this.restoreStepScrollAnchor(anchorStepId, offset);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2073,7 +1940,48 @@ export struct SessionDetailView {
     return count;
   }
 
-  private scrollToQuotedItem(itemId: string): void {
+  private markTexts(step: RichTranscriptStepDto): string[] {
+    return this.draftQuotes.filter((q: MessageQuoteDto) => q.mark && q.itemId === step.itemId)
+      .map((q: MessageQuoteDto) => q.text);
+  }
+
+  @Builder
+  renderPromptText(step: RichTranscriptStepDto, maxLines: number) {
+    Text() {
+      ForEach(decoratedPrompt(step.text, this.markTexts(step), this.flashedItemId === step.id ? this.flashedText : ''),
+        (part: MdInlineRun) => {
+          Span(part.text)
+            .decoration({ type: part.style.mark ? TextDecorationType.Underline : TextDecorationType.None })
+            .textBackgroundStyle({ color: part.style.flash ? '#66F6B63C' : 'transparent', radius: 3 })
+        })
+    }
+    .fontSize(15)
+    .lineHeight(22)
+    .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
+    .maxLines(maxLines)
+    .textOverflow({ overflow: TextOverflow.Ellipsis })
+    .copyOption(CopyOptions.LocalDevice)
+    .editMenuOptions(this.userSelectionMenu(step))
+  }
+
+  private userSelectionMenu(step: RichTranscriptStepDto): EditMenuOptions {
+    const reply = TextMenuItemId.of('user_reply');
+    const mark = TextMenuItemId.of('user_mark');
+    return {
+      onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
+        if (this.isObserverOnly()) return items;
+        return [{ id: reply, content: L('Reply') }, { id: mark, content: L('Mark') }, ...items];
+      },
+      onMenuItemClick: (item: TextMenuItem, range: TextRange): boolean => {
+        if (!item.id.equals(mark) && !item.id.equals(reply)) return false;
+        const text = step.text.slice(range.start ?? 0, range.end ?? step.text.length).trim();
+        if (text && !this.isObserverOnly()) this.handleQuoteSelection(step, text, item.id.equals(mark), step.isMine);
+        return true;
+      },
+    };
+  }
+
+  private scrollToQuotedItem(itemId: string, text: string = ''): void {
     if (this.detail === null || itemId.length === 0) {
       return;
     }
@@ -2101,6 +2009,7 @@ export struct SessionDetailView {
           // Scroller may not be attached
         }
       }, 0);
+      this.flashedText = text;
       this.flashedItemId = matchedKey;
       setTimeout(() => {
         if (this.flashedItemId === matchedKey) {
@@ -2432,107 +2341,26 @@ export struct SessionDetailView {
 
   // --- Destructive-Guarded Workspace Shell (Stop, ANSI Output & Send to Chat) ---
 
-  private triggerShellRun(cmd: string, destructive: boolean): void {
-    this.noteInteraction();
-    this.pendingShellCmd = cmd;
-    this.pendingShellDestructive = destructive;
-    this.shellRawOutput = '';
-    this.shellRunning = false;
-    this.shellStopped = false;
-    this.shellExitCode = 0;
-    this.shellDurationMs = 0;
-    this.shellSentToChat = false;
-    this.shellModalOpen = true;
-    if (!destructive) {
-      this.executeConfirmedShell();
-    }
+  private clearBlockRuns(): void {
+    this.blockRuns.forEach((run: BlockRun) => run.stopRunningShell(false));
+    this.blockRuns.clear();
   }
 
-  private executeConfirmedShell(): void {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null || this.pendingShellCmd.length === 0) {
-      return;
-    }
-    if (this.shellHandle !== null) {
-      this.shellHandle.close();
-      this.shellHandle = null;
-    }
-    this.shellRunning = true;
-    this.shellStopped = false;
-    this.shellSentToChat = false;
-    this.shellExitCode = 0;
-    this.shellStartedAtMs = Date.now();
-    this.shellDurationMs = 0;
-    this.pendingShellDestructive = false;
-    this.shellRawOutput = '';
-    this.shellHandle = eng.runWorkspaceShell(
-      this.effectiveMachineId(),
-      this.sessionId,
-      this.pendingShellCmd,
-      (chunk: string, done: boolean, exitCode: number) => {
-        if (chunk.length > 0) {
-          this.shellRawOutput += chunk;
-        }
-        if (done) {
-          this.shellRunning = false;
-          this.shellExitCode = exitCode;
-          this.shellDurationMs = Math.max(1, Date.now() - this.shellStartedAtMs);
-        }
-      }
-    );
-  }
-
-  private stopRunningShell(): void {
-    if (this.shellHandle !== null) {
-      this.shellHandle.close();
-      this.shellHandle = null;
-    }
-    if (this.shellRunning) {
-      triggerLightHaptic();
-      this.shellRunning = false;
-      this.shellStopped = true;
-      this.shellExitCode = -1;
-      this.shellDurationMs = Math.max(1, Date.now() - this.shellStartedAtMs);
-    }
-  }
-
-  private async sendShellOutputToChat(): Promise<void> {
-    if (this.shellSentToChat || this.shellRunning) {
-      return;
-    }
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) {
-      return;
-    }
-    const plain = stripTerminalEscapes(maskSecrets(this.shellRawOutput)).trim();
-    const header = `$ ${this.pendingShellCmd}`;
-    const resultLine = this.shellStopped
-      ? L('Stopped')
-      : L('Command result (exit code %lld):', this.shellExitCode);
-    const body =
-      plain.length > 0
-        ? `\`\`\`console\n${header}\n${plain}\n\`\`\`\n${resultLine}`
-        : `\`\`\`console\n${header}\n\`\`\`\n${resultLine}`;
-    triggerLightHaptic();
-    this.shellSentToChat = true;
-    try {
-      await eng.sendRichMessage(
-        this.effectiveMachineId(),
-        this.sessionId,
-        body,
-        [],
-        [],
-        this.planMode ? 'plan' : 'code',
-        this.runtimeMode
-      );
-      this.shellModalOpen = false;
-      setTimeout(() => {
-        this.scrollToTranscriptEnd(true);
-      }, 60);
-    } catch (err) {
-      this.shellSentToChat = false;
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
+  private blockRun(key: string): BlockRun {
+    const existing = this.blockRuns.get(key);
+    if (existing) return existing;
+    const run = new BlockRun();
+    run.machineId = this.effectiveMachineId();
+    run.sessionId = this.sessionId;
+    run.noteInteraction = () => { this.noteInteraction(); };
+    run.send = async (body: string) => {
+      const eng = AppStore.instance.getEngine();
+      if (!eng || this.isObserverOnly() || run.sessionId !== this.sessionId) throw new Error(L('Unavailable'));
+      await eng.sendRichMessage(run.machineId, run.sessionId, body, [], [], this.planMode ? 'plan' : 'code', this.runtimeMode);
+      if (run.sessionId === this.sessionId) this.scrollToTranscriptEnd(true);
+    };
+    this.blockRuns.set(key, run);
+    return run;
   }
 
   // --- Failed Workspace Switch Recovery ---
@@ -4112,9 +3940,6 @@ export struct SessionDetailView {
       if (this.rewindModalOpen) {
         this.renderRewindForkModal()
       }
-      if (this.shellModalOpen) {
-        this.renderShellModal()
-      }
       if (this.attachSheetOpen) {
         this.renderAttachAndModeModal()
       }
@@ -4714,7 +4539,7 @@ export struct SessionDetailView {
             }
           },
           (step: RichTranscriptStepDto) =>
-            `${step.id}-${step.text.length}-${step.streaming}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
+            `${step.id}-${step.text.length}-${step.streaming}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.markTexts(step).join('|')}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
         )
 
         // Trailing Item 1: Inline QuestionSteps or PlanReview
@@ -4775,7 +4600,7 @@ export struct SessionDetailView {
           this.followEnd = false;
         }
       })
-      .onReachEnd(() => { this.followEnd = true; })
+      .onReachEnd(() => { if (!AppStore.instance.isBackgrounded) this.resumeTail(); })
       .onSizeChange(() => { this.scheduleFollowEnd(); })
       .padding({ left: 18, right: 18, top: 10, bottom: 16 })
       .onScrollIndex((start: number, _end: number) => {
@@ -4858,8 +4683,8 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding(this.flashedItemId === step.id ? 6 : 0)
-      .backgroundColor(this.flashedItemId === step.id ? this.palette.warningSoft : 'transparent')
+      .padding(this.flashedText.length === 0 && this.flashedItemId === step.id ? 6 : 0)
+      .backgroundColor(this.flashedText.length === 0 && this.flashedItemId === step.id ? this.palette.warningSoft : 'transparent')
       .borderRadius(12)
     }
   }
@@ -4924,6 +4749,68 @@ export struct SessionDetailView {
     .clip(true)
   }
 
+  private ownsQueuedRun(qr: QueuedRunDto): boolean {
+    if (this.isObserverOnly()) return false;
+    const me = AppStore.instance.world.status.ownerId;
+    return qr.authorId.length > 0 ? qr.authorId === me : this.detail?.shareInfo.isSharedWithMe === false;
+  }
+
+  @Builder
+  renderRunAttachments(rowId: string, attachments: AttachmentRefDto[]) {
+    // Attachments: 72x72 photo thumbnails when cached, or vector SessionFileIconView chips -> pushRoute(SessionAttachment)
+    if (attachments.length > 0) {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
+        ForEach(
+          attachments,
+          (att: AttachmentRefDto, aIdx: number) => {
+            if (
+              isRasterImagePathOrMime(att.name, att.mimeType) &&
+              this.attachmentThumbMap[att.blobSha256] !== undefined
+            ) {
+              Image(this.attachmentThumbMap[att.blobSha256])
+                .width(72)
+                .height(72)
+                .borderRadius(12)
+                .objectFit(ImageFit.Cover)
+                .margin({ left: 6, bottom: 4 })
+                .border({ width: 0.5, color: this.palette.border })
+                .onClick(() => {
+                  this.pushAttachmentRoute(att);
+                })
+            } else {
+              Row({ space: 6 }) {
+                SessionFileIconView({
+                  name: att.name,
+                  isDir: false,
+                  sizeVp: 15,
+                  isDark: this.palette.isDark,
+                })
+                Text(fileBaseNameOf(att.name))
+                  .fontSize(12.5)
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: 180 })
+              }
+              .height(32)
+              .padding({ left: 10, right: 11 })
+              .margin({ left: 6, bottom: 4 })
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(16)
+              .onClick(() => {
+                this.pushAttachmentRoute(att);
+              })
+            }
+          },
+          (att: AttachmentRefDto, aIdx: number) =>
+            `uatt-${rowId}-${att.blobSha256}-${this.attachmentThumbMap[att.blobSha256] !== undefined}-${aIdx}`
+        )
+      }
+      .width('100%')
+    }
+
+  }
+
   @Builder
   renderUserPromptStep(step: RichTranscriptStepDto) {
     Column({ space: 5 }) {
@@ -4979,58 +4866,7 @@ export struct SessionDetailView {
         }
       }
 
-      // Attachments: 72x72 photo thumbnails when cached, or vector SessionFileIconView chips -> pushRoute(SessionAttachment)
-      if (step.attachments.length > 0) {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
-          ForEach(
-            step.attachments,
-            (att: AttachmentRefDto, aIdx: number) => {
-              if (
-                isRasterImagePathOrMime(att.name, att.mimeType) &&
-                this.attachmentThumbMap[att.blobSha256] !== undefined
-              ) {
-                Image(this.attachmentThumbMap[att.blobSha256])
-                  .width(72)
-                  .height(72)
-                  .borderRadius(12)
-                  .objectFit(ImageFit.Cover)
-                  .margin({ left: 6, bottom: 4 })
-                  .border({ width: 0.5, color: this.palette.border })
-                  .onClick(() => {
-                    this.pushAttachmentRoute(att);
-                  })
-              } else {
-                Row({ space: 6 }) {
-                  SessionFileIconView({
-                    name: att.name,
-                    isDir: false,
-                    sizeVp: 15,
-                    isDark: this.palette.isDark,
-                  })
-                  Text(fileBaseNameOf(att.name))
-                    .fontSize(12.5)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .constraintSize({ maxWidth: 180 })
-                }
-                .height(32)
-                .padding({ left: 10, right: 11 })
-                .margin({ left: 6, bottom: 4 })
-                .backgroundColor(this.palette.surfaceElevated)
-                .borderRadius(16)
-                .onClick(() => {
-                  this.pushAttachmentRoute(att);
-                })
-              }
-            },
-            (att: AttachmentRefDto, aIdx: number) =>
-              `uatt-${step.id}-${att.blobSha256}-${this.attachmentThumbMap[att.blobSha256] !== undefined}-${aIdx}`
-          )
-        }
-        .width('100%')
-      }
-
+      this.renderRunAttachments(step.id, step.attachments)
       // Right-aligned prompt bubble: brand blue (this.palette.bubble) for owner, borderless surfaceElevated for non-owner
       if (step.text.length > 0 || step.quotes.length > 0) {
         Column({ space: 7 }) {
@@ -5079,7 +4915,7 @@ export struct SessionDetailView {
                   if (q.side) {
                     if (this.sideInfo?.id) this.openSide();
                   } else {
-                    this.scrollToQuotedItem(q.itemId);
+                    this.scrollToQuotedItem(q.itemId, q.text);
                   }
                 })
               },
@@ -5090,13 +4926,7 @@ export struct SessionDetailView {
           if (step.text.length > 0) {
             if (this.isLongUserPrompt(step.text)) {
               Column({ space: 5 }) {
-                Text(step.text)
-                  .fontSize(15)
-                  .lineHeight(22)
-                  .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
-                  .maxLines(this.isStepExpanded(`up-${step.id}`) ? 999 : 6)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .copyOption(CopyOptions.LocalDevice)
+                this.renderPromptText(step, this.isStepExpanded(`up-${step.id}`) ? 999 : 6)
 
                 Row({ space: 4 }) {
                   Text(
@@ -5122,11 +4952,7 @@ export struct SessionDetailView {
               }
               .alignItems(HorizontalAlign.Start)
             } else {
-              Text(step.text)
-                .fontSize(15)
-                .lineHeight(22)
-                .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
-                .copyOption(CopyOptions.LocalDevice)
+              this.renderPromptText(step, 999)
             }
           }
         }
@@ -5148,6 +4974,11 @@ export struct SessionDetailView {
     Column({ space: 6 }) {
       MarkdownView({
         markdown: step.text,
+        sessionId: this.sessionId,
+        machineId: this.effectiveMachineId(),
+        runId: step.runId,
+        marks: this.markTexts(step),
+        flash: this.flashedItemId === step.id ? this.flashedText : '',
         allowAside: !this.showingSide && this.sideInfo !== null && !this.sideInfo.archived,
         onAskAside: (text: string) => { this.askAside(step, text); },
         streaming: step.streaming,
@@ -5158,9 +4989,8 @@ export struct SessionDetailView {
         onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => {
           this.pushFileRoute(path, step.runId, line ?? 0, endLine ?? 0);
         },
-        onRunShell: (command: string, destructive: boolean) => {
-          this.triggerShellRun(command, destructive);
-        },
+        canRun: !this.isObserverOnly() && !step.streaming,
+        runFor: (key: string) => this.blockRun(`${step.id}:${key}`),
       })
 
       // Deliverable preview chips with 22x22 borderRadius(6) tinted DeliverableIconWell + SessionFileIconView
@@ -5664,6 +5494,11 @@ export struct SessionDetailView {
 
       MarkdownView({
         markdown: step.text,
+        sessionId: this.sessionId,
+        machineId: this.effectiveMachineId(),
+        runId: step.runId,
+        marks: this.markTexts(step),
+        flash: this.flashedItemId === step.id ? this.flashedText : '',
         streaming: false,
         palette: this.palette,
       })
@@ -6647,7 +6482,7 @@ export struct SessionDetailView {
           this.detail.queuedRuns,
           (qr: QueuedRunDto, idx: number) => {
             Column({ space: 5 }) {
-              if (this.editingQueueRunId === qr.runId) {
+              if (this.ownsQueuedRun(qr) && this.editingQueueRunId === qr.runId) {
                 Column({ space: 8 }) {
                   TextArea({ text: this.editingQueueText })
                     .width('100%')
@@ -6690,9 +6525,10 @@ export struct SessionDetailView {
                 .borderRadius(16)
                 .border({ width: 1, color: this.palette.brandAccent })
               } else {
+                this.renderRunAttachments(qr.runId, qr.attachments)
                 // Right-aligned pending bubble
                 Column({ space: 4 }) {
-                  if (qr.sender.length > 0) {
+                  if (qr.sender.length > 0 && !this.ownsQueuedRun(qr)) {
                     Text(L('Message from %@', qr.sender))
                       .fontSize(11)
                       .fontWeight(FontWeight.Bold)
@@ -6710,7 +6546,7 @@ export struct SessionDetailView {
                 .border({ width: 0.5, color: this.palette.border })
                 .alignItems(HorizontalAlign.Start)
                 .onClick(() => {
-                  if (!this.isObserverOnly() && qr.sender.length === 0) {
+                  if (this.ownsQueuedRun(qr)) {
                     this.editingQueueRunId = qr.runId;
                     this.editingQueueText = qr.text;
                   }
@@ -6754,7 +6590,7 @@ export struct SessionDetailView {
                         })
                     }
 
-                    if (qr.sender.length === 0) {
+                    if (this.ownsQueuedRun(qr)) {
                       Text('·')
                         .fontSize(11.5)
                         .fontColor(this.palette.inkTertiary)
@@ -6779,15 +6615,17 @@ export struct SessionDetailView {
                         })
                     }
 
-                    Text('·')
-                      .fontSize(11.5)
-                      .fontColor(this.palette.inkTertiary)
-                    Text(L('Withdraw'))
-                      .fontSize(11.5)
-                      .fontColor(this.palette.inkSecondary)
-                      .onClick(() => {
-                        this.withdrawQueuedRunWithUndo(qr);
-                      })
+                    if (this.ownsQueuedRun(qr)) {
+                      Text('·')
+                        .fontSize(11.5)
+                        .fontColor(this.palette.inkTertiary)
+                      Text(L('Withdraw'))
+                        .fontSize(11.5)
+                        .fontColor(this.palette.inkSecondary)
+                        .onClick(() => {
+                          this.withdrawQueuedRunWithUndo(qr);
+                        })
+                    }
                   }
                 }
                 .padding({ right: 2 })
@@ -6797,7 +6635,7 @@ export struct SessionDetailView {
             .alignItems(HorizontalAlign.End)
           },
           (qr: QueuedRunDto, idx: number) =>
-            `qr-${qr.runId}-${qr.queueOrder}-${qr.text.length}-${this.editingQueueRunId === qr.runId}-${idx}`
+            `qr-${qr.runId}-${qr.queueOrder}-${qr.text}-${qr.authorId}-${this.ownsQueuedRun(qr)}-${qr.attachments.map((a: AttachmentRefDto) => a.blobSha256).join()}-${this.editingQueueRunId === qr.runId}-${idx}`
         )
 
         // Batch Footer when >= 2 queued items: Merge into one · Steer all / Resume queue
@@ -9611,200 +9449,6 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderShellModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.shellRunning) {
-            this.shellModalOpen = false;
-          }
-        })
-
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
-        Row({ space: 8 }) {
-          HermeshSymbol({
-            name: 'terminal',
-            sizeVp: 17,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Workspace Command'))
-            .fontSize(16.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-
-          if (this.shellRunning) {
-            Button(L('Stop'))
-              .height(28)
-              .fontSize(12)
-              .backgroundColor(this.palette.dangerSoft)
-              .fontColor(this.palette.danger)
-              .borderRadius(9)
-              .onClick(() => {
-                this.stopRunningShell();
-              })
-          } else if (!this.pendingShellDestructive && this.shellDurationMs > 0) {
-            Row({ space: 4 }) {
-              if (!this.shellStopped && this.shellExitCode === 0) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 11.5,
-                  color: this.palette.success,
-                  strokeWidth: 2.2,
-                })
-              }
-              Text(
-                this.shellStopped
-                  ? L('Stopped')
-                  : `${this.shellExitCode === 0 ? '0' : `exit ${this.shellExitCode}`} · ${(this.shellDurationMs / 1000).toFixed(1)}s`
-              )
-                .fontFamily('monospace')
-                .fontSize(11.5)
-                .fontColor(
-                  this.shellStopped
-                    ? this.palette.warning
-                    : this.shellExitCode === 0
-                      ? this.palette.success
-                      : this.palette.danger
-                )
-            }
-          }
-
-          this.renderSheetCloseButton(() => {
-            this.stopRunningShell();
-            this.shellModalOpen = false;
-          })
-        }
-        .width('100%')
-
-        Text(`$ ${this.pendingShellCmd}`)
-          .fontFamily('monospace')
-          .fontSize(12.5)
-          .fontColor(this.palette.ink)
-          .padding(11)
-          .width('100%')
-          .backgroundColor(this.palette.surfaceCode)
-          .borderRadius(11)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .copyOption(CopyOptions.LocalDevice)
-
-        if (this.pendingShellDestructive) {
-          Column({ space: 8 }) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'exclamationmark.triangle',
-                sizeVp: 15,
-                color: this.palette.warning,
-              })
-              Text(L('Run this command?'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.warning)
-            }
-            Text(kitL('Approve only if you know this command and trust where it comes from.'))
-              .fontSize(12.5)
-              .fontColor(this.palette.inkSecondary)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(11)
-                .onClick(() => {
-                  this.shellModalOpen = false;
-                })
-              Button(L('Run'))
-                .layoutWeight(1)
-                .height(38)
-                .backgroundColor(this.palette.warning)
-                .fontColor('#FFFFFF')
-                .borderRadius(11)
-                .onClick(() => {
-                  this.executeConfirmedShell();
-                })
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .padding(12)
-          .backgroundColor(this.palette.warningSoft)
-          .borderRadius(12)
-          .alignItems(HorizontalAlign.Start)
-        } else {
-          Scroll() {
-            Column({ space: 4 }) {
-              if (this.shellRawOutput.length > 0) {
-                AnsiTerminalTextView({
-                  rawText: this.shellRawOutput,
-                  palette: this.palette,
-                  forceDark: true,
-                  fontSizeVp: 12,
-                })
-              } else {
-                Text(this.shellRunning ? L('Waiting for output…') : L('(no output)'))
-                  .fontFamily('monospace')
-                  .fontSize(12)
-                  .fontColor('#8E8C84')
-              }
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-          }
-          .align(Alignment.Top)
-          .width('100%')
-          .constraintSize({ minHeight: 110, maxHeight: 260 })
-          .padding(12)
-          .backgroundColor('#0A0B0F')
-          .borderRadius(14)
-
-          if (!this.shellRunning && (this.shellRawOutput.length > 0 || this.shellDurationMs > 0)) {
-            Row({ space: 10 }) {
-              Button(L('Copy Output'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(11)
-                .onClick(() => {
-                  copyTextToClipboard(stripTerminalEscapes(this.shellRawOutput));
-                  triggerLightHaptic();
-                  AppStore.instance.showToast(L('Copied'));
-                })
-              if (!this.isObserverOnly()) {
-                Button(L('Send to Chat'))
-                  .layoutWeight(1)
-                  .height(38)
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Bold)
-                  .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
-                  .borderRadius(11)
-                  .enabled(!this.shellSentToChat)
-                  .onClick(() => {
-                    this.sendShellOutputToChat();
-                  })
-              }
-            }
-            .width('100%')
-          }
-        }
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
-  }
-
-  @Builder
   renderAttachAndModeModal() {
     Column() {
       Blank()
@@ -11463,6 +11107,10 @@ export struct SessionFileRouteView {
           Column() {
             MarkdownView({
               markdown: this.fileDetail.text,
+              sessionId: this.resolvedSessionId(),
+              machineId: this.resolvedMachineId(),
+              basePath: this.resolvedPath().slice(0, Math.max(0, this.resolvedPath().lastIndexOf('/'))),
+              runId: this.route.turnId,
               streaming: false,
               palette: this.palette,
               onOpenFileRef: (targetPath: string, ln: number | null, endLn?: number | null) => {
