@@ -20,7 +20,6 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   triggerHaptic,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -850,7 +849,6 @@ export struct ScreenControlOverlay {
   }
 
   private resetViewportFit(): void {
-    triggerLightHaptic();
     this.viewport.resetFit();
     this.panning = false;
     this.syncViewportState();
@@ -860,7 +858,6 @@ export struct ScreenControlOverlay {
     if (nextMode === this.screenMode) {
       return;
     }
-    triggerLightHaptic();
     this.screenMode = nextMode;
     if (!AppStore.instance.isDemo) {
       AppStore.instance.setPref('screen-mode', nextMode);
@@ -1379,7 +1376,6 @@ export struct ScreenControlOverlay {
               return;
             }
             this.oneTouch.isLong = true;
-            triggerLightHaptic();
             const holdStart: Pt = { x: this.oneTouch.startX, y: this.oneTouch.startY };
             this.holdRingPoint =
               this.screenMode === 'trackpad'
@@ -1610,7 +1606,6 @@ export struct ScreenControlOverlay {
         if (this.twoTouch.kind === 'undecided' && nowMs - this.twoTouch.beganMs < 350 && !cancelled) {
           const target = this.actionTarget({ x: this.twoTouch.center0X, y: this.twoTouch.center0Y });
           if (target !== null) {
-            triggerLightHaptic();
             const centerPt: Pt = { x: this.twoTouch.center0X, y: this.twoTouch.center0Y };
             const rippleAt: Pt =
               this.screenMode === 'trackpad'
@@ -1686,7 +1681,6 @@ export struct ScreenControlOverlay {
   }
 
   private pressNamedKey(namedKey: number): void {
-    triggerLightHaptic();
     const mods = this.takeStickyModifiers();
     this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(namedKey, '', mods, this.nextInputOrder(), ++this.keySeq));
   }
@@ -1811,7 +1805,6 @@ export struct ScreenControlOverlay {
   }
 
   private async pasteFromDeviceClipboard(): Promise<void> {
-    triggerLightHaptic();
     const clip = await readSystemClipboardText();
     if (clip.length === 0) {
       return;
@@ -1862,13 +1855,11 @@ export struct ScreenControlOverlay {
   }
 
   private setFolded(next: boolean): void {
-    triggerLightHaptic();
     this.barFolded = next;
     AppStore.instance.setBoolPref('screen-bar-folded', next);
   }
 
   private closeOverlay(): void {
-    triggerLightHaptic();
     this.stopSession();
     this.applyWindowImmersiveState(false);
     AppStore.instance.closeScreenControl();
@@ -1918,23 +1909,18 @@ export struct ScreenControlOverlay {
 
   private handleKeyButtonTap(keyId: string): void {
     if (keyId === 'paste_style') {
-      triggerLightHaptic();
       this.showPasteMenu = !this.showPasteMenu;
     } else if (keyId === 'esc') {
       this.pressNamedKey(NAMED_KEY_ESCAPE);
     } else if (keyId === 'tab') {
       this.pressNamedKey(NAMED_KEY_TAB);
     } else if (keyId === 'ctrl') {
-      triggerLightHaptic();
       this.ctrlOn = !this.ctrlOn;
     } else if (keyId === 'opt') {
-      triggerLightHaptic();
       this.optOn = !this.optOn;
     } else if (keyId === 'cmd') {
-      triggerLightHaptic();
       this.cmdOn = !this.cmdOn;
     } else if (keyId === 'shift') {
-      triggerLightHaptic();
       this.shiftOn = !this.shiftOn;
     } else if (keyId === 'left') {
       this.pressNamedKey(NAMED_KEY_LEFT);
@@ -2200,7 +2186,6 @@ export struct ScreenControlOverlay {
               .backgroundColor('#1FFFFFFF')
               .accessibilityText(L('Dismiss'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.relayHintDismissed = true;
               })
             }
@@ -2449,7 +2434,6 @@ export struct ScreenControlOverlay {
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
-          triggerLightHaptic();
           this.startStreamingSession();
         })
       }
@@ -2638,7 +2622,6 @@ export struct ScreenControlOverlay {
     .backgroundColor(this.panning ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Pan Screen'))
     .onClick(() => {
-      triggerLightHaptic();
       this.panning = !this.panning;
     })
   }
@@ -2678,7 +2661,6 @@ export struct ScreenControlOverlay {
     .backgroundColor(this.showKeyboardBar ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Keyboard'))
     .onClick(() => {
-      triggerLightHaptic();
       const next = !this.showKeyboardBar;
       this.showKeyboardBar = next;
       this.endTyping();
@@ -2847,7 +2829,6 @@ export struct ScreenControlOverlay {
           .borderRadius(10)
           .accessibilityText(L('Hide Keyboard'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showKeyboardBar = false;
             this.cancelKeyBarFocusTimer();
             this.endTyping();
@@ -3305,7 +3286,6 @@ export struct PairingApprovalSheetView {
     if (eng === null || !this.canApprove(p)) {
       return;
     }
-    triggerLightHaptic();
     this.fetchedPairing = p;
     this.busy = true;
     this.errorText = '';
@@ -3328,6 +3308,7 @@ export struct PairingApprovalSheetView {
     try {
       const label = p.kind === 'machine' ? this.machineNameDraft.trim() : p.label;
       await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined, p);
+      triggerHaptic('success');
       const snap = eng.snapshot();
       if (p.kind === 'client') {
         this.knownGrantIdsBeforeApproval = beforeGrantIds;
@@ -3377,7 +3358,6 @@ export struct PairingApprovalSheetView {
   }
 
   private declineNow(p: PairingDto): void {
-    triggerLightHaptic();
     AppStore.instance.dismissPairingCode(this.pairingCode);
     if (p.code.length > 0 && p.code !== this.pairingCode) {
       AppStore.instance.dismissPairingCode(p.code);
@@ -3495,7 +3475,6 @@ export struct PairingApprovalSheetView {
   }
 
   private selectTtlDays(days: number): void {
-    triggerLightHaptic();
     this.scopeChoice = cloneGrantScope(
       this.scopeChoice,
       this.scopeChoice.allProjects,
@@ -3533,14 +3512,12 @@ export struct PairingApprovalSheetView {
     if (joined === null) {
       return;
     }
-    triggerLightHaptic();
     const targetId: string = joined.machineId;
     AppStore.instance.closeSheet();
     AppStore.instance.pushRoute(createRouteEntry('Machine', targetId, targetId));
   }
 
   private removeUnjoinedMachineNow(): void {
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     if (eng !== null && this.joiningMachineId.length > 0) {
       eng.removeEnvironmentOrDevice(this.joiningMachineId, false).catch(() => {});
@@ -3549,7 +3526,6 @@ export struct PairingApprovalSheetView {
   }
 
   private runDemoFirstTaskNow(): void {
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     const sid: string = eng !== null ? eng.runDemoTask() : '';
     AppStore.instance.closeSheet();
@@ -3559,7 +3535,6 @@ export struct PairingApprovalSheetView {
   }
 
   private copyFirstTaskPromptNow(): void {
-    triggerLightHaptic();
     copyTextToClipboard(this.firstTaskPromptText());
     AppStore.instance.showToast(L('Copied'));
   }
@@ -3613,7 +3588,6 @@ export struct PairingApprovalSheetView {
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -3894,7 +3868,6 @@ export struct PairingApprovalSheetView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.subPage = 'projects';
                 })
 
@@ -3947,7 +3920,6 @@ export struct PairingApprovalSheetView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openAgentsSubPage();
                 })
 
@@ -4118,7 +4090,6 @@ export struct PairingApprovalSheetView {
         }
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
-          triggerLightHaptic();
           this.subPage = '';
         })
 
@@ -4134,7 +4105,6 @@ export struct PairingApprovalSheetView {
           .fontColor(this.palette.brandAccent)
           .padding({ left: 8, top: 6, bottom: 6 })
           .onClick(() => {
-            triggerLightHaptic();
             this.subPage = '';
           })
       }
@@ -4243,7 +4213,6 @@ export struct PairingApprovalSheetView {
                               .width('100%')
                               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
                               .onClick(() => {
-                                triggerLightHaptic();
                                 this.toggleProjectKey(`${proj.machineId}/${proj.projectId}`);
                               })
                             }
@@ -4297,7 +4266,6 @@ export struct PairingApprovalSheetView {
         }
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
-          triggerLightHaptic();
           this.subPage = '';
         })
 
@@ -4313,7 +4281,6 @@ export struct PairingApprovalSheetView {
           .fontColor(this.palette.brandAccent)
           .padding({ left: 8, top: 6, bottom: 6 })
           .onClick(() => {
-            triggerLightHaptic();
             this.subPage = '';
           })
       }
@@ -4390,7 +4357,6 @@ export struct PairingApprovalSheetView {
                       .width('100%')
                       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.toggleAgentId(agId);
                       })
                     }
@@ -5040,7 +5006,6 @@ export struct SigningModalOverlay {
               .border({ width: 0.5, color: this.palette.border })
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.cancelCurrentSigningBatch();
               })
 
@@ -5065,7 +5030,6 @@ export struct SigningModalOverlay {
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(24)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.approveCurrentSigningBatch();
             })
           }
@@ -5144,7 +5108,6 @@ export struct JoinMatchOverlay {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.dismissJoinMatchOverlay();
           })
         }
@@ -5240,7 +5203,6 @@ export struct JoinMatchOverlay {
               .border({ width: 0.5, color: this.palette.border })
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.dismissJoinMatchOverlay();
               })
 
@@ -5253,7 +5215,6 @@ export struct JoinMatchOverlay {
               .fontColor('#FFFFFF')
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.dismissJoinMatchOverlay();
               })
           }

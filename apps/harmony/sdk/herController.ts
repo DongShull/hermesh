@@ -285,6 +285,7 @@ export interface HerApprovalDiffLineDto {
 }
 
 export interface HerApprovalCardDto {
+  waiting: number;
   callId: string;
   agentId: string;
   agentName: string;
@@ -367,6 +368,7 @@ export interface HerMainStateDto {
   capsuleTasks: HerDelegatedTaskRowDto[];
   busyText: string;
   busyAgentIds: string[];
+  busyAgentNames: string[];
   rows: HerConversationRowDto[];
   pendingApproval: HerApprovalCardDto | null;
   onboardingNeeded: boolean;
@@ -2756,6 +2758,7 @@ export class HerController {
       capsuleTasks,
       busyText,
       busyAgentIds,
+      busyAgentNames: busy?.agents.map((agent) => agent.name) ?? [],
       rows,
       pendingApproval: approval,
       onboardingNeeded: statusPhase === "noModel" || statusPhase === "firstRun",
@@ -3395,6 +3398,7 @@ export class HerController {
     }
 
     return {
+      waiting: (agent?.view ?? view).live?.approvals.length ?? 0,
       callId: approval.call_id,
       agentId: agent?.id ?? "",
       agentName: agent ? agent.description || agent.name : "",
@@ -3430,7 +3434,7 @@ export class HerController {
     const pictures = options?.pictures ?? [];
     const quotes = [...(options?.quotes ?? [])];
     if (!machineId || !bot) return false;
-    if (!text.trim() && localPaths.length === 0 && pictures.length === 0 && quotes.length === 0) {
+    if (!text.trim() && localPaths.length === 0 && pictures.length === 0 && !quotes.some((q) => q.mark)) {
       return false;
     }
 

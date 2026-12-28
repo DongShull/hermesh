@@ -384,7 +384,12 @@ export function decoratedPrompt(text: string, marks: string[], flash: string): M
   return decoratedRuns([{ text, style: emptyStyle() }], marks, flash);
 }
 
-export function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string): MdInlineRun[] {
+export function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string, resolvedFiles?: string[]): MdInlineRun[] {
+  if (resolvedFiles) {
+    runs = runs.map((run) => run.style.file?.code && !resolvedFiles.includes(run.style.file.path)
+      ? { ...run, style: { ...run.style, file: null } }
+      : run);
+  }
   if (!marks.length && !flash) return runs;
   const text = runsText(runs);
   const flags = new Uint8Array(text.length);

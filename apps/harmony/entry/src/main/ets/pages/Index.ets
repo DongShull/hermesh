@@ -6,7 +6,7 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
-import { DARK_PALETTE, HermeshSymbol, paletteForMode } from '../design/Theme';
+import { triggerHaptic, DARK_PALETTE, HermeshSymbol, paletteForMode } from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
   HerMainStateDto,
@@ -258,6 +258,7 @@ struct Index {
     this.backgroundEpoch = s.backgroundEpoch;
     this.signingBatch = s.signingBatch;
     this.signingBusy = s.signingBusy;
+    if (!this.signingError && !this.problemAlert && (s.signingError || s.problemAlert)) triggerHaptic('error');
     this.signingError = s.signingError;
     this.joinMatch = s.joinMatchOverlay;
     this.activeScreen = s.activeScreen;

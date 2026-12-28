@@ -1976,6 +1976,7 @@ export interface RichSessionDetailDto {
   transientRetry: TransientRetryDto | null;
   backgroundTasks: BackgroundTaskDto[];
   activeBackgroundCount: number;
+  resolvedFiles: string[];
   queuedRuns: QueuedRunDto[];
   queuePaused: boolean;
   pendingRequests: RichPendingRequestDto[];
@@ -3027,6 +3028,9 @@ export function projectRichSessionDetail(
     transientRetry: extractTransientRetry(proj),
     backgroundTasks,
     activeBackgroundCount,
+    resolvedFiles: Object.entries(resolvedFilesMap ?? {})
+      .filter(([, meta]) => meta === true || typeof meta === "string" || (typeof meta === "object" && meta.exists))
+      .map(([path]) => path),
     queuedRuns,
     queuePaused,
     pendingRequests,

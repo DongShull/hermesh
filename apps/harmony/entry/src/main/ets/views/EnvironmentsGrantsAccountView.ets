@@ -20,7 +20,6 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   rawfileIconForAgent,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -543,7 +542,6 @@ struct EnvRouteHeaderBar {
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Back'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
       } else if (this.showMenu()) {
@@ -561,7 +559,6 @@ struct EnvRouteHeaderBar {
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Menu'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.setDrawerOpen(true);
         })
       }
@@ -603,7 +600,6 @@ struct EnvRouteHeaderBar {
         .accessibilityText(this.trailingText.length > 0 ? this.trailingText : this.title)
         .onClick(() => {
           if (!this.trailingDisabled) {
-            triggerLightHaptic();
             this.onTrailingClick();
           }
         })
@@ -624,7 +620,6 @@ struct EnvRouteHeaderBar {
           .enabled(!this.trailingDisabled)
           .onClick(() => {
             if (!this.trailingDisabled) {
-              triggerLightHaptic();
               this.onTrailingClick();
             }
           })
@@ -642,7 +637,6 @@ struct EnvRouteHeaderBar {
             .opacity(this.trailingDisabled ? 0.4 : 1)
             .onClick(() => {
               if (!this.trailingDisabled) {
-                triggerLightHaptic();
                 this.onTrailingClick();
               }
             })
@@ -662,12 +656,12 @@ export function MachineMenuItems(m: MachineDto, settings: boolean) {
   Menu() {
     if (m.online && machineSupportsRemoteDesktop(m)) {
       MenuItem({ content: L('Remote Desktop') })
-        .onClick(() => { triggerLightHaptic(); launchRemoteDesktopForMachine(m); })
+        .onClick(() => { launchRemoteDesktopForMachine(m); })
     } else if (!m.local && !m.online) {
       MenuItem({ content: L('Remote Desktop'), labelInfo: L('Offline') }).enabled(false)
     }
     MenuItem({ content: L('New Session on %@', m.name) })
-      .onClick(() => { triggerLightHaptic(); AppStore.instance.openRoot('NewSession', m.machineId); })
+      .onClick(() => { AppStore.instance.openRoot('NewSession', m.machineId); })
     if (settings) {
       MenuItem({ content: L('Environment Settings') })
         .onClick(() => {
@@ -815,7 +809,6 @@ struct MachinesListView {
                     .constraintSize({ minHeight: 56 })
                     .padding({ left: 16, right: 16, top: 11, bottom: 11 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
                     })
                     .bindContextMenu(MachineMenuItems(m, false), ResponseType.LongPress)
@@ -1097,7 +1090,6 @@ struct MachineDetailRouteView {
             .onClick(() => {
               const target: MachineDto | null = this.findMachine();
               if (target !== null) {
-                triggerLightHaptic();
                 launchRemoteDesktopForMachine(target);
               }
             })
@@ -1108,7 +1100,6 @@ struct MachineDetailRouteView {
 
         MenuItem({ content: L('New Session on %@', this.mustMachine().name) })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openRoot('NewSession', this.machineId);
           })
       }
@@ -1145,7 +1136,6 @@ struct MachineDetailRouteView {
           .layoutWeight(1)
           .width('100%')
           .onRefreshing(() => {
-            triggerLightHaptic();
             const eng = AppStore.instance.getEngine();
             const jobs: Array<Promise<Object | void>> = [];
             if (eng !== null) {
@@ -1257,7 +1247,6 @@ struct MachineDetailRouteView {
               .borderRadius(17)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openRoot('NewSession', this.machineId);
               })
 
@@ -1281,7 +1270,6 @@ struct MachineDetailRouteView {
                 .onClick(() => {
                   const target: MachineDto | null = this.findMachine();
                   if (target !== null) {
-                    triggerLightHaptic();
                     launchRemoteDesktopForMachine(target);
                   }
                 })
@@ -1325,7 +1313,6 @@ struct MachineDetailRouteView {
               .fontColor('#FFFFFF')
               .borderRadius(14)
               .onClick(() => {
-                triggerLightHaptic();
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
                   eng.setMachinePaused(this.machineId, false).catch((e: Error) => {
@@ -1370,7 +1357,6 @@ struct MachineDetailRouteView {
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .onClick(() => {
-            triggerLightHaptic();
             this.showReconnectDetails = false;
             this.showReconnectHelp = true;
           })
@@ -1404,7 +1390,6 @@ struct MachineDetailRouteView {
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('Providers', this.machineId, this.machineId));
           })
 
@@ -1440,7 +1425,6 @@ struct MachineDetailRouteView {
           .opacity(this.mustMachine().online ? 1 : 0.55)
           .onClick(() => {
             if (this.mustMachine().online) {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('Projects', this.machineId, this.machineId));
             }
           })
@@ -1474,7 +1458,6 @@ struct MachineDetailRouteView {
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('EnvironmentHer', this.machineId, this.machineId));
           })
         }
@@ -1518,7 +1501,6 @@ struct MachineDetailRouteView {
             .opacity(this.mustMachine().online ? 1 : 0.55)
             .onClick(() => {
               if (this.mustMachine().online) {
-                triggerLightHaptic();
                 AppStore.instance.pushRoute(
                   createRouteEntry('RemoteDesktop', this.machineId, this.machineId)
                 );
@@ -1556,7 +1538,6 @@ struct MachineDetailRouteView {
           .opacity(this.mustMachine().online ? 1 : 0.55)
           .onClick(() => {
             if (this.mustMachine().online) {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(
                 createRouteEntry('EnvironmentName', this.machineId, this.machineId)
               );
@@ -1631,7 +1612,6 @@ struct MachineDetailRouteView {
                   .fontColor('#FFFFFF')
                   .borderRadius(15)
                   .onClick(() => {
-                    triggerLightHaptic();
                     if (this.canRemoteUpdateDaemon(this.mustMachine(), this.getDetail())) {
                       this.showUpdateConfirm = true;
                     } else {
@@ -1680,7 +1660,6 @@ struct MachineDetailRouteView {
           .opacity(this.mustMachine().online ? 1 : 0.55)
           .onClick(() => {
             if (this.mustMachine().online) {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('Storage', this.machineId, this.machineId));
             }
           })
@@ -1702,7 +1681,6 @@ struct MachineDetailRouteView {
             .fontColor(this.palette.danger)
             .borderRadius(14)
             .onClick(() => {
-              triggerLightHaptic();
               this.showRemoveConfirm = true;
             })
 
@@ -1762,7 +1740,6 @@ struct MachineDetailRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showReconnectHelp = false;
           })
         }
@@ -1795,7 +1772,6 @@ struct MachineDetailRouteView {
               .fontColor(this.palette.brandAccent)
           }
           .onClick(() => {
-            triggerLightHaptic();
             copyTextToClipboard('hermeshd status');
             AppStore.instance.showToast(L('Copied'));
           })
@@ -1823,7 +1799,6 @@ struct MachineDetailRouteView {
             .width('100%')
             .padding({ top: 2, bottom: 2 })
             .onClick(() => {
-              triggerLightHaptic();
               this.showReconnectDetails = !this.showReconnectDetails;
             })
 
@@ -1885,7 +1860,6 @@ struct MachineDetailRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showManualUpdateHelp = false;
           })
         }
@@ -1914,7 +1888,6 @@ struct MachineDetailRouteView {
               .fontColor(this.palette.brandAccent)
           }
           .onClick(() => {
-            triggerLightHaptic();
             copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
             AppStore.instance.showToast(L('Copied'));
           })
@@ -2392,7 +2365,6 @@ struct EnvironmentHerRouteView {
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(14)
           .onClick(() => {
-            triggerLightHaptic();
             const eng = AppStore.instance.getEngine();
             if (eng !== null) {
               eng.her.selectMachine(this.machineId);
@@ -2418,7 +2390,6 @@ struct EnvironmentHerRouteView {
               .fontColor(this.palette.danger)
               .borderRadius(14)
               .onClick(() => {
-                triggerLightHaptic();
                 this.showEraseModal = true;
               })
 
@@ -2730,7 +2701,6 @@ struct RemoteDesktopRouteView {
             .onClick(() => {
               const m: MachineDto | null = this.findMachine();
               if (m !== null && m.online) {
-                triggerLightHaptic();
                 launchRemoteDesktopForMachine(m);
               }
             })
@@ -3083,7 +3053,6 @@ struct ProvidersRouteView {
             );
             const eng = AppStore.instance.getEngine();
             if (p !== null && eng !== null && this.findMachine()?.online === true) {
-              triggerLightHaptic();
               eng
                 .setProviderEnabled(this.machineId, p.name, p.disabled)
                 .catch((e: Error) => {
@@ -3249,7 +3218,6 @@ struct ProvidersRouteView {
                           .borderRadius(14)
                           .enabled(this.cancellingAgent.length === 0)
                           .onClick(() => {
-                            triggerLightHaptic();
                             this.cancelActiveOp(p.name);
                           })
                       }
@@ -3269,7 +3237,6 @@ struct ProvidersRouteView {
                       .borderRadius(14)
                       .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.runMaintain(p.name, 'update');
                       })
                   } else {
@@ -3298,7 +3265,6 @@ struct ProvidersRouteView {
                 .constraintSize({ minHeight: 52 })
                 .padding({ left: 16, right: 16, top: 10, bottom: 10 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openAgentDetail(p.name);
                 })
                 .bindContextMenu(this.renderProviderRowContextMenu(p.name), ResponseType.LongPress)
@@ -3346,7 +3312,6 @@ struct ProvidersRouteView {
                 .constraintSize({ minHeight: 50 })
                 .padding({ left: 16, right: 16, top: 11, bottom: 11 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openAgentDetail(p.name);
                 })
               }
@@ -3499,7 +3464,6 @@ struct ProvidersRouteView {
             .constraintSize({ minHeight: 50 })
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('ProviderHistory', this.machineId, this.machineId));
             })
 
@@ -3545,7 +3509,6 @@ struct ProvidersRouteView {
           .opacity(this.findMachine()?.online === true ? 1 : 0.55)
           .onClick(() => {
             if (this.findMachine()?.online === true) {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('Network', this.machineId, this.machineId));
             }
           })
@@ -3671,7 +3634,6 @@ struct ProvidersRouteView {
               .borderRadius(14)
               .enabled(this.cancellingAgent.length === 0)
               .onClick(() => {
-                triggerLightHaptic();
                 this.cancelActiveOp(agentId);
               })
           }
@@ -3692,7 +3654,6 @@ struct ProvidersRouteView {
           .borderRadius(15)
           .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
           .onClick(() => {
-            triggerLightHaptic();
             this.installConfirmAgent = agentId;
           })
       } else if (providerInstallDocUrl(agentId).length > 0) {
@@ -3709,7 +3670,6 @@ struct ProvidersRouteView {
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.openExternalUrl(providerInstallDocUrl(agentId));
         })
       }
@@ -4253,7 +4213,6 @@ struct MachineAgentRouteView {
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
-              triggerLightHaptic();
               this.saveDefaults(
                 p,
                 '',
@@ -4269,7 +4228,6 @@ struct MachineAgentRouteView {
               .onClick(() => {
                 const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
                 if (p !== null) {
-                  triggerLightHaptic();
                   this.saveDefaults(
                     p,
                     mod.id,
@@ -4293,7 +4251,6 @@ struct MachineAgentRouteView {
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
-              triggerLightHaptic();
               this.saveDefaults(p, p.defaultModel, '', p.defaultSpeed);
             }
           })
@@ -4304,7 +4261,6 @@ struct MachineAgentRouteView {
               .onClick(() => {
                 const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
                 if (p !== null) {
-                  triggerLightHaptic();
                   this.saveDefaults(p, p.defaultModel, eff, p.defaultSpeed);
                 }
               })
@@ -4323,7 +4279,6 @@ struct MachineAgentRouteView {
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
-              triggerLightHaptic();
               this.saveDefaults(p, p.defaultModel, p.defaultEffort, '');
             }
           })
@@ -4331,7 +4286,6 @@ struct MachineAgentRouteView {
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
-              triggerLightHaptic();
               this.saveDefaults(p, p.defaultModel, p.defaultEffort, 'standard');
             }
           })
@@ -4339,7 +4293,6 @@ struct MachineAgentRouteView {
           .onClick(() => {
             const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
             if (p !== null) {
-              triggerLightHaptic();
               this.saveDefaults(p, p.defaultModel, p.defaultEffort, 'fast');
             }
           })
@@ -4378,7 +4331,6 @@ struct MachineAgentRouteView {
         .layoutWeight(1)
         .width('100%')
         .onRefreshing(() => {
-          triggerLightHaptic();
           const eng = AppStore.instance.getEngine();
           if (eng !== null) {
             eng
@@ -4554,7 +4506,6 @@ struct MachineAgentRouteView {
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(14)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openExternalUrl(providerInstallDocUrl(this.mustProvider().name));
               })
             }
@@ -4628,7 +4579,6 @@ struct MachineAgentRouteView {
                     .fontColor(this.palette.brandAccent)
                 }
                 .onClick(() => {
-                  triggerLightHaptic();
                   copyTextToClipboard(providerLoginCommand(this.mustProvider().name));
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -4690,7 +4640,6 @@ struct MachineAgentRouteView {
                   .borderRadius(14)
                   .enabled(this.findMachine()?.online === true)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.recheckProvider();
                   })
               } else if (this.modelStateCardKind() === 'error') {
@@ -4712,7 +4661,6 @@ struct MachineAgentRouteView {
                   .borderRadius(14)
                   .enabled(this.findMachine()?.online === true)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.recheckProvider();
                   })
               } else {
@@ -4943,7 +4891,6 @@ struct MachineAgentRouteView {
                       )
                       .borderRadius(15)
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.probeCustomProviderProxy();
                       })
                   }
@@ -5074,7 +5021,6 @@ struct MachineAgentRouteView {
                         .padding({ left: 8, right: 7, top: 4, bottom: 4 })
                         .margin({ right: 6, bottom: 6 })
                         .onClick(() => {
-                          triggerLightHaptic();
                           this.removeBypassItem(bp);
                         })
                       },
@@ -5123,7 +5069,6 @@ struct MachineAgentRouteView {
                     .fontColor('#FFFFFF')
                     .borderRadius(14)
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.saveCustomProviderProxy();
                     })
                 }
@@ -5249,7 +5194,6 @@ struct MachineAgentRouteView {
                             this.getDetail()
                           );
                           if (p !== null) {
-                            triggerLightHaptic();
                             this.submitProviderMaintenance(p, 'cancel');
                           }
                         })
@@ -5271,7 +5215,6 @@ struct MachineAgentRouteView {
                     .onClick(() => {
                       const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
                       if (p !== null) {
-                        triggerLightHaptic();
                         this.submitProviderMaintenance(p, 'verify');
                       }
                     })
@@ -5295,7 +5238,6 @@ struct MachineAgentRouteView {
                     .onClick(() => {
                       const p: MachineProviderDetailDto | null = this.findProvider(this.getDetail());
                       if (p !== null) {
-                        triggerLightHaptic();
                         this.submitProviderMaintenance(p, 'update');
                       }
                     })
@@ -5348,7 +5290,6 @@ struct MachineAgentRouteView {
                         : 0.45
                     )
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.runSmokeTest();
                     })
 
@@ -5446,7 +5387,6 @@ struct MachineAgentRouteView {
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .onClick(() => {
       if (this.findMachine()?.online === true && this.proxyMode !== modeKey) {
-        triggerLightHaptic();
         this.applyProviderProxyMode(modeKey);
       }
     })
@@ -6098,7 +6038,6 @@ struct NetworkRouteView {
             .fontColor(this.palette.brandAccent)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
-              triggerLightHaptic();
               this.showNetworkHelp = false;
             })
         }
@@ -6164,21 +6103,18 @@ struct NetworkRouteView {
       MenuItem({ content: L('Custom Proxy…') })
         .onClick(() => {
           if (this.findMachine()?.online === true) {
-            triggerLightHaptic();
             this.beginEditException(providerName);
           }
         })
       MenuItem({ content: L('Always Direct') })
         .onClick(() => {
           if (this.findMachine()?.online === true) {
-            triggerLightHaptic();
             this.setExceptionDirectOrClear(providerName, 'direct');
           }
         })
       MenuItem({ content: L('Follow Default') })
         .onClick(() => {
           if (this.findMachine()?.online === true) {
-            triggerLightHaptic();
             this.setExceptionDirectOrClear(providerName, '');
           }
         })
@@ -6405,7 +6341,6 @@ struct NetworkRouteView {
                       .padding({ left: 8, right: 7, top: 4, bottom: 4 })
                       .margin({ right: 6, bottom: 6 })
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.removeBypassChip(item);
                       })
                     },
@@ -6455,7 +6390,6 @@ struct NetworkRouteView {
                   .borderRadius(14)
                   .enabled(this.findMachine()?.online === true)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.saveDefaultProxy();
                   })
               }
@@ -6505,7 +6439,6 @@ struct NetworkRouteView {
               .opacity(this.findMachine()?.online === true ? 1 : 0.45)
               .onClick(() => {
                 if (this.findMachine()?.online === true) {
-                  triggerLightHaptic();
                   this.showAddExceptionPicker = true;
                 }
               })
@@ -6582,7 +6515,6 @@ struct NetworkRouteView {
                           this.findMachine()?.online === true &&
                           p.proxyOverride?.mode === 'custom'
                         ) {
-                          triggerLightHaptic();
                           this.beginEditException(p.name);
                         }
                       })
@@ -6651,7 +6583,6 @@ struct NetworkRouteView {
       .layoutWeight(1)
       .onClick(() => {
         if (this.findMachine()?.online === true) {
-          triggerLightHaptic();
           this.selectMode(modeKey);
         }
       })
@@ -6693,7 +6624,6 @@ struct NetworkRouteView {
         .borderRadius(15)
         .enabled(this.findMachine()?.online === true)
         .onClick(() => {
-          triggerLightHaptic();
           this.probeDefaultProxy();
         })
     }
@@ -6732,7 +6662,6 @@ struct NetworkRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showAddExceptionPicker = false;
           })
         }
@@ -6774,7 +6703,6 @@ struct NetworkRouteView {
                   .constraintSize({ minHeight: 48 })
                   .padding({ left: 14, right: 14, top: 10, bottom: 10 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.showAddExceptionPicker = false;
                     if (DOMESTIC_DIRECT_AGENTS.includes(agId)) {
                       this.setExceptionDirectOrClear(agId, 'direct');
@@ -6846,7 +6774,6 @@ struct NetworkRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.editingExceptionAgent = '';
           })
         }
@@ -6902,7 +6829,6 @@ struct NetworkRouteView {
               )
               .borderRadius(17)
               .onClick(() => {
-                triggerLightHaptic();
                 this.probeExceptionCustom();
               })
           }
@@ -6986,7 +6912,6 @@ struct NetworkRouteView {
                 .padding({ left: 8, right: 7, top: 4, bottom: 4 })
                 .margin({ right: 6, bottom: 6 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.removeExBypassChip(bp);
                 })
               },
@@ -7113,7 +7038,6 @@ struct ProjectsRouteView {
         .onClick(() => {
           const p: ProjectDto | null = this.findProjectById(projectId);
           if (p === null) return;
-          triggerLightHaptic();
           const g: ProjectDto | null = !p.isGroup ? this.containingGroup(p.projectId) : null;
           if (g !== null) {
             AppStore.instance.showToast(
@@ -7232,7 +7156,6 @@ struct ProjectsRouteView {
                       .constraintSize({ minHeight: 54 })
                       .padding({ left: 16, right: 16, top: 10, bottom: 10 })
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.openProjectDetail(p);
                       })
                       .bindContextMenu(
@@ -7275,7 +7198,6 @@ struct ProjectsRouteView {
                 .enabled(this.findMachine()?.online === true)
                 .opacity(this.findMachine()?.online === true ? 1 : 0.45)
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.openSheet(createSheetEntry('AddProject', this.machineId, this.machineId));
                 })
 
@@ -7299,7 +7221,6 @@ struct ProjectsRouteView {
               .enabled(this.findMachine()?.online === true)
               .opacity(this.findMachine()?.online === true ? 1 : 0.45)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openSheet(createSheetEntry('AddGroup', this.machineId, this.machineId));
               })
             }
@@ -7676,7 +7597,6 @@ struct ProjectDetailRouteView {
             .onClick(() => {
               const p: ProjectDto | null = this.findProject();
               if (p !== null && this.findMachine()?.online === true) {
-                triggerLightHaptic();
                 this.setWorkspaceMode(p, true);
               }
             })
@@ -7706,7 +7626,6 @@ struct ProjectDetailRouteView {
             .onClick(() => {
               const p: ProjectDto | null = this.findProject();
               if (p !== null && this.findMachine()?.online === true) {
-                triggerLightHaptic();
                 this.setWorkspaceMode(p, false);
               }
             })
@@ -7742,7 +7661,6 @@ struct ProjectDetailRouteView {
           .onClick(() => {
             const p: ProjectDto | null = this.findProject();
             if (p !== null && this.findMachine()?.online === true) {
-              triggerLightHaptic();
               const s: AppSheetEntry = createSheetEntry('AddGroup', this.machineId, this.machineId);
               s.extra = p.path;
               s.secondExtra = p.projectId;
@@ -7861,7 +7779,6 @@ struct ProjectDetailRouteView {
               .onClick(() => {
                 const g: ProjectDto | null = this.findProject();
                 if (g !== null) {
-                  triggerLightHaptic();
                   this.saveGroupConfig(
                     g,
                     g.memberIds,
@@ -7940,7 +7857,6 @@ struct ProjectDetailRouteView {
                         .onClick(() => {
                           const g: ProjectDto | null = this.findProject();
                           if (g !== null) {
-                            triggerLightHaptic();
                             this.removeMemberFromGroup(g, memberId);
                           }
                         })
@@ -8003,7 +7919,6 @@ struct ProjectDetailRouteView {
                 this.addableReposForGroup(this.mustProject()).length > 0 &&
                 this.findMachine()?.online === true
               ) {
-                triggerLightHaptic();
                 this.showAddRepoModal = true;
               }
             })
@@ -8031,7 +7946,6 @@ struct ProjectDetailRouteView {
           .fontColor(this.palette.danger)
           .borderRadius(14)
           .onClick(() => {
-            triggerLightHaptic();
             this.showConfirmRemove = true;
           })
       }
@@ -8076,7 +7990,6 @@ struct ProjectDetailRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showAddRepoModal = false;
           })
         }
@@ -8122,7 +8035,6 @@ struct ProjectDetailRouteView {
                 .onClick(() => {
                   const g: ProjectDto | null = this.findProject();
                   if (g !== null) {
-                    triggerLightHaptic();
                     this.addMemberToGroup(g, repo.projectId);
                   }
                 })
@@ -8670,7 +8582,6 @@ struct StorageRouteView {
           .onClick(() => {
             const w: MachineWorkspaceItemDto | null = this.findWorkspaceById(sessionId);
             if (w === null || w.blockReason === 'busy') return;
-            triggerLightHaptic();
             if (w.blockReason.length === 0) {
               this.releaseTargets([w], false, false);
             } else {
@@ -8718,7 +8629,6 @@ struct StorageRouteView {
           .layoutWeight(1)
           .width('100%')
           .onRefreshing(() => {
-            triggerLightHaptic();
             this.fetchStorage(false);
           })
         } else {
@@ -9012,7 +8922,6 @@ struct StorageRouteView {
                   this.idleWorkspaces().length > 0 &&
                   !isStorageCleanupRunning(this.mustStorage().cleanup)
                 ) {
-                  triggerLightHaptic();
                   this.showCleanIdleDialog = true;
                 }
               })
@@ -9090,7 +8999,6 @@ struct StorageRouteView {
                     this.mustStorage().dataReclaimableBytes >= 4 * 1024 * 1024 &&
                     !isStorageCleanupRunning(this.mustStorage().cleanup)
                   ) {
-                    triggerLightHaptic();
                     this.showCleanCacheDialog = true;
                   }
                 })
@@ -9179,7 +9087,6 @@ struct StorageRouteView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.brandAccent)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.selectMode = !this.selectMode;
                   this.selectedIds = [];
                 })
@@ -9320,11 +9227,9 @@ struct StorageRouteView {
                     .onClick(() => {
                       if (this.selectMode) {
                         if (w.blockReason !== 'busy') {
-                          triggerLightHaptic();
                           this.toggleSelected(w.sessionId);
                         }
                       } else {
-                        triggerLightHaptic();
                         this.detailWorkspace = w;
                       }
                     })
@@ -9377,7 +9282,6 @@ struct StorageRouteView {
       .textAlign(TextAlign.Center)
       .layoutWeight(1)
       .onClick(() => {
-        triggerLightHaptic();
         this.filterMode = modeKey;
       })
   }
@@ -9398,7 +9302,6 @@ struct StorageRouteView {
       })
       .padding({ left: 12, right: 12, top: 6, bottom: 6 })
       .onClick(() => {
-        triggerLightHaptic();
         this.projectFilter = projectKey;
       })
   }
@@ -9636,7 +9539,6 @@ struct StorageRouteView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             this.detailWorkspace = null;
           })
         }
@@ -9780,7 +9682,6 @@ struct StorageRouteView {
             const sid: string = this.detailWorkspace?.sessionId ?? '';
             this.detailWorkspace = null;
             if (sid.length > 0) {
-              triggerLightHaptic();
               AppStore.instance.openSessionById(sid, this.machineId, false);
             }
           })
@@ -10172,7 +10073,6 @@ struct GrantsListRouteView {
                     .fontColor('#FFFFFF')
                     .borderRadius(15)
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.inheritedSeen = true;
                       AppStore.instance.setBoolPref('mcpInheritedSeen', true);
                     })
@@ -10359,7 +10259,6 @@ struct GrantsListRouteView {
       .constraintSize({ minHeight: 54 })
       .padding({ left: 16, right: 16, top: 11, bottom: 11 })
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.pushRoute(createRouteEntry('Grant', grantId));
       })
     }
@@ -10653,7 +10552,6 @@ struct GrantDetailRouteView {
             .onClick(() => {
               const d: GrantDetailDto | null = this.getDetail();
               if (d !== null) {
-                triggerLightHaptic();
                 this.draftLabel = this.displayLabel(d.grant.label);
                 this.showRenameModal = true;
               }
@@ -10786,7 +10684,6 @@ struct GrantDetailRouteView {
           .onClick(() => {
             const fp: string = this.getDetail()?.grant.fingerprint ?? '';
             if (fp.length > 0) {
-              triggerLightHaptic();
               copyTextToClipboard(fp);
               AppStore.instance.showToast(L('Copied'));
             }
@@ -10810,7 +10707,6 @@ struct GrantDetailRouteView {
               .fontColor('#FFFFFF')
               .borderRadius(14)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openSheet(createSheetEntry('Renew', this.grantId));
               })
 
@@ -10824,7 +10720,6 @@ struct GrantDetailRouteView {
               .borderRadius(14)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openSheet(createSheetEntry('Scope', this.grantId));
               })
           }
@@ -10838,7 +10733,6 @@ struct GrantDetailRouteView {
             .fontColor(this.palette.danger)
             .borderRadius(14)
             .onClick(() => {
-              triggerLightHaptic();
               this.showDisconnectModal = true;
             })
 
@@ -10921,7 +10815,6 @@ struct GrantDetailRouteView {
                     .onClick(() => {
                       const d: GrantDetailDto | null = this.getDetail();
                       if (d !== null) {
-                        triggerLightHaptic();
                         this.openWakeSheet(d.grant, w);
                       }
                     })

@@ -1428,6 +1428,8 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       const herState = engine.her.getState();
       assert.equal(herState.hasHerMachine, true);
       assert.equal(herState.botName, "Her");
+      const reply = { ref: "r1", own: false, text: "quoted", partial: false, note: "", mark: false };
+      assert.equal(await engine.her.sendMessage("  ", { quotes: [reply] }), false);
       const sentToHer = await engine.her.sendMessage("Summarize today's progress");
       assert.equal(sentToHer, true);
 
@@ -1801,7 +1803,10 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
           }),
         ],
       });
-      const projected = projectRichSessionDetail(richProj, eng.getWorld());
+      const projected = projectRichSessionDetail(richProj, eng.getWorld(), undefined, {
+        "src/a.ts": { exists: true }, "missing.ts": { exists: false },
+      });
+      assert.deepEqual(projected.resolvedFiles, ["src/a.ts"]);
       assert.equal(projected.pendingRequests.length, 0);
       const userStep = projected.steps.find((st) => st.kind === "user")!;
       assert.equal(userStep.isMine, true);
@@ -2839,6 +2844,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
 
     assert.ok(ctrl.getState().rows.some((row) => row.text === "next message"));
     assert.equal(ctrl.getProgressPosts()[0]?.agentId, "a");
+    assert.deepEqual(ctrl.getState().busyAgentNames, ["review"]);
 
     // Switch to conv-A again -> also served from convCache!
     ctrl.openConversation("m1", "conv-A", false, "sess-A");
@@ -7028,5 +7034,202 @@ describe("High-Priority Group I: mid-priority gaps 17-22 regression contracts", 
     ]) assert.ok(sub.includes(token), token);
     assert.ok(read("../../../../sdk/index.ts").includes("herLacksGrant:"));
     assert.ok(read("../../../../sdk/localApi.ts").includes("SIGNING_TYPES.ADMIN_COMMAND, SIGNING_TYPES.GRANT"));
+  });
+});
+
+describe("Harmony low priority groups 1–3 (iOS parity)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const her = read("views/HerAndOfficeView.ets");
+  const pages = read("views/HerSubPagesView.ets");
+  const session = read("views/SessionDetailView.ets");
+  const markdown = read("render/MarkdownView.ets");
+  const render = read("render/RenderEngines.ets");
+
+  // Execute the same methods ArkUI calls, with only platform services stubbed out.
+  function methods(src: string, names: string[], globals: Record<string, unknown> = {}) {
+    const body = names.map((name) => {
+      const start = src.indexOf("  private " + name + "(");
+      assert.ok(start >= 0, name);
+      return src.slice(start, src.indexOf("\n  }", start) + 4);
+    }).join("\n");
+    return runInNewContext(stripTypeScriptTypes("new class {\n" + body + "\n}"), globals);
+  }
+
+  test("haptics use the seven semantic events and skip routine taps", () => {
+    const haptic = read("design/Haptic.ets");
+    for (const event of ["sent", "reply", "asks", "success", "warning", "error", "armed"]) {
+      assert.ok(haptic.includes("'" + event + "'"));
+    }
+    for (const src of [her, pages, session, markdown, read("design/Theme.ets")]) {
+      assert.ok(!src.includes("triggerLightHaptic"));
+    }
+    assert.match(her, /onActionStart.*triggerHaptic\('armed'\)/);
+    assert.match(her, /answerSecureCard[^;]+;\s*triggerHaptic\('success'\)/);
+    assert.ok(session.includes("triggerHaptic('sent')"));
+    assert.match(session, /after.isFailed\) triggerHaptic\('error'\);\s*else if \(!d.sessionFailure\) triggerHaptic\('success'\)/);
+  });
+
+  test("pairing, approved shares, first publication and accepted answers signal completion", () => {
+    for (const view of ["OnboardingView", "ScreenAndSigningOverlays"]) {
+      assert.match(read("views/" + view + ".ets"), /await eng.approvePairing[^;]+;\s*triggerHaptic\('success'\)/);
+    }
+    const sharing = read("views/SessionMigrationAndShareSheets.ets");
+    assert.match(sharing, /await eng.decideShareRequest[^;]+;\s*if \(approve\) triggerHaptic\('success'\)/);
+    assert.match(sharing, /!wasPublished && res.url.length > 0[^]*?copyTextToClipboard\(res.url\);\s*triggerHaptic\('success'\)/);
+    assert.match(session, /await eng.answerMultiStepQuestions[^;]+;\s*triggerHaptic\('success'\)/);
+  });
+
+  test("Her first reply, questions and approvals fire once per transition", () => {
+    const events: string[] = [];
+    const pane = methods(her, ["playConversationFeedback"], {
+      triggerHaptic: (kind: string) => events.push(kind), AppStore: { instance: { isBackgrounded: false } },
+    });
+    const user = { kind: "user", key: "u" };
+    const bot = { kind: "bot", key: "b" };
+    const question = { kind: "question", questionOpen: true, key: "q" };
+    pane.playConversationFeedback({ rows: [user] });
+    pane.playConversationFeedback({ rows: [user, bot] });
+    pane.playConversationFeedback({ rows: [user, { ...bot, text: "more" }] });
+    pane.playConversationFeedback({ rows: [user, bot, { ...bot, key: "b2" }] });
+    pane.playConversationFeedback({ rows: [user, bot, question] });
+    for (let i = 0; i < 2; i++) {
+      pane.playConversationFeedback({ rows: [user, bot, question], pendingApproval: { callId: "a" } });
+    }
+    pane.playConversationFeedback({ rows: [user, { kind: "failure", key: "f" }] });
+    pane.playConversationFeedback({ conversationId: "other", rows: [user, bot] });
+    assert.deepEqual(events, ["reply", "asks", "asks", "error"]);
+  });
+
+  test("question ID, valid QR and first global problem or signer error gate feedback", () => {
+    assert.match(session, /request\?\.kind === 'question' && request.requestId !== this.activeRequestId\) \{\s*triggerHaptic\('asks'\)/);
+    assert.ok(read("model/AppModel.ets").includes("parseHermeshDeepLink(res.originalValue).kind !== 'unknown') triggerHaptic('success')"));
+    assert.match(read("pages/Index.ets"), /!this.signingError && !this.problemAlert && \(s.signingError \|\| s.problemAlert\)\) triggerHaptic\('error'\)/);
+  });
+
+  test("back to question or plan takes priority over queue, preserving grip and scroll action", () => {
+    const page = methods(session, ["bottomLabel"], { L: (key: string, n: number) => key.replace("%lld", String(n)) });
+    page.detail = { pendingRequests: [], queuedRuns: [] };
+    assert.equal(page.bottomLabel(), "");
+    page.detail.queuedRuns = [{}, {}];
+    assert.equal(page.bottomLabel(), "2 queued");
+    page.detail.pendingRequests = [{ kind: "plan_review" }];
+    assert.equal(page.bottomLabel(), "Back to plan");
+    page.detail.pendingRequests = [{ kind: "question" }];
+    assert.equal(page.bottomLabel(), "Back to question");
+    assert.ok(session.includes("GripHoldManager.instance.subscribe"));
+    assert.match(session, /this.heldLeft \? Alignment.BottomStart : Alignment.BottomEnd[\s\S]*?Text\(this.bottomLabel\(\)\)[\s\S]*?session-bottom[\s\S]*?this.scrollToTranscriptEnd\(true\)/);
+  });
+
+  test("Shiki limits use UTF-8 bytes and long lines, with untruncated plain fallback", () => {
+    const guard = render.slice(render.indexOf("function exceedsHighlightLimit"), render.indexOf("export interface HighlightToken"));
+    const exceeds = runInNewContext(stripTypeScriptTypes(guard + "\nexceedsHighlightLimit"), {
+      util: { TextEncoder: class { encodeInto(code: string) { return new TextEncoder().encode(code); } } },
+    });
+    const exact = ("中".repeat(341) + "\n").repeat(200);
+    assert.equal(exceeds(exact), false);
+    assert.equal(exceeds(exact + "a"), true);
+    assert.equal(exceeds("a".repeat(10000)), false);
+    assert.equal(exceeds("a".repeat(10001)), true);
+    assert.match(markdown, /if \(exceedsHighlightLimit\(c\)\)[^]*?text: c,[^]*?return;[^]*?getCachedHighlight/);
+  });
+
+  test("one selectable text spans code lines and applies both Shiki style bits", () => {
+    const start = markdown.indexOf("// Horizontally scrollable left-aligned");
+    const block = markdown.slice(start, markdown.indexOf(".scrollable(ScrollDirection.Horizontal)", start));
+    assert.equal(block.match(/\bText\(\)/g)?.length, 1);
+    assert.ok(block.includes("Span('\\n')") && block.includes(".copyOption(CopyOptions.LocalDevice)"));
+    assert.ok(render.includes("style: Number(tuple[3] ?? 0)"));
+    assert.match(block, /& 2\) !== 0 \? FontWeight.Bold/);
+    assert.match(block, /& 1\) !== 0 \? FontStyle.Italic/);
+  });
+
+  test("quoted long user prompt expands before scrolling and never toggles shut", () => {
+    const page = methods(session, ["scrollToQuotedItem", "isStepExpanded", "toggleStepExpanded", "isLongUserPrompt"], { setTimeout() {} });
+    page.noteInteraction = () => {};
+    page.transcriptHeaderCount = () => 0;
+    page.expandedStepIds = [];
+    page.detail = { steps: [{ kind: "user", id: "step", itemId: "item", text: "x".repeat(361) }] };
+    page.scrollToQuotedItem("item");
+    page.scrollToQuotedItem("item");
+    assert.deepEqual([...page.expandedStepIds], ["up-step"]);
+    assert.ok(session.includes("if (!this.isStepExpanded(`up-${step.id}`))"));
+    assert.match(session, /linearGradient[^]*?this.palette.bubble : this.palette.surfaceElevated, 1\][^]*?hitTestBehavior\(HitTestMode.None\)/);
+  });
+
+  test("expanded tool scroll follows running output only and observer Changes remains independent", () => {
+    assert.match(session, /expandedTools\(step, new Scroller\(\)\)/);
+    assert.match(session, /onSizeChange\(\(\) => \{\s*if \(step.runningToolCount > 0\) scroller.scrollEdge\(Edge.Bottom\);[^]*?\.fadingEdge\(true\)/);
+    assert.match(session, /if \(this.isObserverOnly\(\)\) \{\s*Button[^]*?name: 'plusminus'[^]*?accessibilityText\(L\('Changes'\)\)[^]*?openSessionChangesSheet\(0\)/);
+  });
+
+  test("unresolved inline code loses file color and action without changing explicit links or cached runs", () => {
+    const file = { path: "src/a.ts", code: true, line: 9, endLine: null };
+    const run = { text: file.path, style: { file, code: true, strong: false, emph: false, strike: false, mark: false, link: null, math: null } };
+    const explicit = { ...run, style: { ...run.style, file: { ...file, code: false } } };
+    const missing = decoratedRuns([run, explicit], [], "", []);
+    assert.equal(missing[0].style.file, null);
+    assert.equal(missing[0].style.code, true);
+    assert.equal(missing[1].style.file?.path, file.path);
+    assert.equal(decoratedRuns([run], [], "", [file.path])[0].style.file?.line, 9);
+    assert.ok(markdown.includes("decoratedRuns(runs, this.marks, this.flash, this.resolvedFiles)"));
+    assert.ok(session.includes("resolvedFiles: this.detail?.resolvedFiles"));
+  });
+
+  test("typing rotates agent names every 2.5 seconds and pauses for a list with both navigation targets", () => {
+    assert.match(her, /busyAgentNames\[this.agentIndex % this.herState.busyAgentIds.length\]/);
+    assert.match(her, /!this.listingAgents && this.herState.busyAgentIds.length > 1\) this.agentIndex\+\+;\s*\}, 2500\)/);
+    assert.ok(her.includes("clearInterval(this.rotationTimer)") && her.includes(".bindPopup(this.listingAgents"));
+    const menu = her.slice(her.indexOf("  agentList()"), her.indexOf("  private previousHer"));
+    assert.ok(menu.includes("createRouteEntry('ProgressAgent', id)") && menu.includes("createRouteEntry('Progress')"));
+  });
+
+  test("1 of N uses the current approval queue, never a sum across agents", () => {
+    const controller = HerController.prototype as unknown as {
+      projectPendingApproval(view: unknown): { waiting: number; agentId: string };
+    };
+    const approval = { call_id: "a", name: "read", args: "{}", summary: "Read" };
+    const agent = { id: "worker", status: "running", view: { live: { approvals: [approval, approval] } } };
+    const own = controller.projectPendingApproval({ info: {}, live: { approvals: [approval] }, agents: [agent] });
+    assert.equal(own.waiting, 1);
+    const child = controller.projectPendingApproval({ info: {}, agents: [agent] });
+    assert.equal(child.agentId, agent.id);
+    assert.equal(child.waiting, 2);
+  });
+
+  test("approval count, top senders and plain Reply versus Mark composer rules", () => {
+    assert.match(pages, /approval.waiting > 1[^]*?1 of %lld/);
+    assert.match(her, /pendingApproval.waiting > 1\) \{\s*Text\(herL\('1 of %lld', this.herState.pendingApproval.waiting\)/);
+    assert.ok(her.includes("Text(work.topSenders.join(' · '))"));
+    const pane = methods(her, ["canSendComposer"]);
+    Object.assign(pane, { herState: {}, composerText: "  ", stagedFiles: [], stagedPhotos: [], stagedQuotes: [{ mark: false }] });
+    assert.equal(pane.canSendComposer(), false);
+    pane.stagedQuotes.push({ mark: true });
+    assert.equal(pane.canSendComposer(), true);
+    pane.stagedQuotes = [];
+    pane.stagedFiles = [{}];
+    assert.equal(pane.canSendComposer(), true);
+  });
+
+  test("slow start waits 15 seconds and offline includes seen time and machine diagnostics", () => {
+    assert.match(her, /this.slowStart = true; \}, 15000\)[^]*?clearTimeout\(this.startTimer\)[^]*?if \(this.slowStart\)[^]*?taking longer/);
+    assert.match(her, /is offline', this.herState.machineName[^]*?Text\(this.herState.statusDetail\)[^]*?createRouteEntry\('NetworkDiagnostics', '', this.herState.machineId\)/);
+    assert.ok(read("../../../../sdk/herController.ts").includes('L("Offline · seen %@", formatDateTime(lastSeenSec))'));
+  });
+
+  test("storage backup footer, environment unread badge, and source search above eight", () => {
+    assert.ok(pages.includes("include it in this computer’s backups"));
+    assert.match(pages, /if \(m.unreadCount > 0\) \{\s*Text\(String\(m.unreadCount\)\)/);
+    assert.match(pages, /routineSources.length \+ this.viewData.sessionSources.length \+\s*\(this.viewData.conversationSource === null \? 0 : 1\) > 8/);
+    const picker = methods(pages, ["matchingSources"]);
+    picker.sourceQuery = "  teST ";
+    const sources = [{ name: "abc" }, { name: "Test runner" }];
+    assert.deepEqual(picker.matchingSources(sources), sources.slice(1));
+    picker.sourceQuery = "";
+    assert.deepEqual(picker.matchingSources(sources), sources);
+  });
+
+  test("OfficePreview rejects missing arguments before allocating work or accessing argv", () => {
+    const office = read("../cpp/office_napi.cpp");
+    assert.match(office, /if \(argc < 2\) \{\s*napi_throw_type_error[^;]+;\s*return nullptr;\s*\}\s*auto \*w = new OfficeWork\(\);/);
   });
 });

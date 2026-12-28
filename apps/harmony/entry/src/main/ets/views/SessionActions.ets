@@ -1,6 +1,6 @@
 import {
   AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE,
-  SharedGitDeliveryGlyphView, triggerLightHaptic,
+  SharedGitDeliveryGlyphView,
 } from '../design/Theme';
 import { ArchiveCheckResultDto, currentLanguage, L, SessionTreeRowDto } from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
@@ -168,7 +168,6 @@ export struct SessionActions {
   private copyActionRowBranch(): void {
     const row = this.actionMenuRow;
     if (row !== null && row.branch.length > 0) {
-      triggerLightHaptic();
       copyTextToClipboard(row.branch);
       AppStore.instance.showToast(L('Copied'));
     }
@@ -177,7 +176,6 @@ export struct SessionActions {
   private openActionRowPrUrl(): void {
     const row = this.actionMenuRow;
     if (row !== null && row.gitPrUrl.length > 0) {
-      triggerLightHaptic();
       AppStore.instance.openExternalUrl(row.gitPrUrl);
     }
   }
@@ -322,7 +320,6 @@ export struct SessionActions {
               .justifyContent(FlexAlign.Center)
               .accessibilityText(L('Close'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.onClose();
               })
             }

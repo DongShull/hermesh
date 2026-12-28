@@ -1,3 +1,4 @@
+import { triggerHaptic } from '../design/Haptic';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // Central reactive store for Hermesh HarmonyOS Stage application:
@@ -283,6 +284,7 @@ function emptyHerMainState(): HerMainStateDto {
     capsuleTasks: [],
     busyText: '',
     busyAgentIds: [],
+    busyAgentNames: [],
     rows: [],
     pendingApproval: null,
     onboardingNeeded: false,
@@ -2378,6 +2380,7 @@ export class AppStore {
         enableAlbum: true,
       };
       const res = await scanBarcode.startScanForResult(this.abilityCtx, opts);
+      if (res.originalValue && parseHermeshDeepLink(res.originalValue).kind !== 'unknown') triggerHaptic('success');
       return res.originalValue ?? '';
     } catch {
       return '';

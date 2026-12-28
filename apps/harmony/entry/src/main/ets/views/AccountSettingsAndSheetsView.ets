@@ -20,7 +20,6 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -866,7 +865,6 @@ struct AccountSettingsRootPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           if (AppStore.instance.accountSheetOpen) {
             AppStore.instance.closeAccountSettings();
           } else {
@@ -925,7 +923,6 @@ struct AccountSettingsRootPane {
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('Account'));
           })
 
@@ -1047,7 +1044,6 @@ struct AccountSettingsRootPane {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openSheet(createSheetEntry('AddMachine'));
               })
             }
@@ -1115,7 +1111,6 @@ struct AccountSettingsRootPane {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openExternalUrl(PRIVACY_POLICY_URL);
               })
             }
@@ -1195,7 +1190,6 @@ struct AccountSettingsRootPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 14, bottom: 14 })
       .onClick(() => {
-        triggerLightHaptic();
         onTap();
       })
 
@@ -1270,7 +1264,6 @@ struct AccountSettingsRootPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 11, bottom: 11 })
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
       })
 
@@ -1327,7 +1320,6 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.busyProfileId = p.id;
-    triggerLightHaptic();
     try {
       const nextStatus = await eng.switchProfile(p.id);
       const label = p.account.length > 0 ? p.account : extractUrlHost(p.relayUrl);
@@ -1351,7 +1343,6 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.busyProfileId = '__add__';
-    triggerLightHaptic();
     try {
       const newId = await eng.addProfile();
       if (newId.length > 0) {
@@ -1369,7 +1360,6 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.signingOutBusy) return;
     this.signingOutBusy = true;
-    triggerLightHaptic();
     try {
       const removed = this.world.status.removed;
       if (removed) {
@@ -1497,7 +1487,6 @@ struct AccountDetailRoutePane {
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       if (AppStore.instance.getBoolPref('consoleOpened', false)) {
                         AppStore.instance.openExternalUrl(this.world.status.consoleUrl);
                       } else {
@@ -1622,7 +1611,6 @@ struct AccountDetailRoutePane {
                 .fontColor(this.palette.warning)
                 .borderRadius(23)
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.exitDemoMode(false);
                 })
             } else {
@@ -1645,7 +1633,6 @@ struct AccountDetailRoutePane {
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.confirmSignOutOpen = true;
                   })
 
@@ -1669,7 +1656,6 @@ struct AccountDetailRoutePane {
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       const url = hostedAccountDeletionUrl(this.world.status);
                       if (url.length > 0) {
                         AppStore.instance.openExternalUrl(url);
@@ -1697,7 +1683,6 @@ struct AccountDetailRoutePane {
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       AppStore.instance.pushRoute(createRouteEntry('Erase'));
                     })
                   }
@@ -1799,7 +1784,6 @@ struct AccountDetailRoutePane {
       .borderRadius(18)
       .backgroundColor(this.palette.surfaceElevated)
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.popRoute();
       })
 
@@ -1844,7 +1828,6 @@ struct AccountDetailRoutePane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         copyTextToClipboard(address);
         AppStore.instance.showToast(L('Copied'));
       })
@@ -2100,7 +2083,6 @@ struct SharingSettingsRoutePane {
     if (eng === null) return;
     this.savingName = true;
     this.nameError = '';
-    triggerLightHaptic();
     try {
       await eng.setOwnerAccountName(clean);
       this.editingName = false;
@@ -2117,7 +2099,6 @@ struct SharingSettingsRoutePane {
     const targetName = this.revokingPersonName;
     const ids = this.revokingShareIds.slice();
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       for (let i = 0; i < ids.length; i++) {
         await eng.revokeCollaboratorShare(ids[i]);
@@ -2138,7 +2119,6 @@ struct SharingSettingsRoutePane {
     const eng = AppStore.instance.getEngine();
     if (item === null || eng === null || this.busyAction) return;
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       await eng.leaveSharedSession(item.shareId);
       this.leavingItem = null;
@@ -2154,7 +2134,6 @@ struct SharingSettingsRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busyAction) return;
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       await eng.decideShareRequest(req.offerId, approve);
       await this.loadMyShares();
@@ -2171,7 +2150,6 @@ struct SharingSettingsRoutePane {
   }
 
   private promptStopSharingAll(grp: SharedByMePersonGroup): void {
-    triggerLightHaptic();
     const allIds: Array<string> = [];
     for (let i = 0; i < grp.shares.length; i++) {
       allIds.push(grp.shares[i].shareId);
@@ -2181,7 +2159,6 @@ struct SharingSettingsRoutePane {
   }
 
   private openAcceptShareInvite(link: string): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('AcceptShare', link);
     s.extra = link;
     AppStore.instance.openSheet(s);
@@ -2217,7 +2194,6 @@ struct SharingSettingsRoutePane {
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -2306,7 +2282,6 @@ struct SharingSettingsRoutePane {
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.draftName = this.currentOverview().accountName;
                     this.nameError = '';
                     this.editingName = true;
@@ -2635,7 +2610,6 @@ struct SharingSettingsRoutePane {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeAccountSettings();
           AppStore.instance.openSessionById(entry.sessionId, entry.machineId, false);
         })
@@ -2645,7 +2619,6 @@ struct SharingSettingsRoutePane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.danger)
           .onClick(() => {
-            triggerLightHaptic();
             this.revokingPersonName = entry.personName;
             this.revokingShareIds = [entry.shareId];
           })
@@ -2729,7 +2702,6 @@ struct SharingSettingsRoutePane {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeAccountSettings();
           AppStore.instance.openSessionById(item.sessionId, item.machineId, false);
         })
@@ -2739,7 +2711,6 @@ struct SharingSettingsRoutePane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.danger)
           .onClick(() => {
-            triggerLightHaptic();
             this.leavingItem = item;
           })
       }
@@ -2883,7 +2854,6 @@ struct TrustedDevicesRoutePane {
     const eng = AppStore.instance.getEngine();
     if (target === null || eng === null || this.busyRemoving) return;
     this.busyRemoving = true;
-    triggerLightHaptic();
     try {
       await eng.removeDevice(target.keyId);
       this.removingDevice = null;
@@ -2924,7 +2894,6 @@ struct TrustedDevicesRoutePane {
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -2974,7 +2943,6 @@ struct TrustedDevicesRoutePane {
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.openSheet(createSheetEntry('AddDevice'));
                 })
               }
@@ -3080,7 +3048,6 @@ struct TrustedDevicesRoutePane {
           .borderRadius(15)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.removingDevice = d;
           })
         }
@@ -3181,7 +3148,6 @@ struct AppearanceRoutePane {
   }
 
   private selectMode(mode: string): void {
-    triggerLightHaptic();
     this.currentMode = mode;
     AppStore.instance.setAppearanceMode(mode);
   }
@@ -3215,7 +3181,6 @@ struct AppearanceRoutePane {
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
 
@@ -3415,7 +3380,6 @@ struct NotificationsRoutePane {
   }
 
   private async openSystemNotificationSettings(): Promise<void> {
-    triggerLightHaptic();
     const ctx = AppStore.instance.getAbilityContext();
     if (ctx === null) return;
     try {
@@ -3490,7 +3454,6 @@ struct NotificationsRoutePane {
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -3845,7 +3808,6 @@ struct NetworkDiagnosticsRoutePane {
 
   private async saveDiagnosticsToFile(): Promise<void> {
     if (this.diagnosticsText.length === 0) return;
-    triggerLightHaptic();
     const enc = new util.TextEncoder();
     const bytes = enc.encodeInto(this.diagnosticsText);
     await AppStore.instance.saveBytesWithDocumentPicker('hermesh-diagnostics.txt', bytes);
@@ -4250,7 +4212,6 @@ struct NetworkDiagnosticsRoutePane {
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
 
@@ -4359,7 +4320,6 @@ struct NetworkDiagnosticsRoutePane {
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.reconnectNetworkNow();
             this.refreshDiagnosticsLog();
           })
@@ -4377,7 +4337,6 @@ struct NetworkDiagnosticsRoutePane {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.brandAccent)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.refreshDiagnosticsLog();
                 })
             }
@@ -4435,7 +4394,6 @@ struct NetworkDiagnosticsRoutePane {
                 .enabled(this.diagnosticsText.length > 0)
                 .opacity(this.diagnosticsText.length > 0 ? 1.0 : 0.42)
                 .onClick(() => {
-                  triggerLightHaptic();
                   copyTextToClipboard(this.diagnosticsText);
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -4859,7 +4817,6 @@ struct TwoStepEraseRoutePane {
     this.working = true;
     this.errorText = '';
     AppStore.instance.eraseInProgress = true;
-    triggerLightHaptic();
     try {
       const id = await eng.startTwoStepErase();
       if (this.unmounted) return;
@@ -4948,7 +4905,6 @@ struct TwoStepEraseRoutePane {
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
         } else {
@@ -5216,7 +5172,6 @@ struct TwoStepEraseRoutePane {
           .fontColor('#FFFFFF')
           .borderRadius(23)
           .onClick(() => {
-            triggerLightHaptic();
             this.finishSecondStep();
           })
       }
@@ -5502,13 +5457,11 @@ struct AddMachineSheetPane {
     if (viaApp && this.osKind === 'linux') {
       return;
     }
-    triggerLightHaptic();
     this.preferApp = viaApp;
     this.forThisDevice = false;
   }
 
   private chooseTerminalOnThisDevice(): void {
-    triggerLightHaptic();
     this.forThisDevice = true;
   }
 
@@ -5517,7 +5470,6 @@ struct AddMachineSheetPane {
     Menu() {
       MenuItem({ content: L('Enter a Pairing Code') })
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.openSheet(createSheetEntry('EnterCode'));
         })
       MenuItem({ content: L('Install from a Terminal on This iPhone') })
@@ -5581,7 +5533,6 @@ struct AddMachineSheetPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -5662,7 +5613,6 @@ struct AddMachineSheetPane {
                 .backgroundColor(this.palette.brandAccent)
                 .borderRadius(22)
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.scanAndRouteQr();
                 })
 
@@ -5722,7 +5672,6 @@ struct AddMachineSheetPane {
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(22)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openSheet(createSheetEntry('EnterCode'));
             })
           }
@@ -5760,7 +5709,6 @@ struct AddMachineSheetPane {
       color: this.osKind === tag ? this.palette.brandAccent : this.palette.border,
     })
     .onClick(() => {
-      triggerLightHaptic();
       this.osKind = tag;
       this.forThisDevice = false;
     })
@@ -5842,7 +5790,6 @@ struct AddMachineSheetPane {
       .borderRadius(15)
       .alignItems(VerticalAlign.Center)
       .onClick(() => {
-        triggerLightHaptic();
         copyTextToClipboard(this.codeCardCopyValue(kind));
         AppStore.instance.showToast(L('Copied'));
       })
@@ -5864,7 +5811,6 @@ struct AddMachineSheetPane {
       .fontColor(this.palette.success)
       .borderRadius(22)
       .onClick(() => {
-        triggerLightHaptic();
         this.openPendingMachinePairing();
       })
   }
@@ -5895,7 +5841,6 @@ struct EnterPairingCodeSheetPane {
     if (clean.length === 0 || eng === null || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const p = await eng.lookupPairingCode(clean);
       AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
@@ -5935,7 +5880,6 @@ struct EnterPairingCodeSheetPane {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -6069,7 +6013,6 @@ struct ScanPairingQrSheetPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -6104,7 +6047,6 @@ struct ScanPairingQrSheetPane {
         .enabled(!this.scanning)
         .opacity(!this.scanning ? 1.0 : 0.42)
         .onClick(() => {
-          triggerLightHaptic();
           this.launchScanner();
         })
 
@@ -6117,7 +6059,6 @@ struct ScanPairingQrSheetPane {
         .fontColor(this.palette.ink)
         .borderRadius(22)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.openSheet(createSheetEntry('EnterCode'));
         })
     }
@@ -6240,7 +6181,6 @@ struct AddTrustedDeviceSheetPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -6339,7 +6279,6 @@ struct AddTrustedDeviceSheetPane {
                     .backgroundColor(this.palette.brandAccent)
                     .borderRadius(21)
                     .onClick(() => {
-                      triggerLightHaptic();
                       copyTextToClipboard(this.effectiveCopyLink());
                       AppStore.instance.showToast(L('Invite Link Copied'));
                     })
@@ -6363,7 +6302,6 @@ struct AddTrustedDeviceSheetPane {
                     .backgroundColor(this.palette.surfaceElevated)
                     .borderRadius(21)
                     .onClick(() => {
-                      triggerLightHaptic();
                       AppStore.instance.shareText(this.effectiveCopyLink(), L('Share…')).then((shared: boolean) => {
                         if (!shared) {
                           copyTextToClipboard(this.effectiveCopyLink());
@@ -6450,7 +6388,6 @@ struct AddTrustedDeviceSheetPane {
       .fontColor('#FFFFFF')
       .borderRadius(23)
       .onClick(() => {
-        triggerLightHaptic();
         this.openIncomingDevicePairing();
       })
   }
@@ -6676,7 +6613,6 @@ struct AddProjectSheetPane {
     const eng = AppStore.instance.getEngine();
     if (name.length === 0 || eng === null || this.creatingFolder) return;
     this.creatingFolder = true;
-    triggerLightHaptic();
     try {
       const parent = this.browserListing !== null ? this.browserListing.path : this.browsePath;
       const createdPath = await eng.createRemoteFolder(
@@ -6755,7 +6691,6 @@ struct AddProjectSheetPane {
     if (eng === null || !this.canSaveProject()) return;
     const existing = this.existingProjectForChosenPath();
     if (existing !== null && this.isForSession()) {
-      triggerLightHaptic();
       AppStore.instance.newSessionTargetMachineId = this.selectedMachineId;
       AppStore.instance.newSessionTargetProjectId = existing.projectId;
       AppStore.instance.closeSheet();
@@ -6767,7 +6702,6 @@ struct AddProjectSheetPane {
         ? this.chosenListing.fullPath
         : this.chosenPath.trim();
     this.saving = true;
-    triggerLightHaptic();
     try {
       await eng.saveProjectConfig(
         this.selectedMachineId,
@@ -6791,7 +6725,6 @@ struct AddProjectSheetPane {
   }
 
   private openNewProjectGroupSheet(): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('AddGroup', '', this.selectedMachineId);
     if (this.isForSession()) {
       s.extra = 'forSession';
@@ -6801,7 +6734,6 @@ struct AddProjectSheetPane {
   }
 
   private openMakeProjectGroupSheet(): void {
-    triggerLightHaptic();
     const root: string =
       this.chosenListing !== null && this.chosenListing.fullPath.length > 0
         ? this.chosenListing.fullPath
@@ -7050,7 +6982,6 @@ struct AddProjectSheetPane {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -7217,7 +7148,6 @@ struct AddProjectSheetPane {
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openFolderBrowser('~');
                 })
 
@@ -7321,7 +7251,6 @@ struct AddProjectSheetPane {
               .borderRadius(18)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                triggerLightHaptic();
                 this.openFolderBrowser(parentFolderPath(this.chosenPath));
               })
 
@@ -7503,7 +7432,6 @@ struct AddProjectSheetPane {
     })
     .onClick(() => {
       if (this.selectedMachineId !== m.machineId) {
-        triggerLightHaptic();
         this.selectedMachineId = m.machineId;
         this.chosenPath = '';
         this.chosenListing = null;
@@ -7543,7 +7471,6 @@ struct AddProjectSheetPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         this.chooseFolder(repo.path, null);
       })
 
@@ -7587,7 +7514,6 @@ struct AddProjectSheetPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         this.useWorktree = worktreeVal;
       })
 
@@ -7635,7 +7561,6 @@ struct AddProjectSheetPane {
             })
             .padding({ left: 13, right: 13, top: 7, bottom: 7 })
             .onClick(() => {
-              triggerLightHaptic();
               this.defaultBranch = '';
             })
 
@@ -7654,7 +7579,6 @@ struct AddProjectSheetPane {
                 })
                 .padding({ left: 13, right: 13, top: 7, bottom: 7 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.defaultBranch = br;
                 })
             },
@@ -7701,7 +7625,6 @@ struct AddProjectSheetPane {
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             this.browserOpen = false;
           })
         }
@@ -7732,7 +7655,6 @@ struct AddProjectSheetPane {
             .enabled(this.browserListing !== null)
             .opacity(this.browserListing !== null ? 1.0 : 0.42)
             .onClick(() => {
-              triggerLightHaptic();
               this.newFolderName = '';
               this.newFolderModalOpen = true;
             })
@@ -7761,7 +7683,6 @@ struct AddProjectSheetPane {
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .onClick(() => {
-              triggerLightHaptic();
               this.browseTo(parentFolderPath(this.browsePath));
             })
           }
@@ -7786,7 +7707,6 @@ struct AddProjectSheetPane {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
             .onClick(() => {
-              triggerLightHaptic();
               this.typedPathDraft = this.browsePath;
               this.typePathModalOpen = true;
             })
@@ -7886,7 +7806,6 @@ struct AddProjectSheetPane {
           .opacity(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath) ? 1.0 : 0.42)
           .onClick(() => {
             if (this.browserListing !== null) {
-              triggerLightHaptic();
               this.chooseFolder(this.browserListing.path, this.browserListing);
             }
           })
@@ -7910,7 +7829,6 @@ struct AddProjectSheetPane {
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })
         .onClick(() => {
           if (!crumb.isCurrent) {
-            triggerLightHaptic();
             this.browseTo(crumb.targetPath);
           }
         })
@@ -8021,7 +7939,6 @@ struct AddProjectSheetPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         if (item.isProtected) {
           this.protectedPromptFolder = item;
         } else {
@@ -8290,7 +8207,6 @@ struct AddProjectGroupSheetPane {
   }
 
   private toggleCandidateSelection(path: string): void {
-    triggerLightHaptic();
     const next: Array<GroupRepoCandidate> = [];
     for (let i = 0; i < this.candidates.length; i++) {
       const c = this.candidates[i];
@@ -8351,7 +8267,6 @@ struct AddProjectGroupSheetPane {
     const picked = this.selectedCandidates();
     const gid = this.groupName.trim();
     this.saving = true;
-    triggerLightHaptic();
     try {
       const memberIds: Array<string> = [];
       const defaultIds: Array<string> = [];
@@ -8419,7 +8334,6 @@ struct AddProjectGroupSheetPane {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -8849,7 +8763,6 @@ struct GrantScopeSheetPane {
   }
 
   private toggleProjectKey(key: string): void {
-    triggerLightHaptic();
     if (this.isProjectChecked(key)) {
       this.projectKeys = this.projectKeys.filter((k: string) => k !== key);
     } else {
@@ -8865,7 +8778,6 @@ struct GrantScopeSheetPane {
   }
 
   private toggleAgent(agent: string): void {
-    triggerLightHaptic();
     if (this.isAgentChecked(agent)) {
       this.agents = this.agents.filter((a: string) => a !== agent);
     } else {
@@ -8878,7 +8790,6 @@ struct GrantScopeSheetPane {
     if (eng === null || this.saving || !this.isChoiceComplete()) return;
     const label = this.grantLabel();
     this.saving = true;
-    triggerLightHaptic();
     try {
       await eng.saveGrantScope(this.sheet.id, this.buildChoiceDto());
       AppStore.instance.showToast(L('“%@” works with the new settings', label));
@@ -8920,7 +8831,6 @@ struct GrantScopeSheetPane {
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -9286,7 +9196,6 @@ struct RenewGrantSheetPane {
     const label = this.grantLabel();
     const days = this.selectedDays;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.renewGrantTtl(this.sheet.id, days);
       AppStore.instance.showToast(L('Renewed “%@” for %lld days', label, days));
@@ -9328,7 +9237,6 @@ struct RenewGrantSheetPane {
             .borderRadius(15)
             .backgroundColor(this.palette.surfaceElevated)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
           }
@@ -9405,7 +9313,6 @@ struct RenewGrantSheetPane {
     .backgroundColor(this.selectedDays === days ? this.palette.surface : 'transparent')
     .borderRadius(10)
     .onClick(() => {
-      triggerLightHaptic();
       this.selectedDays = days;
     })
   }
@@ -9554,7 +9461,6 @@ struct ClientWakeSheetPane {
   }
 
   private async pasteFromClipboardInto(intoField: string): Promise<void> {
-    triggerLightHaptic();
     const clip = await readClipboardPlainText();
     if (clip.length > 0) {
       this.handleWebhookFieldInput(clip, intoField);
@@ -9569,7 +9475,6 @@ struct ClientWakeSheetPane {
     this.busy = true;
     this.checkResult = null;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const res = await eng.saveClientWake(
         cid,
@@ -9597,7 +9502,6 @@ struct ClientWakeSheetPane {
     const cid = this.resolvedClientId();
     if (eng === null || cid.length === 0 || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       const res = await eng.testClientWake(cid, this.wakeName);
       if (res.wake !== null) {
@@ -9621,7 +9525,6 @@ struct ClientWakeSheetPane {
     if (eng === null || cid.length === 0 || this.busy) return;
     const who = this.doorbellWho();
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.clearClientWake(cid, this.wakeName);
       this.confirmStopOpen = false;
@@ -9670,7 +9573,6 @@ struct ClientWakeSheetPane {
             .borderRadius(18)
             .backgroundColor(this.palette.surfaceElevated)
             .onClick(() => {
-              triggerLightHaptic();
               this.sheetBackHandler();
             })
           } else {
@@ -9700,7 +9602,6 @@ struct ClientWakeSheetPane {
             .borderRadius(15)
             .backgroundColor(this.palette.surfaceElevated)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
           }
@@ -10001,7 +9902,6 @@ struct ClientWakeSheetPane {
                 .fontColor('#FFFFFF')
                 .borderRadius(15)
                 .onClick(() => {
-                  triggerLightHaptic();
                   copyTextToClipboard(this.signingSecret);
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -10025,7 +9925,6 @@ struct ClientWakeSheetPane {
             .fontColor('#FFFFFF')
             .borderRadius(23)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
         } else {
@@ -10093,7 +9992,6 @@ struct ClientWakeSheetPane {
           .fontColor(this.palette.ink)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.step = 'WEBHOOK';
           })
 
@@ -10106,7 +10004,6 @@ struct ClientWakeSheetPane {
           .fontColor(this.palette.danger)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.confirmStopOpen = true;
           })
       }
@@ -10361,7 +10258,6 @@ struct ConnectAgentSheetPane {
   }
 
   private openMcpDisclosureSheet(): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('McpOn');
     s.flag = true;
     AppStore.instance.openSheet(s);
@@ -10403,7 +10299,6 @@ struct ConnectAgentSheetPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -10577,7 +10472,6 @@ struct ConnectAgentSheetPane {
                   .fontColor(this.palette.success)
                   .borderRadius(22)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.openPendingClientPairing();
                   })
               } else {
@@ -10618,7 +10512,6 @@ struct ConnectAgentSheetPane {
               .backgroundColor(this.palette.brandAccent)
               .borderRadius(23)
               .onClick(() => {
-                triggerLightHaptic();
                 copyTextToClipboard(this.activeInstructionText());
                 AppStore.instance.showToast(L('Copied'));
               })
@@ -10655,7 +10548,6 @@ struct ConnectAgentSheetPane {
     .backgroundColor(this.connectMethod === tag ? this.palette.surface : 'transparent')
     .borderRadius(9)
     .onClick(() => {
-      triggerLightHaptic();
       this.connectMethod = tag;
     })
   }
@@ -10674,7 +10566,6 @@ struct ConnectAgentSheetPane {
     .backgroundColor(this.preferConnectorUrl === useConnector ? this.palette.surface : 'transparent')
     .borderRadius(8)
     .onClick(() => {
-      triggerLightHaptic();
       this.preferConnectorUrl = useConnector;
     })
   }
@@ -10718,7 +10609,6 @@ struct ConnectAgentSheetPane {
     .layoutWeight(1)
     .alignItems(HorizontalAlign.Center)
     .onClick(() => {
-      triggerLightHaptic();
       this.selectedAgentId = spec.id;
     })
   }
@@ -10768,7 +10658,6 @@ struct ConnectAgentSheetPane {
         .fontColor('#FFFFFF')
         .borderRadius(22)
         .onClick(() => {
-          triggerLightHaptic();
           this.connectMethod = this.connectMethod === 'cli' ? 'mcp' : 'cli';
         })
     }
@@ -10803,7 +10692,6 @@ struct McpOnDisclosureSheetPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.understood || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.setMcpAllowed(true);
       this.returnOrClose(true);
@@ -10850,7 +10738,6 @@ struct McpOnDisclosureSheetPane {
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
-          triggerLightHaptic();
           this.returnOrClose(false);
         })
       }

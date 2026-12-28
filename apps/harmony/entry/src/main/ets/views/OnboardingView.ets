@@ -19,8 +19,8 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
+  triggerHaptic,
 } from '../design/Theme';
 import {
   AgentProviderDto,
@@ -1201,7 +1201,6 @@ export struct OnboardingView {
   }
 
   private transitionToJoined(): void {
-    triggerLightHaptic();
     this.notificationsGuided = false;
     this.goStep('joined');
     if (this.joinedAdvanceTimerId >= 0) clearTimeout(this.joinedAdvanceTimerId);
@@ -1387,7 +1386,6 @@ export struct OnboardingView {
             .opacity(this.busy ? 0.5 : 1.0)
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               AppStore.instance.enterDemoMode();
             })
           }
@@ -1467,7 +1465,6 @@ export struct OnboardingView {
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
             if (this.busy) return;
-            triggerLightHaptic();
             this.otherWaysOpen = true;
           })
 
@@ -1689,7 +1686,6 @@ export struct OnboardingView {
           .backgroundColor(INK_SURFACE_ELEVATED)
           .border({ width: 0.5, color: INK_HAIRLINE })
           .onClick(() => {
-            triggerLightHaptic();
             this.otherWaysOpen = false;
           })
         }
@@ -1707,7 +1703,6 @@ export struct OnboardingView {
             }
             .width('100%')
             .onClick(() => {
-              triggerLightHaptic();
               this.otherWaysOpen = false;
               this.handleFreshHostedSignIn();
             })
@@ -1722,7 +1717,6 @@ export struct OnboardingView {
             }
             .width('100%')
             .onClick(() => {
-              triggerLightHaptic();
               this.otherWaysOpen = false;
               this.goStep('install');
             })
@@ -1740,7 +1734,6 @@ export struct OnboardingView {
           }
           .width('100%')
           .onClick(() => {
-            triggerLightHaptic();
             this.otherWaysOpen = false;
             this.goStep('own_server');
           })
@@ -1873,7 +1866,6 @@ export struct OnboardingView {
             .opacity(this.busy ? 0.5 : 1.0)
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               this.handleFreshHostedSignIn();
             })
         }
@@ -1913,7 +1905,6 @@ export struct OnboardingView {
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
       .onClick(() => {
-        triggerLightHaptic();
         this.markCopied(tag, DESKTOP_DOWNLOAD_URL);
       })
 
@@ -1938,7 +1929,6 @@ export struct OnboardingView {
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
       .onClick(() => {
-        triggerLightHaptic();
         shareTextOrUrl(DESKTOP_DOWNLOAD_URL);
       })
     }
@@ -2023,7 +2013,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 2, bottom: 2 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.claimingOwnServer = !this.claimingOwnServer;
                 this.errorMsg = '';
               })
@@ -2183,7 +2172,6 @@ export struct OnboardingView {
             .width('100%')
             .padding({ top: 8, bottom: 6 })
             .onClick(() => {
-              triggerLightHaptic();
               this.learnExpanded = !this.learnExpanded;
             })
         }
@@ -2356,7 +2344,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 6, bottom: 2 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.learnExpanded = !this.learnExpanded;
               })
           }
@@ -2369,7 +2356,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 4, bottom: 6 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.noOtherDeviceOpen = true;
               })
           }
@@ -2585,7 +2571,6 @@ export struct OnboardingView {
             .padding({ top: 8, bottom: 6 })
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               this.finishOnboarding();
             })
         }
@@ -2719,7 +2704,6 @@ export struct OnboardingView {
           .fontColor(INK_TEXT)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.noOtherDeviceOpen = false;
           })
       }
@@ -2767,7 +2751,6 @@ export struct OnboardingView {
         : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
     )
     .onClick(() => {
-      triggerLightHaptic();
       this.triggerInkAction(actionId);
     })
   }
@@ -2799,7 +2782,6 @@ export struct OnboardingView {
     .borderRadius(25)
     .border({ width: 0.5, color: '#22FFFFFF' })
     .onClick(() => {
-      triggerLightHaptic();
       this.triggerInkAction(actionId);
     })
   }
@@ -2823,7 +2805,6 @@ export struct OnboardingView {
         .backgroundColor('#14FFFFFF')
         .border({ width: 0.5, color: '#22FFFFFF' })
         .onClick(() => {
-          triggerLightHaptic();
           onBack();
         })
       } else {
@@ -3007,13 +2988,11 @@ export struct PostSetupGuideView {
   }
 
   private deferGuideLater(): void {
-    triggerLightHaptic();
     this.closeFirstSessionStream();
     AppStore.instance.setGuideState('later', '');
   }
 
   private finishGuideDone(): void {
-    triggerLightHaptic();
     this.closeFirstSessionStream();
     AppStore.instance.setGuideState('done', '');
   }
@@ -3154,6 +3133,7 @@ export struct PostSetupGuideView {
     try {
       const fallbackLabel: string = p.label.length > 0 ? p.label : this.selectedPersonalAgent;
       await eng.approvePairing(p.code, p.kind, fallbackLabel);
+      triggerHaptic('success');
     } catch (err) {
       AppStore.instance.showProblem(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3173,12 +3153,10 @@ export struct PostSetupGuideView {
   private handleRescanTap(): void {
     const mId: string = this.resolvedMachineId();
     if (!this.isMachineOnline(mId) || this.rescanning) return;
-    triggerLightHaptic();
     this.triggerRescanAgents(mId);
   }
 
   private openMachineAgentRoute(agentName: string): void {
-    triggerLightHaptic();
     const r: AppRouteEntry = createRouteEntry('MachineAgent', agentName, this.resolvedMachineId());
     r.providerId = agentName;
     AppStore.instance.pushRoute(r);
@@ -3448,7 +3426,6 @@ export struct PostSetupGuideView {
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .onClick(() => {
-          triggerLightHaptic();
           onBack();
         })
       } else {
@@ -3530,7 +3507,6 @@ export struct PostSetupGuideView {
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(25)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.scanAndRouteQr();
           })
         } else {
@@ -3553,7 +3529,6 @@ export struct PostSetupGuideView {
           .width('100%')
           .padding({ top: 6, bottom: 4 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openSheet(createSheetEntry('EnterCode'));
           })
       } else if (this.stepKind() === 'agents') {
@@ -3566,7 +3541,6 @@ export struct PostSetupGuideView {
           .fontColor('#FFFFFF')
           .borderRadius(25)
           .onClick(() => {
-            triggerLightHaptic();
             this.navigateToStep('connect', true);
           })
 
@@ -3680,7 +3654,6 @@ export struct PostSetupGuideView {
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
       .onClick(() => {
-        triggerLightHaptic();
         this.handleGuideCopy(tag);
       })
 
@@ -3705,7 +3678,6 @@ export struct PostSetupGuideView {
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
       .onClick(() => {
-        triggerLightHaptic();
         this.handleGuideShare(tag);
       })
     }
@@ -3772,7 +3744,6 @@ export struct PostSetupGuideView {
           .borderRadius(19)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
           })
 
@@ -3797,7 +3768,6 @@ export struct PostSetupGuideView {
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
-          triggerLightHaptic();
           this.handleInlineApprovePairing(p);
         })
       }
@@ -3852,7 +3822,6 @@ export struct PostSetupGuideView {
         .constraintSize({ minHeight: 60 })
         .padding({ left: 12, right: 16, top: 14, bottom: 14 })
         .onClick(() => {
-          triggerLightHaptic();
           this.navigateToStep('mac', true);
         })
 
@@ -3895,7 +3864,6 @@ export struct PostSetupGuideView {
         .constraintSize({ minHeight: 60 })
         .padding({ left: 12, right: 16, top: 13, bottom: 13 })
         .onClick(() => {
-          triggerLightHaptic();
           this.navigateToStep('linux', true);
         })
       }
@@ -4225,7 +4193,6 @@ export struct PostSetupGuideView {
                 color: this.palette.brandAccent,
               })
               .onClick(() => {
-                triggerLightHaptic();
                 this.selectedPersonalAgent = chip.cliName;
               })
             },
@@ -4317,7 +4284,6 @@ export struct PostSetupGuideView {
             .fontColor('#FFFFFF')
             .borderRadius(17)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openSheet(createSheetEntry('AddProject', '', this.primaryMachineId()));
             })
         }

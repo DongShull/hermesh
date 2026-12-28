@@ -19,7 +19,6 @@ import {
   MovingMarkView,
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
-  triggerLightHaptic,
   triggerHaptic,
 } from '../design/Theme';
 import {
@@ -1034,7 +1033,6 @@ export struct SessionDetailView {
   }
 
   private selectSidePanelTab(tabId: string): void {
-    triggerLightHaptic();
     this.sidePanelActiveTab = tabId;
     if (tabId === 'files' && this.sideFilesEntries.length === 0 && !this.sideFilesLoading) {
       this.loadSideFiles(this.sideFilesDir);
@@ -1344,6 +1342,18 @@ export struct SessionDetailView {
       } else if (this.wasSharedWithMe) {
         this.markSharedGone();
         return;
+      }
+      const before = this.detail?.session;
+      const after = d.session;
+      if (before && after && !AppStore.instance.isBackgrounded) {
+        const request = d.pendingRequests[0];
+        if (request?.kind === 'question' && request.requestId !== this.activeRequestId) {
+          triggerHaptic('asks');
+        } else if ((before.isActive || before.status === 'waiting') &&
+          (after.status === 'idle' || after.status === 'failed') && before.status !== after.status) {
+          if (after.isFailed) triggerHaptic('error');
+          else if (!d.sessionFailure) triggerHaptic('success');
+        }
       }
       receivedSync = true;
       // Keep the visible window stable. Queue, approvals and session status stay live.
@@ -1753,6 +1763,14 @@ export struct SessionDetailView {
     return false;
   }
 
+  private bottomLabel(): string {
+    const kind = this.detail?.pendingRequests[0]?.kind;
+    if (kind === 'question') return L('Back to question');
+    if (kind === 'plan_review') return L('Back to plan');
+    const count = this.detail?.queuedRuns.length ?? 0;
+    return count > 0 ? L('%lld queued', count) : '';
+  }
+
   private isObserverOnly(): boolean {
     if (this.detail === null) {
       return false;
@@ -1799,7 +1817,6 @@ export struct SessionDetailView {
 
   private openSessionInfoSheet(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     const s = createSheetEntry('SessionInfo', this.sessionId, this.effectiveMachineId());
     s.sessionId = this.sessionId;
@@ -1811,7 +1828,6 @@ export struct SessionDetailView {
     this.gitPopoverOpen = false;
     this.gitActionsExpanded = false;
     this.failureDetailsExpanded = false;
-    triggerLightHaptic();
     this.noteInteraction();
     if (this.sideWide) {
       this.openWideSidePanel('changes');
@@ -1825,7 +1841,6 @@ export struct SessionDetailView {
 
   private openShareWhoSheet(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     const s = createSheetEntry('ShareWho', this.sessionId, this.effectiveMachineId());
     s.sessionId = this.sessionId;
@@ -1835,7 +1850,6 @@ export struct SessionDetailView {
 
   private openCollaborateInviteSheet(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     const s = createSheetEntry('Share', this.sessionId, this.effectiveMachineId());
     s.sessionId = this.sessionId;
@@ -1844,7 +1858,6 @@ export struct SessionDetailView {
 
   private openPublishWebSheet(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     const s = createSheetEntry('Publish', this.sessionId, this.effectiveMachineId());
     s.sessionId = this.sessionId;
@@ -1853,7 +1866,6 @@ export struct SessionDetailView {
 
   private openMigrateSessionSheet(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     const firstTarget =
       this.detail !== null && this.detail.migrationTargets.length > 0
@@ -1867,7 +1879,6 @@ export struct SessionDetailView {
 
   private pushFolderRoute(dir: string = ''): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.noteInteraction();
     if (this.sideWide) {
       this.sideFilesDir = dir;
@@ -1882,7 +1893,6 @@ export struct SessionDetailView {
   }
 
   private pushFileRoute(path: string, turnRunId: string, line: number = 0, endLine: number = 0): void {
-    triggerLightHaptic();
     this.noteInteraction();
     const r = createRouteEntry('SessionFile', path, this.effectiveMachineId());
     r.sessionId = this.sessionId;
@@ -1894,7 +1904,6 @@ export struct SessionDetailView {
   }
 
   private pushAttachmentRoute(att: AttachmentRefDto): void {
-    triggerLightHaptic();
     this.noteInteraction();
     const r = createRouteEntry('SessionAttachment', att.blobSha256, this.effectiveMachineId());
     r.sessionId = this.sessionId;
@@ -1911,7 +1920,6 @@ export struct SessionDetailView {
     const sess = this.detail?.session ?? null;
     if (eng === null || sess === null || this.actionModalBusy) return;
     this.actionModalBusy = true;
-    triggerLightHaptic();
     try {
       await eng.setSessionPinned(this.effectiveMachineId(), this.sessionId, !sess.pinned);
     } catch (err) {
@@ -1923,7 +1931,6 @@ export struct SessionDetailView {
 
   private openInlineRenameModal(): void {
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     this.renameDraft = this.sessionTitle();
     this.renameModalOpen = true;
   }
@@ -1933,7 +1940,6 @@ export struct SessionDetailView {
     const clean = this.renameDraft.trim();
     if (eng === null || clean.length === 0 || this.actionModalBusy) return;
     this.actionModalBusy = true;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(this.effectiveMachineId(), this.sessionId, clean);
       this.renameModalOpen = false;
@@ -1950,7 +1956,6 @@ export struct SessionDetailView {
     if (eng === null || this.actionModalBusy) return;
     const turn = Math.max(1, this.sessionTurnCount());
     this.actionModalBusy = true;
-    triggerLightHaptic();
     try {
       const mid = this.effectiveMachineId();
       const newId = await eng.forkFromTurn(mid, this.sessionId, turn, '');
@@ -1970,7 +1975,6 @@ export struct SessionDetailView {
     const sess = this.detail?.session ?? null;
     if (eng === null || sess === null || this.actionModalBusy) return;
     const mid = this.effectiveMachineId();
-    triggerLightHaptic();
     if (sess.status === 'archived') {
       this.actionModalBusy = true;
       try {
@@ -2021,7 +2025,6 @@ export struct SessionDetailView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.actionModalBusy) return;
     this.actionModalBusy = true;
-    triggerLightHaptic();
     try {
       await eng.deleteSession(this.effectiveMachineId(), this.sessionId);
       this.deleteModalOpen = false;
@@ -2037,7 +2040,6 @@ export struct SessionDetailView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.actionModalBusy) return;
     this.actionModalBusy = true;
-    triggerLightHaptic();
     try {
       const overview = eng.getSharingOverview();
       let targetShareId = '';
@@ -2066,7 +2068,6 @@ export struct SessionDetailView {
     const eng = AppStore.instance.getEngine();
     const clean = promptText.trim();
     if (eng === null || clean.length === 0) return;
-    triggerLightHaptic();
     this.noteInteraction();
     try {
       await eng.sendRichMessage(
@@ -2288,7 +2289,6 @@ export struct SessionDetailView {
     if (this.detail === null || itemId.length === 0) {
       return;
     }
-    triggerLightHaptic();
     this.noteInteraction();
     const steps = this.detail.steps;
     let foundIdx = -1;
@@ -2302,6 +2302,11 @@ export struct SessionDetailView {
       }
     }
     if (foundIdx >= 0) {
+      const target = steps[foundIdx];
+      const expansion = 'up-' + target.id;
+      if (target.kind === 'user' && this.isLongUserPrompt(target.text) && !this.isStepExpanded(expansion)) {
+        this.toggleStepExpanded(expansion);
+      }
       this.visibleStepLimit = Math.max(this.visibleStepLimit, steps.length - foundIdx);
       const listIndex = this.transcriptHeaderCount() + foundIdx - Math.max(0, steps.length - this.visibleStepLimit);
       this.followEnd = false;
@@ -2332,7 +2337,6 @@ export struct SessionDetailView {
     }
     this.persistDraftToStore();
     if (!this.sideWide) this.showingSide = false;
-    triggerLightHaptic();
   }
 
   private askAside(step: RichTranscriptStepDto, text: string): void {
@@ -2351,7 +2355,6 @@ export struct SessionDetailView {
     if (clean.length === 0) {
       return;
     }
-    triggerLightHaptic();
     this.noteInteraction();
     const refId = step.itemId.length > 0 ? step.itemId : step.seq.length > 0 ? step.seq : step.id;
     const isPartial = clean !== step.text.trim();
@@ -2451,7 +2454,6 @@ export struct SessionDetailView {
     if (!this.isToolExpandable(tc)) {
       return;
     }
-    triggerLightHaptic();
     this.noteInteraction();
     if (this.expandedToolIds.includes(tc.callId)) {
       this.expandedToolIds = this.expandedToolIds.filter((id: string) => id !== tc.callId);
@@ -2567,7 +2569,6 @@ export struct SessionDetailView {
   // --- Rewind & Fork From Turn ---
 
   private openRewindForTurn(step: RichTranscriptStepDto): void {
-    triggerLightHaptic();
     this.noteInteraction();
     let cpId = '';
     if (this.detail !== null) {
@@ -2645,7 +2646,7 @@ export struct SessionDetailView {
   // --- Destructive-Guarded Workspace Shell (Stop, ANSI Output & Send to Chat) ---
 
   private clearBlockRuns(): void {
-    this.blockRuns.forEach((run: BlockRun) => run.stopRunningShell(false));
+    this.blockRuns.forEach((run: BlockRun) => run.stopRunningShell());
     this.blockRuns.clear();
   }
 
@@ -2713,7 +2714,6 @@ export struct SessionDetailView {
   private async stopBgTask(taskId: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.stopSessionBackgroundTask(
         this.effectiveMachineId(),
@@ -2729,7 +2729,6 @@ export struct SessionDetailView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.queueBusy) return;
     this.queueBusy = true;
-    triggerLightHaptic();
     try {
       await eng.manageSessionQueue(this.effectiveMachineId(), this.sessionId, operation, runId, beforeRunId, text);
       if (operation === 'EDIT') {
@@ -2752,7 +2751,6 @@ export struct SessionDetailView {
     const rMode = this.runtimeMode;
     const iMode = this.planMode ? 'plan' : 'code';
     this.queueBusy = true;
-    triggerLightHaptic();
     try {
       await eng.manageSessionQueue(mid, sid, 'CANCEL', qr.runId);
       AppStore.instance.showToast(L('Withdrawn'), () => {
@@ -2781,7 +2779,6 @@ export struct SessionDetailView {
     const mergedText = parts.join('\n');
     const mid = this.effectiveMachineId();
     this.queueBusy = true;
-    triggerLightHaptic();
     try {
       await eng.manageSessionQueue(mid, this.sessionId, 'EDIT', runs[0].runId, '', mergedText);
       for (let i = 1; i < runs.length; i++) {
@@ -2807,7 +2804,6 @@ export struct SessionDetailView {
       }
     }
     this.queueBusy = true;
-    triggerLightHaptic();
     try {
       if (!allOwner) {
         for (let i = 0; i < runs.length; i++) {
@@ -2850,7 +2846,6 @@ export struct SessionDetailView {
       return;
     }
     this.proposalBusyId = p.proposalId;
-    triggerLightHaptic();
     try {
       await eng.actOnProposal(
         this.effectiveMachineId(),
@@ -2920,7 +2915,6 @@ export struct SessionDetailView {
 
   private toggleQuestionOption(req: RichPendingRequestDto, step: RichQuestionStepDto, opt: RichQuestionOptionDto): void {
     if (this.requestSubmitting) return;
-    triggerLightHaptic();
     this.noteInteraction();
     const nextMap: Record<string, Array<string>> = {};
     const keys = Object.keys(this.questionPickedMap);
@@ -2986,7 +2980,6 @@ export struct SessionDetailView {
     if (eng === null || this.requestSubmitting) return;
     this.requestSubmitting = true;
     this.inlinePromptFocused = false;
-    triggerLightHaptic();
     try {
       const answers: Array<QuestionStepAnswerInputDto> = [];
       let secretVal = '';
@@ -3016,6 +3009,7 @@ export struct SessionDetailView {
         secretVal.length > 0 ? secretVal : undefined,
         decline
       );
+      triggerHaptic('success');
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3028,7 +3022,6 @@ export struct SessionDetailView {
     if (eng === null || this.requestSubmitting) return;
     if (!decline && this.secretInputText.trim().length === 0) return;
     this.requestSubmitting = true;
-    triggerLightHaptic();
     try {
       await eng.answerMultiStepQuestions(
         this.effectiveMachineId(),
@@ -3038,6 +3031,7 @@ export struct SessionDetailView {
         decline ? '' : this.secretInputText.trim(),
         decline
       );
+      triggerHaptic('success');
       this.secretInputText = '';
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
@@ -3085,7 +3079,6 @@ export struct SessionDetailView {
     if (eng === null || this.requestSubmitting) return;
     this.requestSubmitting = true;
     this.inlinePromptFocused = false;
-    triggerLightHaptic();
     try {
       await eng.decideRuntimeApproval(
         this.effectiveMachineId(),
@@ -3174,7 +3167,6 @@ export struct SessionDetailView {
   }
 
   private pickModelFromSheet(prov: ComposerProviderDto, mod: ComposerModelDto): void {
-    triggerLightHaptic();
     let nextEffort = this.selectedEffort;
     if (mod.reasoningChoices.length > 0) {
       let valid = false;
@@ -3294,7 +3286,6 @@ export struct SessionDetailView {
     if (!this.isDemoMode && this.sessionId.length > 0) {
       AppStore.instance.setPref(`session.runtimeMode.${this.sessionId}`, modeId);
     }
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     if (eng !== null && this.sessionId.length > 0 && !(this.detail?.shareInfo.isSharedWithMe ?? false)) {
       try {
@@ -3380,7 +3371,6 @@ export struct SessionDetailView {
     if (!this.isSelectedMachineOnline()) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     eng
       .addSessionRepository(this.effectiveMachineId(), sid, projectId)
       .then(() => {
@@ -3470,12 +3460,12 @@ export struct SessionDetailView {
         undefined,
         intent
       );
-      triggerHaptic('success');
+      triggerHaptic('sent');
       setTimeout(() => {
         this.scrollToTranscriptEnd(true);
       }, 60);
     } catch (err) {
-      triggerHaptic('warning');
+      triggerHaptic('error');
       // Restore draft on failure so user loses zero work
       this.composerText = text;
       this.draftAttachments = atts;
@@ -3968,7 +3958,6 @@ export struct SessionDetailView {
   private handleMoreRemoteDesktop(): void {
     const mid = this.detail?.session?.machineId ?? '';
     this.moreMenuOpen = false;
-    triggerLightHaptic();
     if (mid.length > 0) {
       this.openMachineRemoteDesktop(mid);
     }
@@ -3984,7 +3973,6 @@ export struct SessionDetailView {
   private copyAgentStepReply(step: RichTranscriptStepDto): void {
     const payload = step.copyableTurnReply.length > 0 ? step.copyableTurnReply : step.text;
     copyTextToClipboard(payload);
-    triggerLightHaptic();
     this.copiedReplyStepId = step.id;
     setTimeout(() => {
       if (this.copiedReplyStepId === step.id) {
@@ -4055,7 +4043,6 @@ export struct SessionDetailView {
     const cur = this.clampedQuestionIdx(total);
     const nextIdx = cur + delta;
     if (nextIdx >= 0 && nextIdx < total) {
-      triggerLightHaptic();
       this.inlinePromptFocused = false;
       this.questionStepIdx = nextIdx;
     }
@@ -4091,7 +4078,6 @@ export struct SessionDetailView {
         this.clampedQuestionIdx(req.questionSteps.length)
       );
       if (nxt >= 0) {
-        triggerLightHaptic();
         this.inlinePromptFocused = false;
         this.questionStepIdx = nxt;
       }
@@ -4105,10 +4091,8 @@ export struct SessionDetailView {
     }
     const cur = this.clampedQuestionIdx(total);
     if (offsetX < -36 && cur + 1 < total) {
-      triggerLightHaptic();
       this.questionStepIdx = cur + 1;
     } else if (offsetX > 36 && cur > 0) {
-      triggerLightHaptic();
       this.questionStepIdx = cur - 1;
     }
   }
@@ -4172,7 +4156,6 @@ export struct SessionDetailView {
     const b = this.detail?.session?.branch ?? '';
     if (b.length > 0) {
       copyTextToClipboard(b);
-      triggerLightHaptic();
       AppStore.instance.showToast(L('Copied'));
     }
   }
@@ -4199,7 +4182,6 @@ export struct SessionDetailView {
   private async discardOfflineQueuedSession(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.deleteSession(this.effectiveMachineId(), this.sessionId);
       AppStore.instance.clearComposerDraft(this.sessionId);
@@ -4356,7 +4338,6 @@ export struct SessionDetailView {
                   .justifyContent(FlexAlign.Center)
                   .accessibilityText(L('Close'))
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.closeSidePanelTab(tabId);
                   })
                 }
@@ -4400,7 +4381,6 @@ export struct SessionDetailView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(L('New Tab'))
         .onClick(() => {
-          triggerLightHaptic();
           this.sidePanelNewMenuOpen = !this.sidePanelNewMenuOpen;
         })
 
@@ -4419,7 +4399,6 @@ export struct SessionDetailView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(this.sidePanelMax ? L('Shrink') : L('Enlarge'))
         .onClick(() => {
-          triggerLightHaptic();
           this.sidePanelMax = !this.sidePanelMax;
         })
 
@@ -4438,7 +4417,6 @@ export struct SessionDetailView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Hide Side Panel'))
         .onClick(() => {
-          triggerLightHaptic();
           this.sidePanelOpen = false;
           this.showingSide = false;
           this.sidePanelMax = false;
@@ -4600,7 +4578,6 @@ export struct SessionDetailView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 10, bottom: 10 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   if (entry.isDir) {
                     this.loadSideFiles(entry.path);
                   } else {
@@ -4671,7 +4648,6 @@ export struct SessionDetailView {
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(14)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSession();
         })
     }
@@ -4708,16 +4684,24 @@ export struct SessionDetailView {
           Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderTranscriptList()
             if (!this.followEnd) {
-              Button({ type: ButtonType.Circle }) {
-                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+              Button({ type: ButtonType.Capsule }) {
+                Row({ space: 6 }) {
+                  if (this.bottomLabel()) {
+                    if (this.detail.pendingRequests[0]?.kind === 'question' || this.detail.pendingRequests[0]?.kind === 'plan_review') {
+                      AgentLogoView({ agentId: this.agentRawId(), sizeVp: 18, isDark: this.palette.isDark })
+                    }
+                    Text(this.bottomLabel()).fontSize(13).fontColor('#FFFFFF').maxLines(1)
+                  }
+                  SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+                }.padding({ left: 11, right: 11 })
               }
                 .id('session-bottom')
-                .accessibilityText(L('Scroll to bottom'))
-                .width(44).height(44)
+                .accessibilityText(this.bottomLabel() || L('Scroll to bottom'))
+                .height(44)
+                .padding(0)
                 .backgroundColor(this.palette.brandAccent)
                 .margin({ left: 16, right: 16, bottom: 12 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.scrollToTranscriptEnd(true);
                 })
             }
@@ -4834,7 +4818,6 @@ export struct SessionDetailView {
           .id('session-back')
           .accessibilityText(L('Back'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSession();
           })
         } else if (!this.sidebarExpanded && !this.railVisible) {
@@ -4874,7 +4857,6 @@ export struct SessionDetailView {
           .id('session-sessions')
           .accessibilityText(L('Sessions'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.setDrawerOpen(true);
           })
         } else {
@@ -4886,6 +4868,12 @@ export struct SessionDetailView {
         Blank()
 
         Row({ space: 6 }) {
+          if (this.isObserverOnly()) {
+            Button({ type: ButtonType.Circle }) {
+              HermeshSymbol({ name: 'plusminus', sizeVp: 18, color: this.palette.ink })
+            }.width(40).height(40).backgroundColor(this.palette.surface)
+              .accessibilityText(L('Changes')).onClick(() => { this.openSessionChangesSheet(0); })
+          }
           if (this.detail !== null && this.detail.presence.length > 0 && !this.isObserverOnly()) {
             this.renderPresenceCircles()
           }
@@ -4914,7 +4902,6 @@ export struct SessionDetailView {
             .id('session-side-panel-toggle')
             .accessibilityText(L('Show Side Panel'))
             .onClick(() => {
-              triggerLightHaptic();
               this.openWideSidePanel(this.sideInfo !== null ? 'side' : 'changes');
             })
           }
@@ -4942,7 +4929,6 @@ export struct SessionDetailView {
           .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
           .overlay(this.unreadSideBadge(), { align: Alignment.TopEnd })
           .onClick(() => {
-            triggerLightHaptic();
             this.moreMenuOpen = !this.moreMenuOpen;
           })
         }
@@ -5175,7 +5161,6 @@ export struct SessionDetailView {
               .strokeWidth(0.5)
             this.renderMoreMenuRow('trash', L('Remove This Share…'), '', true, () => {
               this.moreMenuOpen = false;
-              triggerLightHaptic();
               this.removeShareModalOpen = true;
             })
           } else {
@@ -5197,7 +5182,6 @@ export struct SessionDetailView {
                 false,
                 () => {
                   this.moreMenuOpen = false;
-                  triggerLightHaptic();
                   this.selectedBgTaskId = '';
                   this.confirmStopAllBg = false;
                   this.bgSheetOpen = true;
@@ -5304,7 +5288,6 @@ export struct SessionDetailView {
 
             this.renderMoreMenuRow('trash', L('Delete…'), '', true, () => {
               this.moreMenuOpen = false;
-              triggerLightHaptic();
               this.deleteModalOpen = true;
             })
           }
@@ -5429,7 +5412,7 @@ export struct SessionDetailView {
             }
           },
           (step: RichTranscriptStepDto) =>
-            `${step.id}-${step.text.length}-${step.streaming}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.markTexts(step).join('|')}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
+            `${step.id}-${step.text.length}-${step.streaming}-${this.detail?.resolvedFiles.length}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.markTexts(step).join('|')}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
         )
 
         // Trailing Item 1: Inline QuestionSteps or PlanReview
@@ -5612,7 +5595,6 @@ export struct SessionDetailView {
       if (step.text.length > 0) {
         this.renderMoreMenuRow('doc.on.doc', L('Copy'), '', false, () => {
           copyTextToClipboard(step.text);
-          triggerLightHaptic();
           AppStore.instance.showToast(L('Copied'));
         })
       }
@@ -5816,7 +5798,15 @@ export struct SessionDetailView {
           if (step.text.length > 0) {
             if (this.isLongUserPrompt(step.text)) {
               Column({ space: 5 }) {
-                this.renderPromptText(step, this.isStepExpanded(`up-${step.id}`) ? 999 : 6)
+                Stack({ alignContent: Alignment.Bottom }) {
+                  this.renderPromptText(step, this.isStepExpanded(`up-${step.id}`) ? 999 : 6)
+                  if (!this.isStepExpanded(`up-${step.id}`)) {
+                    Row().height(32).width('100%')
+                      .linearGradient({ angle: 180, colors: [['transparent', 0],
+                        [step.isMine ? this.palette.bubble : this.palette.surfaceElevated, 1]] })
+                      .hitTestBehavior(HitTestMode.None)
+                  }
+                }
 
                 Row({ space: 4 }) {
                   Text(
@@ -5836,7 +5826,6 @@ export struct SessionDetailView {
                 }
                 .padding({ top: 2 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.toggleStepExpanded(`up-${step.id}`);
                 })
               }
@@ -5884,6 +5873,7 @@ export struct SessionDetailView {
     Column({ space: 6 }) {
       MarkdownView({
         markdown: step.text,
+        resolvedFiles: this.detail?.resolvedFiles ?? [],
         sessionId: this.sessionId,
         machineId: this.effectiveMachineId(),
         runId: step.runId,
@@ -6019,30 +6009,39 @@ export struct SessionDetailView {
 
         // Expanded individual ToolCallDetailDto rows indented with a clean 1.5vp left hairline
         if (this.isStepExpanded(step.id)) {
-          Scroll() {
-            Column({ space: 2 }) {
-              ForEach(
-                step.toolCalls,
-                (tc: ToolCallDetailDto, tIdx: number) => {
-                  this.renderSingleToolRow(tc, true)
-                },
-                (tc: ToolCallDetailDto, tIdx: number) =>
-                  `tc-${step.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
-              )
-            }
-            .width('100%')
-            .padding({ left: 11, top: 1, bottom: 1 })
-            .border({ width: { left: 1.5 }, color: this.palette.border })
-          }
-          .align(Alignment.Top)
-          .constraintSize({ maxHeight: 260 })
-          .width('100%')
-          .margin({ left: 3, top: 1 })
+          this.expandedTools(step, new Scroller())
         }
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
+  }
+
+  @Builder
+  expandedTools(step: RichTranscriptStepDto, scroller: Scroller) {
+    Scroll(scroller) {
+      Column({ space: 2 }) {
+        ForEach(
+          step.toolCalls,
+          (tc: ToolCallDetailDto, tIdx: number) => {
+            this.renderSingleToolRow(tc, true)
+          },
+          (tc: ToolCallDetailDto, tIdx: number) =>
+            `tc-${step.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
+        )
+      }
+      .width('100%')
+      .onSizeChange(() => {
+        if (step.runningToolCount > 0) scroller.scrollEdge(Edge.Bottom);
+      })
+      .padding({ left: 11, top: 1, bottom: 1 })
+      .border({ width: { left: 1.5 }, color: this.palette.border })
+    }
+    .fadingEdge(true)
+    .align(Alignment.Top)
+    .constraintSize({ maxHeight: 260 })
+    .width('100%')
+    .margin({ left: 3, top: 1 })
   }
 
   @Builder
@@ -6153,7 +6152,6 @@ export struct SessionDetailView {
                       }
                       .onClick(() => {
                         copyTextToClipboard(stripTerminalEscapes(this.resolvedToolOutputText(tc)));
-                        triggerLightHaptic();
                         this.copiedToolId = tc.callId;
                         setTimeout(() => {
                           if (this.copiedToolId === tc.callId) {
@@ -6404,6 +6402,7 @@ export struct SessionDetailView {
 
       MarkdownView({
         markdown: step.text,
+        resolvedFiles: this.detail?.resolvedFiles ?? [],
         sessionId: this.sessionId,
         machineId: this.effectiveMachineId(),
         runId: step.runId,
@@ -6937,7 +6936,6 @@ export struct SessionDetailView {
           .width('100%')
           .padding({ top: 2, bottom: 2 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
           })
         }
@@ -6994,7 +6992,6 @@ export struct SessionDetailView {
                 .height(24)
                 .justifyContent(FlexAlign.Center)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.reasoningExpanded = !this.reasoningExpanded;
                 })
               }
@@ -7025,7 +7022,6 @@ export struct SessionDetailView {
                   .width('100%')
                   .padding({ left: 27, top: 1, bottom: 2 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.reasoningExpanded = true;
                   })
               }
@@ -7052,7 +7048,6 @@ export struct SessionDetailView {
           .backgroundColor(this.palette.brandAccentSoft)
           .borderRadius(8)
           .onClick(() => {
-            triggerLightHaptic();
             this.selectedBgTaskId = '';
             this.confirmStopAllBg = false;
             this.bgSheetOpen = true;
@@ -7236,7 +7231,6 @@ export struct SessionDetailView {
                   .animation({ duration: 180, curve: Curve.FastOutSlowIn })
                 }
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.failureDetailsExpanded = !this.failureDetailsExpanded;
                 })
               }
@@ -7359,7 +7353,6 @@ export struct SessionDetailView {
         .backgroundColor(this.gitPopoverOpen ? this.palette.fill2 : Color.Transparent)
         .borderRadius(15)
         .onClick(() => {
-          triggerLightHaptic();
           if (
             this.detail !== null &&
             this.detail.session !== null &&
@@ -7444,7 +7437,6 @@ export struct SessionDetailView {
                   L(act.titleKey),
               }).onClick(() => {
                 this.rememberCurrentGitQuickAction(act.id);
-                triggerLightHaptic();
                 this.sendQuickPrompt(L(act.askKey));
               })
             },
@@ -7812,7 +7804,6 @@ export struct SessionDetailView {
                     }
                     .width('100%')
                     .onClick(() => {
-                      triggerLightHaptic();
                       if (this.editingProposalId === prop.proposalId) {
                         this.editingProposalId = '';
                         this.editingProposalText = '';
@@ -8062,7 +8053,6 @@ export struct SessionDetailView {
                   .constraintSize({ minHeight: 36 })
                   .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.expandedProposalId = prop.proposalId;
                   })
                 }
@@ -8417,7 +8407,6 @@ export struct SessionDetailView {
                     .height(28)
                     .justifyContent(FlexAlign.Center)
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.questionRevealSecret = !this.questionRevealSecret;
                     })
                   }
@@ -8573,7 +8562,6 @@ export struct SessionDetailView {
                 .fontColor(this.palette.brandAccent)
             }
             .onClick(() => {
-              triggerLightHaptic();
               this.approvalPickedFullInModes = false;
               this.approvalShowingModes = false;
             })
@@ -8654,7 +8642,6 @@ export struct SessionDetailView {
                 if (!isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) || this.requestSubmitting) {
                   return;
                 }
-                triggerLightHaptic();
                 if (spec.id === 'full_access') {
                   this.approvalPickedFullInModes = true;
                   return;
@@ -8837,7 +8824,6 @@ export struct SessionDetailView {
                     })
                     .onClick(() => {
                       if (!this.requestSubmitting) {
-                        triggerLightHaptic();
                         this.approvalScope = sc;
                       }
                     })
@@ -8945,7 +8931,6 @@ export struct SessionDetailView {
                 .borderRadius(10)
                 .border({ width: 0.5, color: this.palette.border })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.approvalPickedFullInModes = false;
                   this.approvalShowingModes = true;
                 })
@@ -9145,7 +9130,6 @@ export struct SessionDetailView {
                 .borderRadius(12)
                 .enabled(!this.requestSubmitting)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.planRevising = true;
                 })
               Button(L('Approve & Start'))
@@ -9261,7 +9245,6 @@ export struct SessionDetailView {
             .height(30)
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               this.secretInputRevealed = !this.secretInputRevealed;
             })
           }
@@ -9551,7 +9534,6 @@ export struct SessionDetailView {
               .enabled(!this.isDemoMode)
               .onClick(() => {
                 if (!this.isDemoMode) {
-                  triggerLightHaptic();
                   this.attachSheetOpen = true;
                 }
               })
@@ -9589,7 +9571,6 @@ export struct SessionDetailView {
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(18)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.pendingProviderSwitch = null;
                   this.modelSearchQuery = '';
                   this.modelSheetOpen = true;
@@ -9609,7 +9590,6 @@ export struct SessionDetailView {
                 .backgroundColor(this.planMode ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
                 .borderRadius(18)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.planMode = !this.planMode;
                   this.persistDraftToStore();
                 })
@@ -9633,7 +9613,6 @@ export struct SessionDetailView {
                 .backgroundColor(this.palette.brandAccentSoft)
                 .borderRadius(18)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.composerText = this.composerText.replace(/^[ \t]*![ \t]?/, '');
                   this.persistDraftToStore();
                 })
@@ -9656,7 +9635,6 @@ export struct SessionDetailView {
                 .justifyContent(FlexAlign.Center)
                 .backgroundColor(this.palette.surfaceElevated)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.handleInterruptCurrentSession();
                 })
               }
@@ -9729,13 +9707,11 @@ export struct SessionDetailView {
         if (this.sessionSupportsLiveSteer()) {
           MenuItem({ content: L('Queue for Next Turn') })
             .onClick(() => {
-              triggerLightHaptic();
               this.sendComposerMessage('queue');
             })
         } else {
           MenuItem({ content: L('Interrupt & Send Now') })
             .onClick(() => {
-              triggerLightHaptic();
               this.sendComposerMessage('steer');
             })
         }
@@ -9822,7 +9798,6 @@ export struct SessionDetailView {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          triggerLightHaptic();
           this.quotesListExpanded = true;
         })
 
@@ -9837,7 +9812,6 @@ export struct SessionDetailView {
         .height(26)
         .justifyContent(FlexAlign.Center)
         .onClick(() => {
-          triggerLightHaptic();
           this.draftQuotes = [];
           this.quotesListExpanded = false;
           this.persistDraftToStore();
@@ -9863,7 +9837,6 @@ export struct SessionDetailView {
         }
         .width('100%')
         .onClick(() => {
-          triggerLightHaptic();
           this.quotesListExpanded = false;
         })
 
@@ -9950,7 +9923,6 @@ export struct SessionDetailView {
     .justifyContent(FlexAlign.Center)
     .backgroundColor(this.palette.fill2)
     .onClick(() => {
-      triggerLightHaptic();
       action();
     })
   }
@@ -10085,7 +10057,6 @@ export struct SessionDetailView {
     .border({ width: 0.5, color: this.palette.border })
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
-      triggerLightHaptic();
       this.selectedBgTaskId = bt.taskId;
     })
   }
@@ -10120,7 +10091,6 @@ export struct SessionDetailView {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.fill2)
             .onClick(() => {
-              triggerLightHaptic();
               this.selectedBgTaskId = '';
             })
 
@@ -10229,7 +10199,6 @@ export struct SessionDetailView {
                   .fontColor(this.palette.danger)
                   .borderRadius(15)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.confirmStopAllBg = true;
                   })
               }
@@ -10587,7 +10556,6 @@ export struct SessionDetailView {
       color: this.rewindMode === modeId ? this.palette.brandAccent : this.palette.border,
     })
     .onClick(() => {
-      triggerLightHaptic();
       this.rewindMode = modeId;
     })
   }
@@ -10636,7 +10604,6 @@ export struct SessionDetailView {
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
-              triggerLightHaptic();
               this.pickAndUploadAttachments(true);
             })
 
@@ -10658,7 +10625,6 @@ export struct SessionDetailView {
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
-              triggerLightHaptic();
               this.pickAndUploadAttachments(false);
             })
           }
@@ -11059,7 +11025,6 @@ export struct SessionDetailView {
                   .height(40)
                   .justifyContent(FlexAlign.Center)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.gitActionsExpanded = !this.gitActionsExpanded;
                   })
                 }
@@ -11308,7 +11273,6 @@ export struct SessionDetailView {
               .height(26)
               .justifyContent(FlexAlign.Center)
               .onClick(() => {
-                triggerLightHaptic();
                 this.modelSearchQuery = '';
               })
             }
@@ -11369,7 +11333,6 @@ export struct SessionDetailView {
                         : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
                     )
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.commitModelAndEffortSelection(
                         this.selectedProviderId,
                         this.selectedModelSlug,
@@ -11935,7 +11898,6 @@ export struct SessionFileRouteView {
       attachments: existing.attachments,
     };
     AppStore.instance.saveComposerDraft(sid, updated);
-    triggerLightHaptic();
     AppStore.instance.popRoute();
   }
 
@@ -11946,7 +11908,6 @@ export struct SessionFileRouteView {
         ? `${this.fileDetail.folder}/${this.fileDetail.path}`
         : this.resolvedPath();
     copyTextToClipboard(full);
-    triggerLightHaptic();
     AppStore.instance.showToast(L('Copied'));
   }
 
@@ -12020,7 +11981,6 @@ export struct SessionFileRouteView {
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -12082,7 +12042,6 @@ export struct SessionFileRouteView {
             .borderRadius(17)
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
-              triggerLightHaptic();
               this.showRawSource = !this.showRawSource;
             })
           }
@@ -12102,7 +12061,6 @@ export struct SessionFileRouteView {
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             this.moreMenuOpen = !this.moreMenuOpen;
           })
         }
@@ -12583,7 +12541,6 @@ export struct SessionFileRouteView {
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(12)
             .onClick(() => {
-              triggerLightHaptic();
               this.activeTurnId = '';
               this.loadFile('');
             })
@@ -12626,7 +12583,6 @@ export struct SessionFileRouteView {
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(12)
             .onClick(() => {
-              triggerLightHaptic();
               this.activeTurnId = this.route.turnId;
               this.loadFile(this.route.turnId);
             })
@@ -12837,7 +12793,6 @@ export struct SessionFolderRouteView {
   }
 
   private openFolderEntry(entry: SessionFolderEntryDto): void {
-    triggerLightHaptic();
     const nextPath =
       entry.path.length > 0
         ? entry.path
@@ -12848,7 +12803,6 @@ export struct SessionFolderRouteView {
   }
 
   private openFileEntry(entry: SessionFolderEntryDto): void {
-    triggerLightHaptic();
     const filePath =
       entry.path.length > 0
         ? entry.path
@@ -12891,7 +12845,6 @@ export struct SessionFolderRouteView {
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .onClick(() => {
-          triggerLightHaptic();
           this.handleBack();
         })
 
@@ -13006,7 +12959,6 @@ export struct SessionFolderRouteView {
               .height(30)
               .justifyContent(FlexAlign.Center)
               .onClick(() => {
-                triggerLightHaptic();
                 this.filterQuery = '';
               })
             }
@@ -13234,7 +13186,6 @@ export struct SessionFolderRouteView {
         .layoutWeight(1)
         .width('100%')
         .onRefreshing(() => {
-          triggerLightHaptic();
           this.loadDirectory(this.currentDir).finally(() => {
             this.ptrRefreshing = false;
           });
@@ -13390,7 +13341,6 @@ export struct SessionAttachmentRouteView {
 
   private async exportAttachment(): Promise<void> {
     if (this.rawBytes === null) return;
-    triggerLightHaptic();
     const name = this.resolvedName().length > 0 ? this.resolvedName() : 'attachment';
     const shared = await AppStore.instance.shareBytes(name, this.rawBytes);
     if (!shared) {
@@ -13417,7 +13367,6 @@ export struct SessionAttachmentRouteView {
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
 
@@ -13481,7 +13430,6 @@ export struct SessionAttachmentRouteView {
           .borderRadius(17)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             this.showRawSource = !this.showRawSource;
           })
         }

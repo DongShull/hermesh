@@ -26,7 +26,6 @@ import {
   rawfileIconForChannel,
   rawfileIconForConnector,
   SessionFileIconView,
-  triggerLightHaptic,
 } from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
@@ -239,6 +238,7 @@ function emptySubHerState(): HerMainStateDto {
     capsuleTasks: [],
     busyText: '',
     busyAgentIds: [],
+    busyAgentNames: [],
     rows: [],
     pendingApproval: null,
     onboardingNeeded: false,
@@ -808,7 +808,6 @@ struct HerSubPageHeader {
         .alignItems(VerticalAlign.Center)
         .accessibilityText(L('Back'))
         .onClick(() => {
-          triggerLightHaptic();
           this.onBack();
         })
 
@@ -835,7 +834,6 @@ struct HerSubPageHeader {
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.onTrailing();
           })
         } else if (this.trailingIcon.length > 0 && this.trailingLabel.length > 0) {
@@ -862,7 +860,6 @@ struct HerSubPageHeader {
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.onTrailing();
           })
         } else {
@@ -882,7 +879,6 @@ struct HerSubPageHeader {
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.onTrailing();
           })
         }
@@ -980,6 +976,7 @@ struct HerStepBeatView {
 @Component
 struct HerInlineApprovalPanelView {
   @Prop approval: HerApprovalCardDto = {
+    waiting: 0,
     callId: '',
     agentId: '',
     agentName: '',
@@ -1028,7 +1025,6 @@ struct HerInlineApprovalPanelView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.submitting) return;
     this.submitting = true;
-    triggerLightHaptic();
     try {
       await eng.her.decideApproval(scope);
     } catch (err) {
@@ -1045,6 +1041,9 @@ struct HerInlineApprovalPanelView {
           sizeVp: 20,
           isDark: this.palette.isDark,
         })
+        if (this.approval.waiting > 1) {
+          Text(herL('1 of %lld', this.approval.waiting)).fontSize(12).fontColor(this.palette.inkSecondary)
+        }
         Text(this.approval.question)
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
@@ -1140,7 +1139,6 @@ struct HerInlineApprovalPanelView {
           .fontColor(this.palette.ink)
           .borderRadius(12)
           .onClick(() => {
-            triggerLightHaptic();
             const r: AppRouteEntry = createRouteEntry('HerBrowser', this.approval.liveBrowserTab, this.machineId);
             r.extra = 'live';
             r.path = this.approval.question;
@@ -1713,7 +1711,6 @@ struct HerProgressPageView {
               .enabled(post.originKind !== 'earlier' || post.originSaid.length > 0)
               .opacity(post.originKind !== 'earlier' || post.originSaid.length > 0 ? 1.0 : 0.35)
               .onClick(() => {
-                triggerLightHaptic();
                 this.selectedOriginPost = post;
               })
             }
@@ -1727,7 +1724,6 @@ struct HerProgressPageView {
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
             if (post.canOpen && post.agentId.length > 0) {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', post.agentId));
             }
           })
@@ -2041,7 +2037,6 @@ struct HerProgressAgentPageView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || d === null || this.stopping) return;
     this.stopping = true;
-    triggerLightHaptic();
     try {
       await eng.her.stopSubAgent(d.agentId);
       AppStore.instance.showToast(herL('Asked “%@” to stop', d.title));
@@ -2558,7 +2553,6 @@ struct HerRoutinesPageView {
   private async toggleRoutine(item: HerRoutineItemDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.her.setRoutineEnabled(item.id, !item.enabled);
       this.refreshTick += 1;
@@ -3103,7 +3097,6 @@ struct HerRoutineDetailPageView {
                         const eng = AppStore.instance.getEngine();
                         const cur = this.detail;
                         if (eng === null || cur === null || !runRow.canOpen) return;
-                        triggerLightHaptic();
                         if (runRow.isQuietFold) {
                           eng.her.unfoldQuietRoutineRuns(runRow.key);
                           this.reloadDetail();
@@ -3277,7 +3270,6 @@ struct HerRoutineRunPageView {
     const d = this.detail;
     if (eng === null || d === null || this.actionBusy) return;
     this.actionBusy = true;
-    triggerLightHaptic();
     try {
       await eng.her.stopRoutine(d.routineId);
       await this.loadRun();
@@ -3294,7 +3286,6 @@ struct HerRoutineRunPageView {
     if (eng === null || d === null || this.actionBusy) return;
     this.actionBusy = true;
     this.confirmRetryOpen = false;
-    triggerLightHaptic();
     try {
       await eng.her.runRoutineNow(d.routineId);
       const stack = AppStore.instance.routeStack;
@@ -3854,7 +3845,6 @@ struct HerMediaThumbCellView {
     .clip(true)
     .border({ width: 0.5, color: this.palette.border })
     .onClick(() => {
-      triggerLightHaptic();
       this.onSelect();
     })
   }
@@ -3869,6 +3859,7 @@ struct HerFilesPageView {
   @State filterKind: string = 'all'; // 'all' | 'documents' | 'media'
   @State sourceKey: string = '';
   @State sourceLabel: string = '';
+  @State sourceQuery: string = '';
   @State sourcePickerOpen: boolean = false;
 
   @State viewData: HerDeliverablesViewDto | null = null;
@@ -3925,7 +3916,6 @@ struct HerFilesPageView {
   private showDeliverableInConversation(item: HerDeliverableItemDto, verIdx: number): void {
     const ver: HerDeliveryVersionDto | undefined = item.versions[verIdx];
     if (ver === undefined || ver.callId.length === 0) return;
-    triggerLightHaptic();
     this.selectedFile = null;
     AppStore.instance.revealHerMessage(ver.callId);
     AppStore.instance.openRoot('Her');
@@ -4026,6 +4016,7 @@ struct HerFilesPageView {
           trailingActive: this.sourceKey.length > 0,
           palette: this.palette,
           onTrailing: () => {
+            this.sourceQuery = '';
             this.sourcePickerOpen = true;
           },
         })
@@ -4065,7 +4056,6 @@ struct HerFilesPageView {
               .justifyContent(FlexAlign.Center)
               .alignItems(VerticalAlign.Center)
               .onClick(() => {
-                triggerLightHaptic();
                 this.query = '';
                 this.reloadFiles();
               })
@@ -4117,7 +4107,6 @@ struct HerFilesPageView {
               .alignItems(VerticalAlign.Center)
               .accessibilityText(herL('Show All Sources'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.sourceKey = '';
                 this.sourceLabel = '';
                 this.reloadFiles();
@@ -4363,7 +4352,6 @@ struct HerFilesPageView {
                           .width('100%')
                           .padding({ left: 14, right: 14, top: 10, bottom: 10 })
                           .onClick(() => {
-                            triggerLightHaptic();
                             if (f.isLiveOfficeDoc || f.isLiveWorkbook) {
                               this.openOfficeOrWorkbookForDeliverable(f, 0);
                             } else {
@@ -4438,6 +4426,11 @@ struct HerFilesPageView {
     .width('100%')
   }
 
+  private matchingSources(options: HerDeliverySourceOptionDto[]): HerDeliverySourceOptionDto[] {
+    const query = this.sourceQuery.trim().toLowerCase();
+    return options.filter((s: HerDeliverySourceOptionDto) => s.name.toLowerCase().includes(query));
+  }
+
   @Builder
   renderSourcePickerModal() {
     if (this.viewData !== null) {
@@ -4459,7 +4452,6 @@ struct HerFilesPageView {
                 .fontColor(this.palette.brandAccent)
                 .padding({ top: 4, bottom: 4, right: 6 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.sourceKey = '';
                   this.sourceLabel = '';
                   this.sourcePickerOpen = false;
@@ -4481,11 +4473,16 @@ struct HerFilesPageView {
           }
           .width('100%')
 
+          if (this.viewData.routineSources.length + this.viewData.sessionSources.length +
+            (this.viewData.conversationSource === null ? 0 : 1) > 8) {
+            TextInput({ text: this.sourceQuery, placeholder: herL('Search routines') })
+              .onChange((value: string) => { this.sourceQuery = value; })
+          }
           Scroll() {
             Column({ space: 8 }) {
               this.renderSourceRow('', herL('All Sources'), -1, false)
 
-              if (this.viewData.conversationSource !== null) {
+              if (this.viewData.conversationSource !== null && this.matchingSources([this.viewData.conversationSource]).length > 0) {
                 this.renderSourceRow(
                   this.viewData.conversationSource.sourceKey,
                   this.viewData.conversationSource.name,
@@ -4494,14 +4491,14 @@ struct HerFilesPageView {
                 )
               }
 
-              if (this.viewData.routineSources.length > 0) {
+              if (this.matchingSources(this.viewData.routineSources).length > 0) {
                 Text(herL('Routines'))
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.palette.inkSecondary)
                   .padding({ top: 6 })
                 ForEach(
-                  this.viewData.routineSources,
+                  this.matchingSources(this.viewData.routineSources),
                   (s: HerDeliverySourceOptionDto) => {
                     this.renderSourceRow(s.sourceKey, s.name, s.count, s.deleted)
                   },
@@ -4509,14 +4506,14 @@ struct HerFilesPageView {
                 )
               }
 
-              if (this.viewData.sessionSources.length > 0) {
+              if (this.matchingSources(this.viewData.sessionSources).length > 0) {
                 Text(herL('Coding Sessions'))
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.palette.inkSecondary)
                   .padding({ top: 6 })
                 ForEach(
-                  this.viewData.sessionSources,
+                  this.matchingSources(this.viewData.sessionSources),
                   (s: HerDeliverySourceOptionDto) => {
                     this.renderSourceRow(s.sourceKey, s.name, s.count, s.deleted)
                   },
@@ -5021,7 +5018,6 @@ struct HerSettingsPageView {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.grantingHer = true;
-    triggerLightHaptic();
     try {
       await eng.her.enableHerOnMachine(m.machineId);
       AppStore.instance.showToast(herL('Her can use your computers now'));
@@ -5155,7 +5151,6 @@ struct HerSettingsPageView {
     if (client === null || this.herState.machineId.length === 0 || this.herState.botId.length === 0) {
       return;
     }
-    triggerLightHaptic();
     try {
       const req: SetHerAssistantModeReqDto = {
         machineId: this.herState.machineId,
@@ -5442,7 +5437,6 @@ struct HerSettingsPageView {
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
       if (this.activeTab !== id) {
-        triggerLightHaptic();
         this.activeTab = id;
         AppStore.instance.setPref('herTab', id);
         this.loadAbilitySummaries();
@@ -5526,7 +5520,6 @@ struct HerSettingsPageView {
       offsetY: 4,
     })
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.pushRoute(createRouteEntry(routeKind));
     })
   }
@@ -5647,7 +5640,6 @@ struct HerSettingsPageView {
       .width('100%')
       .alignItems(VerticalAlign.Center)
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
       })
 
@@ -5687,7 +5679,6 @@ struct HerSettingsPageView {
             }
             .alignItems(HorizontalAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.pushRoute(createRouteEntry('HerConnector', c.name));
             })
           },
@@ -5717,7 +5708,6 @@ struct HerSettingsPageView {
           }
           .alignItems(HorizontalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
           })
         }
@@ -5745,7 +5735,6 @@ struct HerSettingsPageView {
         }
         .alignItems(HorizontalAlign.Center)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
         })
       }
@@ -5883,7 +5872,6 @@ struct HerSettingsPageView {
       offsetY: 4,
     })
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.pushRoute(createRouteEntry('HerChannels'));
     })
   }
@@ -7274,7 +7262,6 @@ struct HerModelChoicePageView {
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               this.query = '';
               this.loadChoices();
             })
@@ -7346,7 +7333,6 @@ struct HerModelChoicePageView {
                         .onClick(() => {
                           const eng = AppStore.instance.getEngine();
                           if (eng !== null) {
-                            triggerLightHaptic();
                             const prevThinking = this.currentThinking.length > 0
                               ? this.currentThinking
                               : this.herState.currentThinking;
@@ -7549,7 +7535,6 @@ struct HerProviderPageView {
                 .justifyContent(FlexAlign.Center)
                 .alignItems(VerticalAlign.Center)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.query = '';
                 })
               }
@@ -8851,7 +8836,6 @@ struct HerSkillDetailPageView {
               const cmd: string = this.skillItem?.command ?? '';
               if (cmd.length > 0) {
                 copyTextToClipboard(cmd);
-                triggerLightHaptic();
                 AppStore.instance.showToast(herL('Copied %@', cmd));
               }
             })
@@ -9548,7 +9532,6 @@ struct HerConnectorsPageView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.fixingConnectorName.length > 0 || this.isConnectorsOffline()) return;
     this.fixingConnectorName = c.name;
-    triggerLightHaptic();
     try {
       if (c.statusLook === 'needsLogin') {
         const res = await eng.her.signInConnector(c.name, new SubPageConsoleLoopbackFetcher());
@@ -9708,7 +9691,6 @@ struct HerConnectorsPageView {
               .justifyContent(FlexAlign.Center)
               .alignItems(VerticalAlign.Center)
               .onClick(() => {
-                triggerLightHaptic();
                 this.query = '';
               })
             }
@@ -11634,7 +11616,6 @@ struct HerChannelAddPageView {
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
               copyTextToClipboard(this.regUrl);
-              triggerLightHaptic();
               AppStore.instance.showToast(L('Copied'));
             })
         }
@@ -11683,7 +11664,6 @@ struct HerChannelAddPageView {
             .borderRadius(12)
             .onClick(() => {
               copyTextToClipboard(`pair ${this.manualConnected?.claimCode ?? ''}`);
-              triggerLightHaptic();
               AppStore.instance.showToast(L('Copied'));
             })
 
@@ -11801,7 +11781,6 @@ struct HerChannelAddPageView {
           .borderRadius(12)
           .onClick(() => {
             copyTextToClipboard(this.manualScopesJson);
-            triggerLightHaptic();
             AppStore.instance.showToast(L('Copied'));
           })
         }
@@ -11823,7 +11802,6 @@ struct HerChannelAddPageView {
           .borderRadius(12)
           .onClick(() => {
             copyTextToClipboard(this.manualEventsText);
-            triggerLightHaptic();
             AppStore.instance.showToast(L('Copied'));
           })
         }
@@ -12056,7 +12034,6 @@ struct HerChannelAccountPageView {
                 .onClick(() => {
                   const code: string = this.detail?.claimCode ?? '';
                   copyTextToClipboard(`pair ${code}`);
-                  triggerLightHaptic();
                   AppStore.instance.showToast(L('Copied'));
                 })
             }
@@ -12728,7 +12705,6 @@ struct HerSearchPageView {
                 .fontColor(this.palette.accentText)
                 .enabled(this.searchData.enabled)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.reorderingSources = !this.reorderingSources;
                 })
             }
@@ -13332,7 +13308,6 @@ struct HerLiveBrowserView {
     } else if (ev.type === TouchType.Up && !this.didDrag) {
       const pt = this.mapTouchToRemotePage(t.x, t.y, frame);
       if (pt !== null) {
-        triggerLightHaptic();
         this.sendClickAt(pt);
       }
     }
@@ -14145,6 +14120,11 @@ struct HerEnvironmentPageView {
                           .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
                           .fontColor(this.palette.ink)
                           .layoutWeight(1)
+                        if (m.unreadCount > 0) {
+                          Text(String(m.unreadCount)).fontSize(12).fontColor('#FFFFFF')
+                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                            .backgroundColor(this.palette.brandAccent).borderRadius(10)
+                        }
                         if (m.machineId === this.herState.machineId) {
                           HermeshSymbol({
                             name: 'checkmark',
@@ -14159,7 +14139,6 @@ struct HerEnvironmentPageView {
                       .onClick(() => {
                         const eng = AppStore.instance.getEngine();
                         if (eng !== null) {
-                          triggerLightHaptic();
                           eng.her.selectMachine(m.machineId);
                         }
                       })
@@ -14618,7 +14597,6 @@ struct HerStoragePageView {
                 .onClick(() => {
                   const p: string = this.usage?.homePath ?? '';
                   copyTextToClipboard(p);
-                  triggerLightHaptic();
                   AppStore.instance.showToast(herL('Path copied'));
                 })
             }
@@ -14627,6 +14605,8 @@ struct HerStoragePageView {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
+            Text(herL('This folder is the only copy of Her’s assistants, conversations, memory and the files they make. The relay and your other devices don’t keep it, so include it in this computer’s backups. Erasing Her’s data deletes it.'))
+              .fontSize(12.5).fontColor(this.palette.inkSecondary)
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)

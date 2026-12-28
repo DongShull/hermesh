@@ -1,4 +1,4 @@
-import { copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE, triggerLightHaptic } from '../design/Theme';
+import { copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE } from '../design/Theme';
 import { kitL, L, maskSecrets, parseTerminalLines, StreamHandle, stripTerminalEscapes, TerminalColor, TerminalLine, TerminalSpan } from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
 
@@ -220,14 +220,13 @@ export class BlockRun {
     );
   }
 
-  stopRunningShell(feedback: boolean = true): void {
+  stopRunningShell(): void {
     this.generation++;
     if (this.shellHandle !== null) {
       this.shellHandle.close();
       this.shellHandle = null;
     }
     if (this.shellRunning) {
-      if (feedback) triggerLightHaptic();
       this.shellRunning = false;
       this.shellStopped = true;
       this.shellExitCode = -1;
@@ -252,7 +251,6 @@ export class BlockRun {
       plain.length > 0
         ? `\`\`\`console\n${header}\n${plain}\n\`\`\`\n${resultLine}`
         : `\`\`\`console\n${header}\n\`\`\`\n${resultLine}`;
-    triggerLightHaptic();
     this.shellSentToChat = true;
     try {
       await this.send(body);
@@ -422,7 +420,6 @@ export struct InlineTerminalDrawer {
                   .borderRadius(11)
                   .onClick(() => {
                     copyTextToClipboard(stripTerminalEscapes(this.run.shellRawOutput));
-                    triggerLightHaptic();
                     AppStore.instance.showToast(L('Copied'));
                   })
                 if (this.canSend) {

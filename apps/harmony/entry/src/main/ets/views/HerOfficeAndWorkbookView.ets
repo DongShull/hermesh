@@ -12,7 +12,6 @@ import {
   HermeshSymbol,
   LIGHT_PALETTE,
   SessionFileIconView,
-  triggerLightHaptic,
 } from '../design/Theme';
 import {
   base64Decode,
@@ -866,7 +865,6 @@ export struct HerOfficeSheetView {
   }
 
   private handleClose(): void {
-    triggerLightHaptic();
     AppStore.instance.closeSheet();
   }
 
@@ -874,7 +872,6 @@ export struct HerOfficeSheetView {
     if (this.working || this.editing) {
       return;
     }
-    triggerLightHaptic();
     this.reviewOpen = false;
     this.clearPageCache(false);
     this.restoreLocalDraftAndLoad(this.page, true);
@@ -888,7 +885,6 @@ export struct HerOfficeSheetView {
     if (next < 1 || next > this.totalPages) {
       return;
     }
-    triggerLightHaptic();
     this.zoomScale = 1.0;
     this.loadPage(next);
   }
@@ -897,7 +893,6 @@ export struct HerOfficeSheetView {
     if (this.working) {
       return;
     }
-    triggerLightHaptic();
     this.editing = open;
     if (!open) {
       this.errorMessage = '';
@@ -923,7 +918,6 @@ export struct HerOfficeSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.working = true;
     this.errorMessage = '';
     try {
@@ -962,7 +956,6 @@ export struct HerOfficeSheetView {
       return;
     }
     if (withHaptic) {
-      triggerLightHaptic();
     }
     this.working = true;
     this.errorMessage = '';
@@ -989,7 +982,6 @@ export struct HerOfficeSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.working = true;
     this.errorMessage = '';
     try {
@@ -1010,14 +1002,12 @@ export struct HerOfficeSheetView {
   }
 
   private handleQuoteInChat(): void {
-    triggerLightHaptic();
     const ref = `${this.filePath} · p.${this.page} · v${this.revision}`;
     quoteReferenceIntoHerChat(this.machineId, ref);
     AppStore.instance.closeSheet();
   }
 
   private adjustZoom(delta: number, reset: boolean): void {
-    triggerLightHaptic();
     if (reset) {
       this.zoomScale = 1.0;
       return;
@@ -1027,7 +1017,6 @@ export struct HerOfficeSheetView {
   }
 
   private handleDoubleTapZoom(): void {
-    triggerLightHaptic();
     this.zoomScale = this.zoomScale > 1.05 ? 1.0 : 2.0;
   }
 
@@ -1043,7 +1032,6 @@ export struct HerOfficeSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.reviewOpen = true;
     this.reviewLoading = true;
     this.reviewError = '';
@@ -1061,7 +1049,6 @@ export struct HerOfficeSheetView {
     if (this.reviewBusy) {
       return;
     }
-    triggerLightHaptic();
     this.reviewOpen = false;
     this.maybeAutoSyncPendingDraft();
   }
@@ -1105,7 +1092,6 @@ export struct HerOfficeSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.reviewBusy = true;
     this.reviewError = '';
     try {
@@ -1643,7 +1629,6 @@ export struct HerOfficeSheetView {
             .borderRadius(10)
             .padding({ left: 18, right: 18 })
             .onClick(() => {
-              triggerLightHaptic();
               this.restoreLocalDraftAndLoad(this.page, false);
             })
         }
@@ -2487,7 +2472,6 @@ export struct HerWorkbookSheetView {
   }
 
   private handleClose(): void {
-    triggerLightHaptic();
     AppStore.instance.closeSheet();
   }
 
@@ -2495,7 +2479,6 @@ export struct HerWorkbookSheetView {
     if (this.busy) {
       return;
     }
-    triggerLightHaptic();
     this.setOfflineDraftJson(readValidatedWorkbookDraft(this.draftFilePath()));
     this.loadTile(this.sheetName, this.tileRow, this.tileCol);
   }
@@ -2504,7 +2487,6 @@ export struct HerWorkbookSheetView {
     if (this.busy || nextSheet === this.sheetName) {
       return;
     }
-    triggerLightHaptic();
     this.structureTarget = null;
     this.loadTile(nextSheet, 1, 1);
   }
@@ -2523,7 +2505,6 @@ export struct HerWorkbookSheetView {
       deltaCols > 0
         ? Math.min(MAX_EXCEL_COL - (TILE_COL_STEP - 1), this.tileCol + deltaCols)
         : Math.max(1, this.tileCol + deltaCols);
-    triggerLightHaptic();
     this.loadTile(this.sheetName, this.tileRow, nextCol);
   }
 
@@ -2541,7 +2522,6 @@ export struct HerWorkbookSheetView {
       deltaRows > 0
         ? Math.min(MAX_EXCEL_ROW - 99, this.tileRow + deltaRows)
         : Math.max(1, this.tileRow + deltaRows);
-    triggerLightHaptic();
     this.loadTile(this.sheetName, nextRow, this.tileCol);
   }
 
@@ -2549,7 +2529,6 @@ export struct HerWorkbookSheetView {
     if (!this.canSelectCells()) {
       return;
     }
-    triggerLightHaptic();
     this.stopWatchLoop();
     const orig = slot.formulaText.length > 0 ? slot.formulaText : slot.displayText;
     this.selectedAddress = slot.address;
@@ -2560,7 +2539,6 @@ export struct HerWorkbookSheetView {
   }
 
   private handleClearSelection(): void {
-    triggerLightHaptic();
     this.selectedAddress = '';
     this.selectedColLetter = '';
     this.selectedOriginalInput = '';
@@ -2575,7 +2553,6 @@ export struct HerWorkbookSheetView {
     if (!this.canQuoteSelectedCell() || this.tile === null) {
       return;
     }
-    triggerLightHaptic();
     const ref = `${this.filePath} · ${this.tile.sheet}!${this.selectedAddress} · v${this.tile.revision}`;
     quoteReferenceIntoHerChat(this.machineId, ref);
     AppStore.instance.closeSheet();
@@ -2608,7 +2585,6 @@ export struct HerWorkbookSheetView {
     const targetAddr = this.selectedAddress;
     const rawValue = this.formulaInput;
 
-    triggerLightHaptic();
     this.stopWatchLoop();
     this.busy = true;
     this.errorMessage = '';
@@ -2666,7 +2642,6 @@ export struct HerWorkbookSheetView {
     if (this.busy || this.tile === null || !this.canEditActiveSheet()) {
       return;
     }
-    triggerLightHaptic();
     this.stopWatchLoop();
     const target: WorkbookStructureTarget = {
       isRow: true,
@@ -2682,7 +2657,6 @@ export struct HerWorkbookSheetView {
     if (this.busy || this.tile === null || !this.canEditActiveSheet()) {
       return;
     }
-    triggerLightHaptic();
     this.stopWatchLoop();
     const target: WorkbookStructureTarget = {
       isRow: false,
@@ -2695,7 +2669,6 @@ export struct HerWorkbookSheetView {
   }
 
   private handleDismissStructureDialog(): void {
-    triggerLightHaptic();
     this.structureTarget = null;
     if (!this.maybeAutoSyncOfflineWorkbook()) {
       this.syncWatchLoop();
@@ -2711,7 +2684,6 @@ export struct HerWorkbookSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.stopWatchLoop();
     this.structureTarget = null;
     this.busy = true;
@@ -2779,7 +2751,6 @@ export struct HerWorkbookSheetView {
       return;
     }
     const activeTile = this.tile;
-    triggerLightHaptic();
     this.stopWatchLoop();
     this.busy = true;
     this.errorMessage = '';
@@ -2822,7 +2793,6 @@ export struct HerWorkbookSheetView {
       return;
     }
     if (withHaptic) {
-      triggerLightHaptic();
     }
     this.stopWatchLoop();
     this.busy = true;
@@ -2857,7 +2827,6 @@ export struct HerWorkbookSheetView {
     if (eng === null) {
       return;
     }
-    triggerLightHaptic();
     this.stopWatchLoop();
     this.busy = true;
     this.errorMessage = '';
@@ -2887,7 +2856,6 @@ export struct HerWorkbookSheetView {
       return;
     }
     const verJson = this.tile.versionJson;
-    triggerLightHaptic();
     this.stopWatchLoop();
     this.busy = true;
     this.errorMessage = '';

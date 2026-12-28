@@ -16,7 +16,6 @@ import {
   rawfileIconForAgent,
   RunningWaveDotsView,
   SharedGitDeliveryGlyphView,
-  triggerLightHaptic,
 } from '../design/Theme';
 import {
   AgentLimitBarDto,
@@ -650,13 +649,11 @@ export struct DrawerSidebarView {
   }
 
   private openSearchSheet(): void {
-    triggerLightHaptic();
     const searchSheet: AppSheetEntry = createSheetEntry('Search');
     AppStore.instance.openSheet(searchSheet);
   }
 
   private openUsageLimitsSheet(): void {
-    triggerLightHaptic();
     this.accountMenuOpen = false;
     const sheet: AppSheetEntry = createSheetEntry('UsageLimits');
     AppStore.instance.openSheet(sheet);
@@ -939,7 +936,6 @@ export struct DrawerSidebarView {
   }
 
   private openTreeRow(row: SessionTreeRowDto): void {
-    triggerLightHaptic();
     AppStore.instance.openSessionById(row.sessionId, row.machineId, true);
   }
 
@@ -1018,7 +1014,6 @@ export struct DrawerSidebarView {
     this.actionMenuRow = null;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.setSessionPinned(row.machineId, row.sessionId, !row.pinned);
     } catch (err) {
@@ -1041,7 +1036,6 @@ export struct DrawerSidebarView {
     }
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(target.machineId, target.sessionId, nextTitle);
     } catch (err) {
@@ -1053,7 +1047,6 @@ export struct DrawerSidebarView {
     this.actionMenuRow = null;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
 
     if (row.status === 'archived') {
       try {
@@ -1111,7 +1104,6 @@ export struct DrawerSidebarView {
     this.deleteConfirmRow = null;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.deleteSession(row.machineId, row.sessionId);
     } catch (err) {
@@ -1174,7 +1166,6 @@ export struct DrawerSidebarView {
             .border({ width: 0.5, color: this.palette.border })
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               if (this.sidebarExpanded) {
                 AppStore.instance.setMenuRail(true);
               } else {
@@ -1220,7 +1211,6 @@ export struct DrawerSidebarView {
                 )
                 .borderRadius(999)
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.openRoot('NewSession');
                 })
               }
@@ -1265,7 +1255,6 @@ export struct DrawerSidebarView {
               )
               .borderRadius(999)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openRoot('Her');
               })
             }
@@ -1309,7 +1298,6 @@ export struct DrawerSidebarView {
               )
               .borderRadius(999)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openRoot('Overview');
               })
             }
@@ -1336,7 +1324,6 @@ export struct DrawerSidebarView {
               .justifyContent(FlexAlign.Center)
               .accessibilityText(L('View Options'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.viewMenuOpen = !this.viewMenuOpen;
                 this.accountMenuOpen = false;
               })
@@ -1409,7 +1396,6 @@ export struct DrawerSidebarView {
           .height(44)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.accountMenuOpen = !this.accountMenuOpen;
             this.viewMenuOpen = false;
           })
@@ -1436,7 +1422,6 @@ export struct DrawerSidebarView {
             .justifyContent(FlexAlign.Center)
             .accessibilityText(L('New'))
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openRoot('NewSession');
             })
           }
@@ -1554,7 +1539,6 @@ export struct DrawerSidebarView {
                 .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                 .margin({ right: 6, bottom: 6 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.setGroupingMode(g.id);
                 })
             },
@@ -1584,7 +1568,6 @@ export struct DrawerSidebarView {
           .width('100%')
           .height(30)
           .onClick(() => {
-            triggerLightHaptic();
             this.setSortBaseMode('default');
           })
 
@@ -1605,7 +1588,6 @@ export struct DrawerSidebarView {
           .width('100%')
           .height(30)
           .onClick(() => {
-            triggerLightHaptic();
             this.setSortBaseMode('created');
           })
 
@@ -1626,7 +1608,6 @@ export struct DrawerSidebarView {
           .width('100%')
           .height(30)
           .onClick(() => {
-            triggerLightHaptic();
             this.setSortBaseMode('updated');
           })
         }
@@ -1653,7 +1634,6 @@ export struct DrawerSidebarView {
           .width('100%')
           .height(30)
           .onClick(() => {
-            triggerLightHaptic();
             this.setSortNewestFirst(true);
           })
 
@@ -1674,7 +1654,6 @@ export struct DrawerSidebarView {
           .width('100%')
           .height(30)
           .onClick(() => {
-            triggerLightHaptic();
             this.setSortNewestFirst(false);
           })
 
@@ -1690,7 +1669,6 @@ export struct DrawerSidebarView {
             .width('100%')
             .height(30)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.resetCustomSessionOrder();
               this.refreshDrawerData();
             })
@@ -1721,7 +1699,6 @@ export struct DrawerSidebarView {
         .width('100%')
         .height(30)
         .onClick(() => {
-          triggerLightHaptic();
           this.toggleDrawerMetadata();
         })
 
@@ -1742,7 +1719,6 @@ export struct DrawerSidebarView {
         .width('100%')
         .height(30)
         .onClick(() => {
-          triggerLightHaptic();
           this.toggleNestSubtasks();
         })
 
@@ -1763,7 +1739,6 @@ export struct DrawerSidebarView {
         .width('100%')
         .height(30)
         .onClick(() => {
-          triggerLightHaptic();
           this.toggleShowArchived();
         })
       }
@@ -1850,7 +1825,6 @@ export struct DrawerSidebarView {
         .layoutWeight(1)
         .height(32)
         .onClick(() => {
-          triggerLightHaptic();
           this.toggleSectionCollapsed(sec.id);
         })
 
@@ -1877,7 +1851,6 @@ export struct DrawerSidebarView {
           .borderRadius(16)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openRoot(
               'NewSession',
               sec.targetMachineId,
@@ -2004,13 +1977,11 @@ export struct DrawerSidebarView {
         })
         .gesture(
           LongPressGesture().onAction(() => {
-            triggerLightHaptic();
             this.actionMenuRow = row;
           })
         )
         .onMouse((event: MouseEvent) => {
           if (event.button === MouseButton.Right && event.action === MouseAction.Press) {
-            triggerLightHaptic();
             this.actionMenuRow = row;
           }
         })
@@ -2033,7 +2004,6 @@ export struct DrawerSidebarView {
           .height(this.showMetadata ? 38 : 44)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.toggleParentTree(row.sessionId);
           })
         }
@@ -2129,7 +2099,6 @@ export struct DrawerSidebarView {
     .border({ width: { left: isChild ? 1.5 : 0 }, color: hexWithAlpha(this.palette.ink, 0.14) })
     .padding({ left: isChild ? 18.5 : 26, right: isChild ? 16 : 26, top: 7, bottom: 7 })
     .onClick(() => {
-      triggerLightHaptic();
       onTap();
     })
   }
@@ -2204,7 +2173,6 @@ export struct DrawerSidebarView {
             )
             .borderRadius(999)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openSessionById(item.sessionId, item.machineId, true);
             })
           }
@@ -2259,7 +2227,6 @@ export struct DrawerSidebarView {
           .fontColor(this.loadingOlder ? this.palette.inkSecondary : this.palette.brandAccent)
           .padding({ top: 12, bottom: 8 })
           .onClick(() => {
-            triggerLightHaptic();
             this.handleLoadOlderSessions();
           })
       } else if (this.drawerSectionCount === 0 && this.world.loaded) {
@@ -2285,7 +2252,6 @@ export struct DrawerSidebarView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
             .onClick(() => {
-              triggerLightHaptic();
               this.toggleShowArchived();
             })
         }
@@ -2353,7 +2319,6 @@ export struct DrawerSidebarView {
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
       .onClick(() => {
-        triggerLightHaptic();
         this.accountMenuOpen = false;
         AppStore.instance.openAccountSettings();
       })
@@ -2369,7 +2334,6 @@ export struct DrawerSidebarView {
     const row = this.actionMenuRow;
     if (!row) return;
     this.actionMenuRow = null;
-    triggerLightHaptic();
     if (id === 'pin') this.toggleRowPin(row);
     else if (id === 'rename') this.openRenameDialog(row);
     else if (id === 'archive') this.handleArchiveRequest(row);
@@ -2559,13 +2523,11 @@ export struct CompactRailView {
   }
 
   private openSearchSheet(): void {
-    triggerLightHaptic();
     const sheet: AppSheetEntry = createSheetEntry('Search');
     AppStore.instance.openSheet(sheet);
   }
 
   private openUsageLimitsSheet(): void {
-    triggerLightHaptic();
     this.accountMenuOpen = false;
     const sheet: AppSheetEntry = createSheetEntry('UsageLimits');
     AppStore.instance.openSheet(sheet);
@@ -2582,7 +2544,6 @@ export struct CompactRailView {
   }
 
   private handleExpandSidebar(): void {
-    triggerLightHaptic();
     if (this.windowWidthVp >= 722) {
       AppStore.instance.setMenuRail(false);
     } else {
@@ -2728,7 +2689,6 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openRoot('NewSession');
           })
 
@@ -2781,7 +2741,6 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openRoot('Her');
           })
 
@@ -2831,7 +2790,6 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openRoot('Overview');
           })
 
@@ -2892,7 +2850,6 @@ export struct CompactRailView {
       .borderRadius(22)
       .margin({ top: 6, bottom: 10 })
       .onClick(() => {
-        triggerLightHaptic();
         this.pickerAgentKey = '';
         this.accountMenuOpen = !this.accountMenuOpen;
       })
@@ -2980,7 +2937,6 @@ export struct CompactRailView {
     .width(74)
     .height(48)
     .onClick(() => {
-      triggerLightHaptic();
       this.accountMenuOpen = false;
       if (g.sessions.length === 1) {
         this.pickerAgentKey = '';
@@ -3051,7 +3007,6 @@ export struct CompactRailView {
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
             .borderRadius(10)
             .onClick(() => {
-              triggerLightHaptic();
               this.pickerAgentKey = '';
               AppStore.instance.openSession(s);
             })
@@ -3123,7 +3078,6 @@ export struct CompactRailView {
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
       .onClick(() => {
-        triggerLightHaptic();
         this.accountMenuOpen = false;
         AppStore.instance.openAccountSettings();
       })
@@ -3704,7 +3658,6 @@ export struct OverviewPane {
   }
 
   private handleUnreachableTap(banner: UnreachableBannerDto): void {
-    triggerLightHaptic();
     if (banner.targetMachineId.length > 0) {
       const r: AppRouteEntry = createRouteEntry('Machine', banner.targetMachineId, banner.targetMachineId);
       AppStore.instance.pushRoute(r);
@@ -3718,7 +3671,6 @@ export struct OverviewPane {
     if (eng === null || this.answeringNeedId.length > 0) {
       return;
     }
-    triggerLightHaptic();
     this.answeringNeedId = card.id;
     try {
       const stepAns: QuestionStepAnswerInputDto = {
@@ -3742,7 +3694,6 @@ export struct OverviewPane {
   }
 
   private handleNeedPrimaryAction(card: NeedCardDto): void {
-    triggerLightHaptic();
     if (card.kind === 'pairing') {
       const sheet: AppSheetEntry = createSheetEntry('Pairing', card.pairingCode);
       AppStore.instance.openSheet(sheet);
@@ -3795,7 +3746,6 @@ export struct OverviewPane {
   }
 
   private handleNeedSecondaryAction(card: NeedCardDto): void {
-    triggerLightHaptic();
     if (card.kind === 'guide') {
       AppStore.instance.setGuideState('done', '');
     } else if (card.kind === 'onlyInUse') {
@@ -3942,7 +3892,6 @@ export struct OverviewPane {
     const needs: Array<NeedCardDto> = this.overviewNeeds();
     const count: number = needs.length;
     if (count > 1) {
-      triggerLightHaptic();
       const nextIdx: number = (this.deckIndex + 1) % count;
       this.selectDeckFront(needs[nextIdx].id, nextIdx);
     }
@@ -3957,7 +3906,6 @@ export struct OverviewPane {
   }
 
   private openAllSessionsRoute(): void {
-    triggerLightHaptic();
     const sessionsRoute: AppRouteEntry = createRouteEntry('Sessions');
     AppStore.instance.pushRoute(sessionsRoute);
   }
@@ -3972,7 +3920,6 @@ export struct OverviewPane {
   }
 
   private handleRunDemoTask(): void {
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     const sid: string = eng !== null ? eng.runDemoTask() : '';
     if (sid.length > 0) {
@@ -4013,7 +3960,6 @@ export struct OverviewPane {
             .width(44)
             .height(44)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.setDrawerOpen(true);
             })
           } else {
@@ -4079,7 +4025,6 @@ export struct OverviewPane {
           .backgroundColor(this.palette.surface)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.plusMenuOpen = !this.plusMenuOpen;
           })
         }
@@ -4170,7 +4115,6 @@ export struct OverviewPane {
                         .accessibilityText(`${L('Remote Desktop')} · ${m.name}`)
                         .onClick(() => {
                           if (m.online) {
-                            triggerLightHaptic();
                             launchRemoteDesktopForMachine(m);
                           }
                         })
@@ -4272,7 +4216,6 @@ export struct OverviewPane {
     .width('100%')
     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
     .onClick(() => {
-      triggerLightHaptic();
       onTap();
     })
   }
@@ -4528,7 +4471,6 @@ export struct OverviewPane {
       .alignItems(VerticalAlign.Top)
       .onClick(() => {
         if (card.sessionId.length > 0) {
-          triggerLightHaptic();
           AppStore.instance.openSessionById(card.sessionId, card.machineId, false);
         }
       })
@@ -4745,7 +4687,6 @@ export struct OverviewPane {
     .borderRadius(26)
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSession(s);
     })
   }
@@ -4780,7 +4721,6 @@ export struct OverviewPane {
     })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openRoot('NewSession');
     })
   }
@@ -4814,7 +4754,6 @@ export struct OverviewPane {
         .justifyContent(FlexAlign.Center)
         .offset({ x: this.currentLinkMap().hubX - 25, y: this.currentLinkMap().hubY - 25 })
         .onClick(() => {
-          triggerLightHaptic();
           if (this.pickedNodeId.length > 0) {
             this.pickedNodeId = '';
             this.drawLinkMapCanvas();
@@ -4924,7 +4863,6 @@ export struct OverviewPane {
           color: node.selected ? this.palette.brandAccent : hexWithAlpha(this.palette.ink, 0.08),
         })
         .onClick(() => {
-          triggerLightHaptic();
           this.pickedNodeId = this.pickedNodeId === node.id ? '' : node.id;
           this.drawLinkMapCanvas();
         })
@@ -4988,7 +4926,6 @@ export struct OverviewPane {
         })
         .bindContextMenu(this.nodeMachineMenu(node.rawId), ResponseType.LongPress)
         .onClick(() => {
-          triggerLightHaptic();
           this.pickedNodeId = this.pickedNodeId === node.id ? '' : node.id;
           this.drawLinkMapCanvas();
         })
@@ -5041,7 +4978,6 @@ export struct OverviewPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.brandAccent)
           .onClick(() => {
-            triggerLightHaptic();
             this.pickedNodeId = '';
             this.drawLinkMapCanvas();
           })
@@ -5212,7 +5148,6 @@ export struct OverviewPane {
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSession(s);
     })
   }
@@ -5342,7 +5277,6 @@ export struct UsageLimitsSheetView {
     if (this.activeTab === tab) {
       return;
     }
-    triggerLightHaptic();
     this.activeTab = tab;
     if (tab !== 'usage') {
       this.usageReqToken++;
@@ -5402,7 +5336,6 @@ export struct UsageLimitsSheetView {
     if (this.usageGroup === grp) {
       return;
     }
-    triggerLightHaptic();
     this.usageGroup = grp;
     this.soloPartId = '';
     this.pickedSessionsBucketIdx = -1;
@@ -5411,7 +5344,6 @@ export struct UsageLimitsSheetView {
   }
 
   private setUsageRange(rng: string): void {
-    triggerLightHaptic();
     this.usageRange = rng;
     if (!AppStore.instance.isDemo) {
       AppStore.instance.setPref('workPeriod', rng);
@@ -5480,7 +5412,6 @@ export struct UsageLimitsSheetView {
   }
 
   private clearActiveFilter(chipId: string): void {
-    triggerLightHaptic();
     if (chipId === 'agent') {
       this.filterAgent = '';
     } else if (chipId === 'place') {
@@ -5495,7 +5426,6 @@ export struct UsageLimitsSheetView {
   }
 
   private toggleSoloPart(partId: string): void {
-    triggerLightHaptic();
     this.soloPartId = this.soloPartId === partId ? '' : partId;
   }
 
@@ -5504,7 +5434,6 @@ export struct UsageLimitsSheetView {
   }
 
   private toggleOtherParts(isTokensCard: boolean): void {
-    triggerLightHaptic();
     const key: string = this.otherCardKey(isTokensCard);
     this.openedOtherCard = this.openedOtherCard === key ? '' : key;
   }
@@ -5955,7 +5884,6 @@ export struct UsageLimitsSheetView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
 
@@ -6020,7 +5948,6 @@ export struct UsageLimitsSheetView {
         .justifyContent(FlexAlign.Center)
         .id('stats-refresh').accessibilityText(L('Refresh'))
         .onClick(() => {
-          triggerLightHaptic();
           this.refreshCurrent();
         })
       }
@@ -6272,7 +6199,6 @@ export struct UsageLimitsSheetView {
         )
         .borderRadius(999)
         .onClick(() => {
-          triggerLightHaptic();
           this.rangeMenuOpen = !this.rangeMenuOpen;
           this.filterMenuOpen = false;
         })
@@ -6305,7 +6231,6 @@ export struct UsageLimitsSheetView {
         )
         .borderRadius(999)
         .onClick(() => {
-          triggerLightHaptic();
           this.filterMenuOpen = !this.filterMenuOpen;
           this.rangeMenuOpen = false;
         })
@@ -6433,7 +6358,6 @@ export struct UsageLimitsSheetView {
           .backgroundColor(this.filterSubTab === 'agent' ? this.palette.surface : 'transparent')
           .borderRadius(12)
           .onClick(() => {
-            triggerLightHaptic();
             this.filterSubTab = 'agent';
           })
 
@@ -6449,7 +6373,6 @@ export struct UsageLimitsSheetView {
           .backgroundColor(this.filterSubTab === 'place' ? this.palette.surface : 'transparent')
           .borderRadius(12)
           .onClick(() => {
-            triggerLightHaptic();
             this.filterSubTab = 'place';
           })
 
@@ -6465,7 +6388,6 @@ export struct UsageLimitsSheetView {
           .backgroundColor(this.filterSubTab === 'client' ? this.palette.surface : 'transparent')
           .borderRadius(12)
           .onClick(() => {
-            triggerLightHaptic();
             this.filterSubTab = 'client';
           })
       }
@@ -6585,7 +6507,6 @@ export struct UsageLimitsSheetView {
     .width('100%')
     .padding({ top: 6, bottom: 6 })
     .onClick(() => {
-      triggerLightHaptic();
       onTap();
     })
   }
@@ -6797,7 +6718,6 @@ export struct UsageLimitsSheetView {
                 )
                 .onClick(() => {
                   if (!b.isFuture) {
-                    triggerLightHaptic();
                     this.togglePickedBucketForCard(isTokensCard, b.index);
                   }
                 })
@@ -7136,7 +7056,6 @@ export struct SessionsPane {
         .backgroundColor(this.palette.ink)
         .borderRadius(17)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.openRoot('NewSession', this.machineFilter);
         })
       }
@@ -7218,7 +7137,6 @@ export struct SessionsPane {
       .border({ width: 0.5, color: active ? this.palette.ink : this.palette.border })
       .padding({ left: 12, right: 12, top: 6, bottom: 6 })
       .onClick(() => {
-        triggerLightHaptic();
         onTap();
       })
   }
@@ -7301,7 +7219,6 @@ export struct SessionsPane {
     })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSession(s);
     })
   }

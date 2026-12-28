@@ -1582,6 +1582,7 @@ export interface RichSessionDetailDto {
   transientRetry: TransientRetryDto | null;
   backgroundTasks: BackgroundTaskDto[];
   activeBackgroundCount: number;
+  resolvedFiles: string[];
   queuedRuns: QueuedRunDto[];
   queuePaused: boolean;
   pendingRequests: RichPendingRequestDto[];
@@ -2224,6 +2225,7 @@ export interface HerApprovalDiffLineDto {
 }
 
 export interface HerApprovalCardDto {
+  waiting: number;
   callId: string;
   agentId: string;
   agentName: string;
@@ -2278,6 +2280,7 @@ export interface HerMainStateDto {
   capsuleTasks: HerDelegatedTaskRowDto[];
   busyText: string;
   busyAgentIds: string[];
+  busyAgentNames: string[];
   rows: HerConversationRowDto[];
   pendingApproval: HerApprovalCardDto | null;
   onboardingNeeded: boolean;
@@ -3669,7 +3672,7 @@ export interface MdBuildOptionsDto {
 }
 
 export declare function decoratedPrompt(text: string, marks: string[], flash: string): MdInlineRun[];
-export declare function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string): MdInlineRun[];
+export declare function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string, resolvedFiles?: string[]): MdInlineRun[];
 export declare function buildMarkdownBlocks(
   rawText: string,
   parseFn: (utf8: Uint8Array) => ArrayBuffer,

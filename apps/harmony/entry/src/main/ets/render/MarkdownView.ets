@@ -14,7 +14,6 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   SessionFileIconView,
-  triggerLightHaptic,
 } from '../design/Theme';
 import {
   buildMarkdownBlocks,
@@ -34,6 +33,7 @@ import {
 } from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
 import {
+  exceedsHighlightLimit,
   HighlightedCode,
   HighlightToken,
   RenderBridgeManager,
@@ -147,12 +147,22 @@ struct CodeFenceCard {
     return this.code;
   }
 
+  private highlightVersion: number = 0;
+
   private refreshHighlight(): void {
+    const version = ++this.highlightVersion;
     const l = this.resolvedLang();
     const c = this.displayCode();
+    if (exceedsHighlightLimit(c)) {
+      this.highlighted = { lines: [[{ text: c, color: this.palette.ink }]] };
+      return;
+    }
     this.highlighted = RenderBridgeManager.instance.getCachedHighlight(l, c, this.isDark);
     RenderBridgeManager.instance.requestShikiHighlight(l, c, this.isDark, (hl: HighlightedCode) => {
-      this.highlighted = hl;
+      if (version === this.highlightVersion) {
+        this.highlightVersion++;
+        this.highlighted = hl;
+      }
     });
   }
 
@@ -210,7 +220,6 @@ struct CodeFenceCard {
           .width(28)
           .height(28)
           .onClick(() => {
-            triggerLightHaptic();
             this.revealSecrets = !this.revealSecrets;
             this.refreshHighlight();
           })
@@ -237,7 +246,6 @@ struct CodeFenceCard {
           const plan = inspectRunnableShell(this.resolvedLang(), this.code);
           const toCopy = plan !== null ? cleanShellCommand(this.code) : this.code;
           copyTextToClipboard(toCopy);
-          triggerLightHaptic();
           this.copied = true;
           setTimeout(() => {
             this.copied = false;
@@ -252,29 +260,23 @@ struct CodeFenceCard {
 
       // Horizontally scrollable left-aligned syntax-highlighted code lines
       Scroll() {
-        Column() {
-          ForEach(
-            this.highlighted.lines,
-            (lineTokens: Array<HighlightToken>, lineIdx: number) => {
-              Text() {
-                ForEach(
-                  lineTokens,
-                  (tok: HighlightToken, _tokIdx: number) => {
-                    Span(tok.text).fontColor(tok.color)
-                  },
-                  (_tok: HighlightToken, tokIdx: number) => `t-${lineIdx}-${tokIdx}`
-                )
-              }
-              .fontFamily('monospace')
-              .fontSize(13)
-              .lineHeight(20)
-              .textAlign(TextAlign.Start)
-              .copyOption(CopyOptions.LocalDevice)
-            },
-            (_line: Array<HighlightToken>, lineIdx: number) => `l-${lineIdx}-${this.revealSecrets}`
-          )
+        Text() {
+          ForEach(this.highlighted.lines, (line: HighlightToken[], index: number) => {
+            if (index > 0) {
+              Span('\n')
+            }
+            ForEach(line, (tok: HighlightToken) => {
+              Span(tok.text).fontColor(tok.color)
+                .fontWeight(((tok.style ?? 0) & 2) !== 0 ? FontWeight.Bold : FontWeight.Regular)
+                .fontStyle(((tok.style ?? 0) & 1) !== 0 ? FontStyle.Italic : FontStyle.Normal)
+            }, (_tok: HighlightToken, i: number) => `${index}-${i}`)
+          }, (_line: HighlightToken[], i: number) => `${i}-${this.highlightVersion}`)
         }
-        .alignItems(HorizontalAlign.Start)
+        .fontFamily('monospace')
+        .fontSize(13)
+        .lineHeight(20)
+        .textAlign(TextAlign.Start)
+        .copyOption(CopyOptions.LocalDevice)
         .constraintSize({ minWidth: '100%' })
         .padding({ left: 12, right: 12, top: 10, bottom: 10 })
       }
@@ -312,7 +314,6 @@ struct CodeFenceCard {
       .onClick(() => {
         const plan = this.currentShellPlan();
         if (plan !== null) {
-          triggerLightHaptic();
           this.run?.run(plan.command, plan.destructive);
         }
       })
@@ -372,7 +373,6 @@ struct MermaidCardView {
               .fontColor(this.palette.inkSecondary)
               .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.showRaw = !this.showRaw;
               })
           }
@@ -392,7 +392,6 @@ struct MermaidCardView {
           .padding({ left: 6, right: 6, top: 4, bottom: 4 })
           .onClick(() => {
             copyTextToClipboard(this.source);
-            triggerLightHaptic();
             this.copied = true;
             setTimeout(() => {
               this.copied = false;
@@ -412,7 +411,6 @@ struct MermaidCardView {
             .objectFit(ImageFit.Contain)
             .padding(10)
             .onClick(() => {
-              triggerLightHaptic();
               this.zoomScale = 1.0;
               this.zoomModalOpen = true;
             })
@@ -508,6 +506,7 @@ export struct MarkdownView {
   @Prop marks: string[] = [];
   @Prop flash: string = '';
   @Prop machineId: string = '';
+  @Prop resolvedFiles: string[] = [];
   @Prop sessionId: string = '';
   @Prop runId: string = '';
   @Prop basePath: string = '';
@@ -583,7 +582,6 @@ export struct MarkdownView {
   }
 
   private toggleDetailsAt(idx: string): void {
-    triggerLightHaptic();
     if (this.toggledDetails.includes(idx)) {
       const next: Array<string> = [];
       for (let i = 0; i < this.toggledDetails.length; i++) {
@@ -744,7 +742,7 @@ export struct MarkdownView {
   ) {
     Text() {
       ForEach(
-        decoratedRuns(runs, this.marks, this.flash),
+        decoratedRuns(runs, this.marks, this.flash, this.resolvedFiles),
         (r: MdInlineRun, _rIdx: number) => {
           if (r.style.math !== null) {
             this.renderInlineMathSpan(r.style.math.tex, fontSize)
@@ -789,7 +787,7 @@ export struct MarkdownView {
               })
           }
         },
-        (_r: MdInlineRun, rIdx: number) => `run-${rIdx}-${_r.text}-${_r.style.mark}-${_r.style.flash}`
+        (_r: MdInlineRun, rIdx: number) => `run-${rIdx}-${_r.text}-${_r.style.mark}-${_r.style.flash}-${_r.style.file?.path ?? ""}`
       )
     }
     .fontSize(fontSize)

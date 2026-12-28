@@ -27,7 +27,7 @@ import {
   rawfileIconForConnector,
   RunningWaveDotsView,
   SessionFileIconView,
-  triggerLightHaptic,
+  triggerHaptic,
 } from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
@@ -108,6 +108,7 @@ function createDefaultHerMainState(): HerMainStateDto {
     capsuleTasks: [],
     busyText: '',
     busyAgentIds: [],
+    busyAgentNames: [],
     rows: [],
     pendingApproval: null,
     onboardingNeeded: false,
@@ -1059,7 +1060,6 @@ struct HerSecureCardView {
   private async reopenConnectSignIn(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.submitting || !this.convOnline) return;
-    triggerLightHaptic();
     try {
       if (this.card.connectorName.length > 0) {
         await eng.her.startProviderOAuth(`mcp:${this.card.connectorName}`, new PaneConsoleLoopbackFetcher());
@@ -1084,9 +1084,9 @@ struct HerSecureCardView {
     // Immediately wipe transient values & reveal state from UI memory before RPC
     this.wipeSecrets();
     this.submitting = true;
-    triggerLightHaptic();
     try {
       await eng.her.answerSecureCard(this.card.cardId, decision, snapshot);
+      triggerHaptic('success');
       if (decision === 'approve' && this.card.kind === 'connect' && this.card.fields.length === 0 && !this.card.isCommand) {
         await eng.her.startProviderOAuth(`mcp:${this.card.connectorName}`, new PaneConsoleLoopbackFetcher());
       }
@@ -1384,7 +1384,6 @@ struct HerSecureCardView {
                     .opacity(this.convOnline ? 1.0 : 0.45)
                     .onClick(() => {
                       if (!this.convOnline || this.submitting) return;
-                      triggerLightHaptic();
                       this.toggleRevealed(f.id);
                     })
                   }
@@ -1597,7 +1596,6 @@ struct HerOnboardingCardView {
     }
     this.busy = true;
     this.errorMessage = '';
-    triggerLightHaptic();
     try {
       const res = await eng.her.startProviderOAuth('opencode', new PaneConsoleLoopbackFetcher());
       if (res.state === 'pending') {
@@ -1739,7 +1737,6 @@ struct HerOnboardingCardView {
   }
 
   private chooseAnotherWay(): void {
-    triggerLightHaptic();
     this.oauthGeneration += 1;
     const pendingLogin = this.openCodeStatus;
     this.stopOpenCodePolling();
@@ -1765,7 +1762,6 @@ struct HerOnboardingCardView {
     this.mode = 'chatgpt';
     this.busy = true;
     this.errorMessage = '';
-    triggerLightHaptic();
     try {
       const res = await eng.her.startProviderOAuth('chatgpt', new PaneConsoleLoopbackFetcher());
       if (generation !== this.oauthGeneration) return;
@@ -1795,7 +1791,6 @@ struct HerOnboardingCardView {
   }
 
   private async pickPlanOrProvider(spec: OnboardingProviderSpec): Promise<void> {
-    triggerLightHaptic();
     this.errorMessage = '';
     if (spec.useOpenCodeOAuth) {
       await this.startOpenCodeSignIn();
@@ -1819,7 +1814,6 @@ struct HerOnboardingCardView {
     }
     this.busy = true;
     this.errorMessage = '';
-    triggerLightHaptic();
     try {
       const res = await eng.her.setOnboardingApiKey(this.selectedProviderId, rawKey);
       if (res.verified) {
@@ -1913,7 +1907,6 @@ struct HerOnboardingCardView {
               false,
               true,
               () => {
-                triggerLightHaptic();
                 this.errorMessage = '';
                 this.mode = 'plans';
               }
@@ -1925,7 +1918,6 @@ struct HerOnboardingCardView {
             false,
             false,
             () => {
-              triggerLightHaptic();
               this.errorMessage = '';
               this.mode = 'providers';
             }
@@ -2190,7 +2182,6 @@ struct HerOnboardingCardView {
             .onClick(() => {
               const url = this.resolvedKeyUrl();
               if (url.length > 0) {
-                triggerLightHaptic();
                 AppStore.instance.openExternalUrl(url);
               }
             })
@@ -2337,6 +2328,11 @@ export struct HerPane {
   @State expandedMessages: string[] = [];
   @State longMessages: string[] = [];
   @State channelBackgroundOpen: string[] = [];
+  @State private agentIndex: number = 0;
+  @State private listingAgents: boolean = false;
+  private rotationTimer: number = -1;
+  @State private slowStart: boolean = false;
+  private startTimer: number = -1;
   @State nowEpochSec: number = Math.floor(Date.now() / 1000);
   @State answeringDelegatedKey: string = '';
   @State previewSheetOpen: boolean = false;
@@ -2374,6 +2370,7 @@ export struct HerPane {
   private gripUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
+    this.previousHer = this.herState;
     this.alive = true;
     this.heldLeft = GripHoldManager.instance.isHeldLeft();
     this.gripUnsub = GripHoldManager.instance.subscribe((left: boolean) => {
@@ -2557,7 +2554,58 @@ export struct HerPane {
     }
   }
 
+  @Builder
+  agentList() {
+    Scroll() {
+      Column() {
+        Text(herL('%lld sub-agents at work', this.herState.busyAgentIds.length))
+          .fontSize(12).padding(10).fontColor(this.palette.inkSecondary)
+        ForEach(this.herState.busyAgentIds, (id: string, index: number) => {
+          Text(this.herState.busyAgentNames[index]).padding(12).fontColor(this.palette.ink)
+            .onClick(() => {
+              this.listingAgents = false;
+              AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', id));
+            })
+        }, (id: string, index: number) => `${id}-${this.herState.busyAgentNames[index]}`)
+        Divider()
+        Text(herL('See All in Progress')).padding(12).fontColor(this.palette.accentText)
+          .onClick(() => {
+            this.listingAgents = false;
+            AppStore.instance.pushRoute(createRouteEntry('Progress'));
+          })
+      }
+    }.constraintSize({ maxHeight: 300, maxWidth: 280 })
+  }
+
+  private previousHer: HerMainStateDto | null = null;
+
+  private playConversationFeedback(now: HerMainStateDto): void {
+    const was = this.previousHer;
+    this.previousHer = now;
+    if (AppStore.instance.isBackgrounded || !was || was.machineId !== now.machineId || was.conversationId !== now.conversationId) return;
+    if (now.pendingApproval && now.pendingApproval.callId !== was.pendingApproval?.callId) {
+      triggerHaptic('asks');
+      return;
+    }
+    const last = now.rows[now.rows.length - 1];
+    const previous = was.rows[was.rows.length - 1];
+    if (!last || !previous) return;
+    if (last.deliveryError && !previous.deliveryError) {
+      triggerHaptic('error');
+      return;
+    }
+    if (last.key === previous.key) return;
+    if (last.kind === 'failure') triggerHaptic('error');
+    else if (last.kind === 'card' || (last.kind === 'question' && last.questionOpen)) triggerHaptic('asks');
+    else if (now.rows[now.rows.length - 2]?.kind === 'user' &&
+      ['bot', 'attachment', 'question', 'session', 'work'].includes(last.kind)) {
+      triggerHaptic('reply');
+    }
+  }
+
   private onHerStateChanged(): void {
+    this.playConversationFeedback(this.herState);
+    if (this.herState.busyAgentIds.length < 2) this.listingAgents = false;
     this.refreshReadingPlaces(false);
     this.consumePendingReveal();
     const rows = this.herState.rows;
@@ -2680,7 +2728,6 @@ export struct HerPane {
     if (eng === null) return;
     const edit = eng.her.editSending(rowKey);
     if (edit === null) return;
-    triggerLightHaptic();
     this.composerText = edit.text;
     const opts = edit.options;
     const quotes = opts.quotes ?? [];
@@ -2773,7 +2820,6 @@ export struct HerPane {
   private openContinueOnBoundSession(): void {
     const card = this.boundSessionCard();
     if (card === null) return;
-    triggerLightHaptic();
     const s = createSheetEntry('MigrateSession', card.sessionId, '');
     s.sessionId = card.sessionId;
     s.extra = '';
@@ -2790,7 +2836,6 @@ export struct HerPane {
     if (card === null) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.setSessionPinned(card.machineId, card.sessionId, !card.pinned);
     } catch (err) {
@@ -2805,7 +2850,6 @@ export struct HerPane {
     if (card === null || nextTitle.length === 0 || nextTitle === card.title) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(card.machineId, card.sessionId, nextTitle);
     } catch (err) {
@@ -2818,7 +2862,6 @@ export struct HerPane {
     if (card === null) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.setSessionArchived(card.machineId, card.sessionId, card.status !== 'archived');
     } catch (err) {
@@ -2832,7 +2875,6 @@ export struct HerPane {
     if (card === null) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
     try {
       await eng.deleteSession(card.machineId, card.sessionId);
       AppStore.instance.closeSession();
@@ -2964,7 +3006,6 @@ export struct HerPane {
   private async toggleQuickConnector(item: HerConnectorItemDto, isOn: boolean): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.isHerConvOnline() || !item.editable) return;
-    triggerLightHaptic();
     const updated: Array<HerConnectorItemDto> = [];
     for (let i = 0; i < this.quickConnectors.length; i++) {
       const cur = this.quickConnectors[i];
@@ -3056,7 +3097,6 @@ export struct HerPane {
   private cycleCapsuleTask(): void {
     const tasks = this.herState.capsuleTasks;
     if (tasks.length === 0) return;
-    triggerLightHaptic();
     const nowMs = Date.now();
     let idx = 0;
     if (nowMs - this.lastCapsuleTapMs < 5000 && this.lastCapsuleSessionId.length > 0) {
@@ -3125,7 +3165,6 @@ export struct HerPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.turningOnMachineId.length > 0) return;
     this.turningOnMachineId = machineId;
-    triggerLightHaptic();
     try {
       await eng.her.enableHerOnMachine(machineId);
       this.addEnvSheetOpen = false;
@@ -3149,7 +3188,6 @@ export struct HerPane {
       note: '',
       mark: mark,
     };
-    triggerLightHaptic();
     if (mark) {
       this.editingStagedQuoteIndex = -1;
       this.markSheetQuote = q;
@@ -3257,7 +3295,6 @@ export struct HerPane {
     this.suppressNextPasteCheck = true;
     this.composerText = merged;
     this.stagedFiles = this.stagedFiles.filter((f: StagedComposerFile) => f.id !== fileItem.id);
-    triggerLightHaptic();
   }
 
   private async pickAndStagePhotos(): Promise<void> {
@@ -3304,7 +3341,7 @@ export struct HerPane {
       this.composerText.trim().length > 0 ||
       this.stagedPhotos.length > 0 ||
       this.stagedFiles.length > 0 ||
-      this.stagedQuotes.length > 0
+      this.stagedQuotes.some((q: HerReplyQuoteDto) => q.mark)
     );
   }
 
@@ -3408,7 +3445,7 @@ export struct HerPane {
   private async executeSendPayload(payload: PendingSendPayload): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
+    triggerHaptic('sent');
     try {
       if (payload.retryId.length > 0) {
         await eng.her.retrySending(payload.retryId);
@@ -3477,7 +3514,6 @@ export struct HerPane {
   }
 
   private openLiveOfficeSheet(file: HerAttachmentFileDto): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('HerOffice', file.path, this.herState.machineId);
     s.machineId = this.herState.machineId;
     s.sessionId = file.officeSessionId;
@@ -3487,7 +3523,6 @@ export struct HerPane {
   }
 
   private openLiveWorkbookSheet(file: HerAttachmentFileDto): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('HerWorkbook', file.path, this.herState.machineId);
     s.machineId = this.herState.machineId;
     s.sessionId = file.officeSessionId;
@@ -3561,7 +3596,6 @@ export struct HerPane {
       this.openLiveWorkbookSheet(file);
       return;
     }
-    triggerLightHaptic();
     const generation = ++this.previewGeneration;
     this.previewPlace = 0;
     this.previewHeight = 0;
@@ -3653,7 +3687,6 @@ export struct HerPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.approvalSubmitting) return;
     this.approvalSubmitting = true;
-    triggerLightHaptic();
     try {
       await eng.her.decideApproval(scope);
     } catch (err) {
@@ -3737,7 +3770,6 @@ export struct HerPane {
   }
 
   private openInlineImagePreview(img: HerInlineImageDto, title: string): void {
-    triggerLightHaptic();
     this.previewGeneration++;
     this.readingFile = null;
     this.previewTitle = title;
@@ -3802,7 +3834,6 @@ export struct HerPane {
   }
 
   private toggleBubbleActionBar(rowKey: string): void {
-    triggerLightHaptic();
     this.activeActionRowKey = this.activeActionRowKey === rowKey ? '' : rowKey;
   }
 
@@ -3878,7 +3909,6 @@ export struct HerPane {
             .fontColor(this.palette.inkSecondary)
             .padding({ left: 20, right: 20, top: 12, bottom: 12 })
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.setBoolPref('herLater', true);
               AppStore.instance.openRoot('Overview');
             })
@@ -4155,7 +4185,6 @@ export struct HerPane {
               .justifyContent(FlexAlign.Center)
               .accessibilityText(L('Close'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.readingFile = null;
                 this.previewPlacePercent = 0;
               })
@@ -4269,7 +4298,6 @@ export struct HerPane {
     .width(44)
     .height(44)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.setDrawerOpen(true);
     })
   }
@@ -4365,7 +4393,6 @@ export struct HerPane {
             })
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSession();
             })
           } else if (this.shouldShowMenuButton()) {
@@ -4408,7 +4435,6 @@ export struct HerPane {
             .id('her-progress')
             .accessibilityText(herL('Progress'))
             .onClick(() => {
-              triggerLightHaptic();
               this.taskListOpen = false;
               this.moreMenuOpen = false;
               AppStore.instance.pushRoute(createRouteEntry('Progress'));
@@ -4437,7 +4463,6 @@ export struct HerPane {
             })
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               this.taskListOpen = false;
               this.moreMenuOpen = !this.moreMenuOpen;
             })
@@ -4457,7 +4482,6 @@ export struct HerPane {
             })
           }
           .onClick(() => {
-            triggerLightHaptic();
             if (this.taskListOpen) {
               this.taskListOpen = false;
             } else {
@@ -4493,7 +4517,6 @@ export struct HerPane {
               .backgroundColor(this.palette.surfaceElevated)
               .justifyContent(FlexAlign.Center)
               .onClick(() => {
-                triggerLightHaptic();
                 this.taskListOpen = !this.taskListOpen;
               })
             }
@@ -4579,15 +4602,24 @@ export struct HerPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'This is taking longer than usual. You can keep waiting, look at Her’s settings, or run her on another machine.'
+          .onAppear(() => {
+            this.startTimer = setTimeout(() => { this.slowStart = true; }, 15000);
+          })
+          .onDisAppear(() => {
+            clearTimeout(this.startTimer);
+            this.slowStart = false;
+          })
+        if (this.slowStart) {
+          Text(
+            L(
+              'This is taking longer than usual. You can keep waiting, look at Her’s settings, or run her on another machine.'
+            )
           )
-        )
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
+            .fontSize(13)
+            .lineHeight(19)
+            .fontColor(this.palette.inkSecondary)
+            .textAlign(TextAlign.Center)
+        }
       } else if (this.herState.statusPhase === 'offline') {
         HermeshSymbol({
           name: 'wifi.slash',
@@ -4606,6 +4638,10 @@ export struct HerPane {
           .lineHeight(20)
           .fontColor(this.palette.inkSecondary)
           .textAlign(TextAlign.Center)
+        Text(this.herState.statusDetail).fontSize(13).fontColor(this.palette.inkSecondary)
+        Button(L('Network Diagnostics')).onClick(() => {
+          AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
+        })
       } else {
         HermeshSymbol({
           name: 'exclamationmark.triangle',
@@ -4767,31 +4803,42 @@ export struct HerPane {
                   dotSizeVp: 4.2,
                   color: this.palette.ink,
                 })
-                Text(
-                  this.herState.busyText.length > 0
-                    ? this.herState.busyText
-                    : this.herState.busyAgentIds[0]
-                )
+                Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length])
                   .fontSize(13.5)
                   .fontColor(this.palette.ink)
                   .maxLines(1)
-                HermeshSymbol({
-                  name: 'chevron.right',
-                  sizeVp: 12,
-                  color: this.palette.inkTertiary,
-                })
+                if (this.herState.busyAgentIds.length > 1) {
+                  Text(String(this.herState.busyAgentIds.length)).fontSize(12).fontColor(this.palette.inkSecondary)
+                  SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12)
+                } else {
+                  SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(12)
+                }
               }
+              .onAppear(() => {
+                this.rotationTimer = setInterval(() => {
+                  if (!this.listingAgents && this.herState.busyAgentIds.length > 1) this.agentIndex++;
+                }, 2500);
+              })
+              .onDisAppear(() => {
+                clearInterval(this.rotationTimer);
+                this.listingAgents = false;
+                this.agentIndex = 0;
+              })
+              .bindPopup(this.listingAgents, {
+                builder: this.agentList,
+                placement: Placement.Top,
+                onStateChange: (state) => { this.listingAgents = state.isVisible; }
+              })
               .height(40)
               .padding({ left: 15, right: 13 })
               .backgroundColor(this.palette.surface)
               .borderRadius(20)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                triggerLightHaptic();
                 if (this.herState.busyAgentIds.length === 1) {
                   AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', this.herState.busyAgentIds[0]));
                 } else {
-                  AppStore.instance.pushRoute(createRouteEntry('Progress'));
+                  this.listingAgents = true;
                 }
               })
             } else {
@@ -4956,7 +5003,6 @@ export struct HerPane {
         .onClick(() => {
           this.activeActionRowKey = '';
           copyTextToClipboard(fullText);
-          triggerLightHaptic();
           AppStore.instance.showToast(L('Copied'));
         })
       }
@@ -5240,7 +5286,6 @@ export struct HerPane {
             }
             .padding({ top: 3 })
             .onClick(() => {
-              triggerLightHaptic();
               this.expandedMessages = this.expandedMessages.includes(row.key) ?
                 this.expandedMessages.filter((key: string) => key !== row.key) : this.expandedMessages.concat([row.key]);
             })
@@ -5262,11 +5307,11 @@ export struct HerPane {
             GestureMode.Exclusive,
             LongPressGesture().onAction(() => {
               if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
-                triggerLightHaptic();
                 this.activeActionRowKey = row.key;
               }
             }),
             PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+              .onActionStart(() => { if ((row.channel?.text ?? row.text).trim().length > 0) triggerHaptic('armed'); })
               .onActionEnd((ev: GestureEvent) => {
                 if (ev.offsetX < -30) {
                   const text = row.channel !== null ? row.channel.text : row.text;
@@ -5293,7 +5338,6 @@ export struct HerPane {
               })
             }
             .onClick(() => {
-              triggerLightHaptic();
               this.channelBackgroundOpen = this.channelBackgroundOpen.includes(row.key)
                 ? this.channelBackgroundOpen.filter((key: string) => key !== row.key)
                 : this.channelBackgroundOpen.concat([row.key]);
@@ -5338,7 +5382,6 @@ export struct HerPane {
             .onClick(() => {
               const eng = AppStore.instance.getEngine();
               if (eng !== null) {
-                triggerLightHaptic();
                 eng.her.discardWaiting(row.key);
               }
             })
@@ -5376,7 +5419,6 @@ export struct HerPane {
               .onClick(() => {
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
-                  triggerLightHaptic();
                   eng.her.discardWaiting(row.key);
                 }
               })
@@ -5430,11 +5472,11 @@ export struct HerPane {
           GestureMode.Exclusive,
           LongPressGesture().onAction(() => {
             if (row.text.trim().length > 0) {
-              triggerLightHaptic();
               this.activeActionRowKey = row.key;
             }
           }),
           PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+            .onActionStart(() => { if (row.text.trim().length > 0) triggerHaptic('armed'); })
             .onActionEnd((ev: GestureEvent) => {
               if (ev.offsetX < -30 && row.text.trim().length > 0) {
                 this.stageQuoteFromRow(row.key, false, row.text, '', false);
@@ -5595,7 +5637,6 @@ export struct HerPane {
         .gesture(
           LongPressGesture().onAction(() => {
             if (row.text.trim().length > 0) {
-              triggerLightHaptic();
               this.activeActionRowKey = row.key;
             }
           })
@@ -5626,7 +5667,6 @@ export struct HerPane {
                 .onClick(() => {
                   const eng = AppStore.instance.getEngine();
                   if (eng !== null) {
-                    triggerLightHaptic();
                     eng.her.answerQuickQuestion(opt);
                   }
                 })
@@ -5652,7 +5692,6 @@ export struct HerPane {
     if (eng === null || this.answeringDelegatedKey.length > 0) {
       return;
     }
-    triggerLightHaptic();
     this.answeringDelegatedKey = ds.sessionId;
     try {
       await eng.her.answerDelegatedQuestion(ds.sessionId, ds.questionId, ds.questionItemId, option);
@@ -5754,7 +5793,6 @@ export struct HerPane {
       .width('100%')
       .padding(12)
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
       })
 
@@ -5803,7 +5841,6 @@ export struct HerPane {
               })
             }
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
             })
           }
@@ -5870,6 +5907,9 @@ export struct HerPane {
         .height(32)
       }
 
+      if (work.topSenders.length > 0) {
+        Text(work.topSenders.join(' · ')).fontSize(12).fontColor(this.palette.inkSecondary)
+      }
       if (work.topAgents.length > 0) {
         Row({ space: 10 }) {
           ForEach(
@@ -5898,7 +5938,6 @@ export struct HerPane {
     .border({ width: 0.5, color: this.palette.border })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openRoot('Overview');
     })
   }
@@ -5926,7 +5965,6 @@ export struct HerPane {
       .backgroundColor(this.palette.surfaceElevated)
       .borderRadius(16)
       .onClick(() => {
-        triggerLightHaptic();
         if (ev.action === 'delete') {
           AppStore.instance.pushRoute(createRouteEntry('Routines'));
         } else {
@@ -5991,7 +6029,6 @@ export struct HerPane {
       .borderRadius(16)
       .opacity(this.followEnd || this.envPickerOpen ? 1 : 0.4)
       .onClick(() => {
-        triggerLightHaptic();
         this.envPickerOpen = true;
       })
 
@@ -6034,7 +6071,6 @@ export struct HerPane {
         const other = this.unreadOtherMachine();
         const eng = AppStore.instance.getEngine();
         if (eng !== null && other !== null) {
-          triggerLightHaptic();
           eng.her.selectMachine(other.machineId);
         }
       })
@@ -6053,6 +6089,9 @@ export struct HerPane {
               sizeVp: 20,
               isDark: this.palette.isDark,
             })
+            if (this.herState.pendingApproval.waiting > 1) {
+              Text(herL('1 of %lld', this.herState.pendingApproval.waiting)).fontSize(12).fontColor(this.palette.inkSecondary)
+            }
             Text(this.herState.pendingApproval.question)
               .fontSize(14.5)
               .fontWeight(FontWeight.Bold)
@@ -6177,7 +6216,6 @@ export struct HerPane {
             .onClick(() => {
               const ap = this.herState.pendingApproval;
               if (ap === null) return;
-              triggerLightHaptic();
               const r: AppRouteEntry = createRouteEntry('HerBrowser', ap.liveBrowserTab, this.herState.machineId);
               r.extra = 'live';
               r.path = ap.question;
@@ -6271,7 +6309,6 @@ export struct HerPane {
       )
       .justifyContent(FlexAlign.Center)
       .onClick(() => {
-        triggerLightHaptic();
         this.approvalScope = scopeId;
       })
     }
@@ -6325,7 +6362,6 @@ export struct HerPane {
                   .alignItems(HorizontalAlign.Start)
                   .onClick(() => {
                     if (q.mark) {
-                      triggerLightHaptic();
                       this.editingStagedQuoteIndex = qIdx;
                       this.markSheetQuote = q;
                       this.markNoteDraft = q.note;
@@ -6344,7 +6380,6 @@ export struct HerPane {
                   .borderRadius(16)
                   .justifyContent(FlexAlign.Center)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.stagedQuotes = this.stagedQuotes.filter(
                       (_item: HerReplyQuoteDto, idx: number) => idx !== qIdx
                     );
@@ -6395,7 +6430,6 @@ export struct HerPane {
                     .justifyContent(FlexAlign.End)
                     .alignItems(VerticalAlign.Top)
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.stagedPhotos = this.stagedPhotos.filter(
                         (x: StagedComposerPhoto) => x.id !== ph.id
                       );
@@ -6431,7 +6465,6 @@ export struct HerPane {
                       .borderRadius(14)
                       .justifyContent(FlexAlign.Center)
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.stagedFiles = this.stagedFiles.filter(
                           (x: StagedComposerFile) => x.id !== fi.id
                         );
@@ -6505,7 +6538,6 @@ export struct HerPane {
           .opacity(this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo ? 0.45 : 1.0)
           .onClick(() => {
             if (this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo) return;
-            triggerLightHaptic();
             this.attachPopoverOpen = !this.attachPopoverOpen;
           })
 
@@ -6638,7 +6670,6 @@ export struct HerPane {
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
-          triggerLightHaptic();
           this.openConnectorsQuickSheet();
         })
       }
@@ -6752,13 +6783,11 @@ export struct HerPane {
                     .layoutWeight(1)
                     .padding({ top: 9, bottom: 9 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.taskListOpen = false;
                       this.scrollToSessionRow(t.sessionId);
                     })
                     .gesture(
                       LongPressGesture().onAction(() => {
-                        triggerLightHaptic();
                         this.taskListOpen = false;
                         AppStore.instance.openSessionById(t.sessionId, '');
                       })
@@ -6778,7 +6807,6 @@ export struct HerPane {
                     .backgroundColor(this.palette.surfaceElevated)
                     .justifyContent(FlexAlign.Center)
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.taskListOpen = false;
                       AppStore.instance.openSessionById(t.sessionId, '');
                     })
@@ -7382,7 +7410,6 @@ export struct HerPane {
         .borderRadius(16)
         .border({ width: 0.5, color: this.palette.border })
         .onClick(() => {
-          triggerLightHaptic();
           this.connectorsSheetOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
         })
@@ -7451,7 +7478,6 @@ export struct HerPane {
               this.envPickerOpen = false;
               const eng = AppStore.instance.getEngine();
               if (eng !== null) {
-                triggerLightHaptic();
                 eng.her.selectMachine(m.machineId);
               }
             })
@@ -7480,7 +7506,6 @@ export struct HerPane {
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
-          triggerLightHaptic();
           this.envPickerOpen = false;
           this.addEnvSheetOpen = true;
         })
@@ -7792,7 +7817,6 @@ export struct HerPane {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.brandAccent)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.closePreview(true);
                 })
             }
@@ -7800,7 +7824,6 @@ export struct HerPane {
               .fontSize(14)
               .fontColor(this.palette.inkSecondary)
               .onClick(() => {
-                triggerLightHaptic();
                 this.closePreview(false);
               })
           }

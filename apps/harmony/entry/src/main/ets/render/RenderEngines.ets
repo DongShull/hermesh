@@ -92,7 +92,14 @@ export function renderMathToPixelMap(
 
 // --- Lightweight Shiki Token Structure + Fast Fallback & ArkWeb Highlighter Bridge ---
 
+export function exceedsHighlightLimit(code: string): boolean {
+  const limit = 200 * 1024;
+  return code.length > limit || new util.TextEncoder().encodeInto(code).length > limit ||
+    code.split('\n').some((line: string) => line.length > 10000);
+}
+
 export interface HighlightToken {
+  style?: number;
   text: string;
   color: string;
 }
@@ -273,7 +280,7 @@ export class RenderBridgeManager {
               const lightCol = String(tuple[1] ?? '');
               const darkCol = String(tuple[2] ?? '');
               const col = isDark ? (darkCol.length > 0 ? darkCol : defColor) : (lightCol.length > 0 ? lightCol : defColor);
-              toks.push({ text: txt, color: col });
+              toks.push({ text: txt, color: col, style: Number(tuple[3] ?? 0) });
             }
             outLines.push(toks);
           }

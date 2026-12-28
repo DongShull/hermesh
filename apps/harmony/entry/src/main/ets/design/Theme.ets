@@ -2,7 +2,6 @@
 // clipboard helper, and unified vector icon & brand primitives matching iOS Components.swift.
 
 import { pasteboard } from '@kit.BasicServicesKit';
-import { vibrator } from '@kit.SensorServiceKit';
 import { AppStore } from '../model/AppModel';
 
 export interface HermeshPalette {
@@ -129,46 +128,7 @@ export function paletteForMode(darkMode: boolean): HermeshPalette {
   return darkMode ? DARK_PALETTE : LIGHT_PALETTE;
 }
 
-export function triggerLightHaptic(): void {
-  triggerHaptic('light');
-}
-
-export function triggerHaptic(kind: 'light' | 'success' | 'warning' | 'error'): void {
-  const attr: vibrator.VibrateAttribute = {
-    id: 0,
-    usage: 'touch',
-  };
-  const fallbackTime = (): void => {
-    try {
-      const timeEffect: vibrator.VibrateTime = {
-        type: 'time',
-        duration: kind === 'light' ? 12 : kind === 'success' ? 24 : kind === 'warning' ? 42 : 60,
-      };
-      vibrator.startVibration(timeEffect, attr).catch(() => {
-        // Haptics unavailable on emulator
-      });
-    } catch {
-      // Haptics unavailable on emulator
-    }
-  };
-  try {
-    const preset: vibrator.VibratePreset = {
-      type: 'preset',
-      effectId:
-        kind === 'light'
-          ? 'haptic.effect.soft'
-          : kind === 'success'
-            ? 'haptic.effect.sharp'
-            : 'haptic.effect.hard',
-      count: kind === 'error' ? 2 : 1,
-    };
-    vibrator.startVibration(preset, attr).catch(() => {
-      fallbackTime();
-    });
-  } catch {
-    fallbackTime();
-  }
-}
+export { triggerHaptic } from './Haptic';
 
 export function copyTextToClipboard(text: string): void {
   try {

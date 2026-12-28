@@ -11,7 +11,7 @@ import {
   LIGHT_PALETTE,
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
-  triggerLightHaptic,
+  triggerHaptic,
 } from '../design/Theme';
 import {
   ArchiveCheckResultDto,
@@ -561,7 +561,6 @@ struct OfficialOnlyNoticeView {
           .borderRadius(21)
           .margin({ top: 4 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openExternalUrl('https://hermesh.io/');
           })
       }
@@ -1072,7 +1071,6 @@ export struct SessionInfoSheetView {
     const clean = this.titleInput.trim();
     if (eng === null || clean.length === 0 || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(this.effectiveMachineId(), this.sessionId, clean);
       this.titleDirty = false;
@@ -1105,14 +1103,12 @@ export struct SessionInfoSheetView {
   }
 
   private beginTitleEdit(): void {
-    triggerLightHaptic();
     this.titleInput = this.detail?.session?.title ?? '';
     this.titleDirty = false;
     this.isEditingTitle = true;
   }
 
   private cancelTitleEdit(): void {
-    triggerLightHaptic();
     this.titleInput = this.detail?.session?.title ?? '';
     this.titleDirty = false;
     this.isEditingTitle = false;
@@ -1171,7 +1167,6 @@ export struct SessionInfoSheetView {
     const sess = this.detail?.session ?? null;
     if (eng === null || sess === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.setSessionPinned(this.effectiveMachineId(), this.sessionId, !sess.pinned);
     } catch (err) {
@@ -1190,7 +1185,6 @@ export struct SessionInfoSheetView {
     this.selectedEffort = effort;
     this.persistCurrentSessionConfig();
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(
         this.effectiveMachineId(),
@@ -1215,7 +1209,6 @@ export struct SessionInfoSheetView {
     this.selectedRuntimeMode = modeId;
     this.persistCurrentSessionConfig();
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.updateSessionConfig(
         this.effectiveMachineId(),
@@ -1237,7 +1230,6 @@ export struct SessionInfoSheetView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.rewindToCheckpoint(
         this.effectiveMachineId(),
@@ -1257,7 +1249,6 @@ export struct SessionInfoSheetView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       const mid = this.effectiveMachineId();
       const newId = await eng.forkFromTurn(mid, this.sessionId, turnOrdinal, '');
@@ -1333,7 +1324,6 @@ export struct SessionInfoSheetView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.deleteSession(this.effectiveMachineId(), this.sessionId);
       this.deleteConfirmOpen = false;
@@ -1387,7 +1377,6 @@ export struct SessionInfoSheetView {
           .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
 
@@ -1814,7 +1803,6 @@ export struct SessionInfoSheetView {
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           if (this.isSessionEditable()) {
-            triggerLightHaptic();
             this.modelPickerOpen = !this.modelPickerOpen;
           }
         })
@@ -2027,7 +2015,6 @@ export struct SessionInfoSheetView {
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           if (this.isSessionEditable() && this.activeReasoningChoices().length > 1) {
-            triggerLightHaptic();
             this.modelPickerOpen = !this.modelPickerOpen;
           }
         })
@@ -2070,7 +2057,6 @@ export struct SessionInfoSheetView {
           .padding({ left: 14, right: 14 })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.modePickerOpen = !this.modePickerOpen;
           })
 
@@ -2170,7 +2156,6 @@ export struct SessionInfoSheetView {
           .padding({ left: 14, right: 14 })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.openContinueOnSheet();
           })
 
@@ -2203,7 +2188,6 @@ export struct SessionInfoSheetView {
           .padding({ left: 14, right: 14 })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.openInviteCollaborateSheet();
           })
 
@@ -2234,7 +2218,6 @@ export struct SessionInfoSheetView {
           .padding({ left: 14, right: 14 })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.openPublishSheet();
           })
         } else {
@@ -2260,7 +2243,6 @@ export struct SessionInfoSheetView {
           .padding({ left: 14, right: 14 })
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.openWhosHereSheet();
           })
         }
@@ -2407,7 +2389,6 @@ export struct SessionInfoSheetView {
       .textAlign(TextAlign.Center)
       .onClick(() => {
         if (this.selectedRewindMode !== modeId) {
-          triggerLightHaptic();
           this.selectedRewindMode = modeId;
         }
       })
@@ -2534,7 +2515,6 @@ export struct SessionInfoSheetView {
                 .fontColor(this.palette.brandAccent)
                 .padding({ top: 2, bottom: 2 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.archiveShowAllLocalFiles = true;
                 })
             }
@@ -2749,13 +2729,11 @@ export struct SessionChangesSheetView {
   }
 
   private selectFileForDiff(path: string): void {
-    triggerLightHaptic();
     this.selectedFilePath = path;
     this.updateSheetBackHandler();
   }
 
   private backToFilesList(): void {
-    triggerLightHaptic();
     this.selectedFilePath = '';
     this.updateSheetBackHandler();
   }
@@ -3032,7 +3010,6 @@ export struct SessionChangesSheetView {
   }
 
   private openFileAndCloseSheet(path: string): void {
-    triggerLightHaptic();
     const mid = resolveMachineForSession(this.machineId, this.sessionId);
     const r = createRouteEntry('SessionFile', path, mid);
     r.sessionId = this.sessionId;
@@ -3095,7 +3072,6 @@ export struct SessionChangesSheetView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
 
@@ -3133,7 +3109,6 @@ export struct SessionChangesSheetView {
               )
               .onClick(() => {
                 if (!this.turnScoped) {
-                  triggerLightHaptic();
                   this.turnScoped = true;
                 }
               })
@@ -3157,7 +3132,6 @@ export struct SessionChangesSheetView {
               )
               .onClick(() => {
                 if (this.turnScoped) {
-                  triggerLightHaptic();
                   this.turnScoped = false;
                 }
               })
@@ -3228,7 +3202,6 @@ export struct SessionChangesSheetView {
             .height(24)
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
-              triggerLightHaptic();
               this.query = '';
             })
           }
@@ -3403,7 +3376,6 @@ export struct SessionChangesSheetView {
       .alignItems(VerticalAlign.Center)
       .padding({ left: 4, right: 4, top: 3, bottom: 3 })
       .onClick(() => {
-        triggerLightHaptic();
         this.toggleDir(`${keyPrefix}${grp.dir}`);
       })
 
@@ -3567,7 +3539,6 @@ export struct SessionChangesSheetView {
         .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.sheetBackHandler = null;
           AppStore.instance.closeSheet();
         })
@@ -4101,7 +4072,6 @@ export struct MigrateSessionSheetView {
             .fontColor(this.palette.inkSecondary)
             .padding({ top: 6, bottom: 6, right: 8 })
             .onClick(() => {
-              triggerLightHaptic();
               if (this.streamRunning) {
                 this.cancelActiveMigration();
               }
@@ -4353,7 +4323,6 @@ export struct MigrateSessionSheetView {
                       .padding({ left: 14, right: 14, top: 12, bottom: 12 })
                       .alignItems(VerticalAlign.Center)
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.toggleOversizePath(f.path);
                       })
                     }
@@ -4607,7 +4576,6 @@ export struct MigrateSessionSheetView {
                     .alignItems(VerticalAlign.Center)
                     .onClick(() => {
                       if (tgt.level !== 'blocked') {
-                        triggerLightHaptic();
                         this.chosenMachineId = tgt.machineId;
                         this.syncFallbackForTarget();
                       }
@@ -4685,7 +4653,6 @@ export struct MigrateSessionSheetView {
               !(this.selectedTarget()?.needsAgentSwitch === true && this.chosenProviderId.length === 0)
           )
           .onClick(() => {
-            triggerLightHaptic();
             this.startMigration(false, []);
           })
       }
@@ -4783,7 +4750,6 @@ export struct MigrateSessionSheetView {
                   .padding({ left: 14, right: 14, top: 12, bottom: 12 })
                   .alignItems(VerticalAlign.Center)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.chosenProviderId = ag;
                     this.chosenModelSlug = '';
                   })
@@ -4845,7 +4811,6 @@ export struct MigrateSessionSheetView {
                           : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
                       )
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.chosenModelSlug = m.slug;
                       })
                   },
@@ -4894,7 +4859,6 @@ export struct MigrateSessionSheetView {
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
-      triggerLightHaptic();
       this.runningPolicy = policyId;
     })
   }
@@ -5104,7 +5068,6 @@ export struct SessionShareSheetView {
     if (eng === null || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const link = await eng.createCollaboratorInviteLink(
         this.effectiveMachineId(),
@@ -5133,7 +5096,6 @@ export struct SessionShareSheetView {
     if (eng === null || !looksLikeValidEmail(email) || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const freshlySent = await eng.inviteCollaboratorByEmail(
         this.effectiveMachineId(),
@@ -5159,9 +5121,9 @@ export struct SessionShareSheetView {
     if (eng === null || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       await eng.decideShareRequest(req.offerId, approve);
+      if (approve) triggerHaptic('success');
       const hasMorePending = (this.detail?.shareInfo.requests ?? []).some(
         (r: SessionShareJoinRequestDto) => r.offerId !== req.offerId
       );
@@ -5201,7 +5163,6 @@ export struct SessionShareSheetView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy || currentRole === nextRole) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.changeCollaboratorRole(shareId, nextRole);
       this.expandedShareId = '';
@@ -5217,7 +5178,6 @@ export struct SessionShareSheetView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.revokeCollaboratorShare(entry.shareId);
       this.revokingShareId = '';
@@ -5256,7 +5216,6 @@ export struct SessionShareSheetView {
     const shareId = this.resolveMyShareId();
     if (eng === null || shareId.length === 0 || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.leaveSharedSession(shareId);
       this.confirmLeaveOpen = false;
@@ -5274,7 +5233,6 @@ export struct SessionShareSheetView {
 
   private selectInviteRole(nextRole: string): void {
     if (this.inviteRole !== nextRole) {
-      triggerLightHaptic();
       this.inviteRole = nextRole;
       this.createdInviteUrl = '';
       this.showInviteQr = false;
@@ -5285,13 +5243,11 @@ export struct SessionShareSheetView {
   private copyCurrentInviteLink(): void {
     if (this.createdInviteUrl.length === 0) return;
     copyTextToClipboard(this.createdInviteUrl);
-    triggerLightHaptic();
     AppStore.instance.showToast(L('Copied'));
   }
 
   private async shareCurrentInviteLink(): Promise<void> {
     if (this.createdInviteUrl.length === 0) return;
-    triggerLightHaptic();
     const shared = await AppStore.instance.shareText(this.createdInviteUrl, L('Share…'));
     if (!shared) {
       copyTextToClipboard(this.createdInviteUrl);
@@ -5300,14 +5256,12 @@ export struct SessionShareSheetView {
   }
 
   private clearCurrentInviteLink(): void {
-    triggerLightHaptic();
     this.createdInviteUrl = '';
     this.showInviteQr = false;
     this.inviteQrPixelMap = null;
   }
 
   private toggleExpandedCollaborator(shareId: string): void {
-    triggerLightHaptic();
     if (this.revokingShareId === shareId) {
       this.revokingShareId = '';
       this.expandedShareId = '';
@@ -5356,7 +5310,6 @@ export struct SessionShareSheetView {
           .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
 
@@ -5368,7 +5321,6 @@ export struct SessionShareSheetView {
             .fontColor(this.palette.brandAccent)
             .padding({ top: 6, bottom: 6, left: 8 })
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
         }
@@ -5565,7 +5517,6 @@ export struct SessionShareSheetView {
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
-              triggerLightHaptic();
               this.forceManageMode = true;
             })
           }
@@ -5911,7 +5862,6 @@ export struct SessionShareSheetView {
                       this.showInviteQr ? L('Hide QR Code') : L('QR Code')
                     )
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.showInviteQr = !this.showInviteQr;
                     })
 
@@ -6328,7 +6278,6 @@ export struct SessionShareSheetView {
                           .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                           .alignItems(VerticalAlign.Center)
                           .onClick(() => {
-                            triggerLightHaptic();
                             this.revokingShareId = sh.shareId;
                           })
                         }
@@ -6547,7 +6496,6 @@ export struct SessionShareSheetView {
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
       if (sh.role === roleId) {
-        triggerLightHaptic();
         this.expandedShareId = '';
       } else {
         this.setCollaboratorRoleById(sh.shareId, sh.name, sh.role, roleId);
@@ -6602,7 +6550,6 @@ export struct AcceptShareSheetView {
     if (eng === null || nick.length === 0 || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       // Snapshot existing sharedWithMe entries BEFORE accepting so we never jump to an older
       // session previously shared by the same sharer.
@@ -6693,7 +6640,6 @@ export struct AcceptShareSheetView {
           .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
 
@@ -7077,7 +7023,6 @@ export struct PublishSessionSheetView {
     const publicMode = this.isCurrentlyPublic();
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const res = await eng.publishOrUpdateWebPage(this.sessionId, publicMode);
       if (res !== null) {
@@ -7087,6 +7032,7 @@ export struct PublishSessionSheetView {
         AppStore.instance.setPref(`publish.capturedAt.${this.sessionId}`, `${this.capturedAtSec}`);
         if (!wasPublished && res.url.length > 0) {
           copyTextToClipboard(res.url);
+          triggerHaptic('success');
           AppStore.instance.showToast(L('Link created and copied'));
         } else {
           AppStore.instance.showToast(L('Updated to the latest'));
@@ -7113,7 +7059,6 @@ export struct PublishSessionSheetView {
     if (eng === null || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       await eng.setWebPageVisibility(pub.publishId, toPublic);
       this.confirmPublicOpen = false;
@@ -7155,7 +7100,6 @@ export struct PublishSessionSheetView {
     }
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const mailed = await eng.addWebPageViewer(pub.publishId, email);
       this.viewerEmailInput = '';
@@ -7176,7 +7120,6 @@ export struct PublishSessionSheetView {
     const pub = this.effectivePublishInfo();
     if (eng === null || pub === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.removeWebPageViewer(pub.publishId, v.viewerId);
       AppStore.instance.showToast(L('Removed %@', v.name.length > 0 ? v.name : v.email));
@@ -7192,7 +7135,6 @@ export struct PublishSessionSheetView {
     const pub = this.effectivePublishInfo();
     if (eng === null || pub === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.answerWebPageAccessAsk(pub.publishId, ask.viewerId, allow);
       const display = ask.name.length > 0 ? ask.name : ask.email;
@@ -7211,7 +7153,6 @@ export struct PublishSessionSheetView {
     const pub = this.effectivePublishInfo();
     if (eng === null || pub === null || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.unpublishWebPage(pub.publishId);
       this.localPublished = null;
@@ -7231,7 +7172,6 @@ export struct PublishSessionSheetView {
     const u = this.effectivePublishInfo()?.url ?? '';
     if (u.length === 0) return;
     copyTextToClipboard(u);
-    triggerLightHaptic();
     AppStore.instance.showToast(L('Copied'));
     this.urlCopiedFeedback = true;
     if (this.copyFeedbackTimerId !== -1) {
@@ -7246,14 +7186,12 @@ export struct PublishSessionSheetView {
   private openPublishedUrl(): void {
     const u = this.effectivePublishInfo()?.url ?? '';
     if (u.length === 0) return;
-    triggerLightHaptic();
     AppStore.instance.openExternalUrl(u);
   }
 
   private async sharePublishedUrl(): Promise<void> {
     const u = this.effectivePublishInfo()?.url ?? '';
     if (u.length === 0) return;
-    triggerLightHaptic();
     const shared = await AppStore.instance.shareUrl(u, L('Share…'));
     if (!shared) {
       copyTextToClipboard(u);
@@ -7310,7 +7248,6 @@ export struct PublishSessionSheetView {
           .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
 
@@ -7322,7 +7259,6 @@ export struct PublishSessionSheetView {
             .fontColor(this.palette.brandAccent)
             .padding({ top: 6, bottom: 6, left: 8 })
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
         }
@@ -7477,7 +7413,6 @@ export struct PublishSessionSheetView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .onClick(() => {
             if (!this.isCurrentlyPublic() && !this.busy) {
-              triggerLightHaptic();
               this.switchVisibility(true);
             }
           })
@@ -7505,7 +7440,6 @@ export struct PublishSessionSheetView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .onClick(() => {
             if (this.isCurrentlyPublic() && !this.busy) {
-              triggerLightHaptic();
               this.switchVisibility(false);
             }
           })
@@ -7921,7 +7855,6 @@ export struct PublishSessionSheetView {
             .opacity(this.busy ? 0.55 : 1.0)
             .onClick(() => {
               if (!this.busy) {
-                triggerLightHaptic();
                 this.confirmUnpublishOpen = true;
               }
             })

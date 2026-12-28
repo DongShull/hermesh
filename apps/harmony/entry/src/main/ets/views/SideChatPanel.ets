@@ -207,7 +207,7 @@ export struct SideChatPanel {
         }
         this.pendingPrompt = '';
         if (!this.draft && !this.files.length && !this.quotes.length) AppStore.instance.clearComposerDraft(draftKey);
-        triggerHaptic('success');
+        triggerHaptic('sent');
       } else if (action === 'stop' && id) {
         await eng.interruptSession(this.machineId, id);
       } else if (action === 'clear' && id) {
@@ -237,7 +237,7 @@ export struct SideChatPanel {
         this.persist();
       }
       this.problem = err instanceof Error ? err.message : L('Something went wrong');
-      triggerHaptic('warning');
+      triggerHaptic('error');
     } finally {
       this.busy = false;
     }
@@ -307,7 +307,7 @@ export struct SideChatPanel {
     if ((step.kind === 'agent' || step.kind === 'user') && !step.streaming && step.text.trim()) {
       Row({ space: 16 }) {
         Text(L('Copy')).fontColor(this.palette.inkSecondary).fontSize(13)
-          .onClick(() => { copyTextToClipboard(step.text); triggerHaptic('light'); })
+          .onClick(() => { copyTextToClipboard(step.text); })
         if (!this.info.archived) {
           Text(L('Take to Main Chat')).fontColor(this.palette.brandAccent).fontSize(13)
             .id('side-bring-' + step.id)
