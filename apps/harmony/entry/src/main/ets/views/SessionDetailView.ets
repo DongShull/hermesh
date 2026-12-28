@@ -1149,7 +1149,7 @@ export struct SessionDetailView {
     this.followTimer = setTimeout(() => {
       this.followTimer = -1;
       if (this.followEnd) this.scrollToTranscriptEnd(false);
-    }, 40);
+    }, 0);
   }
 
   private scrollToTranscriptEnd(smooth: boolean): void {

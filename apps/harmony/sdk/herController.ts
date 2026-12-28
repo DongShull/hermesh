@@ -1561,7 +1561,6 @@ export class HerController {
       noModelState: boolean;
       convErrorText: string;
       latestLiveFrame: HerLiveBrowserFrameDto | null;
-      convEpoch: number;
     }
   >();
 
@@ -1576,10 +1575,8 @@ export class HerController {
       clearTimeout(this.convTimer);
       this.convTimer = null;
     }
-    if (this.liveView === null) {
-      this.closeConvStream();
-      return;
-    }
+    if (!this.convConnectionId || !this.liveView) this.closeConvStream();
+    if (!this.liveView) return;
     this.convCache.delete(key);
     this.convCache.set(key, {
       liveView: this.liveView,
@@ -1592,7 +1589,6 @@ export class HerController {
       noModelState: this.noModelState,
       convErrorText: this.convErrorText,
       latestLiveFrame: this.latestLiveFrame,
-      convEpoch: this.convEpoch,
     });
     // Detach active pointers without closing the stashed handle.
     this.convHandle = null;
@@ -1622,7 +1618,7 @@ export class HerController {
     this.noModelState = hit.noModelState;
     this.convErrorText = hit.convErrorText;
     this.latestLiveFrame = hit.latestLiveFrame;
-    this.convEpoch = hit.convEpoch;
+    this.convEpoch += 1;
     this.loadingHistoryState = false;
     this.loadingAgentHistoryIds.clear();
     return true;
@@ -2154,6 +2150,7 @@ export class HerController {
   private openConvStream(machineId: string, botId: string): void {
     const epoch = this.streamEpoch;
     const cEpoch = this.convEpoch;
+    const key = this.convCacheKey(machineId, this.conversationId);
     let didOpen = false;
 
     const openParams: JsonRecord = {
@@ -2228,7 +2225,13 @@ export class HerController {
     this.convHandle = handle;
 
     handle.rpc.on("session/event", (p) => {
-      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle && cached.liveView && cached.openedSessionId === p.session_id) {
+          cached.liveView = applyEvent(cached.liveView, p.event);
+        }
+        return;
+      }
       if (!this.liveView || p.session_id !== this.openedSessionId) return;
       this.liveView = applyEvent(this.liveView, p.event);
       this.settleSendingQueue(false);
@@ -2236,7 +2239,15 @@ export class HerController {
     });
 
     handle.rpc.on("session/detached", (p) => {
-      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle && cached.openedSessionId === p.session_id) {
+          cached.convHandle = null;
+          cached.convConnectionId = "";
+          handle.close();
+        }
+        return;
+      }
       if (p.session_id === this.openedSessionId) {
         this.closeConvStream();
         this.ensureStreams();
@@ -2244,10 +2255,17 @@ export class HerController {
     });
 
     handle.rpc.onClose(() => {
-      if (this.convHandle !== handle) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle) {
+          cached.convHandle = null;
+          cached.convConnectionId = "";
+        }
+        return;
+      }
       this.convHandle = null;
       this.convConnectionId = "";
-      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch || this.pausedState || this.stoppedState) return;
+      if (this.pausedState || this.stoppedState) return;
       if (this.noModelState) {
         this.emit();
         return;
@@ -3660,6 +3678,10 @@ export class HerController {
       case "stopped":
         return herL("Stopped");
     }
+  }
+
+  hasConversationSnapshot(): boolean {
+    return this.activeSessionView() !== null;
   }
 
   getProgressPosts(): HerProgressPostDto[] {

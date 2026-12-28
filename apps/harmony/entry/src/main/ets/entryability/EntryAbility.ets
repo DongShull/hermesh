@@ -92,7 +92,6 @@ export default class EntryAbility extends UIAbility {
     windowStage.getMainWindow().then((win: window.Window) => {
       AppStore.instance.attachWindow(win);
       try {
-        win.setWindowLayoutFullScreen(true).catch(() => {});
         const updateMetrics = () => {
           try {
             const props = win.getWindowProperties();
@@ -107,7 +106,8 @@ export default class EntryAbility extends UIAbility {
             AppStore.instance.setLayoutMetrics(false, 36, 20, 390);
           }
         };
-        updateMetrics();
+        win.setWindowLayoutFullScreen(true).then(updateMetrics).catch(updateMetrics);
+        win.on('avoidAreaChange', updateMetrics);
         win.on('windowSizeChange', () => {
           updateMetrics();
         });

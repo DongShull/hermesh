@@ -1434,13 +1434,10 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'refresh':
       return $r('sys.symbol.arrow_clockwise');
     case 'arrow.counterclockwise':
-    case 'clock.arrow.circlepath':
       return $r('sys.symbol.arrow_counterclockwise');
     case 'arrow.uturn.backward':
     case 'undo':
       return $r('sys.symbol.undo');
-    case 'arrow.up.arrow.down':
-      return $r('sys.symbol.sort');
     case 'arrow.left.arrow.right':
       return $r('sys.symbol.arrow_left_arrow_right');
     case 'arrow.up':
@@ -1502,7 +1499,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'checkmark.square':
       return $r('sys.symbol.checkmark_square');
     case 'shield':
-      return $r('sys.symbol.checkmark_shield');
+      return $r('sys.symbol.security_shield');
     case 'shield.check.fill':
       return $r('sys.symbol.checkmark_shield_fill');
     case 'trash':
@@ -1571,8 +1568,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'square.and.arrow.up':
       return $r('sys.symbol.share');
     case 'tray':
-    case 'tray.and.arrow.up':
-      return $r('sys.symbol.upload');
+      return $r('sys.symbol.inbox');
     case 'play.fill':
       return $r('sys.symbol.play_fill');
     case 'play.circle':
@@ -1602,7 +1598,6 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.delete_left');
     case 'return':
       return $r('sys.symbol.return_down_left');
-    case 'keyboard.chevron.down':
     case 'keyboard':
       return $r('sys.symbol.keyboard');
     case 'display':
@@ -1610,18 +1605,14 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'desktopcomputer':
       return $r('sys.symbol.desktop');
     case 'laptopcomputer':
-    case 'macwindow':
       return $r('sys.symbol.pc');
     case 'laptopcomputer.and.iphone':
       return $r('sys.symbol.pc_and_phone_fill');
     case 'iphone':
       return $r('sys.symbol.phone');
-    case 'server':
-    case 'server.rack':
     case 'externaldrive':
       return $r('sys.symbol.externaldrive');
     case 'safari':
-    case 'browser':
       return $r('sys.symbol.compass');
     case 'bubble.left':
     case 'chat':
@@ -1639,20 +1630,15 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'layers':
     case 'square.stack.3d.up':
       return $r('sys.symbol.square_stack_3d');
-    case 'sparkles':
-      return $r('sys.symbol.wand_and_stars');
     case 'highlighter':
       return $r('sys.symbol.highlighter_line');
     case 'hand.raised':
-      return $r('sys.symbol.hand');
+      return $r('sys.symbol.hand_raised_fingers_spread');
     case 'hand.tap':
     case 'touch':
       return $r('sys.symbol.hand_point_up_tap');
     case 'trackpad':
       return $r('sys.symbol.touchpad');
-    case 'cursor.motion':
-    case 'cursorarrow.motionlines':
-      return $r('sys.symbol.mouse');
     case 'puzzle':
     case 'puzzlepiece':
     case 'puzzlepiece.extension':
@@ -1665,19 +1651,14 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'appearance':
     case 'circle.lefthalf.filled':
       return $r('sys.symbol.contrast');
-    case 'clock.badge.xmark':
     case 'clock':
       return $r('sys.symbol.clock');
     case 'waveform':
       return $r('sys.symbol.waveform');
-    case 'terminal':
-      return $r('sys.symbol.code_square');
     case 'chart.bar':
       return $r('sys.symbol.histogram');
     case 'wifi.exclamationmark':
       return $r('sys.symbol.wifi_badge_exclamationmark');
-    case 'plusminus':
-      return $r('sys.symbol.difference');
     case 'code':
       return $r('sys.symbol.code');
     case 'book':
@@ -1803,6 +1784,104 @@ export struct HermeshSymbol {
       ctx.beginPath();
       ctx.moveTo(7.0, 7.8); ctx.lineTo(7.0, 16.2);
       ctx.moveTo(17.0, 10.2); ctx.quadraticCurveTo(17.0, 14.0, 7.0, 14.2);
+      ctx.stroke();
+    } else if (n === 'arrow.up.arrow.down') {
+      ctx.beginPath();
+      ctx.moveTo(8.0, 18.5); ctx.lineTo(8.0, 5.5);
+      ctx.moveTo(4.8, 8.8); ctx.lineTo(8.0, 5.5); ctx.lineTo(11.2, 8.8);
+      ctx.moveTo(16.0, 5.5); ctx.lineTo(16.0, 18.5);
+      ctx.moveTo(12.8, 15.2); ctx.lineTo(16.0, 18.5); ctx.lineTo(19.2, 15.2);
+      ctx.stroke();
+    } else if (n === 'plusminus') {
+      ctx.beginPath();
+      ctx.moveTo(12.0, 4.8); ctx.lineTo(12.0, 13.2);
+      ctx.moveTo(7.8, 9.0); ctx.lineTo(16.2, 9.0);
+      ctx.moveTo(7.8, 18.0); ctx.lineTo(16.2, 18.0);
+      ctx.stroke();
+    } else if (n === 'server.rack' || n === 'server') {
+      drawRoundedRectPath(ctx, 4.0, 5.0, 16.0, 5.8, 1.8);
+      ctx.stroke();
+      drawRoundedRectPath(ctx, 4.0, 13.2, 16.0, 5.8, 1.8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(7.4, 7.9, 1.0, 0, Math.PI * 2);
+      ctx.arc(7.4, 16.1, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(13.5, 7.9); ctx.lineTo(16.8, 7.9);
+      ctx.moveTo(13.5, 16.1); ctx.lineTo(16.8, 16.1);
+      ctx.stroke();
+    } else if (n === 'tray.and.arrow.up') {
+      drawRoundedRectPath(ctx, 3.6, 6.0, 16.8, 13.0, 2.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(3.8, 14.0); ctx.lineTo(8.6, 14.0);
+      ctx.quadraticCurveTo(9.4, 16.4, 12.0, 16.4);
+      ctx.quadraticCurveTo(14.6, 16.4, 15.4, 14.0);
+      ctx.lineTo(20.2, 14.0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(12.0, 12.2); ctx.lineTo(12.0, 4.2);
+      ctx.moveTo(9.2, 6.8); ctx.lineTo(12.0, 4.0); ctx.lineTo(14.8, 6.8);
+      ctx.stroke();
+    } else if (n === 'macwindow' || n === 'browser') {
+      drawRoundedRectPath(ctx, 3.4, 4.8, 17.2, 14.4, 2.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(3.6, 9.2); ctx.lineTo(20.4, 9.2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(6.4, 7.0, 0.8, 0, Math.PI * 2);
+      ctx.arc(9.0, 7.0, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (n === 'sparkles') {
+      ctx.beginPath();
+      ctx.moveTo(12.0, 3.6);
+      ctx.quadraticCurveTo(12.4, 10.6, 19.4, 11.2);
+      ctx.quadraticCurveTo(12.4, 11.8, 12.0, 18.8);
+      ctx.quadraticCurveTo(11.6, 11.8, 4.6, 11.2);
+      ctx.quadraticCurveTo(11.6, 10.6, 12.0, 3.6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(18.2, 4.0); ctx.lineTo(18.2, 7.2);
+      ctx.moveTo(16.6, 5.6); ctx.lineTo(19.8, 5.6);
+      ctx.stroke();
+    } else if (n === 'clock.arrow.circlepath' || n === 'clock.badge.xmark') {
+      ctx.beginPath();
+      ctx.arc(12.0, 12.0, 8.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(12.0, 7.2); ctx.lineTo(12.0, 12.2); ctx.lineTo(15.6, 14.4);
+      ctx.stroke();
+    } else if (n === 'terminal') {
+      drawRoundedRectPath(ctx, 3.6, 4.8, 16.8, 14.4, 2.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(7.2, 9.2); ctx.lineTo(10.2, 12.0); ctx.lineTo(7.2, 14.8);
+      ctx.moveTo(12.2, 14.8); ctx.lineTo(16.4, 14.8);
+      ctx.stroke();
+    } else if (n === 'cursor.motion' || n === 'cursorarrow.motionlines') {
+      ctx.beginPath();
+      ctx.moveTo(6.5, 4.8);
+      ctx.lineTo(6.5, 17.6);
+      ctx.lineTo(10.2, 14.2);
+      ctx.lineTo(13.0, 19.4);
+      ctx.lineTo(15.2, 18.3);
+      ctx.lineTo(12.4, 13.2);
+      ctx.lineTo(17.2, 13.2);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (n === 'keyboard.chevron.down') {
+      const topY: number = 4.4;
+      drawRoundedRectPath(ctx, 3.2, topY, 17.6, 11.4, 2.4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(6.6, topY + 3.6); ctx.lineTo(8.0, topY + 3.6);
+      ctx.moveTo(11.3, topY + 3.6); ctx.lineTo(12.7, topY + 3.6);
+      ctx.moveTo(16.0, topY + 3.6); ctx.lineTo(17.4, topY + 3.6);
+      ctx.moveTo(8.0, topY + 7.6); ctx.lineTo(16.0, topY + 7.6);
+      ctx.moveTo(9.2, 18.4); ctx.lineTo(12.0, 21.0); ctx.lineTo(14.8, 18.4);
       ctx.stroke();
     } else {
       // Clean fallback circle dot so unknown symbol names never look broken

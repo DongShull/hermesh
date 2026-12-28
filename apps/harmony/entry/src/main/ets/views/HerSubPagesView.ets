@@ -1385,33 +1385,32 @@ struct HerProgressPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @State selectedOriginPost: HerProgressPostDto | null = null;
   @State nowTick: number = Date.now();
-
+  @State posts: Array<HerProgressPostDto> = [];
+  @State snapshotReady: boolean = false;
   private liveTimer: number = -1;
 
-  aboutToAppear(): void {
+  private refreshPosts(): void {
     this.nowTick = Date.now();
-    this.liveTimer = setInterval(() => {
-      this.nowTick = Date.now();
-    }, 1000);
+    const eng = AppStore.instance.getEngine();
+    this.snapshotReady = eng !== null && eng.her.hasConversationSnapshot();
+    this.posts = eng !== null ? eng.her.getProgressPosts() : [];
+  }
+
+  aboutToAppear(): void {
+    this.refreshPosts();
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null && this.posts.length === 0 && this.herState.hasMoreHistory) {
+      eng.her.loadEarlierHistory().catch(() => {});
+    }
+    this.liveTimer = setInterval(() => this.refreshPosts(), 1000);
   }
 
   aboutToDisappear(): void {
-    if (this.liveTimer >= 0) {
-      clearInterval(this.liveTimer);
-      this.liveTimer = -1;
-    }
-  }
-
-  private allPosts(): Array<HerProgressPostDto> {
-    // Reference this.nowTick so active elapsed durations tick live every second
-    const tick: number = this.nowTick;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null || tick < 0) return [];
-    return eng.her.getProgressPosts();
+    clearInterval(this.liveTimer);
   }
 
   private bucketPosts(bucket: string): Array<HerProgressPostDto> {
-    return this.allPosts().filter((p: HerProgressPostDto) => p.bucket === bucket);
+    return this.posts.filter((p: HerProgressPostDto) => p.bucket === bucket);
   }
 
   private isPostActive(post: HerProgressPostDto): boolean {
@@ -1438,7 +1437,7 @@ struct HerProgressPageView {
 
   private siblingPosts(post: HerProgressPostDto): Array<HerProgressPostDto> {
     if (post.groupKey.length === 0 || post.groupKey === 'earlier') return [];
-    return this.allPosts().filter((p: HerProgressPostDto) => p.groupKey === post.groupKey);
+    return this.posts.filter((p: HerProgressPostDto) => p.groupKey === post.groupKey);
   }
 
   build() {
@@ -1451,7 +1450,17 @@ struct HerProgressPageView {
 
         Scroll() {
           Column({ space: 18 }) {
-            if (this.allPosts().length === 0) {
+            if (!this.herState.hasHerMachine) {
+              Text(herL('Her isn’t on')).fontColor(this.palette.ink)
+              Text(herL('The work Her sends out shows here once she runs on one of your machines.'))
+                .fontColor(this.palette.inkSecondary)
+            } else if (this.posts.length === 0 && this.herState.statusPhase === 'offline') {
+              Text(herL('The work Her sent out shows here once the machine is back.')).fontColor(this.palette.inkSecondary)
+            } else if (this.posts.length === 0 && (this.herState.loadingHistory || this.herState.awaitingConversation ||
+              !this.snapshotReady)) {
+              LoadingProgress().width(24).height(24)
+              Text(herL('Reading the conversation…')).fontColor(this.palette.inkSecondary)
+            } else if (this.posts.length === 0) {
               Column({ space: 10 }) {
                 HerAvatarView({
                   sizeVp: 56,
@@ -1483,8 +1492,10 @@ struct HerProgressPageView {
               }
             }
 
-            if (this.herState.hasMoreHistory) {
+            if (this.herState.hasMoreHistory && this.herState.statusPhase !== 'offline') {
               Button(herL('Earlier Work'))
+                .id('progress-earlier')
+                .enabled(!this.herState.loadingHistory)
                 .height(38)
                 .fontSize(13.5)
                 .backgroundColor(this.palette.surface)
@@ -1494,7 +1505,7 @@ struct HerProgressPageView {
                 .onClick(() => {
                   const eng = AppStore.instance.getEngine();
                   if (eng !== null) {
-                    eng.her.loadEarlierHistory();
+                    eng.her.loadEarlierHistory().catch(() => {});
                   }
                 })
             }
@@ -1502,6 +1513,7 @@ struct HerProgressPageView {
           .width('100%')
           .padding(16)
         }
+        .id('progress')
         .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')

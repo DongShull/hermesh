@@ -355,6 +355,18 @@ export class AppStore {
 
   attachWindow(win: window.Window): void {
     this.mainWindow = win;
+    this.updateSystemBars();
+  }
+
+  private updateSystemBars(): void {
+    if (!this.mainWindow) return;
+    const ink = this.darkMode ? '#FFFFFF' : '#111111';
+    this.mainWindow.setWindowSystemBarProperties({
+      statusBarColor: '#00000000',
+      navigationBarColor: '#00000000',
+      statusBarContentColor: ink,
+      navigationBarContentColor: ink,
+    }).catch(() => {});
   }
 
   setPrivacyScreen(enabled: boolean): void {
@@ -434,6 +446,7 @@ export class AppStore {
     } else {
       this.darkMode = this.systemDarkMode;
     }
+    this.updateSystemBars();
   }
 
   // --- Preferences & Persistent Composer Drafts ---
@@ -1875,6 +1888,12 @@ export class AppStore {
     this.notify();
   }
 
+  refreshPushRegistration(): void {
+    if (!this.isDemo && this.abilityCtx !== null && this.engine !== null) {
+      void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, false);
+    }
+  }
+
   onForeground(): void {
     this.isBackgrounded = false;
     if (!this.isDemo) {
@@ -1883,9 +1902,7 @@ export class AppStore {
     if (this.engine !== null) {
       this.engine.her.resume();
       this.engine.reportForegroundActivity(true, true);
-      if (!this.isDemo && this.phase === 'Ready' && this.abilityCtx !== null) {
-        void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine, false);
-      }
+      if (this.phase === 'Ready') this.refreshPushRegistration();
     }
     this.notify();
   }

@@ -3937,6 +3937,7 @@ export struct OverviewPane {
         notificationManager
           .requestEnableNotification(ctx)
           .then(() => {
+            AppStore.instance.refreshPushRegistration();
             this.refreshNotificationStatus();
           })
           .catch(() => {
@@ -5378,6 +5379,7 @@ export struct UsageLimitsSheetView {
     this.refreshLimitsNow();
     this.day = new Date().toDateString();
     this.dayTimer = setInterval(() => {
+      if (this.activeTab === 'limits') this.limitCards = this.agentLimitCards();
       const today = new Date().toDateString();
       if (today !== this.day && this.activeTab === 'usage') this.reloadUsageData();
       this.day = today;
@@ -6106,7 +6108,7 @@ export struct UsageLimitsSheetView {
           this.renderAgentLimitCard(card)
         },
         (card: AgentLimitCardDto) =>
-          `lim-card-${card.machineId}-${card.agent}-${card.observedAtSec}-${card.observedText}-${card.stale}-${card.lowestLeftPercent}-${this.palette.isDark}`
+          `lim-card-${card.machineId}-${card.agent}-${card.observedAtSec}-${card.observedText}-${card.stale}-${card.lowestLeftPercent}-${JSON.stringify(card.bars)}-${this.palette.isDark}`
       )
 
       Text(
@@ -6142,7 +6144,7 @@ export struct UsageLimitsSheetView {
               .fontSize(11.5)
               .fontFeature('"tnum" 1')
               .fontColor(this.palette.inkSecondary)
-              .maxLines(1)
+              .maxLines(4)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
         }
@@ -6221,7 +6223,7 @@ export struct UsageLimitsSheetView {
             .width('100%')
             .alignItems(HorizontalAlign.Start)
           },
-          (bar: AgentLimitBarDto) => `lim-bar-${card.agent}-${bar.id}-${bar.leftPercent}-${bar.low}`
+          (bar: AgentLimitBarDto) => `lim-bar-${card.agent}-${bar.id}-${bar.leftPercent}-${bar.low}-${bar.resetLabel}`
         )
       }
     }

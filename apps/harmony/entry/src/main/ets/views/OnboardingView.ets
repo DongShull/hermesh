@@ -1206,6 +1206,7 @@ export struct OnboardingView {
       const ctx = AppStore.instance.getAbilityContext();
       if (ctx !== null) {
         await notificationManager.requestEnableNotification(ctx);
+        AppStore.instance.refreshPushRegistration();
       }
     } catch {
       // Non-fatal on emulator or when already answered

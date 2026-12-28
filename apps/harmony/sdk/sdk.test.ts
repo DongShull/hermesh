@@ -1437,6 +1437,17 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
         }),
       }),
     ];
+    limitMachines[0].status!.agents.push(create(AgentStatusSchema, {
+      name: "antigravity", available: true,
+      limits: { observedAt: { seconds: BigInt(nowSec - 7200) },
+        windows: [{ minutes: 10080, resetsAt: { seconds: BigInt(nowSec + 7200) } }] },
+    }));
+    const quota = computeAgentLimits(limitMachines, nowSec).find((c) => c.agent === "antigravity")!;
+    assert.match(quota.reportedByLine, /last known limits/);
+    assert.match(quota.bars[0].resetLabel, /2 hr left/);
+    const later = computeAgentLimits(limitMachines, nowSec + 3600).find((c) => c.agent === "antigravity")!;
+    assert.match(later.bars[0].resetLabel, /1 hr left/);
+    assert.equal(computeAgentLimits(limitMachines, nowSec + 7200).find((c) => c.agent === "antigravity")?.bars.length, 0);
     const limitCards = computeAgentLimits(limitMachines, nowSec);
     const claudeLim = limitCards.find((c) => c.agent === "claude")!;
     assert.ok(claudeLim.reportedByLine.includes("Mac mini"));
@@ -2511,7 +2522,9 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     };
 
     const emitted: number[] = [];
+    let latest: unknown;
     const h1 = engine.subscribeRichSessionDetail("m1", "sess-fast", (d) => {
+      latest = d;
       emitted.push(d.steps.length);
     });
     await new Promise((r) => setTimeout(r, 30));
@@ -2526,15 +2539,19 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
 
     // Re-opening immediately emits synchronously from cachedProjections before any async call.
     let syncEmitted = false;
-    const h2 = engine.subscribeRichSessionDetail("m1", "sess-fast", () => {
+    const h2 = engine.subscribeRichSessionDetail("m1", "sess-fast", (detail) => {
+      assert.equal(detail, latest);
       syncEmitted = true;
     });
     assert.equal(syncEmitted, true);
+    assert.equal(await engine.cachedHerPrompt("m1", "sess-fast"), "hello");
+    assert.equal(getSessionCalls.at(-1)?.cachedOnly, true);
     h2.close();
     engine.stop();
   });
 
   test("HerController caches live conversations across switches and blocks sendMessage while awaitingConversationRef", async () => {
+    const frames = new Map<string, (frame: ArrayBuffer) => void>();
     const openCalls: string[] = [];
     const sendCalls: string[] = [];
     let nextSid = 1;
@@ -2575,6 +2592,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
           } else if (firstCmd?.method === "bots/open") {
             const params = JSON.parse(new TextDecoder().decode(firstCmd.params)) as { conversation?: string };
             const conv = params.conversation || "main";
+            frames.set(conv, onFrame);
             openCalls.push(conv);
             const snap = {
               session_id: `sess-${conv}`,
@@ -2645,11 +2663,30 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(openCalls, ["main", "conv-A"]);
 
+    // A background conversation still receives messages and delegated work.
+    for (const event of [
+      { seq: 2, ts: 2000, type: "message_completed", message_id: "next",
+        message: { role: "user", content: [{ type: "text", text: "next message" }], ts: 2000 } },
+      { seq: 3, ts: 3000, type: "agent_started", agent_id: "a", name: "worker",
+        description: "review", session_file: "/a.jsonl", call_id: "call" },
+    ]) {
+      const params = new TextEncoder().encode(JSON.stringify({ session_id: "sess-main", event }));
+      const bytes = toBinary(OpenEventSchema, create(OpenEventSchema, {
+        kind: { case: "notification", value: { method: "session/event", params } },
+      }));
+      frames.get("main")!(bytes.slice().buffer);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(ctrl.getProgressPosts().length, 0);
+
     // Switch back to main -> restores from convCache without another HerOpen!
     ctrl.setConversation("", false, "");
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(openCalls, ["main", "conv-A"]);
     assert.ok(ctrl.getState().rows.some((r) => r.text.includes("hi from main")));
+
+    assert.ok(ctrl.getState().rows.some((row) => row.text === "next message"));
+    assert.equal(ctrl.getProgressPosts()[0]?.agentId, "a");
 
     // Switch to conv-A again -> also served from convCache!
     ctrl.openConversation("m1", "conv-A", false, "sess-A");
@@ -2666,13 +2703,28 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     engine.stop();
   });
 
+  test("Her opens at the end, exposes both iOS actions and keeps progress routing", () => {
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    for (const id of ["her-progress", "her-more", "session-more", "to-end"]) assert.ok(her.includes(`'${id}'`));
+    assert.match(her, /this\.chatScroller\.scrollEdge\(Edge\.Bottom\)/);
+    assert.match(her, /this\.chatScroller\.scrollBy\(0, growth\)/);
+    assert.match(her, /createRouteEntry\('Progress'\)/);
+    assert.match(her, /HerEcgIconView\(\{/);
+    const progress = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
+    assert.match(progress, /eng\.her\.getProgressPosts\(\)/);
+    assert.match(progress, /createRouteEntry\('ProgressAgent', post\.agentId\)/);
+    assert.match(progress, /\.id\('progress-earlier'\)/);
+  });
+
   test("Harmony native icons preserve button IDs and limit Canvas to custom symbols", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
-    assert.deepEqual([...renderer.matchAll(/n === '([^']+)'/g)].map((match) => match[1]).sort(),
-      ["arrow.triangle.branch", "brain", "faceid", "git.branch", "globe"]);
-    for (const name of ["terminal", "chart.bar", "wifi.exclamationmark", "plusminus", "keyboard.chevron.down",
-      "clock.badge.xmark", "list.bullet.clipboard"]) {
+    for (const name of ["git.branch", "brain", "faceid", "globe", "server.rack", "terminal", "plusminus",
+      "keyboard.chevron.down", "arrow.up.arrow.down", "sparkles", "cursor.motion", "macwindow"]) {
+      assert.ok(renderer.includes(`n === '${name}'`), name);
+      assert.ok(!theme.includes(`case '${name}':`), name);
+    }
+    for (const name of ["chart.bar", "wifi.exclamationmark", "list.bullet.clipboard", "arrow.clockwise"]) {
       assert.ok(theme.includes(`case '${name}':`), name);
     }
     assert.match(theme, /SymbolGlyph\(\$r\('sys\.symbol\.checkmark_shield_fill'\)\)/);

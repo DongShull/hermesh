@@ -2271,6 +2271,15 @@ export class HermeshEngine {
   private onWorldListener: ((world: WorldSnapshotDto) => void) | null = null;
   private pendingSignReqs = new Map<string, SigningRequest>();
   private usagePages = new Map<string, UsageViewDto>();
+  private lastDetail?: {
+    projection: SessionProjection;
+    world: World;
+    providers?: ProviderInstance[];
+    files?: Record<string, ResolvedFileMetaDto>;
+    minute: number;
+    language: string;
+    detail: RichSessionDetailDto;
+  };
   private cachedProjections = new Map<string, SessionProjection>();
   private cachedProvidersByMachine = new Map<string, ProviderInstance[]>();
   private resolvedFilesBySession = new Map<string, Record<string, ResolvedFileMetaDto>>();
@@ -2313,6 +2322,7 @@ export class HermeshEngine {
     this.stopped = true;
     this.markVisibleSideSeen = undefined;
     this.usagePages.clear();
+    this.lastDetail = undefined;
     if (this.worldReconnectTimer !== null) {
       clearTimeout(this.worldReconnectTimer);
       this.worldReconnectTimer = null;
@@ -3426,6 +3436,12 @@ export class HermeshEngine {
     }
   }
 
+  async cachedHerPrompt(machineId: string, sessionId: string): Promise<string> {
+    const { projection } = await this.client.getSession({ machineId, sessionId, cachedOnly: true });
+    const first = projection?.items.find((item) => item.kind === TurnItemKind.USER_MESSAGE);
+    return first?.text.trim() || projection?.runs[0]?.prompt.trim() || "";
+  }
+
   async loadRichSessionDetail(
     machineId: string,
     sessionId: string,
@@ -3510,14 +3526,23 @@ export class HermeshEngine {
 
     const emitCurrent = () => {
       if (closed) return;
-      onUpdate(
-        projectRichSessionDetail(
-          currentProj,
-          this.worldState,
-          this.cachedProvidersByMachine.get(machineId),
-          this.resolvedFilesBySession.get(sessionId),
-        ),
-      );
+      // Reuse only a settled snapshot while its inputs and relative time labels are unchanged.
+      const providers = this.cachedProvidersByMachine.get(machineId);
+      const files = this.resolvedFilesBySession.get(sessionId);
+      const minute = Math.floor(Date.now() / 60000);
+      const language = currentLanguage();
+      const previous = this.lastDetail;
+      if (previous?.projection === currentProj && previous.world === this.worldState &&
+          previous.providers === providers && previous.files === files &&
+          previous.minute === minute && previous.language === language) {
+        onUpdate(previous.detail);
+        return;
+      }
+      const detail = projectRichSessionDetail(currentProj, this.worldState, providers, files);
+      this.lastDetail = currentProj.session?.status === SessionStatus.IDLE && !detail.pendingRequests.length
+        ? { projection: currentProj, world: this.worldState, providers, files, minute, language, detail }
+        : undefined;
+      onUpdate(detail);
     };
 
     const scheduleResolveFiles = (onlySettled: boolean) => {

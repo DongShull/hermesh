@@ -328,6 +328,56 @@ const WAVE_PAW_TOE_BEANS: Array<ToeBeanSpec> = [
 ];
 
 
+// --- Crisp `waveform.path.ecg` Progress Icon (`HerEcgIconView`) ---
+
+@Component
+struct HerEcgIconView {
+  @Prop sizeVp: number = 20;
+  @Prop @Watch('onIconPropsChanged') strokeHex: string = '#171717';
+
+  private settings: RenderingContextSettings = new RenderingContextSettings(true);
+  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
+  private ready: boolean = false;
+
+  onIconPropsChanged(): void {
+    if (this.ready) {
+      this.drawEcg();
+    }
+  }
+
+  private drawEcg(): void {
+    const s: number = Math.max(12, this.sizeVp);
+    this.ctx.clearRect(0, 0, s, s);
+    const scale: number = s / 20.0;
+    this.ctx.save();
+    this.ctx.scale(scale, scale);
+    this.ctx.strokeStyle = this.strokeHex;
+    this.ctx.lineWidth = 1.85;
+    this.ctx.lineCap = 'round';
+    this.ctx.lineJoin = 'round';
+    this.ctx.beginPath();
+    this.ctx.moveTo(1.8, 10.5);
+    this.ctx.lineTo(5.6, 10.5);
+    this.ctx.lineTo(8.0, 3.8);
+    this.ctx.lineTo(10.6, 16.2);
+    this.ctx.lineTo(13.0, 7.8);
+    this.ctx.lineTo(14.6, 10.5);
+    this.ctx.lineTo(18.2, 10.5);
+    this.ctx.stroke();
+    this.ctx.restore();
+  }
+
+  build() {
+    Canvas(this.ctx)
+      .width(this.sizeVp)
+      .height(this.sizeVp)
+      .onReady(() => {
+        this.ready = true;
+        this.drawEcg();
+      })
+  }
+}
+
 // --- Animated Vector Lavender Cat Avatar (`HerAvatarView`) ---
 
 @Component
@@ -2004,6 +2054,9 @@ export struct HerPane {
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private activeDraftKey: string = 'her-main';
   private lastSavedDraftText: string = '';
+  private chatContentHeight: number = 0;
+  private chatViewportHeight: number = 0;
+  private firstChatKey: string = '';
   private lastRowScrollSig: string = '';
   private scrollTimer: number = -1;
 
@@ -2016,7 +2069,7 @@ export struct HerPane {
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.restoreStoredHerDraft(false);
     });
-    this.scheduleScrollToEnd(false);
+    this.scheduleScrollToEnd();
   }
 
   aboutToDisappear(): void {
@@ -2064,17 +2117,10 @@ export struct HerPane {
     if (card !== null && card.offlineQueued && ref.length === 0 && this.offlineQueuedLoadedSid !== this.sessionId) {
       const targetSid = this.sessionId;
       this.offlineQueuedLoadedSid = targetSid;
-      eng.loadRichSessionDetail(mid, targetSid).then((detail) => {
-        if (this.sessionId !== targetSid) return;
-        for (let i = 0; i < detail.steps.length; i++) {
-          const st = detail.steps[i];
-          if (st.kind === 'user' && st.text.trim().length > 0) {
-            this.offlineQueuedPrompt = st.text.trim();
-            return;
-          }
-        }
-        if (detail.session !== null && detail.session.title.length > 0) {
-          this.offlineQueuedPrompt = detail.session.title;
+      this.offlineQueuedPrompt = card.title;
+      eng.cachedHerPrompt(mid, targetSid).then((prompt: string) => {
+        if (this.offlineQueuedLoadedSid === targetSid && prompt.length > 0) {
+          this.offlineQueuedPrompt = prompt;
         }
       }).catch(() => {});
     } else if (card === null || !card.offlineQueued || ref.length > 0) {
@@ -2098,9 +2144,10 @@ export struct HerPane {
     this.stagedFiles = [];
     this.followEnd = true;
     this.lastRowScrollSig = '';
+    this.firstChatKey = '';
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
-    this.scheduleScrollToEnd(false);
+    this.scheduleScrollToEnd();
   }
 
   private onWorldPropChanged(): void {
@@ -2114,15 +2161,14 @@ export struct HerPane {
     const last = rows.length > 0 ? rows[rows.length - 1] : null;
     const sig = `${rows.length}|${last !== null ? last.key : ''}|${last !== null ? last.text.length : 0}|${this.herState.busyText}`;
     if (sig !== this.lastRowScrollSig) {
-      const wasInitial = this.lastRowScrollSig.length === 0;
       this.lastRowScrollSig = sig;
-      if (this.followEnd || wasInitial) {
-        this.scheduleScrollToEnd(!wasInitial);
+      if (this.followEnd) {
+        this.scheduleScrollToEnd();
       }
     }
   }
 
-  private scheduleScrollToEnd(_animated: boolean): void {
+  private scheduleScrollToEnd(): void {
     if (this.scrollTimer >= 0) {
       return;
     }
@@ -2135,7 +2181,7 @@ export struct HerPane {
           // Scroller not yet attached
         }
       }
-    }, 50);
+    }, 0);
   }
 
   private persistCurrentHerDraft(targetKey: string = this.activeDraftKey): void {
@@ -2471,16 +2517,19 @@ export struct HerPane {
     const recordedY = this.rowYOffsets[targetKey];
     try {
       if (recordedY !== undefined && Number.isFinite(recordedY)) {
+        this.followEnd = false;
         this.chatScroller.scrollTo({
           xOffset: 0,
           yOffset: Math.max(0, recordedY - 116),
           animation: { duration: 260, curve: Curve.EaseOut },
         });
       } else if (targetIdx === 0) {
+        this.followEnd = false;
         this.chatScroller.scrollEdge(Edge.Top);
       } else if (targetIdx >= this.herState.rows.length - 1) {
         this.chatScroller.scrollEdge(Edge.Bottom);
       } else {
+        this.followEnd = false;
         this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
       }
     } catch {
@@ -2922,12 +2971,14 @@ export struct HerPane {
     const recordedY = this.rowYOffsets[targetKey];
     try {
       if (recordedY !== undefined && Number.isFinite(recordedY)) {
+        this.followEnd = false;
         this.chatScroller.scrollTo({
           xOffset: 0,
           yOffset: Math.max(0, recordedY - 116),
           animation: { duration: 260, curve: Curve.EaseOut },
         });
       } else {
+        this.followEnd = false;
         this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
       }
     } catch {
@@ -3243,7 +3294,22 @@ export struct HerPane {
         ) {
           this.renderStatusGate()
         } else {
-          this.renderConversationScroll()
+          Stack({ alignContent: Alignment.Bottom }) {
+            this.renderConversationScroll()
+            if (!this.followEnd) {
+              Button({ type: ButtonType.Circle }) {
+                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+              }
+              .id('to-end')
+              .accessibilityText(L('Scroll to bottom'))
+              .width(44).height(44).margin({ bottom: 12 })
+              .backgroundColor(this.palette.brandAccent)
+              .onClick(() => {
+                this.followEnd = true;
+                this.chatScroller.scrollEdge(Edge.Bottom);
+              })
+            }
+          }.width('100%').layoutWeight(1)
         }
 
         // Multi-Environment Switcher Pill (only on main Her tab when >1 Her-enabled machine and no pending approval)
@@ -3484,49 +3550,46 @@ export struct HerPane {
           }
           Blank()
           Row({ space: 8 }) {
-            // Progress button (`waveform.path.ecg` icon + 8x8 orange/brandAccent badge), hidden on secondary sessions or when botId is empty
-            if (this.sessionId.length === 0 && this.herState.botId.length > 0) {
-              Stack({ alignContent: Alignment.TopEnd }) {
-                Row() {
-                  SymbolGlyph($r('sys.symbol.waveform'))
-                    .fontSize(20)
-                    .fontColor([this.palette.ink])
-                }
-                .width(44)
-                .height(44)
-                .borderRadius(22)
-                .backgroundColor(this.palette.surface)
-                .border({ width: 0.5, color: this.palette.border })
-                .shadow({
-                  radius: 12,
-                  color: this.palette.isDark ? '#38000000' : '#12000000',
-                  offsetX: 0,
-                  offsetY: 3,
-                })
-                .justifyContent(FlexAlign.Center)
-
-                if (this.progressDotKind().length > 0) {
-                  Row()
-                    .width(8)
-                    .height(8)
-                    .borderRadius(4)
-                    .backgroundColor(
-                      this.progressDotKind() === 'orange'
-                        ? this.palette.indicatorOrange
-                        : this.palette.brandAccent
-                    )
-                    .margin({ top: 9, right: 8 })
-                }
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Row() {
+                HerEcgIconView({ sizeVp: 20, strokeHex: this.palette.ink })
               }
               .width(44)
               .height(44)
-              .onClick(() => {
-                triggerLightHaptic();
-                this.taskListOpen = false;
-                this.moreMenuOpen = false;
-                AppStore.instance.pushRoute(createRouteEntry('Progress'));
+              .borderRadius(22)
+              .backgroundColor(this.palette.surface)
+              .border({ width: 0.5, color: this.palette.border })
+              .shadow({
+                radius: 12,
+                color: this.palette.isDark ? '#38000000' : '#12000000',
+                offsetX: 0,
+                offsetY: 3,
               })
+              .justifyContent(FlexAlign.Center)
+
+              if (this.progressDotKind().length > 0) {
+                Row()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(
+                    this.progressDotKind() === 'orange'
+                      ? this.palette.indicatorOrange
+                      : this.palette.brandAccent
+                  )
+                  .margin({ top: 9, right: 8 })
+              }
             }
+            .width(44)
+            .height(44)
+            .id('her-progress')
+            .accessibilityText(herL('Progress'))
+            .onClick(() => {
+              triggerLightHaptic();
+              this.taskListOpen = false;
+              this.moreMenuOpen = false;
+              AppStore.instance.pushRoute(createRouteEntry('Progress'));
+            })
 
             // More button (`44x44vp`)
             Row() {
@@ -3536,6 +3599,8 @@ export struct HerPane {
                 color: this.palette.ink,
               })
             }
+            .id(this.sessionId.length > 0 ? 'session-more' : 'her-more')
+            .accessibilityText(L('More'))
             .width(44)
             .height(44)
             .borderRadius(22)
@@ -3802,7 +3867,7 @@ export struct HerPane {
                 .onClick(() => {
                   const eng = AppStore.instance.getEngine();
                   if (eng !== null) {
-                    eng.her.loadEarlierHistory();
+                    eng.her.loadEarlierHistory().catch(() => {});
                   }
                 })
             }
@@ -3929,6 +3994,19 @@ export struct HerPane {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 102, bottom: 18 })
+      .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
+        this.chatContentHeight = Number(size.height);
+        const growth = this.chatContentHeight - Number(oldSize.height);
+        const rows = this.herState.rows;
+        const first = rows.length > 0 ? rows[0].key : '';
+        if (this.followEnd) {
+          this.scheduleScrollToEnd();
+        } else if (growth > 0 && first !== this.firstChatKey &&
+          rows.some((row: HerConversationRowDto) => row.key === this.firstChatKey)) {
+          this.chatScroller.scrollBy(0, growth);
+        }
+        this.firstChatKey = first;
+      })
       .onClick(() => {
         if (this.activeActionRowKey.length > 0) {
           this.activeActionRowKey = '';
@@ -3936,11 +4014,22 @@ export struct HerPane {
       })
     }
     .align(Alignment.Top)
-    .layoutWeight(1)
+    .height('100%')
     .width('100%')
-    .onWillScroll((_xOffset: number, yOffset: number) => {
-      if (yOffset < -4) {
-        this.followEnd = false;
+    .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+      this.chatViewportHeight = Number(size.height);
+      if (this.followEnd) this.scheduleScrollToEnd();
+    })
+    .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
+      if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
+        source === ScrollSource.EDGE_EFFECT || this.chatViewportHeight <= 0) return;
+      const y = this.chatScroller.currentOffset().yOffset + dy;
+      const remaining = this.chatContentHeight - this.chatViewportHeight - y;
+      if (remaining > 20) this.followEnd = false;
+      if (remaining <= 10) this.followEnd = true;
+      if (dy < 0 && y < 2 * this.chatViewportHeight && this.herState.hasMoreHistory && !this.herState.loadingHistory) {
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null) eng.her.loadEarlierHistory().catch(() => {});
       }
     })
     .onReachEnd(() => {
@@ -4828,6 +4917,7 @@ export struct HerPane {
       .padding({ left: 10, right: 10 })
       .backgroundColor(this.palette.surfaceElevated)
       .borderRadius(16)
+      .opacity(this.followEnd || this.envPickerOpen ? 1 : 0.4)
       .onClick(() => {
         triggerLightHaptic();
         this.envPickerOpen = true;

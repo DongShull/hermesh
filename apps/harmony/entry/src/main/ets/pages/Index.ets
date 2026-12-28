@@ -297,6 +297,8 @@ struct Index {
     Stack() {
       this.renderShell()
     }
+    .backgroundColor(paletteForMode(this.darkMode).bg)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .width('100%')
     .height('100%')
   }

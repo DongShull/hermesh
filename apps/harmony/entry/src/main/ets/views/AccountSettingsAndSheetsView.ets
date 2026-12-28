@@ -3414,6 +3414,7 @@ struct NotificationsRoutePane {
     } catch {
       try {
         await notificationManager.requestEnableNotification(ctx);
+        AppStore.instance.refreshPushRegistration();
       } catch {
         // Best-effort system notification settings open
       }

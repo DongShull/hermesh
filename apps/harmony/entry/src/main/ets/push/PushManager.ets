@@ -153,10 +153,10 @@ export async function setupNotificationSlotsAndPush(
       try {
         await notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION);
         await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
+        slotsConfigured = true;
       } catch {
         // Slot setup is best-effort
       }
-      slotsConfigured = true;
     }
 
     if (requestPermission) {
@@ -165,16 +165,15 @@ export async function setupNotificationSlotsAndPush(
       } catch {
         // Non-fatal on headless emulator or if already answered
       }
-    } else {
-      try {
-        const enabled = await notificationManager.isNotificationEnabled();
-        if (!enabled) {
-          return;
-        }
-      } catch {
-        // Best-effort permission probe; never pop OS permission prompt unprompted
+    }
+    try {
+      const enabled = await notificationManager.isNotificationEnabled();
+      if (!enabled) {
         return;
       }
+    } catch {
+      // Best-effort permission probe; never pop OS permission prompt unprompted
+      return;
     }
 
     if (engine.isDemo) {

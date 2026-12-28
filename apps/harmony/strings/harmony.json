@@ -1,4 +1,11 @@
 {
+  "No new quota report. Showing the last known limits.": {
+    "en": "No new quota report. Showing the last known limits.",
+    "zh-Hans": "尚未收到新的用量报告，显示的是上次报告的额度。",
+    "ja": "新しい使用状況の報告がないため、前回の上限を表示しています。",
+    "ko": "새 사용량 보고가 없어 마지막 한도를 표시합니다.",
+    "de": "Keine neue Meldung. Die zuletzt gemeldeten Limits werden angezeigt."
+  },
   "_comment": "HarmonyOS wording for iOS strings that name Face ID, Secure Enclave, Safari or iPhone, plus Harmony-specific UI keys across all 5 supported languages (en, zh-Hans, ja, ko, de).",
   "Side chat is unavailable for this session.": {
     "en": "Side chat is unavailable for this session.",

@@ -2808,6 +2808,7 @@ export declare class HerController {
   startProviderOAuth(kind: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
   clearConversation(): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
+  hasConversationSnapshot(): boolean;
   getProgressPosts(): HerProgressPostDto[];
   getProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null;
   stopSubAgent(agentId: string): Promise<boolean>;
@@ -3074,6 +3075,7 @@ export declare class HermeshEngine {
     data: Uint8Array
   ): Promise<AttachmentRefDto>;
   startRichSession(params: StartRichSessionParamsDto): Promise<SessionCardDto>;
+  cachedHerPrompt(machineId: string, sessionId: string): Promise<string>;
   loadRichSessionDetail(
     machineId: string,
     sessionId: string,

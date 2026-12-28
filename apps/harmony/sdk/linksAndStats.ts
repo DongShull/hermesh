@@ -1473,34 +1473,15 @@ function padTwo(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function sameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
 function formatLimitResetText(w: LimitShown, now: Date): string {
   if (!w.resetsAt) {
     return L("Starts counting when first used");
   }
   const hhmm = `${padTwo(w.resetsAt.getHours())}:${padTwo(w.resetsAt.getMinutes())}`;
-  let atText: string;
-  if (sameLocalDay(w.resetsAt, now)) {
-    atText = L("Resets at %@", hhmm);
-  } else {
-    let weekday = "";
-    try {
-      weekday = new Intl.DateTimeFormat(currentBcp47Locale(), { weekday: "short" }).format(w.resetsAt);
-    } catch {
-      weekday = w.resetsAt.toDateString().slice(0, 3);
-    }
-    atText = L("Resets %@ %@", weekday, hhmm);
-  }
-  if (w.minutes > 1440) {
-    return atText;
-  }
+  const date = currentLanguage() === "zh-Hans"
+    ? `${w.resetsAt.getMonth() + 1}月${w.resetsAt.getDate()}日`
+    : new Intl.DateTimeFormat(currentBcp47Locale(), { month: "short", day: "numeric" }).format(w.resetsAt);
+  const atText = L("Resets %@ %@", date, hhmm);
   const minsLeft = Math.max(1, Math.ceil((w.resetsAt.getTime() - now.getTime()) / 60_000));
   let leftText: string;
   if (minsLeft < 60) {
@@ -1552,8 +1533,11 @@ export function computeAgentLimits(machines: readonly Machine[], nowSec?: number
     const suppressReported = GOOGLE_HARNESS_AGENTS.has(c.agent) && bars.length === 0;
     const showReported = obsSec > 0 && !suppressReported;
     const relativeAgo = showReported ? agoText(new Date(obsSec * 1000), nowDate) : "";
-    const reportedByLine =
+    let reportedByLine =
       showReported && machineName.length > 0 ? L("Reported by %@ · %@", machineName, relativeAgo) : "";
+    if (c.agent === "antigravity" && showReported && nowDate.getTime() - obsSec * 1000 > 60_000) {
+      reportedByLine += "\n" + L("No new quota report. Showing the last known limits.");
+    }
     return {
       agent: c.agent,
       agentTitle: codingAgentTitle(c.agent),
