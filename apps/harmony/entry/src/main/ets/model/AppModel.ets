@@ -192,6 +192,8 @@ function emptyHerMainState(): HerMainStateDto {
   return {
     machineId: '',
     machineName: '',
+    conversationId: '',
+    awaitingConversation: false,
     availableMachines: [],
     hasHerMachine: false,
     statusPhase: 'firstRun',
@@ -305,6 +307,11 @@ export class AppStore {
 
   private engine: HermeshEngine | null = null;
   private herUnsub: (() => void) | null = null;
+  private lastReadStateJson: string = '';
+  private worldSaveTimer: number = -1;
+  private pendingWorldToSave: WorldSnapshotDto | null = null;
+  private worldSaveInFlight: boolean = false;
+  private herNotifyTimer: number = -1;
   private abilityCtx: common.UIAbilityContext | null = null;
   private mainWindow: window.Window | null = null;
   private netConn: connection.NetConnection | null = null;
@@ -603,6 +610,9 @@ export class AppStore {
       this.rootMachineId = machineId;
       this.rootSessionId = projectId;
     } else {
+      if (rootName === 'Her' && this.engine !== null) {
+        this.engine.her.setConversation('', false, '');
+      }
       this.selectedSessionId = '';
       this.rootSessionId = '';
       this.rootMachineId = '';
@@ -610,47 +620,16 @@ export class AppStore {
     this.notify();
   }
 
-  private isPrimaryHerConversation(sessionId: string): boolean {
-    if (this.engine === null || sessionId.length === 0) {
-      return false;
-    }
-    const opts: SessionListOptionsDto = {
-      grouping: 'none',
-      sort: 'recent',
-      nest: false,
-      showArchived: true,
-    };
-    const sections = this.engine.getSessionSections(opts, [], []);
-    for (let s = 0; s < sections.length; s++) {
-      const rows = sections[s].rows;
-      for (let i = 0; i < rows.length; i++) {
-        if (rows[i].sessionId === sessionId) {
-          return rows[i].isHer && !rows[i].isChannelPlace && rows[i].parentSessionId.length === 0;
-        }
-      }
-    }
-    return false;
-  }
-
   openSessionById(sessionId: string, machineId: string = '', asRoot: boolean = false): void {
     if (sessionId.length === 0) return;
     let resolvedMachine = machineId;
-    let matchedSession: SessionCardDto | null = null;
     for (let i = 0; i < this.world.sessions.length; i++) {
       if (this.world.sessions[i].sessionId === sessionId) {
-        matchedSession = this.world.sessions[i];
         if (resolvedMachine.length === 0) {
-          resolvedMachine = matchedSession.machineId;
+          resolvedMachine = this.world.sessions[i].machineId;
         }
         break;
       }
-    }
-    if (matchedSession !== null && matchedSession.isHer && this.isPrimaryHerConversation(sessionId)) {
-      if (this.engine !== null && resolvedMachine.length > 0) {
-        this.engine.her.selectMachine(resolvedMachine);
-      }
-      this.openRoot('Her');
-      return;
     }
     this.drawerOpen = false;
     this.accountSheetOpen = false;
@@ -689,13 +668,6 @@ export class AppStore {
   }
 
   openSession(session: SessionCardDto): void {
-    if (session.isHer && this.isPrimaryHerConversation(session.sessionId)) {
-      if (this.engine !== null) {
-        this.engine.her.selectMachine(session.machineId);
-      }
-      this.openRoot('Her');
-      return;
-    }
     this.openSessionById(session.sessionId, session.machineId, false);
   }
 
@@ -1082,7 +1054,7 @@ export class AppStore {
         }
       }
 
-      const rawStart = napi.coreStart(bundleLibDir, `${el2FilesDir}/hermesh`);
+      const rawStart = await napi.coreStartAsync(bundleLibDir, `${el2FilesDir}/hermesh`);
       const parsed = JSON.parse(rawStart) as CoreStartJson;
       if (parsed.error && parsed.error.length > 0) {
         throw new Error(parsed.error);
@@ -1206,6 +1178,7 @@ export class AppStore {
 
   private bindEngineStreams(eng: HermeshEngine): void {
     const savedReadJson = this.getPref('sessions.readState', '');
+    this.lastReadStateJson = savedReadJson;
     if (savedReadJson.length > 0) {
       eng.readTracker.loadFromJson(savedReadJson);
     }
@@ -1219,15 +1192,27 @@ export class AppStore {
       if (st.machineId.length > 0 && st.machineId !== this.getPref('her-env', '')) {
         this.setPref('her-env', st.machineId);
       }
-      this.notify();
+      // Coalesce Her updates triggered synchronously inside applyWatchEvent so each Watch frame notifies once.
+      if (this.herNotifyTimer < 0) {
+        this.herNotifyTimer = setTimeout(() => {
+          this.herNotifyTimer = -1;
+          this.notify();
+        }, 0);
+      }
     });
 
     let initialRootPicked = false;
+    let initialPushTriggered = false;
     eng.startWatching(
       (snapshot: WorldSnapshotDto) => {
         this.world = snapshot;
+        if (this.herNotifyTimer >= 0) {
+          clearTimeout(this.herNotifyTimer);
+          this.herNotifyTimer = -1;
+        }
         const readJson = eng.readTracker.toJson();
-        if (readJson.length > 2) {
+        if (readJson.length > 2 && readJson !== this.lastReadStateJson) {
+          this.lastReadStateJson = readJson;
           this.setPref('sessions.readState', readJson);
         }
         const readyNow = this.isDemo || (snapshot.status.initialized && !snapshot.status.signedOut);
@@ -1253,8 +1238,11 @@ export class AppStore {
             }
           }
           if (!this.isDemo && this.abilityCtx !== null) {
-            setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, eng);
-            this.saveCachedWorld(snapshot);
+            if (wasOnboarding || !initialPushTriggered) {
+              initialPushTriggered = true;
+              void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, eng);
+            }
+            this.scheduleSaveCachedWorld(snapshot);
           }
           if (wasOnboarding && this.pendingDeepLink.length > 0) {
             const link = this.pendingDeepLink;
@@ -1802,6 +1790,9 @@ export class AppStore {
     if (this.engine !== null) {
       this.engine.her.resume();
       this.engine.reportForegroundActivity(true, true);
+      if (!this.isDemo && this.phase === 'Ready' && this.abilityCtx !== null) {
+        void setupNotificationSlotsAndPush(this.abilityCtx, this.el2FilesDir, this.engine);
+      }
     }
   }
 
@@ -1823,21 +1814,38 @@ export class AppStore {
     }
     try {
       const nc = connection.createNetConnection();
+      let initialAvailableSeen = false;
+      let initialPropsSeen = false;
       nc.register(() => {});
       nc.on('netAvailable', () => {
+        if (!initialAvailableSeen) {
+          initialAvailableSeen = true;
+          return;
+        }
         napi.coreNetworkChanged();
       });
       nc.on('netCapabilitiesChange', (data: connection.NetCapabilityInfo) => {
         const bearers = data.netCap?.bearerTypes ?? [];
-        let cellular = false;
+        let hasCellular = false;
+        let hasWifiOrWired = false;
         for (let i = 0; i < bearers.length; i++) {
-          if (bearers[i] === connection.NetBearType.BEARER_CELLULAR) {
-            cellular = true;
+          const b = bearers[i];
+          if (b === connection.NetBearType.BEARER_CELLULAR) {
+            hasCellular = true;
+          } else if (
+            b === connection.NetBearType.BEARER_WIFI ||
+            b === connection.NetBearType.BEARER_ETHERNET
+          ) {
+            hasWifiOrWired = true;
           }
         }
-        napi.coreSetCellular(cellular);
+        napi.coreSetCellular(hasCellular && !hasWifiOrWired);
       });
       nc.on('netConnectionPropertiesChange', () => {
+        if (!initialPropsSeen) {
+          initialPropsSeen = true;
+          return;
+        }
         napi.corePathChanged();
       });
       nc.on('netLost', () => {
@@ -1849,16 +1857,70 @@ export class AppStore {
     }
   }
 
-  private saveCachedWorld(snapshot: WorldSnapshotDto): void {
+  private scheduleSaveCachedWorld(snapshot: WorldSnapshotDto): void {
     if (this.el2FilesDir.length === 0) {
       return;
     }
+    this.pendingWorldToSave = snapshot;
+    if (this.worldSaveTimer >= 0) {
+      clearTimeout(this.worldSaveTimer);
+    }
+    this.worldSaveTimer = setTimeout(() => {
+      this.worldSaveTimer = -1;
+      void this.flushCachedWorldAsync();
+    }, 3000);
+  }
+
+  private async flushCachedWorldAsync(): Promise<void> {
+    if (this.worldSaveInFlight || this.el2FilesDir.length === 0) {
+      return;
+    }
+    const snapshot = this.pendingWorldToSave;
+    if (snapshot === null) {
+      return;
+    }
+    this.pendingWorldToSave = null;
+    this.worldSaveInFlight = true;
     try {
+      const capped: WorldSnapshotDto = {
+        status: snapshot.status,
+        machines: snapshot.machines,
+        projects: snapshot.projects,
+        clients: snapshot.clients,
+        devices: snapshot.devices,
+        pairings: snapshot.pairings,
+        sessions: snapshot.sessions.length > 200 ? snapshot.sessions.slice(0, 200) : snapshot.sessions,
+        loaded: snapshot.loaded,
+        workVersion: snapshot.workVersion,
+        hasMoreSessions: snapshot.hasMoreSessions,
+        unreachableBanner: snapshot.unreachableBanner,
+        sharingAvailable: snapshot.sharingAvailable,
+        accountName: snapshot.accountName,
+        accountEmail: snapshot.accountEmail,
+        publishedAvailable: snapshot.publishedAvailable,
+        unreadSessionIds: snapshot.unreadSessionIds,
+      };
       const enc = new util.TextEncoder();
-      const bytes = enc.encodeInto(JSON.stringify(snapshot));
-      writeBinaryFileAtomic(`${this.el2FilesDir}/world.json`, bytes);
+      const bytes = enc.encodeInto(JSON.stringify(capped));
+      const tmpPath = `${this.el2FilesDir}/world.json.tmp`;
+      const dstPath = `${this.el2FilesDir}/world.json`;
+      const f = await fileIo.open(
+        tmpPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC
+      );
+      try {
+        await fileIo.write(f.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      } finally {
+        await fileIo.close(f.fd);
+      }
+      await fileIo.rename(tmpPath, dstPath);
     } catch {
       // Cache write is best-effort
+    } finally {
+      this.worldSaveInFlight = false;
+      if (this.pendingWorldToSave !== null && this.worldSaveTimer < 0) {
+        this.scheduleSaveCachedWorld(this.pendingWorldToSave);
+      }
     }
   }
 

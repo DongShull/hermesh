@@ -312,6 +312,8 @@ export interface HerDelegatedTaskRowDto {
 export interface HerMainStateDto {
   machineId: string;
   machineName: string;
+  conversationId: string;
+  awaitingConversation: boolean;
   availableMachines: HerMachineOptionDto[];
   hasHerMachine: boolean;
   statusPhase: HerStatusPhase;
@@ -1540,6 +1542,9 @@ export class HerController {
   private envFailures: number = 0;
   private convFailures: number = 0;
   private streamEpoch: number = 0;
+  private convEpoch: number = 0;
+  private awaitingConversationRef: boolean = false;
+  private boundHerSessionId: string = "";
 
   // Paging & live browser state
   private loadingHistoryState: boolean = false;
@@ -1581,9 +1586,19 @@ export class HerController {
     }
 
     if (this.selectedMachineId !== prevId) {
+      this.conversationId = "";
+      this.awaitingConversationRef = false;
+      this.boundHerSessionId = "";
       this.resetMachineSessionState();
       if (this.selectedMachineId) {
         void this.hydrateOfflineState(this.selectedMachineId);
+      }
+    } else if (this.awaitingConversationRef && this.boundHerSessionId) {
+      const bound = this.worldSessions.find((s) => s.sessionId === this.boundHerSessionId);
+      if (bound && bound.providerSessionRef) {
+        this.conversationId = bound.providerSessionRef;
+        this.awaitingConversationRef = false;
+        this.resetConversationState();
       }
     }
 
@@ -1592,26 +1607,67 @@ export class HerController {
   }
 
   selectMachine(machineId: string): void {
-    if (machineId === this.selectedMachineId) return;
-    this.selectedMachineId = machineId;
-    this.resetMachineSessionState();
-    if (machineId) {
-      void this.hydrateOfflineState(machineId);
+    if (
+      machineId === this.selectedMachineId &&
+      this.conversationId === "" &&
+      !this.awaitingConversationRef &&
+      this.boundHerSessionId === ""
+    ) {
+      return;
     }
+    if (machineId !== this.selectedMachineId) {
+      this.selectedMachineId = machineId;
+      this.conversationId = "";
+      this.awaitingConversationRef = false;
+      this.boundHerSessionId = "";
+      this.resetMachineSessionState();
+      if (machineId) {
+        void this.hydrateOfflineState(machineId);
+      }
+      this.ensureStreams();
+      this.emit();
+      return;
+    }
+    this.setConversation("", false, "");
+  }
+
+  setConversation(conversation?: string, awaitingRef: boolean = false, sessionId: string = ""): void {
+    const next = conversation ?? "";
+    const nextAwaiting = awaitingRef && next.length === 0;
+    if (
+      next === this.conversationId &&
+      nextAwaiting === this.awaitingConversationRef &&
+      sessionId === this.boundHerSessionId
+    ) {
+      return;
+    }
+    this.conversationId = next;
+    this.awaitingConversationRef = nextAwaiting;
+    this.boundHerSessionId = sessionId;
+    this.resetConversationState();
     this.ensureStreams();
     this.emit();
   }
 
-  setConversation(conversation?: string): void {
-    const next = conversation ?? "";
-    if (next === this.conversationId) return;
-    this.conversationId = next;
-    this.closeConvStream();
-    this.liveView = null;
-    this.openedSessionId = "";
-    this.resumeEpoch = "";
-    this.ensureStreams();
-    this.emit();
+  openConversation(
+    machineId: string,
+    conversationId: string,
+    awaitingRef: boolean = false,
+    sessionId: string = "",
+  ): void {
+    const nextAwaiting = awaitingRef && conversationId.length === 0;
+    if (machineId && machineId !== this.selectedMachineId) {
+      this.selectedMachineId = machineId;
+      this.conversationId = conversationId;
+      this.awaitingConversationRef = nextAwaiting;
+      this.boundHerSessionId = sessionId;
+      this.resetMachineSessionState();
+      void this.hydrateOfflineState(machineId);
+      this.ensureStreams();
+      this.emit();
+      return;
+    }
+    this.setConversation(conversationId, nextAwaiting, sessionId);
   }
 
   async enableHerOnMachine(machineId: string): Promise<void> {
@@ -1674,8 +1730,28 @@ export class HerController {
     this.closeConvStream();
   }
 
+  private resetConversationState(): void {
+    this.convEpoch += 1;
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    this.closeConvStream();
+    this.liveView = null;
+    this.sendingList = [];
+    this.openedSessionId = "";
+    this.resumeEpoch = "";
+    this.noModelState = false;
+    this.convErrorText = "";
+    this.convFailures = 0;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
+    this.latestLiveFrame = null;
+  }
+
   private resetMachineSessionState(): void {
     this.streamEpoch += 1;
+    this.convEpoch += 1;
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
@@ -1694,6 +1770,8 @@ export class HerController {
     this.convErrorText = "";
     this.envFailures = 0;
     this.convFailures = 0;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
     this.latestLiveFrame = null;
   }
 
@@ -1735,10 +1813,13 @@ export class HerController {
   private activeBot(): BotSummary | null {
     const fromEnv = this.botsList.find((b) => b.default === true) ?? this.botsList[0];
     if (fromEnv) return fromEnv;
-    return this.conversationId === "" ? this.keptBot : null;
+    return this.conversationId === "" && !this.awaitingConversationRef ? this.keptBot : null;
   }
 
   private activeSessionView(): SessionView | null {
+    if (this.awaitingConversationRef) {
+      return null;
+    }
     if (!this.liveView) {
       return this.conversationId === "" ? this.keptView : null;
     }
@@ -1829,7 +1910,7 @@ export class HerController {
     }
 
     const bot = this.activeBot();
-    if (bot && !this.convHandle && this.convTimer === null) {
+    if (bot && !this.awaitingConversationRef && !this.convHandle && this.convTimer === null) {
       if (!this.noModelState || m.her?.modelReady === true || m.status?.her?.modelReady === true) {
         this.openConvStream(m.machineId, bot.id);
       }
@@ -1970,6 +2051,7 @@ export class HerController {
 
   private openConvStream(machineId: string, botId: string): void {
     const epoch = this.streamEpoch;
+    const cEpoch = this.convEpoch;
     let didOpen = false;
 
     const openParams: JsonRecord = {
@@ -1991,7 +2073,7 @@ export class HerController {
     const handle = this.client.openHerRpcClient(machineId, {
       setup: [{ method: "bots/open", params: openParams }],
       onOpened: (responses: CallResult[], connectionId: string) => {
-        if (epoch !== this.streamEpoch || machineId !== this.selectedMachineId) return;
+        if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch || machineId !== this.selectedMachineId) return;
         const first = responses[0];
         if (!first) return;
         if ("error" in first) {
@@ -2044,7 +2126,7 @@ export class HerController {
     this.convHandle = handle;
 
     handle.rpc.on("session/event", (p) => {
-      if (epoch !== this.streamEpoch) return;
+      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch) return;
       if (!this.liveView || p.session_id !== this.openedSessionId) return;
       this.liveView = applyEvent(this.liveView, p.event);
       this.settleSendingQueue(false);
@@ -2052,7 +2134,7 @@ export class HerController {
     });
 
     handle.rpc.on("session/detached", (p) => {
-      if (epoch !== this.streamEpoch) return;
+      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch) return;
       if (p.session_id === this.openedSessionId) {
         this.closeConvStream();
         this.ensureStreams();
@@ -2063,7 +2145,7 @@ export class HerController {
       if (this.convHandle !== handle) return;
       this.convHandle = null;
       this.convConnectionId = "";
-      if (epoch !== this.streamEpoch || this.pausedState || this.stoppedState) return;
+      if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch || this.pausedState || this.stoppedState) return;
       if (this.noModelState) {
         this.emit();
         return;
@@ -2296,6 +2378,8 @@ export class HerController {
     return {
       machineId: this.selectedMachineId,
       machineName,
+      conversationId: this.conversationId,
+      awaitingConversation: this.awaitingConversationRef,
       availableMachines,
       hasHerMachine: herMachines.length > 0,
       statusPhase,

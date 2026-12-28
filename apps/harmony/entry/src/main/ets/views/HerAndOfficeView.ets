@@ -56,6 +56,7 @@ import {
   L,
   MachineDto,
   MessageQuoteDto,
+  SessionCardDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
 import {
@@ -74,6 +75,8 @@ function createDefaultHerMainState(): HerMainStateDto {
   const st: HerMainStateDto = {
     machineId: '',
     machineName: '',
+    conversationId: '',
+    awaitingConversation: false,
     availableMachines: [],
     hasHerMachine: false,
     statusPhase: 'firstRun',
@@ -1991,7 +1994,10 @@ struct HerOnboardingCardView {
 
 @Component
 export struct HerPane {
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @Prop @Watch('onConversationPropChanged') sessionId: string = '';
+  @Prop machineId: string = '';
+  @Prop showBackButton: boolean = false;
+  @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop herState: HerMainStateDto = createDefaultHerMainState();
   @Prop backgroundEpoch: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
@@ -1999,6 +2005,9 @@ export struct HerPane {
   @State turningOnMachineId: string = '';
   @State taskListOpen: boolean = false;
   @State moreMenuOpen: boolean = false;
+  @State renameModalOpen: boolean = false;
+  @State renameDraftTitle: string = '';
+  @State deleteConfirmOpen: boolean = false;
   @State envPickerOpen: boolean = false;
   @State addEnvSheetOpen: boolean = false;
   @State attachPopoverOpen: boolean = false;
@@ -2039,6 +2048,7 @@ export struct HerPane {
   private lastCapsuleSessionId: string = '';
 
   aboutToAppear(): void {
+    this.syncBoundConversation();
     this.consumeStoredHerDraft();
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.consumeStoredHerDraft();
@@ -2052,8 +2062,98 @@ export struct HerPane {
     }
   }
 
+  private draftKey(): string {
+    return this.sessionId.length > 0 ? `her-conv:${this.sessionId}` : 'her-main';
+  }
+
+  private boundSessionCard(): SessionCardDto | null {
+    if (this.sessionId.length === 0) return null;
+    for (let i: number = 0; i < this.world.sessions.length; i++) {
+      if (this.world.sessions[i].sessionId === this.sessionId) {
+        return this.world.sessions[i];
+      }
+    }
+    return null;
+  }
+
+  private syncBoundConversation(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    if (this.sessionId.length === 0) {
+      eng.her.setConversation('', false, '');
+      return;
+    }
+    const card = this.boundSessionCard();
+    const mid = card !== null && card.machineId.length > 0 ? card.machineId : this.machineId;
+    const ref = card !== null ? card.providerSessionRef : '';
+    eng.her.openConversation(mid, ref, ref.length === 0, this.sessionId);
+  }
+
+  private onConversationPropChanged(): void {
+    this.taskListOpen = false;
+    this.moreMenuOpen = false;
+    this.renameModalOpen = false;
+    this.deleteConfirmOpen = false;
+    this.composerText = '';
+    this.stagedQuotes = [];
+    this.stagedPhotos = [];
+    this.stagedFiles = [];
+    this.syncBoundConversation();
+    this.consumeStoredHerDraft();
+  }
+
+  private onWorldPropChanged(): void {
+    if (this.sessionId.length > 0) {
+      this.syncBoundConversation();
+    }
+  }
+
+  private async submitRenameSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    const nextTitle = this.renameDraftTitle.trim();
+    this.renameModalOpen = false;
+    if (card === null || nextTitle.length === 0 || nextTitle === card.title) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.updateSessionConfig(card.machineId, card.sessionId, nextTitle);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async toggleArchiveSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    if (card === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.setSessionArchived(card.machineId, card.sessionId, card.status !== 'archived');
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async confirmDeleteSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    this.deleteConfirmOpen = false;
+    if (card === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    triggerLightHaptic();
+    try {
+      await eng.deleteSession(card.machineId, card.sessionId);
+      AppStore.instance.closeSession();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   private consumeStoredHerDraft(): void {
-    const saved: ComposerDraftDto = AppStore.instance.getComposerDraft('her-main');
+    const key: string = this.draftKey();
+    const saved: ComposerDraftDto = AppStore.instance.getComposerDraft(key);
     if (saved.text.length > 0 || saved.quotes.length > 0) {
       if (saved.text.length > 0) {
         this.suppressNextPasteCheck = true;
@@ -2075,7 +2175,7 @@ export struct HerPane {
         }
         this.stagedQuotes = nextQuotes;
       }
-      AppStore.instance.clearComposerDraft('her-main');
+      AppStore.instance.clearComposerDraft(key);
     }
   }
 
@@ -3019,14 +3119,33 @@ export struct HerPane {
           this.renderConversationScroll()
         }
 
-        // Multi-Environment Switcher Pill (when >1 Her-enabled machine and no pending approval)
-        if (this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {
+        // Multi-Environment Switcher Pill (only on main Her tab when >1 Her-enabled machine and no pending approval)
+        if (this.sessionId.length === 0 && this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {
           this.renderEnvironmentSwitcherBar()
         }
 
-        // Approval Panel vs Composer
+        // Approval Panel vs Archived Banner vs Composer
         if (this.herState.pendingApproval !== null) {
           this.renderApprovalPanel()
+        } else if (this.boundSessionCard()?.status === 'archived') {
+          Row({ space: 12 }) {
+            Text(L('Archived'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .layoutWeight(1)
+            Button(L('Unarchive'))
+              .height(34)
+              .fontSize(13)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(17)
+              .onClick(() => {
+                this.toggleArchiveSession();
+              })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 10, bottom: 12 })
+          .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
         } else {
           this.renderComposer()
         }
@@ -3080,6 +3199,16 @@ export struct HerPane {
       // Deliverable File Preview Modal
       if (this.previewSheetOpen) {
         this.renderDeliverablePreviewModal()
+      }
+
+      // Rename Her Conversation Modal
+      if (this.renameModalOpen) {
+        this.renderHerRenameModal()
+      }
+
+      // Delete Her Conversation Confirm Modal
+      if (this.deleteConfirmOpen) {
+        this.renderHerDeleteModal()
       }
     }
     .width('100%')
@@ -3197,7 +3326,31 @@ export struct HerPane {
       Stack({ alignContent: Alignment.Top }) {
         // Left & Right Action Buttons
         Row() {
-          if (this.shouldShowMenuButton()) {
+          if (this.showBackButton) {
+            Row() {
+              HermeshSymbol({
+                name: 'chevron.left',
+                sizeVp: 18,
+                color: this.palette.ink,
+              })
+            }
+            .width(44)
+            .height(44)
+            .borderRadius(22)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .shadow({
+              radius: 12,
+              color: this.palette.isDark ? '#38000000' : '#12000000',
+              offsetX: 0,
+              offsetY: 3,
+            })
+            .justifyContent(FlexAlign.Center)
+            .onClick(() => {
+              triggerLightHaptic();
+              AppStore.instance.closeSession();
+            })
+          } else if (this.shouldShowMenuButton()) {
             this.renderMenuButton()
           }
           Blank()
@@ -5374,6 +5527,76 @@ export struct HerPane {
         })
 
       Column() {
+        if (this.boundSessionCard() !== null) {
+          Row({ space: 11 }) {
+            HermeshSymbol({
+              name: 'pencil',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Rename'))
+              .fontSize(14.5)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick(() => {
+            this.moreMenuOpen = false;
+            const card = this.boundSessionCard();
+            this.renameDraftTitle = card !== null ? card.title : '';
+            this.renameModalOpen = true;
+          })
+
+          Divider()
+            .color(this.palette.borderSubtle)
+            .strokeWidth(0.5)
+
+          Row({ space: 11 }) {
+            HermeshSymbol({
+              name: 'archivebox',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'))
+              .fontSize(14.5)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick(() => {
+            this.moreMenuOpen = false;
+            this.toggleArchiveSession();
+          })
+
+          Divider()
+            .color(this.palette.borderSubtle)
+            .strokeWidth(0.5)
+
+          Row({ space: 11 }) {
+            HermeshSymbol({
+              name: 'trash',
+              sizeVp: 17,
+              color: this.palette.danger,
+            })
+            Text(L('Delete'))
+              .fontSize(14.5)
+              .fontColor(this.palette.danger)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick(() => {
+            this.moreMenuOpen = false;
+            this.deleteConfirmOpen = true;
+          })
+
+          Divider()
+            .color(this.palette.borderSubtle)
+            .strokeWidth(0.5)
+        }
+
         if (this.canOpenRemoteDesktop()) {
           Row({ space: 11 }) {
             HermeshSymbol({
@@ -5460,6 +5683,123 @@ export struct HerPane {
         offsetX: 0,
         offsetY: 8,
       })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  renderHerRenameModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.renameModalOpen = false;
+        })
+
+      Column({ space: 14 }) {
+        Text(L('Rename Session'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        TextInput({ text: this.renameDraftTitle })
+          .fontSize(15)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.surfaceElevated)
+          .borderRadius(10)
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .onChange((val: string) => {
+            this.renameDraftTitle = val;
+          })
+
+        Row({ space: 10 }) {
+          Button(L('Cancel'))
+            .layoutWeight(1)
+            .height(40)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(12)
+            .onClick(() => {
+              this.renameModalOpen = false;
+            })
+          Button(L('Rename'))
+            .layoutWeight(1)
+            .height(40)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor('#FFFFFF')
+            .borderRadius(12)
+            .onClick(() => {
+              this.submitRenameSession();
+            })
+        }
+        .width('100%')
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 360 })
+      .padding(20)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(20)
+      .border({ width: 0.5, color: this.palette.border })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  renderHerDeleteModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.deleteConfirmOpen = false;
+        })
+
+      Column({ space: 14 }) {
+        Text(L('Delete Session'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        Text(this.boundSessionCard()?.title ?? '')
+          .fontSize(14)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+
+        Row({ space: 10 }) {
+          Button(L('Cancel'))
+            .layoutWeight(1)
+            .height(40)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(12)
+            .onClick(() => {
+              this.deleteConfirmOpen = false;
+            })
+          Button(L('Delete'))
+            .layoutWeight(1)
+            .height(40)
+            .backgroundColor(this.palette.danger)
+            .fontColor('#FFFFFF')
+            .borderRadius(12)
+            .onClick(() => {
+              this.confirmDeleteSession();
+            })
+        }
+        .width('100%')
+      }
+      .width('86%')
+      .constraintSize({ maxWidth: 360 })
+      .padding(20)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(20)
+      .border({ width: 0.5, color: this.palette.border })
     }
     .width('100%')
     .height('100%')

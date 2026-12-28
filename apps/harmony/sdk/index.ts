@@ -712,6 +712,8 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   createdBy: string;
   currentTool: string;
   turnStartedAtSec: number;
@@ -1676,6 +1678,8 @@ function mapSession(
     pendingSummary: pendingQ,
     pinned: s.pinned,
     isHer: her,
+    providerSessionRef: s.providerSessionRef ?? "",
+    offlineQueued: s.offlineQueued === true,
     createdBy: s.createdBy ?? "",
     currentTool: s.progress?.currentTool ?? "",
     turnStartedAtSec: Number(s.progress?.turnStartedAt?.seconds ?? 0n),
@@ -1751,6 +1755,8 @@ function emptySessionCard(): SessionCardDto {
     pendingSummary: "",
     pinned: false,
     isHer: false,
+    providerSessionRef: "",
+    offlineQueued: false,
     createdBy: "",
     currentTool: "",
     turnStartedAtSec: 0,
@@ -2248,8 +2254,10 @@ export class HermeshEngine {
 
   private demoCtrl: DemoController | null;
   private foreground = true;
+  private stopped = false;
   private markVisibleSideSeen?: () => void;
   private worldStream: StreamHandle | null = null;
+  private worldReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private signStream: StreamHandle | null = null;
   private signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private worldState: World = emptyWorld;
@@ -2295,8 +2303,13 @@ export class HermeshEngine {
   }
 
   stop(): void {
+    this.stopped = true;
     this.markVisibleSideSeen = undefined;
     this.usagePages.clear();
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
+    }
     this.worldStream?.close();
     this.worldStream = null;
     this.signStream?.close();
@@ -2395,9 +2408,78 @@ export class HermeshEngine {
     };
   }
 
+  private isDiskFreeOnlyMachineDelta(ev: WatchResponse): boolean {
+    if (
+      ev.reset ||
+      ev.status !== undefined ||
+      ev.sessions.length > 0 ||
+      ev.deletedSessionIds.length > 0 ||
+      ev.projects.length > 0 ||
+      ev.removedProjects.length > 0 ||
+      ev.clients.length > 0 ||
+      ev.removedGrantIds.length > 0 ||
+      ev.devices.length > 0 ||
+      ev.removedDeviceKeyIds.length > 0 ||
+      ev.pairings.length > 0 ||
+      ev.removedPairingCodes.length > 0 ||
+      ev.removedMachineIds.length > 0 ||
+      ev.sharing !== undefined ||
+      ev.publishedSessions !== undefined ||
+      ev.activity !== undefined ||
+      (ev.workVersion !== undefined && ev.workVersion !== 0n && Number(ev.workVersion) !== this.worldState.workVersion)
+    ) {
+      return false;
+    }
+    if (ev.machines.length === 0) {
+      return true;
+    }
+    const prevById = new Map(this.worldState.machines.map((m) => [m.machineId, m]));
+    for (const next of ev.machines) {
+      const prev = prevById.get(next.machineId);
+      if (!prev) return false;
+      if (
+        prev.machineName !== next.machineName ||
+        prev.online !== next.online ||
+        prev.local !== next.local ||
+        prev.unreachable !== next.unreachable ||
+        prev.her?.enabled !== next.her?.enabled ||
+        prev.her?.running !== next.her?.running ||
+        prev.her?.modelReady !== next.her?.modelReady ||
+        prev.her?.unread !== next.her?.unread ||
+        prev.her?.error !== next.her?.error ||
+        prev.status?.name !== next.status?.name ||
+        prev.status?.version !== next.status?.version ||
+        prev.status?.platform !== next.status?.platform ||
+        prev.status?.paused !== next.status?.paused ||
+        prev.status?.screen?.available !== next.status?.screen?.available ||
+        prev.status?.screen?.canControl !== next.status?.screen?.canControl ||
+        prev.status?.agents.length !== next.status?.agents.length ||
+        prev.status?.her?.enabled !== next.status?.her?.enabled ||
+        prev.status?.her?.running !== next.status?.her?.running ||
+        prev.status?.her?.modelReady !== next.status?.her?.modelReady ||
+        prev.status?.her?.unsupported !== next.status?.her?.unsupported
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   applyWatchEvent(ev: WatchResponse): WorldSnapshotDto {
+    const prevMachines = this.worldState.machines;
+    const prevSessions = this.worldState.sessions;
     this.worldState = applyWatch(this.worldState, ev);
-    this.her.updateWorld(this.worldState.machines, this.worldState.sessions);
+    if (
+      ev.reset ||
+      ev.machines.length > 0 ||
+      ev.removedMachineIds.length > 0 ||
+      ev.sessions.length > 0 ||
+      ev.deletedSessionIds.length > 0 ||
+      this.worldState.machines !== prevMachines ||
+      this.worldState.sessions !== prevSessions
+    ) {
+      this.her.updateWorld(this.worldState.machines, this.worldState.sessions);
+    }
     if (this.worldState.loaded) {
       this.readTracker.reconcile(this.worldState.sessions, {
         deletedIds: ev.deletedSessionIds,
@@ -2411,16 +2493,34 @@ export class HermeshEngine {
     onSigningBatch: (batch: SigningBatchDto) => void,
     onCancelBatch?: (batchId: string) => void,
   ): void {
+    this.stopped = false;
     this.onWorldListener = onWorld;
-    this.worldStream?.close();
-    this.worldStream = this.client.watch(
-      (ev) => {
-        onWorld(this.applyWatchEvent(ev));
-      },
-      () => {
-        // Reconnect handled by lifecycle resume
-      },
-    );
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
+    }
+    const openWorldWatch = () => {
+      if (this.stopped) return;
+      this.worldStream?.close();
+      this.worldStream = this.client.watch(
+        (ev) => {
+          if (this.isDiskFreeOnlyMachineDelta(ev)) {
+            this.worldState = applyWatch(this.worldState, ev);
+            return;
+          }
+          onWorld(this.applyWatchEvent(ev));
+        },
+        () => {
+          this.worldStream = null;
+          if (this.stopped || this.isDemo || this.worldReconnectTimer !== null) return;
+          this.worldReconnectTimer = setTimeout(() => {
+            this.worldReconnectTimer = null;
+            openWorldWatch();
+          }, 500);
+        },
+      );
+    };
+    openWorldWatch();
 
     this.signStream?.close();
     for (const timer of this.signSettleTimers.values()) {

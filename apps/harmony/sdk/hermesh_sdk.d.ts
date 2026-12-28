@@ -196,6 +196,8 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   createdBy: string;
   currentTool: string;
   turnStartedAtSec: number;
@@ -912,6 +914,8 @@ export interface SessionTreeRowDto {
   status: string;
   isHer: boolean;
   isChannelPlace: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   unread: boolean;
   pinned: boolean;
   needsAttention: boolean;
@@ -2102,6 +2106,8 @@ export interface HerDelegatedTaskRowDto {
 export interface HerMainStateDto {
   machineId: string;
   machineName: string;
+  conversationId: string;
+  awaitingConversation: boolean;
   availableMachines: HerMachineOptionDto[];
   hasHerMachine: boolean;
   statusPhase: string;
@@ -2782,7 +2788,8 @@ export interface WorkbookTileDto {
 export declare class HerController {
   subscribe(listener: (state: HerMainStateDto) => void): () => void;
   selectMachine(machineId: string): void;
-  setConversation(conversation?: string): void;
+  setConversation(conversation?: string, awaitingRef?: boolean, sessionId?: string): void;
+  openConversation(machineId: string, conversationId: string, awaitingRef?: boolean, sessionId?: string): void;
   enableHerOnMachine(machineId: string): Promise<void>;
   disableHerOnMachine(machineId: string, erase?: boolean): Promise<void>;
   pause(): void;

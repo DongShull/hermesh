@@ -10,6 +10,7 @@ export interface MathRenderResult {
 
 export function coreSetFileKey(key: Uint8Array): number;
 export function coreStart(bundleLibDir: string, dataDir: string): string;
+export function coreStartAsync(bundleLibDir: string, dataDir: string): Promise<string>;
 export function corePause(): void;
 export function coreResume(): void;
 export function coreNetworkChanged(): void;

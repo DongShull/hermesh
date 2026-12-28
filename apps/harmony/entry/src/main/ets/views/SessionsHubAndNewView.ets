@@ -526,11 +526,94 @@ struct NewSessionAuroraView {
 // 1. SessionsHubView
 // ============================================================================
 
+interface HubFlatItem {
+  kind: 'secHeader' | 'secEmpty' | 'row' | 'secMore';
+  id: string;
+  sig: string;
+  ver: number;
+  section: SessionSectionDto;
+  row?: SessionTreeRowDto;
+  rowIdx: number;
+  trailingHidden: number;
+}
+
+class HubFlatDataSource implements IDataSource {
+  private items: Array<HubFlatItem> = [];
+  private listeners: Array<DataChangeListener> = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): HubFlatItem {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const idx = this.listeners.indexOf(listener);
+    if (idx >= 0) {
+      this.listeners.splice(idx, 1);
+    }
+  }
+
+  sync(nextRaw: Array<HubFlatItem>): void {
+    const prevById: Map<string, HubFlatItem> = new Map<string, HubFlatItem>();
+    for (let i = 0; i < this.items.length; i++) {
+      prevById.set(this.items[i].id, this.items[i]);
+    }
+    let sameShape = nextRaw.length === this.items.length;
+    const changedIndices: Array<number> = [];
+    const next: Array<HubFlatItem> = [];
+    for (let i = 0; i < nextRaw.length; i++) {
+      const candidate = nextRaw[i];
+      const prev = prevById.get(candidate.id);
+      const ver = prev === undefined ? 0 : prev.sig === candidate.sig ? prev.ver : prev.ver + 1;
+      const item: HubFlatItem = {
+        kind: candidate.kind,
+        id: candidate.id,
+        sig: candidate.sig,
+        ver,
+        section: candidate.section,
+        row: candidate.row,
+        rowIdx: candidate.rowIdx,
+        trailingHidden: candidate.trailingHidden,
+      };
+      next.push(item);
+      if (sameShape) {
+        if (this.items[i].id !== item.id) {
+          sameShape = false;
+        } else if (this.items[i].ver !== item.ver) {
+          changedIndices.push(i);
+        }
+      }
+    }
+    this.items = next;
+    if (sameShape) {
+      for (let c = 0; c < changedIndices.length; c++) {
+        const idx = changedIndices[c];
+        for (let l = 0; l < this.listeners.length; l++) {
+          this.listeners[l].onDataChange(idx);
+        }
+      }
+    } else {
+      for (let l = 0; l < this.listeners.length; l++) {
+        this.listeners[l].onDataReloaded();
+      }
+    }
+  }
+}
+
 @Component
 export struct SessionsHubView {
   @Prop @Watch('onWorldChanged') world: WorldSnapshotDto = AppStore.instance.world;
   @Prop isPushed: boolean = false;
-  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop @Watch('onPaletteChanged') palette: HermeshPalette = LIGHT_PALETTE;
 
   @State grouping: string = 'status';
   @State sort: string = 'default';
@@ -552,7 +635,7 @@ export struct SessionsHubView {
   @State renameTitle: string = '';
   @State deleteConfirmRow: SessionTreeRowDto | null = null;
   @State archiveDialog: ArchiveDialogState | null = null;
-  @State checkingArchiveId: string = '';
+  @State @Watch('onPaletteChanged') checkingArchiveId: string = '';
   @State loadingOlder: boolean = false;
 
   @State syncText: string = AppStore.instance.syncText;
@@ -560,6 +643,13 @@ export struct SessionsHubView {
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
 
   private unsubscribe: (() => void) | null = null;
+  private lastSectionsWorldRef: WorldSnapshotDto | null = null;
+  private lastSectionsStamp: string = '';
+  private readonly hubDataSource: HubFlatDataSource = new HubFlatDataSource();
+
+  private onPaletteChanged(): void {
+    this.syncHubDataSource();
+  }
 
   aboutToAppear(): void {
     this.loadSavedPrefs();
@@ -668,6 +758,7 @@ export struct SessionsHubView {
     if (!AppStore.instance.isDemo) {
       AppStore.instance.setBoolPref('sessions.hubMetadata', this.showMetadata);
     }
+    this.syncHubDataSource();
   }
 
   private setNest(next: boolean): void {
@@ -692,9 +783,21 @@ export struct SessionsHubView {
     if (eng === null) {
       this.sections = [];
       this.sharingOverview = null;
+      this.lastSectionsWorldRef = this.world;
+      this.lastSectionsStamp = '';
+      this.hubDataSource.sync([]);
+      return;
+    }
+    const stamp =
+      `${this.grouping}|${this.effectiveSortKey()}|${this.newestFirst}|${this.nest}|${this.showArchived}|` +
+      `${this.machineFilter}|${this.expandedSections.join(',')}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
+    if (this.lastSectionsWorldRef === this.world && this.lastSectionsStamp === stamp) {
+      this.syncHubDataSource();
       return;
     }
     this.sections = this.computeSections();
+    this.lastSectionsWorldRef = this.world;
+    this.lastSectionsStamp = stamp;
     try {
       const ov = eng.getSharingOverview();
       this.sharingOverview =
@@ -702,6 +805,69 @@ export struct SessionsHubView {
     } catch {
       this.sharingOverview = null;
     }
+    this.syncHubDataSource();
+  }
+
+  private syncHubDataSource(): void {
+    const flat: Array<HubFlatItem> = [];
+    const darkFlag = this.palette.isDark ? '1' : '0';
+    for (let s = 0; s < this.sections.length; s++) {
+      const sec = this.sections[s];
+      const collapsed = this.isSectionCollapsed(sec.key);
+      flat.push({
+        kind: 'secHeader',
+        id: `hub-sec:${sec.key}`,
+        sig: `${sec.title}|${collapsed ? 1 : 0}|${sec.urgentMark}|${sec.totalCount}|${sec.canStartScoped ? 1 : 0}|${darkFlag}`,
+        ver: 0,
+        section: sec,
+        rowIdx: -1,
+        trailingHidden: 0,
+      });
+      if (collapsed) continue;
+      if (sec.rows.length === 0) {
+        flat.push({
+          kind: 'secEmpty',
+          id: `hub-empty:${sec.key}`,
+          sig: darkFlag,
+          ver: 0,
+          section: sec,
+          rowIdx: -1,
+          trailingHidden: 0,
+        });
+      } else {
+        for (let r = 0; r < sec.rows.length; r++) {
+          const row = sec.rows[r];
+          const trailing = this.trailingHiddenChildrenForRow(sec, r);
+          flat.push({
+            kind: 'row',
+            id: `hub-row:${sec.key}:${row.sessionId}`,
+            sig:
+              `${r}|${row.title}|${row.subtitle}|${row.status}|${row.unread ? 1 : 0}|${row.pinned ? 1 : 0}|` +
+              `${row.timeText}|${row.gitMarkKind}|${row.gitPrState}|${row.hiddenChildCount}|${row.collapsedMark}|` +
+              `${row.indentLevel}|${row.childCount}|${this.showMetadata ? 1 : 0}|` +
+              `${this.selectedSessionId === row.sessionId ? 1 : 0}|` +
+              `${this.checkingArchiveId === row.sessionId ? 1 : 0}|${trailing}|${darkFlag}`,
+            ver: 0,
+            section: sec,
+            row,
+            rowIdx: r,
+            trailingHidden: trailing,
+          });
+        }
+      }
+      if (sec.hiddenCount > 0) {
+        flat.push({
+          kind: 'secMore',
+          id: `hub-more:${sec.key}`,
+          sig: `${sec.hiddenCount}|${darkFlag}`,
+          ver: 0,
+          section: sec,
+          rowIdx: -1,
+          trailingHidden: 0,
+        });
+      }
+    }
+    this.hubDataSource.sync(flat);
   }
 
   private computeSections(): Array<SessionSectionDto> {
@@ -758,6 +924,7 @@ export struct SessionsHubView {
   private toggleSectionCollapsed(secKey: string): void {
     triggerLightHaptic();
     this.collapsedSections = toggleStringInList(this.collapsedSections, secKey);
+    this.syncHubDataSource();
   }
 
   private expandSectionMore(secKey: string): void {
@@ -846,14 +1013,6 @@ export struct SessionsHubView {
 
   private handleRowTap(row: SessionTreeRowDto): void {
     triggerLightHaptic();
-    if (row.isHer && row.parentSessionId.length === 0) {
-      const eng = AppStore.instance.getEngine();
-      if (eng !== null && row.machineId.length > 0) {
-        eng.her.selectMachine(row.machineId);
-      }
-      AppStore.instance.openRoot('Her');
-      return;
-    }
     AppStore.instance.openSessionById(row.sessionId, row.machineId, false);
   }
 
@@ -1850,55 +2009,43 @@ export struct SessionsHubView {
       .padding(28)
     } else {
       List({ space: 0 }) {
-        ForEach(
-          this.sections,
-          (sec: SessionSectionDto) => {
-            ListItem() {
-              this.renderSectionHeader(sec)
-            }
-
-            if (!this.isSectionCollapsed(sec.key)) {
-              if (sec.rows.length === 0) {
-                ListItem() {
-                  Text(L('None right now'))
-                    .fontSize(13)
-                    .fontColor(this.palette.inkTertiary)
-                    .padding({ left: 26, right: 16, top: 6, bottom: 8 })
-                }
+        LazyForEach(
+          this.hubDataSource,
+          (item: HubFlatItem) => {
+            if (item.kind === 'secHeader') {
+              ListItem() {
+                this.renderSectionHeader(item.section)
               }
-
-              ForEach(
-                sec.rows,
-                (row: SessionTreeRowDto, rowIdx: number) => {
-                  ListItem() {
-                    Column({ space: 0 }) {
-                      this.renderSessionTreeRow(sec, row, rowIdx)
-                      if (this.trailingHiddenChildrenForRow(sec, rowIdx) > 0) {
-                        this.renderNestedShowMore(
-                          this.parentIdForTrailingShowMore(sec, rowIdx),
-                          this.trailingHiddenChildrenForRow(sec, rowIdx)
-                        )
-                      }
-                    }
-                    .width('100%')
+            } else if (item.kind === 'secEmpty') {
+              ListItem() {
+                Text(L('None right now'))
+                  .fontSize(13)
+                  .fontColor(this.palette.inkTertiary)
+                  .padding({ left: 26, right: 16, top: 6, bottom: 8 })
+              }
+            } else if (item.kind === 'row' && item.row !== undefined) {
+              ListItem() {
+                Column({ space: 0 }) {
+                  this.renderSessionTreeRow(item.section, item.row, item.rowIdx)
+                  if (item.trailingHidden > 0) {
+                    this.renderNestedShowMore(
+                      this.parentIdForTrailingShowMore(item.section, item.rowIdx),
+                      item.trailingHidden
+                    )
                   }
-                  .swipeAction({
-                    end: this.renderRowSwipeActions(row),
-                  })
-                },
-                (row: SessionTreeRowDto, rowIdx: number) =>
-                  `row-${sec.key}-${rowIdx}-${row.sessionId}-${row.title}-${row.status}-${row.unread}-${row.pinned}-${row.timeText}-${row.gitMarkKind}-${row.gitPrState}-${row.hiddenChildCount}-${row.collapsedMark}-${this.showMetadata}-${this.selectedSessionId === row.sessionId}-${this.trailingHiddenChildrenForRow(sec, rowIdx)}`
-              )
-
-              if (sec.hiddenCount > 0) {
-                ListItem() {
-                  this.renderSectionShowMore(sec)
                 }
+                .width('100%')
+              }
+              .swipeAction({
+                end: this.renderRowSwipeActions(item.row),
+              })
+            } else if (item.kind === 'secMore') {
+              ListItem() {
+                this.renderSectionShowMore(item.section)
               }
             }
           },
-          (sec: SessionSectionDto) =>
-            `sec-${sec.key}-${sec.totalCount}-${sec.hiddenCount}-${sec.urgentMark}-${this.isSectionCollapsed(sec.key)}-${this.showMetadata}`
+          (item: HubFlatItem) => `${item.id}#${item.ver}`
         )
 
         if (this.machineFilter.length === 0 && this.sharingOverview !== null) {
@@ -1913,6 +2060,7 @@ export struct SessionsHubView {
       }
       .width('100%')
       .layoutWeight(1)
+      .cachedCount(6)
       .padding({ bottom: 20 })
     }
   }
@@ -7591,14 +7739,6 @@ export struct SessionSearchSheetView {
     triggerLightHaptic();
     this.rememberQuery(this.query);
     AppStore.instance.closeSheet();
-    if (hit.isHer && hit.parentSessionId.length === 0) {
-      const eng = AppStore.instance.getEngine();
-      if (eng !== null && hit.machineId.length > 0) {
-        eng.her.selectMachine(hit.machineId);
-      }
-      AppStore.instance.openRoot('Her');
-      return;
-    }
     AppStore.instance.openSessionById(hit.sessionId, hit.machineId, false);
   }
 

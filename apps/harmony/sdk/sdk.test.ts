@@ -30,6 +30,7 @@ import {
   ClientSchema,
   DeviceSchema,
   GetStatusResponseSchema,
+  HerOpenRequestSchema,
   MachineSchema,
   PairingDetailsSchema,
   ProjectRefSchema,
@@ -73,6 +74,7 @@ import {
 } from "@hermesh/proto/session";
 import { AgentLimitsSchema, AgentStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
+import { OpenEventSchema } from "@hermesh/proto/her";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   HER_CURATED_CONNECTOR_CATALOG,
@@ -106,6 +108,7 @@ import {
   hasHiddenBidiChars,
   herL,
   hexToBytes,
+  installArkJsPolyfills,
   inspectRunnableShell,
   isDestructiveShell,
   isFirstSetupBatch,
@@ -2009,5 +2012,405 @@ describe("Overview and side chat parity", () => {
     } finally {
       engine.stop();
     }
+  });
+});
+
+describe("Multi-Her conversation routing & isolation", () => {
+  test("propagates providerSessionRef and isolates HerController conversations with convEpoch & awaitingRef", async () => {
+    const toBuf = (u8: Uint8Array): ArrayBuffer =>
+      u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
+    const openedCalls: Array<{ conversation?: string; reply: (sessionId: string, text: string) => void }> = [];
+    let nextSid = 1;
+    const transport: FfiTransport = {
+      async unary() {
+        return new ArrayBuffer(0);
+      },
+      openStream(method, reqBytes, onFrame) {
+        const sid = nextSid++;
+        if (method === "HerOpen") {
+          const req = fromBinary(HerOpenRequestSchema, reqBytes);
+          const firstSetup = req.open?.setup[0];
+          const firstMethod = firstSetup?.method;
+          if (firstMethod === "bots/subscribe") {
+            const payload = new TextEncoder().encode(
+              JSON.stringify({ bots: [{ id: "her-bot", name: "Her", default: true }] }),
+            );
+            const models = new TextEncoder().encode(JSON.stringify({ models: [{ id: "m1", available: true }] }));
+            queueMicrotask(() => {
+              onFrame(
+                toBuf(
+                  toBinary(
+                    OpenEventSchema,
+                    create(OpenEventSchema, {
+                      kind: {
+                        case: "opened",
+                        value: {
+                          connectionId: "env-conn",
+                          responses: [{ result: payload }, { result: models }],
+                        },
+                      },
+                    }),
+                  ),
+                ),
+              );
+            });
+          } else if (firstMethod === "bots/open") {
+            const params = JSON.parse(new TextDecoder().decode(firstSetup!.params)) as {
+              conversation?: string;
+            };
+            openedCalls.push({
+              conversation: params.conversation,
+              reply: (sessionId, text) => {
+                const snap = {
+                  session_id: sessionId,
+                  resume_epoch: `ep-${sessionId}`,
+                  snapshot: {
+                    session: {
+                      session_id: sessionId,
+                      cwd: "~",
+                      session_file: "",
+                      model: "m1",
+                      thinking: "default",
+                      permission_mode: "auto",
+                      context_window: 200000,
+                      archived: false,
+                    },
+                    last_seq: 1,
+                    transcript: {
+                      items: [
+                        {
+                          type: "message",
+                          message_id: `m-${sessionId}`,
+                          message: {
+                            role: "user",
+                            ts: 1700000000000,
+                            content: [{ type: "text", text }],
+                          },
+                        },
+                      ],
+                    },
+                    queued: [],
+                    agents: [],
+                  },
+                };
+                onFrame(
+                  toBuf(
+                    toBinary(
+                      OpenEventSchema,
+                      create(OpenEventSchema, {
+                        kind: {
+                          case: "opened",
+                          value: {
+                            connectionId: `conv-${sessionId}`,
+                            responses: [{ result: new TextEncoder().encode(JSON.stringify(snap)) }],
+                          },
+                        },
+                      }),
+                    ),
+                  ),
+                );
+              },
+            });
+          }
+        }
+        return sid;
+      },
+      closeStream() {},
+    };
+
+    const machine = create(MachineSchema, {
+      machineId: "m1",
+      machineName: "Mac",
+      online: true,
+      her: { enabled: true, running: true, modelReady: true },
+    });
+    const her1 = create(SessionSchema, {
+      sessionId: "her-s1",
+      machineId: "m1",
+      agent: "her",
+      title: "First Her",
+      providerSessionRef: "conv-alpha",
+      status: SessionStatus.IDLE,
+    });
+    const her2 = create(SessionSchema, {
+      sessionId: "her-s2",
+      machineId: "m1",
+      agent: "her",
+      title: "Second Her",
+      providerSessionRef: "conv-beta",
+      status: SessionStatus.IDLE,
+    });
+    const herPending = create(SessionSchema, {
+      sessionId: "her-s3",
+      machineId: "m1",
+      agent: "her",
+      title: "Pending Her",
+      providerSessionRef: "",
+      offlineQueued: true,
+      status: SessionStatus.RUNNING,
+    });
+
+    const engine = HermeshEngine.createLive(transport);
+    try {
+      const snap = engine.applyWatchEvent(
+        create(WatchResponseSchema, {
+          reset: true,
+          machines: [machine],
+          sessions: [her1, her2, herPending],
+        }),
+      );
+      assert.equal(snap.sessions.find((s) => s.sessionId === "her-s1")?.providerSessionRef, "conv-alpha");
+      assert.equal(snap.sessions.find((s) => s.sessionId === "her-s2")?.providerSessionRef, "conv-beta");
+      assert.equal(snap.sessions.find((s) => s.sessionId === "her-s3")?.offlineQueued, true);
+
+      const rows = projectSessionSections(
+        engine.getWorld(),
+        { grouping: "status", sort: "default", nest: true, showArchived: false },
+        new Set(),
+        new Set(),
+        new Set(),
+      ).flatMap((s) => s.rows);
+      assert.equal(rows.find((r) => r.sessionId === "her-s1")?.providerSessionRef, "conv-alpha");
+      assert.equal(rows.find((r) => r.sessionId === "her-s2")?.providerSessionRef, "conv-beta");
+
+      // Wait for bots/subscribe microtask to open env stream
+      await new Promise((r) => setTimeout(r, 10));
+      openedCalls.length = 0;
+
+      // Open conv-alpha, then switch to conv-beta BEFORE conv-alpha's bots/open replies
+      engine.her.openConversation("m1", "conv-alpha", false, "her-s1");
+      assert.equal(openedCalls.length, 1);
+      assert.equal(openedCalls[0]!.conversation, "conv-alpha");
+
+      engine.her.openConversation("m1", "conv-beta", false, "her-s2");
+      assert.equal(openedCalls.length, 2);
+      assert.equal(openedCalls[1]!.conversation, "conv-beta");
+
+      // Delayed stale reply for conv-alpha must be ignored by convEpoch
+      openedCalls[0]!.reply("sess-alpha", "stale alpha message");
+      assert.equal(engine.her.getState().rows.length, 0);
+
+      // Reply for conv-beta populates state
+      openedCalls[1]!.reply("sess-beta", "beta message");
+      await new Promise((r) => setTimeout(r, 10));
+      assert.equal(engine.her.getState().conversationId, "conv-beta");
+      assert.ok(engine.her.getState().rows.some((r) => r.text.includes("beta message")));
+
+      // Opening a newly-created Her session with empty providerSessionRef must NOT fall back to main ("")
+      openedCalls.length = 0;
+      engine.her.openConversation("m1", "", true, "her-s3");
+      assert.equal(openedCalls.length, 0);
+      assert.equal(engine.her.getState().awaitingConversation, true);
+      assert.equal(engine.her.getState().rows.length, 0);
+
+      // Once Watch delivers providerSessionRef for her-s3, HerController opens it automatically
+      const herResolved = create(SessionSchema, { ...herPending, providerSessionRef: "conv-gamma" });
+      engine.applyWatchEvent(create(WatchResponseSchema, { sessions: [herResolved] }));
+      assert.equal(openedCalls.length, 1);
+      assert.equal(openedCalls[0]!.conversation, "conv-gamma");
+      assert.equal(engine.her.getState().awaitingConversation, false);
+
+      // selectMachine resets back to main conversation ("")
+      openedCalls.length = 0;
+      engine.her.selectMachine("m1");
+      assert.equal(engine.her.getState().conversationId, "");
+      assert.equal(openedCalls.length, 1);
+      assert.equal(openedCalls[0]!.conversation, undefined);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("UI entrypoints route Her sessions by sessionId instead of hijacking to openRoot('Her')", () => {
+    const overview = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    const openTreeBody = overview.split("  private openTreeRow(")[1]?.split("  private ")[0] ?? "";
+    assert.ok(openTreeBody);
+    assert.doesNotMatch(openTreeBody, /openRoot\(['"]Her['"]\)/);
+
+    const hub = fs.readFileSync(path.join(etsRootDir, "views/SessionsHubAndNewView.ets"), "utf8");
+    const handleRowBody = hub.split("  private handleRowTap(")[1]?.split("  private ")[0] ?? "";
+    assert.ok(handleRowBody);
+    assert.doesNotMatch(handleRowBody, /openRoot\(['"]Her['"]\)/);
+    const openHitBody = hub.split("  private openHit(")[1]?.split("  private ")[0] ?? "";
+    assert.ok(openHitBody);
+    assert.doesNotMatch(openHitBody, /openRoot\(['"]Her['"]\)/);
+
+    const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.doesNotMatch(model, /isPrimaryHerConversation/);
+    assert.match(model, /setConversation\('', false, ''\)/);
+
+    const indexSrc = fs.readFileSync(path.join(etsRootDir, "pages/Index.ets"), "utf8");
+    assert.match(indexSrc, /isHerSessionId\(/);
+    assert.match(indexSrc, /sessionId:\s*sid/);
+  });
+});
+
+describe("Session list loading performance safeguards", () => {
+  test("Watch skips diskFreeBytes-only machine ticks and auto-reconnects on stream end", async () => {
+    const toBuf = (u8: Uint8Array): ArrayBuffer =>
+      u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
+    let watchOpens = 0;
+    let nextSid = 1;
+    let pushFrame!: (ev: ReturnType<typeof create<typeof WatchResponseSchema>>) => void;
+    let endStream!: (err: string) => void;
+    const transport: FfiTransport = {
+      async unary() {
+        return new ArrayBuffer(0);
+      },
+      openStream(method, _req, onFrame, onEnd) {
+        const sid = nextSid++;
+        if (method === "Watch") {
+          watchOpens += 1;
+          pushFrame = (ev) => onFrame(toBuf(toBinary(WatchResponseSchema, ev)));
+          endStream = onEnd;
+        }
+        return sid;
+      },
+      closeStream() {},
+    };
+
+    const engine = HermeshEngine.createLive(transport);
+    try {
+      let worldEmissions = 0;
+      engine.startWatching(
+        () => {
+          worldEmissions += 1;
+        },
+        () => {},
+      );
+      assert.equal(watchOpens, 1);
+
+      const baseMachine = create(MachineSchema, {
+        machineId: "m1",
+        machineName: "Mac",
+        online: true,
+        status: create(MachineStatusSchema, { name: "Mac", diskFreeBytes: 1000n }),
+      });
+      pushFrame(create(WatchResponseSchema, { reset: true, machines: [baseMachine] }));
+      assert.equal(worldEmissions, 1);
+
+      // 10 consecutive diskFreeBytes-only ticks should NOT emit redundant snapshots
+      for (let i = 1; i <= 10; i++) {
+        pushFrame(
+          create(WatchResponseSchema, {
+            machines: [
+              create(MachineSchema, {
+                machineId: "m1",
+                machineName: "Mac",
+                online: true,
+                status: create(MachineStatusSchema, { name: "Mac", diskFreeBytes: BigInt(1000 + i) }),
+              }),
+            ],
+          }),
+        );
+      }
+      assert.equal(worldEmissions, 1);
+
+      // Meaningful machine change (offline) must emit immediately
+      pushFrame(
+        create(WatchResponseSchema, {
+          machines: [create(MachineSchema, { machineId: "m1", machineName: "Mac", online: false })],
+        }),
+      );
+      assert.equal(worldEmissions, 2);
+
+      // Closing watch stream triggers automatic reconnect
+      endStream("fell behind");
+      await new Promise((r) => setTimeout(r, 600));
+      assert.equal(watchOpens, 2);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("installArkJsPolyfills delegates TextEncoder/TextDecoder to native host constructors", () => {
+    const g = globalThis as Record<string, unknown>;
+    const origEnc = g.TextEncoder;
+    const origDec = g.TextDecoder;
+    let encCalls = 0;
+    let decCalls = 0;
+
+    class MockArkEncoder {
+      encodeInto(str: string): Uint8Array {
+        encCalls += 1;
+        return new Uint8Array(Buffer.from(str, "utf8"));
+      }
+    }
+    class MockArkDecoder {
+      decodeToString(bytes: Uint8Array): string {
+        decCalls += 1;
+        return Buffer.from(bytes).toString("utf8");
+      }
+    }
+
+    try {
+      installArkJsPolyfills({ TextEncoder: MockArkEncoder, TextDecoder: MockArkDecoder });
+      const encoded = new TextEncoder().encode("你好 Hermesh");
+      const decoded = new TextDecoder("utf-8").decode(encoded);
+      assert.equal(decoded, "你好 Hermesh");
+      assert.equal(encCalls, 1);
+      assert.equal(decCalls, 1);
+    } finally {
+      g.TextEncoder = origEnc;
+      g.TextDecoder = origDec;
+    }
+  });
+
+  test("AppModel, PushManager and session lists guard against Watch storms, sync fsync and eager rendering", () => {
+    const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+    assert.match(model, /coreStartAsync/);
+    assert.match(model, /initialAvailableSeen/);
+    assert.match(model, /BEARER_WIFI/);
+    assert.match(model, /scheduleSaveCachedWorld/);
+    assert.doesNotMatch(model, /this\.saveCachedWorld\(/);
+
+    const push = fs.readFileSync(path.join(etsRootDir, "push/PushManager.ets"), "utf8");
+    assert.match(push, /pushSetupInFlight/);
+    assert.match(push, /lastRegisteredToken/);
+
+    const overview = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    assert.match(overview, /LazyForEach\(\s*this\.drawerDataSource/);
+    const timerBody = overview.split("  private startLiveTimers()")[1]?.split("  private clampDeck")[0] ?? "";
+    assert.ok(timerBody);
+    assert.doesNotMatch(timerBody, /this\.runningSessions\(/);
+    assert.doesNotMatch(timerBody, /this\.currentLinkMap\(/);
+
+    const hub = fs.readFileSync(path.join(etsRootDir, "views/SessionsHubAndNewView.ets"), "utf8");
+    assert.match(hub, /LazyForEach\(\s*this\.hubDataSource/);
+  });
+});
+
+describe("Logo & brand asset parity", () => {
+  test("app_icon.png is high-res composited on #0F0F14 and brand_wordmark.svg has normalized origin", () => {
+    for (const rel of [
+      "AppScope/resources/base/media/app_icon.png",
+      "entry/src/main/resources/base/media/app_icon.png",
+    ]) {
+      const png = fs.readFileSync(path.join(appDir, rel));
+      assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", rel);
+      const width = png.readUInt32BE(16);
+      const height = png.readUInt32BE(20);
+      assert.ok(width >= 512 && height >= 512, `${rel} too small: ${width}x${height}`);
+    }
+
+    const colorJson = JSON.parse(
+      fs.readFileSync(path.join(appDir, "entry/src/main/resources/base/element/color.json"), "utf8"),
+    ) as { color: Array<{ name: string; value: string }> };
+    const startBg = colorJson.color.find((c) => c.name === "start_window_background")?.value;
+    assert.equal(startBg?.toUpperCase(), "#0F0F14");
+
+    const wordmark = fs.readFileSync(
+      path.join(appDir, "entry/src/main/resources/rawfile/icons/brand_wordmark.svg"),
+      "utf8",
+    );
+    assert.match(wordmark, /viewBox="0 0 392\.953 70\.183"/);
+    assert.match(wordmark, /width="392\.953"/);
+    assert.match(wordmark, /height="70\.183"/);
+
+    const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+    assert.match(theme, /globalCompositeOperation = this\.isDark \? 'lighter' : 'multiply'/);
+    const agentLogoBody = theme.split("export struct AgentLogoView")[1]?.split("export struct ")[0] ?? "";
+    assert.ok(agentLogoBody);
+    assert.doesNotMatch(agentLogoBody, /\.backgroundColor\('#FFFFFF'\)/);
   });
 });

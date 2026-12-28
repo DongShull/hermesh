@@ -472,10 +472,89 @@ struct AccountAvatarBadgeView {
 // 1. DrawerSidebarView
 // ============================================================================
 
+interface DrawerFlatItem {
+  kind: 'secHeader' | 'secEmpty' | 'row' | 'secMore';
+  id: string;
+  sig: string;
+  ver: number;
+  section?: SessionSectionDto;
+  row?: SessionTreeRowDto;
+}
+
+class DrawerFlatDataSource implements IDataSource {
+  private items: Array<DrawerFlatItem> = [];
+  private listeners: Array<DataChangeListener> = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): DrawerFlatItem {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const idx = this.listeners.indexOf(listener);
+    if (idx >= 0) {
+      this.listeners.splice(idx, 1);
+    }
+  }
+
+  sync(nextRaw: Array<DrawerFlatItem>): void {
+    const prevById: Map<string, DrawerFlatItem> = new Map<string, DrawerFlatItem>();
+    for (let i = 0; i < this.items.length; i++) {
+      prevById.set(this.items[i].id, this.items[i]);
+    }
+    let sameShape = nextRaw.length === this.items.length;
+    const changedIndices: Array<number> = [];
+    const next: Array<DrawerFlatItem> = [];
+    for (let i = 0; i < nextRaw.length; i++) {
+      const candidate = nextRaw[i];
+      const prev = prevById.get(candidate.id);
+      const ver = prev === undefined ? 0 : prev.sig === candidate.sig ? prev.ver : prev.ver + 1;
+      const item: DrawerFlatItem = {
+        kind: candidate.kind,
+        id: candidate.id,
+        sig: candidate.sig,
+        ver,
+        section: candidate.section,
+        row: candidate.row,
+      };
+      next.push(item);
+      if (sameShape) {
+        if (this.items[i].id !== item.id) {
+          sameShape = false;
+        } else if (this.items[i].ver !== item.ver) {
+          changedIndices.push(i);
+        }
+      }
+    }
+    this.items = next;
+    if (sameShape) {
+      for (let c = 0; c < changedIndices.length; c++) {
+        const idx = changedIndices[c];
+        for (let l = 0; l < this.listeners.length; l++) {
+          this.listeners[l].onDataChange(idx);
+        }
+      }
+    } else {
+      for (let l = 0; l < this.listeners.length; l++) {
+        this.listeners[l].onDataReloaded();
+      }
+    }
+  }
+}
+
 @Component
 export struct DrawerSidebarView {
-  @Prop world: WorldSnapshotDto = AppStore.instance.world;
-  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop @Watch('onWorldOrPaletteChanged') world: WorldSnapshotDto = AppStore.instance.world;
+  @Prop @Watch('onWorldOrPaletteChanged') palette: HermeshPalette = LIGHT_PALETTE;
 
   @State rootName: string = AppStore.instance.root;
   @State routeDepth: number = AppStore.instance.routeStack.length;
@@ -505,10 +584,15 @@ export struct DrawerSidebarView {
   @State renameModalRow: SessionTreeRowDto | null = null;
   @State renameDraftTitle: string = '';
   @State archiveDialog: DrawerArchiveDialogState | null = null;
-  @State checkingArchiveId: string = '';
+  @State @Watch('onWorldOrPaletteChanged') checkingArchiveId: string = '';
   @State deleteConfirmRow: SessionTreeRowDto | null = null;
+  @State drawerSectionCount: number = 0;
 
   private unsubscribeStore: (() => void) | null = null;
+  private cachedSections: Array<SessionSectionDto> = [];
+  private cachedSectionsWorldRef: WorldSnapshotDto | null = null;
+  private cachedSectionsStamp: string = '';
+  private readonly drawerDataSource: DrawerFlatDataSource = new DrawerFlatDataSource();
 
   aboutToAppear(): void {
     const legacyGroup: string = AppStore.instance.getPref('sessions.group', 'status');
@@ -527,9 +611,15 @@ export struct DrawerSidebarView {
     this.nestSubtasks = AppStore.instance.getBoolPref('sessions.nest', true);
     this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
     this.syncStoreState();
+    this.refreshDrawerData();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.syncStoreState();
+      this.refreshDrawerData();
     });
+  }
+
+  private onWorldOrPaletteChanged(): void {
+    this.refreshDrawerData();
   }
 
   aboutToDisappear(): void {
@@ -613,34 +703,40 @@ export struct DrawerSidebarView {
     this.grouping = mode;
     this.expandedSections = [];
     AppStore.instance.setPref('sessions.grouping', mode);
+    this.refreshDrawerData();
   }
 
   private setSortBaseMode(mode: string): void {
     this.sortBase = mode;
     AppStore.instance.setPref('sessions.sort', this.effectiveSortPrefValue());
+    this.refreshDrawerData();
   }
 
   private setSortNewestFirst(newest: boolean): void {
     this.newestFirst = newest;
     AppStore.instance.setPref('sessions.sort', this.effectiveSortPrefValue());
+    this.refreshDrawerData();
   }
 
   private toggleDrawerMetadata(): void {
     const next: boolean = !this.showMetadata;
     this.showMetadata = next;
     AppStore.instance.setBoolPref('sessions.drawerMetadata', next);
+    this.refreshDrawerData();
   }
 
   private toggleNestSubtasks(): void {
     const next: boolean = !this.nestSubtasks;
     this.nestSubtasks = next;
     AppStore.instance.setBoolPref('sessions.nest', next);
+    this.refreshDrawerData();
   }
 
   private toggleShowArchived(): void {
     const next: boolean = !this.showArchived;
     this.showArchived = next;
     AppStore.instance.setBoolPref('sessions.showArchived', next);
+    this.refreshDrawerData();
   }
 
   private sortLabel(id: string): string {
@@ -654,9 +750,18 @@ export struct DrawerSidebarView {
   private sessionSections(): Array<SessionSectionDto> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) {
-      return [];
+      this.cachedSections = [];
+      this.cachedSectionsWorldRef = this.world;
+      this.cachedSectionsStamp = '';
+      return this.cachedSections;
     }
     const sortVal: string = this.effectiveSortPrefValue();
+    const stamp: string =
+      `${this.grouping}|${sortVal}|${this.newestFirst}|${this.nestSubtasks}|${this.showArchived}|` +
+      `${this.expandedSections.join(',')}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
+    if (this.cachedSectionsWorldRef === this.world && this.cachedSectionsStamp === stamp) {
+      return this.cachedSections;
+    }
     const opts: SessionListOptionsDto = {
       grouping: this.grouping,
       sort: sortVal,
@@ -665,12 +770,72 @@ export struct DrawerSidebarView {
       nest: this.nestSubtasks,
       showArchived: this.showArchived,
     };
-    return eng.getSessionSections(
+    this.cachedSections = eng.getSessionSections(
       opts,
       this.expandedSections,
       this.expandedParents,
       this.selectedSessionId
     );
+    this.cachedSectionsWorldRef = this.world;
+    this.cachedSectionsStamp = stamp;
+    return this.cachedSections;
+  }
+
+  private refreshDrawerData(): void {
+    const secs = this.sessionSections();
+    this.drawerSectionCount = secs.length;
+    const flat: Array<DrawerFlatItem> = [];
+    const darkFlag = this.palette.isDark ? '1' : '0';
+    for (let s = 0; s < secs.length; s++) {
+      const sec = secs[s];
+      const open = this.isSectionOpen(sec.key);
+      flat.push({
+        kind: 'secHeader',
+        id: `sec-hdr:${sec.key}`,
+        sig: `${sec.title}|${open ? 1 : 0}|${sec.urgentMark}|${sec.canStartScoped ? 1 : 0}|${darkFlag}`,
+        ver: 0,
+        section: sec,
+      });
+      if (!open) continue;
+      if (sec.rows.length === 0) {
+        flat.push({
+          kind: 'secEmpty',
+          id: `sec-empty:${sec.key}`,
+          sig: darkFlag,
+          ver: 0,
+          section: sec,
+        });
+      } else {
+        for (let r = 0; r < sec.rows.length; r++) {
+          const row = sec.rows[r];
+          flat.push({
+            kind: 'row',
+            id: `row:${sec.key}:${row.sessionId}`,
+            sig:
+              `${row.title}|${row.subtitle}|${row.timeText}|${row.status}|${row.unread ? 1 : 0}|` +
+              `${row.pinned ? 1 : 0}|${row.indentLevel}|${row.childCount}|${row.moreChildrenAfter ?? 0}|` +
+              `${row.collapsedMark}|${row.gitMarkKind}|${row.gitPrState}|${row.pendingProposals}|` +
+              `${this.showMetadata ? 1 : 0}|${this.nestSubtasks ? 1 : 0}|` +
+              `${this.isParentTreeShut(row.sessionId) ? 1 : 0}|` +
+              `${this.selectedSessionId === row.sessionId ? 1 : 0}|` +
+              `${this.checkingArchiveId === row.sessionId ? 1 : 0}|${darkFlag}`,
+            ver: 0,
+            section: sec,
+            row,
+          });
+        }
+      }
+      if (sec.hiddenCount > 0) {
+        flat.push({
+          kind: 'secMore',
+          id: `sec-more:${sec.key}`,
+          sig: `${sec.hiddenCount}|${darkFlag}`,
+          ver: 0,
+          section: sec,
+        });
+      }
+    }
+    this.drawerDataSource.sync(flat);
   }
 
   private sectionTreeKey(sec: SessionSectionDto): string {
@@ -709,11 +874,13 @@ export struct DrawerSidebarView {
     } else {
       this.collapsedSections = this.collapsedSections.concat([sectionKey]);
     }
+    this.refreshDrawerData();
   }
 
   private expandSectionMore(sectionKey: string): void {
     if (this.expandedSections.indexOf(sectionKey) < 0) {
       this.expandedSections = this.expandedSections.concat([sectionKey]);
+      this.refreshDrawerData();
     }
   }
 
@@ -742,11 +909,13 @@ export struct DrawerSidebarView {
       next.push(tag);
       this.expandedParents = next;
     }
+    this.refreshDrawerData();
   }
 
   private expandParentChildren(sessionId: string): void {
     if (this.expandedParents.indexOf(sessionId) < 0) {
       this.expandedParents = this.expandedParents.concat([sessionId]);
+      this.refreshDrawerData();
     }
   }
 
@@ -767,14 +936,6 @@ export struct DrawerSidebarView {
 
   private openTreeRow(row: SessionTreeRowDto): void {
     triggerLightHaptic();
-    if (row.isHer && row.parentSessionId.length === 0) {
-      const eng = AppStore.instance.getEngine();
-      if (eng !== null && row.machineId.length > 0) {
-        eng.her.selectMachine(row.machineId);
-      }
-      AppStore.instance.openRoot('Her');
-      return;
-    }
     AppStore.instance.openSessionById(row.sessionId, row.machineId, true);
   }
 
@@ -997,15 +1158,20 @@ export struct DrawerSidebarView {
       Column() {
         // Top row: Hermesh Mark + Wordmark + 44x44 Search button (+ 44x44 Collapse button on wide screens)
         Row({ space: 8 }) {
-          Row({ space: 9 }) {
-            HermeshMarkView({ sizeVp: 22, isDark: this.palette.isDark })
+          Row({ space: 9.24 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              HermeshMarkView({ sizeVp: 22 * 104 / 86, isDark: this.palette.isDark })
+            }
+            .width(22)
+            .height(22)
             Image($rawfile('icons/brand_wordmark.svg'))
-              .width(87)
-              .height(15.5)
+              .width(86.5)
+              .height(15.44)
+              .margin({ top: 4.25 })
               .fillColor(this.palette.ink)
               .objectFit(ImageFit.Contain)
           }
-          .alignItems(VerticalAlign.Center)
+          .alignItems(VerticalAlign.Top)
 
           Blank()
 
@@ -1052,13 +1218,14 @@ export struct DrawerSidebarView {
           }
         }
         .width('100%')
-        .padding({ left: 22, right: 16, top: 8, bottom: 12 })
+        .padding({ left: 24, right: 16, top: 8, bottom: 14 })
 
-        // Main scrollable navigation & sessions list (never bleeds behind pinned bottom footer)
-        Scroll() {
-          Column({ space: 2 }) {
-            // Root rows: New (hidden in wide side-by-side mode where '+' lives on bottom-right footer), Her, Overview
-            if (!this.sidebarExpanded) {
+        // Main virtualized scrollable navigation & sessions list (never bleeds behind pinned bottom footer)
+        List({ space: 0 }) {
+          ListItem() {
+            Column({ space: 2 }) {
+              // Root rows: New (hidden in wide side-by-side mode where '+' lives on bottom-right footer), Her, Overview
+              if (!this.sidebarExpanded) {
               Row() {
                 Row({ space: 12 }) {
                   Row() {
@@ -1210,31 +1377,62 @@ export struct DrawerSidebarView {
             }
             .width('100%')
             .padding({ left: 26, right: 14, top: 4 })
-
-            // Grouped & nested session sections
-            ForEach(
-              this.sessionSections(),
-              (sec: SessionSectionDto) => {
-                this.renderSessionSection(sec)
-              },
-              (sec: SessionSectionDto) =>
-                `sec-${sec.key}-${this.sectionTreeKey(sec)}-${sec.hiddenCount}-${sec.urgentMark}-${this.isSectionOpen(sec.key)}-${this.showMetadata}`
-            )
-
-            // Shared with Me section
-            if (this.sharingOverview() !== null) {
-              this.renderSharedWithMeSection(this.sharingOverview()!)
             }
-
-            // Empty / Older sessions footer
-            this.renderSessionsFooter()
+            .width('100%')
           }
-          .width('100%')
-          .padding({ bottom: 12 })
+
+          // Virtualized grouped & nested session rows
+          LazyForEach(
+            this.drawerDataSource,
+            (item: DrawerFlatItem) => {
+              ListItem() {
+                if (item.kind === 'secHeader' && item.section !== undefined) {
+                  this.renderSessionSectionHeader(item.section)
+                } else if (item.kind === 'secEmpty') {
+                  Text(L('None right now'))
+                    .fontSize(13)
+                    .fontColor(this.palette.inkTertiary)
+                    .padding({ left: 26, right: 16, top: 6, bottom: 6 })
+                    .width('100%')
+                } else if (item.kind === 'row' && item.row !== undefined) {
+                  Column({ space: 0 }) {
+                    this.renderSessionTreeRow(item.row)
+                    if (item.row.moreChildrenAfter) {
+                      this.renderShowMoreRow(item.row.moreChildrenAfter, true, () => {
+                        this.expandParentChildren(item.row!.parentSessionId);
+                      })
+                    }
+                  }
+                  .width('100%')
+                  .padding({ left: item.row.indentLevel > 0 ? 28 : 10, right: 10 })
+                } else if (item.kind === 'secMore' && item.section !== undefined) {
+                  this.renderShowMoreRow(item.section.hiddenCount, false, () => {
+                    this.expandSectionMore(item.section!.key);
+                  })
+                }
+              }
+            },
+            (item: DrawerFlatItem) => `${item.id}#${item.ver}`
+          )
+
+          ListItem() {
+            Column({ space: 2 }) {
+              // Shared with Me section
+              if (this.sharingOverview() !== null) {
+                this.renderSharedWithMeSection(this.sharingOverview()!)
+              }
+
+              // Empty / Older sessions footer
+              this.renderSessionsFooter()
+            }
+            .width('100%')
+            .padding({ bottom: 12 })
+          }
         }
         .width('100%')
         .layoutWeight(1)
-        .align(Alignment.Top)
+        .cachedCount(6)
+        .scrollBar(BarState.Off)
 
         // Dedicated pinned bottom footer bar BELOW Scroll() so list rows never collide with avatar
         Row() {
@@ -1589,10 +1787,9 @@ export struct DrawerSidebarView {
   }
 
   @Builder
-  renderSessionSection(sec: SessionSectionDto) {
-    Column({ space: 0 }) {
-      // Collapsible header + scoped '+' button
-      Row({ space: 6 }) {
+  renderSessionSectionHeader(sec: SessionSectionDto) {
+    // Collapsible header + scoped '+' button
+    Row({ space: 6 }) {
         Row({ space: 5 }) {
           if (sec.grouping === 'machine' && this.findMachineById(sec.key) !== null) {
             EnvironmentBadgeView({
@@ -1676,45 +1873,6 @@ export struct DrawerSidebarView {
       }
       .width('100%')
       .padding({ left: 26, right: 12, top: 8, bottom: 2 })
-
-      if (this.isSectionOpen(sec.key)) {
-        if (sec.rows.length === 0) {
-          Text(L('None right now'))
-            .fontSize(13)
-            .fontColor(this.palette.inkTertiary)
-            .padding({ left: 26, right: 16, top: 6, bottom: 6 })
-        } else {
-          Column({ space: 0 }) {
-            ForEach(
-              sec.rows,
-              (row: SessionTreeRowDto) => {
-                Column({ space: 0 }) {
-                  this.renderSessionTreeRow(row)
-                  if (row.moreChildrenAfter) {
-                    this.renderShowMoreRow(row.moreChildrenAfter, true, () => {
-                      this.expandParentChildren(row.parentSessionId);
-                    })
-                  }
-                }
-                .width('100%')
-                .padding({ left: row.indentLevel > 0 ? 28 : 10, right: 10 })
-              },
-              (row: SessionTreeRowDto) =>
-                `tree-row-${sec.key}-${row.sessionId}-${row.moreChildrenAfter ?? 0}-${row.status}-${row.unread}-${row.pinned}-${row.timeText}-${row.collapsedMark}-${row.gitMarkKind}-${row.gitPrState}-${this.showMetadata}-${this.isParentTreeShut(row.sessionId)}`
-            )
-          }
-          .width('100%')
-        }
-
-        if (sec.hiddenCount > 0) {
-          this.renderShowMoreRow(sec.hiddenCount, false, () => {
-            this.expandSectionMore(sec.key);
-          })
-        }
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -2060,7 +2218,7 @@ export struct DrawerSidebarView {
             triggerLightHaptic();
             this.handleLoadOlderSessions();
           })
-      } else if (this.sessionSections().length === 0 && this.world.loaded) {
+      } else if (this.drawerSectionCount === 0 && this.world.loaded) {
         Column({ space: 4 }) {
           Text(L('No sessions yet'))
             .fontSize(14)
@@ -2073,7 +2231,7 @@ export struct DrawerSidebarView {
             .textAlign(TextAlign.Center)
         }
         .padding({ left: 28, right: 28, top: 28 })
-      } else if (this.sessionSections().length > 0) {
+      } else if (this.drawerSectionCount > 0) {
         Row({ space: 4 }) {
           Text(L('No earlier sessions ·'))
             .fontSize(12)
@@ -3302,6 +3460,7 @@ export struct OverviewPane {
   onWorldPropChanged(): void {
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
+    this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
     this.drawLinkMapCanvas();
   }
 
@@ -3340,15 +3499,27 @@ export struct OverviewPane {
     this.attentionCount = s.attentionCount();
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
+    this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
+  }
+
+  private cachedLinkMapAtWork: boolean = false;
+
+  private hasRunningSessionsNow(): boolean {
+    for (let i: number = 0; i < this.world.sessions.length; i++) {
+      const s: SessionCardDto = this.world.sessions[i];
+      if (s.status === 'running' && !s.needsAttention) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private startLiveTimers(): void {
     if (this.cometIntervalId < 0) {
       this.cometIntervalId = setInterval(() => {
         if (!this.isVisibleNow) return;
-        const hasRunning: boolean = this.runningSessions().length > 0;
-        const map: LinkMapDto = this.currentLinkMap();
-        if (map.anyAtWork || hasRunning) {
+        const hasRunning: boolean = this.hasRunningSessionsNow();
+        if (this.cachedLinkMapAtWork || hasRunning) {
           this.cometClockSec += 0.04;
           if (hasRunning) {
             // Smooth ease-in-out sweep from -38% to +100% every 1.7s matching iOS ActivityBar
@@ -3356,7 +3527,7 @@ export struct OverviewPane {
             const eased: number = 0.5 - 0.5 * Math.cos(Math.PI * rawPhase);
             this.sweepPercent = Math.round(-38 + eased * 138);
           }
-          if (map.anyAtWork) {
+          if (this.cachedLinkMapAtWork) {
             this.drawLinkMapCanvas();
           }
         }
@@ -3365,7 +3536,7 @@ export struct OverviewPane {
 
     if (this.clockIntervalId < 0) {
       this.clockIntervalId = setInterval(() => {
-        if (this.isVisibleNow && this.runningSessions().length > 0) {
+        if (this.isVisibleNow && this.hasRunningSessionsNow()) {
           this.nowEpochSec = Math.floor(Date.now() / 1000);
         }
       }, 1000);

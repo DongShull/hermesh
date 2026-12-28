@@ -1,7 +1,10 @@
 #include "napi_common.h"
 #include <atomic>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
 #include <dlfcn.h>
+#include <functional>
 #include <mutex>
 #include <pthread.h>
 #include <unordered_map>
@@ -118,29 +121,119 @@ static napi_value CoreStart(napi_env env, napi_callback_info info) {
     return NapiMakeString(env, json);
 }
 
+struct StartWork {
+    napi_async_work work = nullptr;
+    napi_deferred deferred = nullptr;
+    std::string libDir;
+    std::string dataDir;
+    std::string resultJson;
+};
+
+static void StartExecute(napi_env, void *data) {
+    auto *w = static_cast<StartWork *>(data);
+    std::string err;
+    if (!g_core.ensureLoaded(w->libDir, err)) {
+        w->resultJson = std::string("{\"error\":\"") + err + "\"}";
+        return;
+    }
+    char *raw = g_core.start(w->dataDir.c_str());
+    w->resultJson = raw ? raw : "{\"error\":\"null start response\"}";
+    if (raw) g_core.freeStr(raw);
+}
+
+static void StartComplete(napi_env env, napi_status, void *data) {
+    auto *w = static_cast<StartWork *>(data);
+    napi_resolve_deferred(env, w->deferred, NapiMakeString(env, w->resultJson));
+    napi_delete_async_work(env, w->work);
+    delete w;
+}
+
+static napi_value CoreStartAsync(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2];
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    auto *w = new StartWork();
+    w->libDir = argc > 0 ? NapiGetString(env, argv[0]) : "";
+    w->dataDir = argc > 1 ? NapiGetString(env, argv[1]) : "";
+    napi_value promise = nullptr;
+    napi_create_promise(env, &w->deferred, &promise);
+    napi_value resName = NapiMakeString(env, "HermeshCoreStart");
+    napi_create_async_work(env, nullptr, resName, StartExecute, StartComplete, w, &w->work);
+    napi_queue_async_work(env, w->work);
+    return promise;
+}
+
+// Dedicated serialized lifecycle pthread so Go Pause/Resume/NetworkChanged/PathChanged/SetCellular
+// never block the ArkTS UI main thread and never contend for libuv's 4-thread pool.
+struct LifecycleQueue {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<std::function<void()>> tasks;
+    bool started = false;
+
+    static void *Worker(void *arg) {
+        auto *self = static_cast<LifecycleQueue *>(arg);
+        for (;;) {
+            std::function<void()> fn;
+            {
+                std::unique_lock<std::mutex> lk(self->mu);
+                self->cv.wait(lk, [self] { return !self->tasks.empty(); });
+                fn = std::move(self->tasks.front());
+                self->tasks.pop_front();
+            }
+            if (fn) fn();
+        }
+        return nullptr;
+    }
+
+    void post(std::function<void()> fn) {
+        std::lock_guard<std::mutex> lk(mu);
+        if (!started) {
+            started = true;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            pthread_attr_setstacksize(&attr, 256 * 1024);
+            pthread_t tid;
+            pthread_create(&tid, &attr, Worker, this);
+            pthread_attr_destroy(&attr);
+        }
+        tasks.push_back(std::move(fn));
+        cv.notify_one();
+    }
+} g_lifecycle;
+
 static napi_value CorePause(napi_env env, napi_callback_info) {
-    if (g_core.pause) g_core.pause();
+    g_lifecycle.post([] {
+        if (g_core.pause) g_core.pause();
+    });
     napi_value undef;
     napi_get_undefined(env, &undef);
     return undef;
 }
 
 static napi_value CoreResume(napi_env env, napi_callback_info) {
-    if (g_core.resume) g_core.resume();
+    g_lifecycle.post([] {
+        if (g_core.resume) g_core.resume();
+    });
     napi_value undef;
     napi_get_undefined(env, &undef);
     return undef;
 }
 
 static napi_value CoreNetworkChanged(napi_env env, napi_callback_info) {
-    if (g_core.networkChanged) g_core.networkChanged();
+    g_lifecycle.post([] {
+        if (g_core.networkChanged) g_core.networkChanged();
+    });
     napi_value undef;
     napi_get_undefined(env, &undef);
     return undef;
 }
 
 static napi_value CorePathChanged(napi_env env, napi_callback_info) {
-    if (g_core.pathChanged) g_core.pathChanged();
+    g_lifecycle.post([] {
+        if (g_core.pathChanged) g_core.pathChanged();
+    });
     napi_value undef;
     napi_get_undefined(env, &undef);
     return undef;
@@ -152,7 +245,10 @@ static napi_value CoreSetCellular(napi_env env, napi_callback_info info) {
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     bool cellular = false;
     napi_get_value_bool(env, argv[0], &cellular);
-    if (g_core.setCellular) g_core.setCellular(cellular ? 1 : 0);
+    int flag = cellular ? 1 : 0;
+    g_lifecycle.post([flag] {
+        if (g_core.setCellular) g_core.setCellular(flag);
+    });
     napi_value undef;
     napi_get_undefined(env, &undef);
     return undef;
@@ -434,6 +530,7 @@ static napi_value CoreStreamClose(napi_env env, napi_callback_info info) {
 void RegisterCoreNapi(napi_env env, napi_value exports) {
     NapiExportFn(env, exports, "coreSetFileKey", CoreSetFileKey);
     NapiExportFn(env, exports, "coreStart", CoreStart);
+    NapiExportFn(env, exports, "coreStartAsync", CoreStartAsync);
     NapiExportFn(env, exports, "corePause", CorePause);
     NapiExportFn(env, exports, "coreResume", CoreResume);
     NapiExportFn(env, exports, "coreNetworkChanged", CoreNetworkChanged);

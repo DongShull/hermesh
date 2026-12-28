@@ -384,6 +384,8 @@ export interface SessionTreeRowDto {
   status: SessionRowStatusKind;
   isHer: boolean;
   isChannelPlace: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   unread: boolean;
   pinned: boolean;
   needsAttention: boolean;
@@ -519,6 +521,8 @@ function buildSessionTreeRow(
     status: mapRowStatus(s),
     isHer: her,
     isChannelPlace: isChannelPlace(s),
+    providerSessionRef: s.providerSessionRef ?? "",
+    offlineQueued: s.offlineQueued === true,
     unread: opts.unreadIds.has(s.sessionId),
     pinned: s.pinned,
     needsAttention: needsAttention(s),

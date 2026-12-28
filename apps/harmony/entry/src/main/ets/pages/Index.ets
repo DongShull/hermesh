@@ -12,6 +12,7 @@ import {
   HerMainStateDto,
   JoinMatchResult,
   L,
+  SessionCardDto,
   SigningBatchDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
@@ -210,6 +211,21 @@ struct Index {
   private topAccountRoute(): AppRouteEntry | null {
     if (this.accountRouteStack.length === 0) return null;
     return this.accountRouteStack[this.accountRouteStack.length - 1];
+  }
+
+  private findSessionCard(sid: string): SessionCardDto | null {
+    if (sid.length === 0) return null;
+    for (let i: number = 0; i < this.world.sessions.length; i++) {
+      if (this.world.sessions[i].sessionId === sid) {
+        return this.world.sessions[i];
+      }
+    }
+    return null;
+  }
+
+  private isHerSessionId(sid: string): boolean {
+    const card = this.findSessionCard(sid);
+    return card !== null && card.isHer;
   }
 
   build() {
@@ -632,17 +648,33 @@ struct Index {
       ForEach(
         [this.selectedSessionId],
         (sid: string) => {
-          SessionDetailView({
-            machineId: this.selectedMachineId,
-            sessionId: sid,
-            showBackButton: this.root !== 'Session',
-            palette: paletteForMode(this.darkMode),
-          })
+          if (this.isHerSessionId(sid)) {
+            HerPane({
+              sessionId: sid,
+              machineId: this.selectedMachineId,
+              showBackButton: this.root !== 'Session',
+              world: this.world,
+              herState: this.herState,
+              backgroundEpoch: this.backgroundEpoch,
+              palette: paletteForMode(this.darkMode),
+            })
+          } else {
+            SessionDetailView({
+              machineId: this.selectedMachineId,
+              sessionId: sid,
+              showBackButton: this.root !== 'Session',
+              palette: paletteForMode(this.darkMode),
+            })
+          }
         },
-        (sid: string) => `root-sess-${sid}-${this.selectedMachineId}-${this.darkMode}`
+        (sid: string) =>
+          `root-sess-${this.isHerSessionId(sid) ? 'her' : 'code'}-${sid}-${this.selectedMachineId}-${this.darkMode}`
       )
     } else if (this.root === 'Her') {
       HerPane({
+        sessionId: '',
+        machineId: '',
+        showBackButton: false,
         world: this.world,
         herState: this.herState,
         backgroundEpoch: this.backgroundEpoch,
@@ -695,12 +727,24 @@ struct Index {
         palette: paletteForMode(this.darkMode),
       })
     } else if (route.kind === 'Session') {
-      SessionDetailView({
-        machineId: route.machineId,
-        sessionId: route.sessionId.length > 0 ? route.sessionId : route.id,
-        showBackButton: true,
-        palette: paletteForMode(this.darkMode),
-      })
+      if (this.isHerSessionId(route.sessionId.length > 0 ? route.sessionId : route.id)) {
+        HerPane({
+          sessionId: route.sessionId.length > 0 ? route.sessionId : route.id,
+          machineId: route.machineId,
+          showBackButton: true,
+          world: this.world,
+          herState: this.herState,
+          backgroundEpoch: this.backgroundEpoch,
+          palette: paletteForMode(this.darkMode),
+        })
+      } else {
+        SessionDetailView({
+          machineId: route.machineId,
+          sessionId: route.sessionId.length > 0 ? route.sessionId : route.id,
+          showBackButton: true,
+          palette: paletteForMode(this.darkMode),
+        })
+      }
     } else if (route.kind === 'SessionFile') {
       SessionFileRouteView({
         route: route,

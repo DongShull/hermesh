@@ -208,6 +208,8 @@ function emptySubHerState(): HerMainStateDto {
   const st: HerMainStateDto = {
     machineId: '',
     machineName: '',
+    conversationId: '',
+    awaitingConversation: false,
     availableMachines: [],
     hasHerMachine: false,
     statusPhase: 'ready',

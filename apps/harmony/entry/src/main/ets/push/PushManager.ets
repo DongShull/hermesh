@@ -125,36 +125,66 @@ export async function loadNoticeKeyForExtension(el2FilesDir: string): Promise<No
   };
 }
 
+let pushSetupInFlight: boolean = false;
+let slotsConfigured: boolean = false;
+let lastRegisteredToken: string = '';
+let lastRegisteredPubHex: string = '';
+
+function bytesToHexLower(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
 export async function setupNotificationSlotsAndPush(
   ctx: common.UIAbilityContext,
   el2FilesDir: string,
   engine: HermeshEngine
 ): Promise<void> {
-  try {
-    await notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION);
-    await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
-  } catch {
-    // Slot setup is best-effort
-  }
-
-  try {
-    await notificationManager.requestEnableNotification(ctx);
-  } catch {
-    // Non-fatal on headless emulator or if already answered
-  }
-
-  if (engine.isDemo) {
+  if (pushSetupInFlight) {
     return;
   }
-
+  pushSetupInFlight = true;
   try {
-    const keys = await ensureNoticeKeyPair(el2FilesDir);
-    const token = await pushService.getToken();
-    if (token && token.length > 0) {
-      await engine.registerHuaweiPush(token, keys.pub32, false);
+    if (!slotsConfigured) {
+      try {
+        await notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION);
+        await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
+      } catch {
+        // Slot setup is best-effort
+      }
+
+      try {
+        await notificationManager.requestEnableNotification(ctx);
+      } catch {
+        // Non-fatal on headless emulator or if already answered
+      }
+      slotsConfigured = true;
     }
-  } catch {
-    // Huawei Push service unavailable on unsigned / emulator images without HMS login
+
+    if (engine.isDemo) {
+      return;
+    }
+
+    try {
+      const keys = await ensureNoticeKeyPair(el2FilesDir);
+      const token = await pushService.getToken();
+      if (token && token.length > 0) {
+        const pubHex = bytesToHexLower(keys.pub32);
+        if (token === lastRegisteredToken && pubHex === lastRegisteredPubHex) {
+          return;
+        }
+        await engine.registerHuaweiPush(token, keys.pub32, false);
+        lastRegisteredToken = token;
+        lastRegisteredPubHex = pubHex;
+      }
+    } catch {
+      // Huawei Push service unavailable on unsigned / emulator images without HMS login
+    }
+  } finally {
+    pushSetupInFlight = false;
   }
 }
 

@@ -341,20 +341,22 @@ export struct HermeshMarkView {
       const y1: number = my + dy * 37.0;
 
       if (this.mono) {
+        this.ctx.globalCompositeOperation = 'source-over';
         this.ctx.strokeStyle = this.monoHex;
         this.ctx.globalAlpha = i === 1 ? 0.68 : 0.88;
       } else {
+        this.ctx.globalCompositeOperation = this.isDark ? 'lighter' : 'multiply';
         const g = this.ctx.createLinearGradient(x0, y0, x1, y1);
         if (this.isDark) {
           g.addColorStop(0, '#22E1C9');
           g.addColorStop(0.5, '#3E7BFF');
           g.addColorStop(1, '#7B61FF');
-          this.ctx.globalAlpha = 0.82;
+          this.ctx.globalAlpha = 0.66;
         } else {
           g.addColorStop(0, '#0891B2');
           g.addColorStop(0.5, '#2F6BF0');
           g.addColorStop(1, '#6D3CF0');
-          this.ctx.globalAlpha = 0.82;
+          this.ctx.globalAlpha = 0.78;
         }
         this.ctx.strokeStyle = g;
       }
@@ -512,126 +514,98 @@ export struct HerSmallCatView {
   private drawCat(): void {
     const s: number = Math.max(10, this.sizeVp);
     this.ctx.clearRect(0, 0, s, s);
-    const scale: number = s / 24.0;
     this.ctx.save();
-    this.ctx.scale(scale, scale);
     this.ctx.lineCap = 'round';
     this.ctx.lineJoin = 'round';
 
     if (this.filled) {
-      // Shaded lavender plush cat matching iOS HerAvatar
-      // Ears
-      this.ctx.fillStyle = '#C4CDF8';
-      this.ctx.beginPath();
-      this.ctx.moveTo(4.2, 12.2);
-      this.ctx.quadraticCurveTo(3.8, 4.4, 5.4, 4.2);
-      this.ctx.quadraticCurveTo(8.2, 4.8, 10.2, 7.8);
-      this.ctx.closePath();
-      this.ctx.fill();
+      // Exact 120-grid small HerCat matching Android HerAvatar.kt:179-189
+      const k: number = s / 104.0;
+      this.ctx.scale(k, k);
+      this.ctx.translate(-8.0, -16.0);
 
-      this.ctx.beginPath();
-      this.ctx.moveTo(19.8, 12.2);
-      this.ctx.quadraticCurveTo(20.2, 4.4, 18.6, 4.2);
-      this.ctx.quadraticCurveTo(15.8, 4.8, 13.8, 7.8);
-      this.ctx.closePath();
-      this.ctx.fill();
+      // Left & right rounded-join triangular ears
+      this.ctx.fillStyle = '#CBD3FB';
+      this.ctx.strokeStyle = '#CBD3FB';
+      this.ctx.lineWidth = 8.0;
+      this.ctx.lineCap = 'butt';
+      this.ctx.lineJoin = 'round';
+      for (let side = 0; side < 2; side++) {
+        this.ctx.save();
+        if (side === 1) {
+          this.ctx.translate(120.0, 0.0);
+          this.ctx.scale(-1.0, 1.0);
+        }
+        this.ctx.beginPath();
+        this.ctx.moveTo(30.0, 53.0);
+        this.ctx.lineTo(26.0, 25.0);
+        this.ctx.lineTo(50.0, 37.0);
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.stroke();
+        this.ctx.restore();
+      }
 
-      // Inner pink ear blush
-      this.ctx.fillStyle = '#FFA3BE';
-      this.ctx.globalAlpha = 0.55;
-      this.ctx.beginPath();
-      this.ctx.moveTo(5.4, 10.5);
-      this.ctx.quadraticCurveTo(5.3, 6.2, 6.1, 6.0);
-      this.ctx.quadraticCurveTo(7.8, 6.6, 8.9, 8.6);
-      this.ctx.closePath();
-      this.ctx.fill();
-
-      this.ctx.beginPath();
-      this.ctx.moveTo(18.6, 10.5);
-      this.ctx.quadraticCurveTo(18.7, 6.2, 17.9, 6.0);
-      this.ctx.quadraticCurveTo(16.2, 6.6, 15.1, 8.6);
-      this.ctx.closePath();
-      this.ctx.fill();
-      this.ctx.globalAlpha = 1.0;
-
-      // Head coat gradient
-      const coat = this.ctx.createLinearGradient(12, 6, 12, 20.5);
-      coat.addColorStop(0, '#E8ECFF');
-      coat.addColorStop(0.55, '#CED6FC');
-      coat.addColorStop(1, '#B2BCF0');
+      // Body coat radial gradient (#F1F3FF -> #D7DDFF -> #B3BCF2)
+      const coat = this.ctx.createRadialGradient(44.0, 50.0, 0.0, 44.0, 50.0, 72.0);
+      coat.addColorStop(0, '#F1F3FF');
+      coat.addColorStop(0.55, '#D7DDFF');
+      coat.addColorStop(1, '#B3BCF2');
       this.ctx.fillStyle = coat;
       this.ctx.beginPath();
-      this.ctx.moveTo(3.6, 13.8);
-      this.ctx.quadraticCurveTo(3.5, 7.3, 12.0, 7.3);
-      this.ctx.quadraticCurveTo(20.5, 7.3, 20.4, 13.8);
-      this.ctx.quadraticCurveTo(20.3, 20.2, 12.0, 20.2);
-      this.ctx.quadraticCurveTo(3.7, 20.2, 3.6, 13.8);
+      this.ctx.moveTo(60.0, 30.0);
+      this.ctx.bezierCurveTo(84.0, 30.0, 100.0, 48.0, 103.0, 72.0);
+      this.ctx.bezierCurveTo(106.0, 96.0, 92.0, 110.0, 60.0, 110.0);
+      this.ctx.bezierCurveTo(28.0, 110.0, 14.0, 96.0, 17.0, 72.0);
+      this.ctx.bezierCurveTo(20.0, 48.0, 36.0, 30.0, 60.0, 30.0);
       this.ctx.closePath();
       this.ctx.fill();
 
-      // Soft cream face patch
+      // Face patch (#FAFBFF)
       this.ctx.fillStyle = '#FAFBFF';
       this.ctx.beginPath();
-      this.ctx.ellipse(12.0, 14.4, 6.3, 4.7, 0, 0, Math.PI * 2);
+      this.ctx.moveTo(46.0, 47.0);
+      this.ctx.lineTo(74.0, 47.0);
+      this.ctx.bezierCurveTo(86.0, 47.0, 92.0, 55.0, 92.0, 65.5);
+      this.ctx.bezierCurveTo(92.0, 80.0, 82.0, 88.0, 60.0, 88.0);
+      this.ctx.bezierCurveTo(38.0, 88.0, 28.0, 80.0, 28.0, 65.5);
+      this.ctx.bezierCurveTo(28.0, 55.0, 34.0, 47.0, 46.0, 47.0);
+      this.ctx.closePath();
       this.ctx.fill();
 
-      // Cheek blush
-      this.ctx.fillStyle = '#FFA3BE';
-      this.ctx.globalAlpha = 0.45;
-      this.ctx.beginPath();
-      this.ctx.ellipse(7.5, 15.5, 1.35, 0.8, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.beginPath();
-      this.ctx.ellipse(16.5, 15.5, 1.35, 0.8, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.globalAlpha = 1.0;
-
-      // Oval dark plum eyes + white catchlights
+      // Larger oval dark plum eyes (#3C2F3A)
       this.ctx.fillStyle = '#3C2F3A';
       this.ctx.beginPath();
-      this.ctx.ellipse(9.1, 13.8, 1.15, 1.35, 0, 0, Math.PI * 2);
+      this.ctx.ellipse(47.5, 64.0, 5.2, 5.9, 0, 0, Math.PI * 2);
       this.ctx.fill();
       this.ctx.beginPath();
-      this.ctx.ellipse(14.9, 13.8, 1.15, 1.35, 0, 0, Math.PI * 2);
+      this.ctx.ellipse(72.5, 64.0, 5.2, 5.9, 0, 0, Math.PI * 2);
       this.ctx.fill();
-
-      this.ctx.fillStyle = '#FFFFFF';
-      this.ctx.beginPath();
-      this.ctx.arc(8.75, 13.35, 0.38, 0, Math.PI * 2);
-      this.ctx.arc(14.55, 13.35, 0.38, 0, Math.PI * 2);
-      this.ctx.fill();
-
-      // Subtle 'w' cat mouth
-      this.ctx.strokeStyle = '#6B5868';
-      this.ctx.lineWidth = 0.85;
-      this.ctx.beginPath();
-      this.ctx.moveTo(10.8, 15.6);
-      this.ctx.quadraticCurveTo(11.4, 16.3, 12.0, 15.7);
-      this.ctx.quadraticCurveTo(12.6, 16.3, 13.2, 15.6);
-      this.ctx.stroke();
     } else {
-      // Crisp monochrome rounded cat outline matching iOS herCatUIImage
+      // Crisp monochrome cat outline matching Android CustomSymbols.kt:23-49 (20-unit grid)
+      const k: number = s / 20.0;
+      this.ctx.scale(k, k);
       this.ctx.strokeStyle = this.strokeHex;
       this.ctx.fillStyle = this.strokeHex;
-      this.ctx.lineWidth = 1.7;
+      this.ctx.lineWidth = 1.65;
 
       this.ctx.beginPath();
-      this.ctx.moveTo(4.2, 13.4);
-      this.ctx.quadraticCurveTo(4.2, 9.2, 5.0, 5.3);
-      this.ctx.quadraticCurveTo(5.3, 4.5, 6.1, 5.1);
-      this.ctx.lineTo(9.5, 7.9);
-      this.ctx.quadraticCurveTo(12.0, 7.3, 14.5, 7.9);
-      this.ctx.lineTo(17.9, 5.1);
-      this.ctx.quadraticCurveTo(18.7, 4.5, 19.0, 5.3);
-      this.ctx.quadraticCurveTo(19.8, 9.2, 19.8, 13.4);
-      this.ctx.quadraticCurveTo(19.9, 19.3, 12.0, 19.4);
-      this.ctx.quadraticCurveTo(4.1, 19.3, 4.2, 13.4);
+      this.ctx.moveTo(5.2, 7.2);
+      this.ctx.lineTo(4.3, 3.4);
+      this.ctx.lineTo(7.9, 5.4);
+      this.ctx.quadraticCurveTo(10.0, 4.85, 12.1, 5.4);
+      this.ctx.lineTo(15.7, 3.4);
+      this.ctx.lineTo(14.8, 7.2);
+      this.ctx.quadraticCurveTo(16.35, 9.1, 16.6, 12.0);
+      this.ctx.bezierCurveTo(16.6, 15.1, 14.0, 16.8, 10.0, 16.8);
+      this.ctx.bezierCurveTo(6.0, 16.8, 3.4, 15.1, 3.4, 12.0);
+      this.ctx.quadraticCurveTo(3.65, 9.1, 5.2, 7.2);
       this.ctx.closePath();
       this.ctx.stroke();
 
       this.ctx.beginPath();
-      this.ctx.arc(9.2, 13.6, 1.15, 0, Math.PI * 2);
-      this.ctx.arc(14.8, 13.6, 1.15, 0, Math.PI * 2);
+      this.ctx.arc(7.8, 11.3, 1.05, 0, Math.PI * 2);
+      this.ctx.arc(12.2, 11.3, 1.05, 0, Math.PI * 2);
       this.ctx.fill();
     }
 
@@ -686,16 +660,15 @@ export struct AgentLogoView {
         Image($rawfile(this.iconPath()))
           .width('100%')
           .height('100%')
-          .objectFit(ImageFit.Cover)
+          .objectFit(ImageFit.Contain)
       }
       .width(this.sizeVp)
       .height(this.sizeVp)
-      .backgroundColor('#FFFFFF')
       .borderRadius(this.radiusVp())
       .clip(true)
       .border({
-        width: this.running ? 1.5 : 0.5,
-        color: this.running ? (this.isDark ? '#8FA2FF' : '#3D5BFF') : (this.isDark ? '#26FFFFFF' : '#14000000'),
+        width: this.running ? 1.5 : 0,
+        color: this.running ? (this.isDark ? '#8FA2FF' : '#3D5BFF') : 'transparent',
       })
       .shadow(
         this.elevatedShadow
