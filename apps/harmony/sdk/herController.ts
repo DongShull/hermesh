@@ -3,6 +3,7 @@
 // dual HerOpen streams (env + conv with resume_epoch & after_seq), exponential backoff,
 // secure cards, approvals, abilities/settings, and Office/Workbook NAPI preview coordination.
 
+import { turnTimeLine } from "@hermesh/core/steps";
 import { create } from "@bufbuild/protobuf";
 import {
   CallRequestSchema as HerProtoCallRequestSchema,
@@ -51,6 +52,7 @@ import {
   agentState,
   agentTitles,
   agentTokens,
+  totals,
   applyEvent,
   applyEvents,
   approvalPreview,
@@ -1852,6 +1854,7 @@ export class HerController {
     this.convEpoch += 1;
     this.loadingHistoryState = false;
     this.loadingAgentHistoryIds.clear();
+    void this.markBotReadIfNeeded();
     return true;
   }
 
@@ -2329,6 +2332,7 @@ export class HerController {
       } else if (nextBotId && !this.convHandle) {
         this.ensureStreams();
       }
+      void this.markBotReadIfNeeded();
       this.emit();
     });
 
@@ -2558,7 +2562,21 @@ export class HerController {
     });
   }
 
+  private conversationVisible = false;
+  private backgrounded = false;
+
+  setConversationVisible(visible: boolean): void {
+    this.conversationVisible = visible;
+    if (visible) void this.markBotReadIfNeeded();
+  }
+
+  setBackgrounded(value: boolean): void {
+    this.backgrounded = value;
+    if (!value) void this.markBotReadIfNeeded();
+  }
+
   private async markBotReadIfNeeded(): Promise<void> {
+    if (!this.conversationVisible || this.backgrounded || this.pausedState || !this.convConnectionId) return;
     if (this.conversationId !== "" || !this.envConnectionId) return;
     const bot = this.activeBot();
     if (!bot || (bot.unread ?? 0) <= 0) return;
@@ -2876,9 +2894,8 @@ export class HerController {
   }
 
   private emptyRow(init: Partial<HerConversationRowDto> & Pick<HerConversationRowDto, "key" | "kind" | "ts">): HerConversationRowDto {
-    const sec = Math.trunc(init.ts / 1000);
     return {
-      timeText: sec > 0 ? formatDateTime(sec) : "",
+      timeText: "",
       text: "",
       segments: [],
       queued: false,
@@ -3427,6 +3444,14 @@ export class HerController {
       );
     }
 
+    const now = new Date();
+    let previous: Date | undefined;
+    for (const row of out) {
+      if (row.ts <= 0) continue;
+      const at = new Date(row.ts);
+      row.timeText = turnTimeLine(at, previous, now) ?? "";
+      previous = at;
+    }
     return out;
   }
 
@@ -3742,10 +3767,10 @@ export class HerController {
     return true;
   }
 
-  async decideApproval(scope: "once" | "always" | "fullAccess" | "deny"): Promise<boolean> {
+  async decideApproval(scope: "once" | "always" | "fullAccess" | "deny", callId: string): Promise<boolean> {
     if (!this.liveView) return false;
     const found = pendingApproval(this.liveView);
-    if (!found) return false;
+    if (!found || found.approval.call_id !== callId) return false;
     const { approval, agent } = found;
 
     let decision: ApprovalDecision;
@@ -4594,7 +4619,7 @@ export class HerController {
               ? herL("Couldn’t reach the service. Check that the computer is online.")
               : "";
 
-    const tok = asNumber((run as JsonRecord).tokens);
+    const tok = run.usage ? totals(run.usage).tokens : 0;
     return {
       routineId,
       routineName: asString(raw?.routine_name),

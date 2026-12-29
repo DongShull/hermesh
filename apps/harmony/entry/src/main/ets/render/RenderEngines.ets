@@ -118,6 +118,11 @@ interface DiagramDimensions {
   height?: number;
 }
 
+interface DiagramEntry {
+  preview: image.PixelMap;
+  pdf: Uint8Array;
+}
+
 const shikiCache: Map<string, HighlightedCode> = new Map<string, HighlightedCode>();
 const MAX_SHIKI_CACHE: number = 160;
 
@@ -192,7 +197,7 @@ export class RenderBridgeManager {
   private resMgr: resourceManager.ResourceManager | null = null;
   private tempDir: string = '';
   private grammarProxy: GrammarsBridge | null = null;
-  private readonly diagramCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  private readonly diagramCache: Map<string, DiagramEntry> = new Map<string, DiagramEntry>();
 
   configure(resMgr: resourceManager.ResourceManager, tempDir: string): void {
     this.resMgr = resMgr;
@@ -302,15 +307,19 @@ export class RenderBridgeManager {
 
   trimMemory(): void {
     shikiCache.clear();
-    this.diagramCache.forEach((pm: image.PixelMap) => {
-      pm.release().catch(() => {});
+    this.diagramCache.forEach((entry: DiagramEntry) => {
+      entry.preview.release().catch(() => {});
     });
     this.diagramCache.clear();
   }
 
   getCachedDiagram(source: string, isDark: boolean): image.PixelMap | null {
     const key = `${isDark ? 'D' : 'L'}:${source}`;
-    return this.diagramCache.get(key) ?? null;
+    return this.diagramCache.get(key)?.preview ?? null;
+  }
+
+  diagramPdf(source: string, isDark: boolean): Uint8Array | undefined {
+    return this.diagramCache.get(`${isDark ? 'D' : 'L'}:${source}`)?.pdf;
   }
 
   private diagramQueue: Promise<void> = Promise.resolve();
@@ -329,6 +338,40 @@ export class RenderBridgeManager {
         onReady(this.getCachedDiagram(source, isDark));
       }
     }).catch(() => {});
+  }
+
+  diagramRaster(bytes: Uint8Array, highResolution: boolean): image.PixelMap | null {
+    const tmpPdf = `${this.tempDir}/diagram-${Date.now()}.pdf`;
+    const doc = new pdfService.PdfDocument();
+    try {
+      const f = fileIo.openSync(tmpPdf, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+      try {
+        fileIo.writeSync(f.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      } finally {
+        fileIo.closeSync(f);
+      }
+      if (doc.loadDocument(tmpPdf, '') !== pdfService.ParseResult.PARSE_SUCCESS || !doc.getPageCount()) return null;
+      const page = doc.getPage(0);
+      if (!highResolution) return page.getPagePixelMap();
+      const matrix = new pdfService.PdfMatrix();
+      matrix.x = 0;
+      matrix.y = 0;
+      matrix.rotate = 0;
+      matrix.width = page.getWidth();
+      matrix.height = page.getHeight();
+      const scale = Math.min(6, 4096 / Math.max(matrix.width, matrix.height),
+        Math.sqrt(8000000 / (matrix.width * matrix.height)));
+      return page.getAreaPixelMap(matrix, Math.round(matrix.width * scale), Math.round(matrix.height * scale), false, false);
+    } catch {
+      return null;
+    } finally {
+      doc.releaseDocument();
+      try {
+        fileIo.unlinkSync(tmpPdf);
+      } catch {
+        // The write may have failed before creating the file.
+      }
+    }
   }
 
   private async drawDiagram(
@@ -398,35 +441,13 @@ export class RenderBridgeManager {
       };
       const pdfData = await this.mermaidController.createPdf(pdfConfig);
       const pdfBytes = pdfData.pdfArrayBuffer();
-      const tmpPdf = `${this.tempDir}/diagram-${Date.now()}.pdf`;
-      const f = fileIo.openSync(tmpPdf, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
-      try {
-        fileIo.writeSync(f.fd, pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength));
-      } finally {
-        fileIo.closeSync(f);
-      }
-
-      const doc = new pdfService.PdfDocument();
-      const loadRes = doc.loadDocument(tmpPdf, '');
-      try {
-        if (loadRes === pdfService.ParseResult.PARSE_SUCCESS && doc.getPageCount() > 0) {
-          const page = doc.getPage(0);
-          const pm = page.getPagePixelMap();
-          if (pm) {
-            if (this.diagramCache.size >= 48) {
-              const first = this.diagramCache.keys().next().value as string | undefined;
-              if (first !== undefined) this.diagramCache.delete(first);
-            }
-            this.diagramCache.set(key, pm);
-          }
+      const pm = this.diagramRaster(pdfBytes, false);
+      if (pm) {
+        if (this.diagramCache.size >= 48) {
+          const first = this.diagramCache.keys().next().value as string | undefined;
+          if (first !== undefined) this.diagramCache.delete(first);
         }
-      } finally {
-        doc.releaseDocument();
-        try {
-          fileIo.unlinkSync(tmpPdf);
-        } catch {
-          // Ignore temp cleanup error
-        }
+        this.diagramCache.set(key, { preview: pm, pdf: pdfBytes });
       }
     } catch {
       // A cache miss signals failure to the card.

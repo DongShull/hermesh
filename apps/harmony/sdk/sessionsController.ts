@@ -1041,6 +1041,10 @@ export class SessionReadTracker {
     }
   }
 
+  get viewingSessionId(): string | undefined {
+    return this.viewedSession?.sessionId;
+  }
+
   beginViewing(session: Session | undefined, nowMs: number = Date.now()): void {
     this.clearDwellTimer();
     this.viewedSession = session;

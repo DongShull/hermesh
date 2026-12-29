@@ -1000,9 +1000,11 @@ struct HerInlineApprovalPanelView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State selectedScope: string = 'once';
+  @State scopeCallId: string = '';
   @State submitting: boolean = false;
 
   private effectiveScope(): string {
+    if (this.scopeCallId !== this.approval.callId) return 'once';
     if (this.selectedScope === 'always' && !this.approval.canAlwaysAllow) return 'once';
     if (this.selectedScope === 'fullAccess' && (!this.approval.canFullAccess || AppStore.instance.isDemo)) {
       return 'once';
@@ -1029,7 +1031,7 @@ struct HerInlineApprovalPanelView {
     if (eng === null || this.submitting) return;
     this.submitting = true;
     try {
-      await eng.her.decideApproval(scope);
+      await eng.her.decideApproval(scope, this.approval.callId);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1193,6 +1195,7 @@ struct HerInlineApprovalPanelView {
     .backgroundColor(this.effectiveScope() === scopeId ? this.palette.surface : 'transparent')
     .justifyContent(FlexAlign.Center)
     .onClick(() => {
+      this.scopeCallId = this.approval.callId;
       this.selectedScope = scopeId;
     })
   }
@@ -13121,7 +13124,10 @@ struct HerLiveBrowserView {
   private attempt: number = 0;
   private frameTimer: number = -1;
 
+  private approvalCallId: string = '';
+
   aboutToAppear(): void {
+    this.approvalCallId = this.herState.pendingApproval?.callId ?? '';
     this.alive = true;
     this.startStream();
   }
@@ -13224,7 +13230,7 @@ struct HerLiveBrowserView {
     this.finished = true;
     this.stopped = true;
     if (this.approveOnDone && eng !== null && this.herState.pendingApproval !== null) {
-      await eng.her.decideApproval('once').catch(() => {});
+      await eng.her.decideApproval('once', this.approvalCallId).catch(() => {});
     }
     this.onClose();
   }

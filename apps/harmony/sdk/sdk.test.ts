@@ -216,6 +216,7 @@ import {
   createPkcePair,
   herCacheFilePath,
   herFilePreviewKind,
+  usesSystemPreview,
   moveWebSearchSourceOrder,
   parseHerChannelMessage,
   visibleModelGroups,
@@ -2735,9 +2736,14 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     const frames = new Map<string, (frame: ArrayBuffer) => void>();
     const openCalls: string[] = [];
     const sendCalls: string[] = [];
+    const readCalls: string[] = [];
     let nextSid = 1;
     const transport = {
-      async unary(method: string): Promise<ArrayBuffer> {
+      async unary(method: string, bytes: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          const command = fromBinary(HerCallRequestSchema, bytes).call?.request;
+          if (command?.method === "bots/read") readCalls.push(new TextDecoder().decode(command.params));
+        }
         if (method.endsWith("/HerConsole")) {
           sendCalls.push(method);
         }
@@ -2753,6 +2759,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
           const req = fromBinary(HerOpenRequestSchema, reqBytes);
           const firstCmd = req.open?.setup[0];
           if (firstCmd?.method === "bots/subscribe") {
+            frames.set("env", onFrame);
             const bots = new TextEncoder().encode(
               JSON.stringify({ bots: [{ id: "bot-1", name: "Her", default: true }] }),
             );
@@ -2839,11 +2846,32 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(openCalls, ["main"]);
 
+    // P1-26: a live subscription alone must not consume unread messages.
+    const notifyUnread = async () => {
+      const params = new TextEncoder().encode(JSON.stringify({ bots: [{ id: "bot-1", default: true, unread: 2 }] }));
+      frames.get("env")!(toBinary(OpenEventSchema, create(OpenEventSchema, {
+        kind: { case: "notification", value: { method: "bots/changed", params } },
+      })).slice().buffer);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    await notifyUnread();
+    assert.equal(readCalls.length, 0);
+    ctrl.setConversationVisible(true);
+    await notifyUnread();
+    assert.deepEqual(readCalls.map((s) => JSON.parse(s).bot_id), ["bot-1", "bot-1"]);
+    ctrl.setBackgrounded(true);
+    await notifyUnread();
+    assert.equal(readCalls.length, 2);
+    ctrl.setBackgrounded(false);
+    assert.equal(readCalls.length, 3);
+
     // Open secondary Her conversation -> opens once
     ctrl.openConversation("m1", "conv-A", false, "sess-A");
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(openCalls, ["main", "conv-A"]);
 
+    await notifyUnread();
+    assert.equal(readCalls.length, 3);
     // A background conversation still receives messages and delegated work.
     for (const event of [
       { seq: 2, ts: 2000, type: "message_completed", message_id: "next",
@@ -2889,7 +2917,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
     for (const id of ["her-progress", "her-more", "session-more", "to-end"]) assert.ok(her.includes(`'${id}'`));
     assert.match(her, /this\.chatScroller\.scrollEdge\(Edge\.Bottom\)/);
-    assert.match(her, /this\.chatScroller\.scrollBy\(0, growth\)/);
+    assert.match(her, /restoreChatAnchor\(this.firstChatKey, this.currentChatYOffset\(\)\)/);
     assert.match(her, /createRouteEntry\('Progress'\)/);
     assert.ok(her.includes("GripHoldManager.instance.subscribe("));
     assert.ok(!her.includes("import { motion } from '@kit.MultimodalAwarenessKit'"));
@@ -3186,9 +3214,9 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
 
   test("Her return positioning lands directly at bottom during layout, preserves scrolled-up anchor & smart grip, and Batch 1–3 UI guards hold", () => {
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    // Initial layout positioning via initialOffset (no post-frame scheduleScrollToEnd in aboutToAppear)
-    assert.match(her, /\.initialOffset\(\{\s*yOffset:\s*this\.initialChatYOffset\s*\}\)/);
-    assert.match(her, /animation:\s*false/);
+    // List starts on its footer and restores a stable row key plus viewport offset.
+    assert.match(her, /initialIndex: this.followEnd \? this.herState.rows.length \+ 1 : 0/);
+    assert.match(her, /scrollToIndex\(this.herState.rows.length \+ 1, false, ScrollAlign.END\)/);
     assert.match(her, /herScrollAnchors\.get\(this\.activeDraftKey\)/);
     assert.match(her, /herScrollAnchors\.set\(this\.activeDraftKey/);
     const appearBody = her.split("aboutToAppear(): void {")[1]?.split("aboutToDisappear(): void {")[0] ?? "";
@@ -3203,7 +3231,7 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
     assert.ok(her.includes(".id('her-put-away-close')"));
     assert.ok(her.includes("previewToolbarHidden"));
     assert.ok(her.includes("HER_READ_END_TEN_THOUSANDTHS"));
-    assert.match(her, /maxLines\(this\.longMessages\.includes\(row\.key\)/);
+    assert.match(her, /maxLines\(this\.longMessages\.includes\(entry\.item\.key\)/);
 
     // Batch 1: onlyInUse first-time confirmation dialog & notification retraction
     const account = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
@@ -3421,8 +3449,8 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       assert.doesNotMatch(src, /\.currentOffset\(\)\s*\.\s*yOffset/, `${rel} must null-check currentOffset() before reading yOffset`);
     }
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    assert.match(her, /const off = this\.chatScroller\.currentOffset\(\);\s*\n\s*if \(off === undefined \|\| off === null/);
-    assert.match(her, /try\s*\{\s*\n\s*this\.chatScroller\.scrollBy\(0, growth\);\s*\n\s*\}\s*catch/);
+    assert.match(her, /try\s*\{\s*return this\.chatScroller\.getItemRect\(this.firstChatIndex\).y;\s*\} catch/);
+    assert.match(her, /try\s*\{\s*this\.chatScroller\.scrollToIndex\(index \+ 1, false, ScrollAlign.START, .*LengthMetrics.vp\(-y\).*\s*\} catch/);
     assert.match(her, /try\s*\{\s*\n\s*this\.chatScroller\.scrollEdge\(Edge\.Bottom\);\s*\n\s*\}\s*catch/);
     const side = fs.readFileSync(path.join(etsRootDir, "views/SideChatPanel.ets"), "utf8");
     assert.match(side, /try\s*\{\s*\n\s*this\.scroller\.scrollEdge\(Edge\.Bottom\);\s*\n\s*\}\s*catch/);
@@ -4855,7 +4883,7 @@ describe("Harmony session synchronization and rendering", () => {
     for (const file of ["a.png", "a.png", "file:///x", "https://example.org/i", "b.png"]) await viewer.loadWorkspaceImage(file);
     assert.deepEqual(paths, ["a.png", "b.png"]);
     assert.equal(viewer.imageSource("a.png"), "data:image/png;base64,AQ==");
-    assert.match(markdown, /Swiper\(\)[\s\S]*ForEach\(this.galleryItems/);
+    assert.match(source("render/ImageLightbox"), /Swiper\(\)[\s\S]*ForEach\(this.items/);
     assert.match(markdown, /bindContentCover\(\$\$this.galleryOpen/);
   });
 
@@ -4944,7 +4972,7 @@ describe("Harmony session synchronization and rendering", () => {
     const marked = decoratedRuns(runs, ["看“中"], "中文");
     assert.equal(marked.filter(r => r.style.mark).map(r => r.text).join(""), "看“中");
     assert.equal(marked.filter(r => r.style.flash).map(r => r.text).join(""), "中文");
-    assert.match(detail, /editMenuOptions\(this.userSelectionMenu\(step\)\)/);
+    assert.match(detail, /editMenuOptions\(this.userSelectionMenu\(entry.item\)\)/);
     assert.match(fs.readFileSync(path.join(etsRootDir, "../cpp/markdown_napi.cpp"), "utf8"), /CMARK_OPT_FOOTNOTES/);
   });
 });
@@ -5179,8 +5207,8 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
 
     // ArkUI renders row.images in the attachment bubble and keys rows by image/file counts.
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    assert.match(her, /renderAttachmentRow\(row: HerConversationRowDto\)[\s\S]*?row\.images[\s\S]*?row\.files/);
-    assert.match(her, /\$\{row\.images\.length\}-\$\{row\.files\.length\}/);
+    assert.match(her, /renderAttachmentRow\(entry: RepeatItem<HerConversationRowDto>\)[\s\S]*?entry.item.images[\s\S]*?entry.item.files/);
+    assert.match(her, /this.renderAttachmentRow\(entry\)/);
   });
 
   test("18b. preview routing uses the extension whitelist; binaries go to Preview Kit instead of UTF-8", () => {
@@ -5367,8 +5395,8 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
     assert.deepEqual(answered, [{ requestId: "q-1", sessionId: "s-wait", answers: [["item-1", ["Alpha"]]] }]);
 
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    assert.match(her, /row\.channel\.from/);
-    assert.match(her, /row\.channel\.place/);
+    assert.match(her, /entry\.item\.channel\.from/);
+    assert.match(her, /entry\.item\.channel\.place/);
     assert.match(her, /Earlier Messages in the Group/);
     assert.match(her, /ds\.currentTool/);
     assert.match(her, /herTimerClock\(this\.nowEpochSec - ds\.turnStartedAtSec\)/);
@@ -6227,6 +6255,22 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
       // The merged session is still non-terminal, but its fresh cooldown prevents an immediate sweep RPC.
       await eng.refreshGitStatus();
       assert.equal(requests.length, 1);
+
+      // P1-22: selected beats visible, visible beats off-screen even in reverse input order.
+      const sessions = ["off", "visible", "selected"].map((sessionId) => create(SessionSchema, {
+        sessionId, machineId: "m1", projectId: "p", status: SessionStatus.IDLE, agent: "codex",
+        updatedAt: create(TimestampSchema, { seconds: nowSec }),
+        gitStatus: create(GitStatusSchema, { state: GitState.DIRTY }),
+      }));
+      (eng as unknown as { worldState: typeof world }).worldState = { ...world, sessions };
+      eng.beginViewingSession("selected");
+      eng.setVisibleSessions(["visible"]);
+      await eng.refreshGitStatus(true);
+      assert.deepEqual(requests.at(-1)?.sessionIds, ["selected", "visible", "off"]);
+      eng.stopViewingSession();
+      eng.setVisibleSessions([]);
+      await eng.refreshGitStatus(true);
+      assert.deepEqual(requests.at(-1)?.sessionIds.slice(0, 3), ["s-git", "off", "visible"]);
     } finally {
       eng.stop();
     }
@@ -7060,6 +7104,16 @@ describe("High-Priority Group I: mid-priority gaps 17-22 regression contracts", 
   });
 });
 
+// Execute the same methods ArkUI calls, with only platform services stubbed out.
+function methods(src: string, names: string[], globals: Record<string, unknown> = {}) {
+  const body = names.map((name) => {
+    const start = src.indexOf("  private " + name + "(");
+    assert.ok(start >= 0, name);
+    return src.slice(start, src.indexOf("\n  }", start) + 4);
+  }).join("\n");
+  return runInNewContext(stripTypeScriptTypes("new class {\n" + body + "\n}"), globals);
+}
+
 describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
   const her = read("views/HerAndOfficeView.ets");
@@ -7067,16 +7121,6 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   const session = read("views/SessionDetailView.ets");
   const markdown = read("render/MarkdownView.ets");
   const render = read("render/RenderEngines.ets");
-
-  // Execute the same methods ArkUI calls, with only platform services stubbed out.
-  function methods(src: string, names: string[], globals: Record<string, unknown> = {}) {
-    const body = names.map((name) => {
-      const start = src.indexOf("  private " + name + "(");
-      assert.ok(start >= 0, name);
-      return src.slice(start, src.indexOf("\n  }", start) + 4);
-    }).join("\n");
-    return runInNewContext(stripTypeScriptTypes("new class {\n" + body + "\n}"), globals);
-  }
 
   test("haptics use the seven semantic events and skip routine taps", () => {
     const haptic = read("design/Haptic.ets");
@@ -7175,13 +7219,13 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
     page.scrollToQuotedItem("item");
     page.scrollToQuotedItem("item");
     assert.deepEqual([...page.expandedStepIds], ["up-step"]);
-    assert.ok(session.includes("if (!this.isStepExpanded(`up-${step.id}`))"));
+    assert.ok(session.includes("if (!this.isStepExpanded(`up-${entry.item.id}`))"));
     assert.match(session, /linearGradient[^]*?this.palette.bubble : this.palette.surfaceElevated, 1\][^]*?hitTestBehavior\(HitTestMode.None\)/);
   });
 
   test("expanded tool scroll follows running output only and observer Changes remains independent", () => {
-    assert.match(session, /expandedTools\(step, new Scroller\(\)\)/);
-    assert.match(session, /onSizeChange\(\(\) => \{\s*if \(step.runningToolCount > 0\) scroller.scrollEdge\(Edge.Bottom\);[^]*?\.fadingEdge\(true\)/);
+    assert.match(session, /expandedTools\(entry, new Scroller\(\)\)/);
+    assert.match(session, /onSizeChange\(\(\) => \{\s*if \(entry.item.runningToolCount > 0\) scroller.scrollEdge\(Edge.Bottom\);[^]*?\.fadingEdge\(true\)/);
     assert.match(session, /if \(this.isObserverOnly\(\)\) \{\s*Button[^]*?name: 'plusminus'[^]*?accessibilityText\(L\('Changes'\)\)[^]*?openSessionChangesSheet\(0\)/);
   });
 
@@ -7936,5 +7980,183 @@ describe("P0 iOS parity batch (P0-1 through P0-15)", () => {
     const body = appModel.slice(idx, appModel.indexOf("\n  }", idx) + 4);
     assert.ok(!body.includes("this.signingQueue = []"), "onMemoryLevel must not clear signingQueue without rejecting");
     assert.ok(body.includes("trimRenderMemory()"));
+  });
+});
+
+describe("P1 core experience and performance", () => {
+  const source = (file: string) => fs.readFileSync(path.join(etsRootDir, file + ".ets"), "utf8");
+  const her = source("views/HerAndOfficeView");
+  const detail = source("views/SessionDetailView");
+  const hub = source("views/SessionsHubAndNewView");
+
+  test("P1-43: virtual Her list and transcript keep identity while Markdown observes replaced items", () => {
+    assert.match(her, /List\(\{ scroller: this.chatScroller[\s\S]*?\.key\(\(row: HerConversationRowDto\) => row.key\)\s*\.virtualScroll\(\)/);
+    assert.match(detail, /\.key\(\(step: RichTranscriptStepDto\) => step.id\)/);
+    for (const view of [her, detail]) {
+      assert.match(view, /MarkdownView\(\{\s*markdown: entry.item.text,/);
+      assert.match(view, /GripHoldManager.instance.subscribe/);
+      assert.doesNotMatch(view, /\$\{(?:row|step)\.text\.length\}/);
+    }
+  });
+
+  test("P1-43: prepending history restores the same message and intra-row offset including the List header", () => {
+    const pane = methods(her, ["restoreChatAnchor"], {
+      setTimeout: (fn: () => void) => fn(),
+      ScrollAlign: { START: "start" },
+      LengthMetrics: { vp: (y: number) => y },
+    });
+    const calls: unknown[][] = [];
+    pane.alive = true;
+    pane.followEnd = false;
+    pane.herState = { rows: ["a", "b", "anchor"].map((key) => ({ key })) };
+    pane.chatScroller = { scrollToIndex: (...args: unknown[]) => calls.push(args) };
+    pane.restoreChatAnchor("anchor", -42);
+    pane.followEnd = true;
+    pane.restoreChatAnchor("anchor", -10);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[3, false, "start", { extraOffset: 42 }]]);
+  });
+
+  test("P1-27: timeline gaps use adjacent timestamps and include outbox messages", () => {
+    const engine = HermeshEngine.createLive({
+      async unary() { return new ArrayBuffer(0); }, openStream() { return 1; }, closeStream() {},
+    });
+    try {
+      const ctrl = engine.her as unknown as {
+        projectConversationRows(items: unknown[], view: null, bot: string, name: string): { timeText: string }[];
+        sendingList: unknown[];
+      };
+      const start = Date.now();
+      const bot = (minute: number) => ({ kind: "bot", key: String(minute), text: "hi", ts: start + minute * 60000 });
+      ctrl.sendingList = [{ id: "out", ts: start + 71 * 60000, text: "ok", files: [], images: [], replies: [] }];
+      const rows = ctrl.projectConversationRows([bot(0), bot(20), bot(40), bot(70)], null, "b", "Box");
+      assert.deepEqual(rows.map((r) => Boolean(r.timeText)), [true, false, false, true, false]);
+      const pane = methods(her, ["rowSide", "rowTopMargin"]);
+      pane.herState = { rows };
+      assert.equal(pane.rowTopMargin(1), 6);
+      assert.equal(pane.rowTopMargin(3), 18);
+      assert.equal(pane.rowTopMargin(4), 18);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("P1-33: keep selection for the same call only, including across dismissal", async () => {
+    const body = her.split("private onHerStateChanged(): void {")[1]!.split("this.playConversationFeedback")[0]!;
+    const pane = runInNewContext(`new class { change() { ${body} } }`);
+    for (const scope of ["always", "fullAccess"]) {
+      pane.approvalScope = scope;
+      pane.previousHer = pane.herState = { pendingApproval: { callId: "A" } };
+      pane.change();
+      assert.equal(pane.approvalScope, scope);
+      pane.herState = { pendingApproval: { callId: "B" } };
+      pane.change();
+      assert.equal(pane.approvalScope, "once");
+      pane.approvalScope = scope;
+      pane.herState = { pendingApproval: null };
+      pane.change();
+      assert.equal(pane.approvalScope, "once");
+    }
+    const controller = Object.create(HerController.prototype) as HerController;
+    Object.assign(controller, { liveView: { live: { approvals: [{ call_id: "B" }] } } });
+    assert.equal(await controller.decideApproval("fullAccess", "A"), false);
+  });
+
+  test("P1-33: offline buttons and inline approval use the current call", () => {
+    assert.match(source("views/HerSubPagesView"), /this.scopeCallId !== this.approval.callId/);
+    assert.match(her, /this.approvalSubmitting \|\| !this.isHerConvOnline\(\)\) return/);
+  });
+
+  test("P1-34: run detail totals all models and caches without counting reasoning twice", async () => {
+    const engine = HermeshEngine.createLive({
+      async unary() { return new ArrayBuffer(0); }, openStream() { return 1; }, closeStream() {},
+    });
+    try {
+      const usage = { input: 2, output: 7, reasoning: 3, cache_read: 5, cache_write: 1, cost: { currency: "USD", total: 0 } };
+      const run = { id: "run", scheduled: new Date().toISOString(), usage: { per_model: { a: usage, b: usage } } };
+      Object.assign(engine.her, { botsList: [{ id: "bot" }], callEnvOrAlone: async () => ({ run }) });
+      const result = await engine.her.loadRoutineRunDetail("routine", "run");
+      assert.equal(result.tokensCount, 30);
+      assert.ok(result.tokensLabel);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("P1-32: Office archive invalidates on lockfile, manifest or mobile source change", () => {
+    const script = fs.readFileSync(path.join(appDir, "scripts/build-core.sh"), "utf8");
+    const check = script.slice(script.indexOf("office_lib="), script.indexOf('  echo "› building her-office-mobile'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "office-cache-"));
+    try {
+      const inputs = ["her/Cargo.toml", "her/Cargo.lock", "her/crates/her-office-mobile/src/lib.rs"];
+      fs.mkdirSync(path.dirname(path.join(root, inputs[2]!)), { recursive: true });
+      for (const file of [...inputs, "libher_office_mobile.a"]) fs.writeFileSync(path.join(root, file), "");
+      const stale = () => execFileSync("bash", ["-ec", check + "echo rebuild; else echo reuse; fi"], {
+        env: { ...process.env, REPO_ROOT: root, CORE_OUT: root, FORCE: "" }, encoding: "utf8",
+      }).trim();
+      for (const file of inputs) {
+        assert.equal(stale(), "reuse");
+        fs.utimesSync(path.join(root, file), 1, Date.now() / 1000 + 10);
+        assert.equal(stale(), "rebuild");
+        fs.utimesSync(path.join(root, file), 1, 1);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("P1-17: documents and media use staged system previews on both routes", () => {
+    for (const path of ["a.pdf", "a.DOCX", "a.xlsx", "a.ppt", "a.mp3", "a.mov"]) assert.ok(usesSystemPreview(path, ""));
+    assert.ok(usesSystemPreview("blob", "application/pdf"));
+    assert.equal(usesSystemPreview("a.md", "text/markdown"), false);
+    assert.equal(detail.match(/AppStore.instance.previewBytes\(/g)?.length, 2);
+    assert.match(source("model/AppModel"), /this.openLocalFileWithSystemPreview\(path, name, mimeType\)/);
+  });
+
+  test("P1-12: shared image gestures, PDF export and cumulative Mermaid pinch", () => {
+    const markdown = source("render/MarkdownView");
+    for (const page of [markdown, detail, hub]) assert.match(page, /ImageLightbox\(\{/);
+    const viewer = source("render/ImageLightbox");
+    for (const action of ["TapGesture({ count: 2 })", "PinchGesture()", "PanGesture()", "saveImageToPhotos", "shareBytes", "copyTextToClipboard", "L('Retry')"]) {
+      assert.ok(viewer.includes(action));
+    }
+    const files = ["a.jpg", "doc.pdf", "b.jpg"].map((name) => ({ name, blobSha256: name }));
+    for (const page of [detail, hub]) {
+      const state = methods(page, ["showImages"], { isRasterImagePathOrMime: (name: string) => name.endsWith(".jpg") });
+      state.findPreviewUriForAttachment = (item: { name: string }) => item.name.endsWith(".jpg") ? item.name : "";
+      state.showImages(files, files[2]);
+      assert.equal(state.galleryOpen, true);
+      assert.equal(state.galleryIndex, 1);
+      assert.deepEqual(state.galleryItems.map((item: { path: string }) => item.path), ["a.jpg", "b.jpg"]);
+    }
+    assert.match(detail, /showImages\(attachments, att\)/);
+    assert.match(hub, /showImages\(this.attachments, att\)/);
+    assert.match(markdown, /this.pinchBase = this.zoomScale[\s\S]*this.pinchBase \* ev.scale/);
+    assert.match(markdown, /shareBytes\('diagram.pdf'/);
+    assert.match(source("render/RenderEngines"), /page.getAreaPixelMap\(/);
+  });
+
+  test("P1-14: escaping parity, inline double dollars, escaped closers, blank paragraphs and length limit", () => {
+    assert.equal(liftMath(String.raw`$x%+y\%+z\\%$`).spans[0]?.tex, String.raw`x\%+y\%+z\\\%`);
+    assert.equal(liftMath("before $$x$$ after").spans[0]?.display, false);
+    assert.equal(liftMath("  $$x$$  \n").spans[0]?.display, true);
+    assert.equal(liftMath(String.raw`\[x\\]y\]`).spans[0]?.tex, String.raw`x\\]y`);
+    assert.equal(liftMath("\\[x\n \ny\\]").spans.length, 0);
+    assert.equal(liftMath("$" + "x".repeat(5000) + "$").spans.length, 1);
+    assert.equal(liftMath("$" + "x".repeat(5001) + "$").spans.length, 0);
+  });
+
+  test("P1-22: hub reports visible session rows, excluding headers and clearing on exit", () => {
+    assert.match(hub, /onScrollIndex\([\s\S]*?this.reportVisibleSessions\(\)/);
+    const reports: string[][] = [];
+    const page = methods(hub, ["reportVisibleSessions"], {
+      AppStore: { instance: { getEngine: () => ({ setVisibleSessions: (ids: string[]) => reports.push([...ids]) }) } },
+    });
+    const items = ["off", "", "visible", "off2"].map((sessionId) => sessionId ? { row: { sessionId } } : {});
+    page.hubDataSource = { totalCount: () => items.length, getData: (index: number) => items[index] };
+    page.visibleStart = 1;
+    page.visibleEnd = 2;
+    page.reportVisibleSessions();
+    assert.deepEqual(reports, [["visible"]]);
+    assert.match(hub, /aboutToDisappear\(\): void \{\s*AppStore.instance.getEngine\(\)\?\.setVisibleSessions\(\[\]\)/);
   });
 });

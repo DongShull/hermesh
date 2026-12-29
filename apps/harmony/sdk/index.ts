@@ -1123,6 +1123,12 @@ export interface StartRichSessionParamsDto {
   parentRelationship?: string;
 }
 
+export function usesSystemPreview(name: string, mime: string): boolean {
+  const view = fileView(name);
+  return view === "pdf" || view === "office" || view === "media" ||
+    /^(?:audio\/|video\/|application\/(?:pdf|msword|vnd\.(?:ms-|openxmlformats-)))/i.test(mime);
+}
+
 export interface SessionFileDetailDto {
   path: string;
   sizeBytes: number;
@@ -3109,6 +3115,7 @@ export class HermeshEngine {
         return {
           ready: !this.stopped && this.foreground && this.worldState.loaded,
           sessions: this.worldState.sessions,
+          selectedId: this.readTracker.viewingSessionId,
           visibleIds: this.visibleSessionIds,
           unreachable,
         };

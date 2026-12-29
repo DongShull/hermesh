@@ -1,3 +1,4 @@
+import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage, gitPushedTone, gitMergedTone } from './SessionActions';
 import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 // HarmonyOS NEXT ArkUI Stage Views for:
@@ -664,6 +665,7 @@ export struct SessionsHubView {
   }
 
   aboutToDisappear(): void {
+    AppStore.instance.getEngine()?.setVisibleSessions([]);
     if (this.envOrderTimer >= 0) {
       clearTimeout(this.envOrderTimer);
       this.envOrderTimer = -1;
@@ -953,6 +955,7 @@ export struct SessionsHubView {
       this.lastSectionsWorldRef = this.world;
       this.lastSectionsStamp = '';
       this.hubDataSource.sync([]);
+      this.reportVisibleSessions();
       return;
     }
     const stamp =
@@ -1037,6 +1040,19 @@ export struct SessionsHubView {
       }
     }
     this.hubDataSource.sync(flat);
+    this.reportVisibleSessions();
+  }
+
+  private visibleStart: number = 0;
+  private visibleEnd: number = -1;
+
+  private reportVisibleSessions(): void {
+    const ids: string[] = [];
+    for (let i = this.visibleStart; i <= this.visibleEnd && i < this.hubDataSource.totalCount(); i++) {
+      const row = this.hubDataSource.getData(i)?.row;
+      if (row !== undefined) ids.push(row.sessionId);
+    }
+    AppStore.instance.getEngine()?.setVisibleSessions(ids);
   }
 
   private computeSections(): Array<SessionSectionDto> {
@@ -1962,6 +1978,11 @@ export struct SessionsHubView {
       }
       .width('100%')
       .layoutWeight(1)
+      .onScrollIndex((first: number, last: number) => {
+        this.visibleStart = Math.max(0, first);
+        this.visibleEnd = last;
+        this.reportVisibleSessions();
+      })
       .cachedCount(6)
       .padding({ bottom: 20 })
     }
@@ -2966,6 +2987,9 @@ export struct NewSessionView {
 
   @State draftText: string = '';
   @State composerFocused: boolean = false;
+  @State galleryOpen: boolean = false;
+  @State galleryIndex: number = 0;
+  @State galleryItems: LightboxItem[] = [];
   @State attachments: Array<AttachmentRefDto> = [];
   @State attachmentPreviews: Array<AttachmentPreviewDto> = [];
   @State pendingUploads: Array<PendingUploadDto> = [];
@@ -4015,6 +4039,24 @@ export struct NewSessionView {
     return p.version;
   }
 
+  private showImages(attachments: AttachmentRefDto[], selected: AttachmentRefDto): void {
+    this.galleryItems = attachments.filter((a: AttachmentRefDto) =>
+      this.findPreviewUriForAttachment(a).length > 0)
+      .map((a: AttachmentRefDto): LightboxItem => {
+        return { path: a.name, sha: a.blobSha256, uri: this.findPreviewUriForAttachment(a) };
+      });
+    this.galleryIndex = Math.max(0, this.galleryItems.findIndex((item: LightboxItem) => item.sha === selected.blobSha256));
+    this.galleryOpen = true;
+  }
+
+  @Builder
+  gallery() {
+    ImageLightbox({
+      items: this.galleryItems, start: this.galleryIndex, machineId: this.machineId,
+      close: () => { this.galleryOpen = false; }
+    })
+  }
+
   private findPreviewUriForAttachment(att: AttachmentRefDto): string {
     for (let i = 0; i < this.attachmentPreviews.length; i++) {
       if (this.attachmentPreviews[i].blobSha256 === att.blobSha256) {
@@ -4430,6 +4472,7 @@ export struct NewSessionView {
           }
           this.renderBottomComposer()
         }
+        .bindContentCover($$this.galleryOpen, this.gallery)
         .width('100%')
         .alignItems(HorizontalAlign.Center)
       }
@@ -5332,6 +5375,7 @@ export struct NewSessionView {
                 if (isImageMimeOrName(att.mimeType, att.name) && this.findPreviewUriForAttachment(att).length > 0) {
                   Stack({ alignContent: Alignment.TopEnd }) {
                     Image(this.findPreviewUriForAttachment(att))
+                      .onClick(() => { this.showImages(this.attachments, att); })
                       .width(56)
                       .height(56)
                       .borderRadius(12)

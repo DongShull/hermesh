@@ -119,7 +119,20 @@ function baseBlock(kind: MdBlockKind): MdBlock {
 
 const MATH_TOKEN_PREFIX = "\ue000M";
 const MATH_TOKEN_SUFFIX = "\ue001";
-const MAX_MATH_LEN = 4096;
+const MAX_MATH_LEN = 5000;
+
+function mathClose(src: string, start: number, delimiter: string): number {
+  for (let j = start; j < src.length; j++) {
+    if (src.startsWith(delimiter, j)) return j;
+    if (src[j] === "\n" && /^[ \t]*\r?\n/.test(src.slice(j + 1))) break;
+    if (src[j] === "\\" && src[j + 1] !== "\n") j++;
+  }
+  return -1;
+}
+
+function escapeUnescapedPercent(tex: string): string {
+  return tex.replace(/\\[\s\S]|%/g, (token) => token === "%" ? "\\%" : token);
+}
 
 export interface LiftedMath {
   text: string;
@@ -186,7 +199,7 @@ function prepareMarkdown(src: string, flank: boolean): LiftedMath {
       return display ? `$$${tex}$$` : `$${tex}$`;
     }
     const idx = spans.length;
-    spans.push({ tex: trimmed, display });
+    spans.push({ tex: escapeUnescapedPercent(trimmed), display });
     const tok = `${MATH_TOKEN_PREFIX}${idx}${MATH_TOKEN_SUFFIX}`;
     return display ? `\n\n${tok}\n\n` : tok;
   };
@@ -266,8 +279,13 @@ function prepareMarkdown(src: string, flank: boolean): LiftedMath {
     // Escaped character
     if (ch === "\\" && i + 1 < src.length) {
       const next = src[i + 1];
-      if (next === "[") {
-        const close = src.indexOf("\\]", i + 2);
+      if (next === "\\") {
+        out += "\\\\";
+        i += 2;
+        atLineStart = false;
+        continue;
+      } else if (next === "[") {
+        const close = mathClose(src, i + 2, "\\]");
         if (close >= 0) {
           out += put(src.slice(i + 2, close), true);
           i = close + 2;
@@ -275,8 +293,8 @@ function prepareMarkdown(src: string, flank: boolean): LiftedMath {
           continue;
         }
       } else if (next === "(") {
-        const close = src.indexOf("\\)", i + 2);
-        if (close >= 0 && !src.slice(i + 2, close).includes("\n\n")) {
+        const close = mathClose(src, i + 2, "\\)");
+        if (close >= 0) {
           out += put(src.slice(i + 2, close), false);
           i = close + 2;
           atLineStart = false;
@@ -293,9 +311,12 @@ function prepareMarkdown(src: string, flank: boolean): LiftedMath {
     // Display $$...$$ or inline $...$
     if (ch === "$") {
       if (i + 1 < src.length && src[i + 1] === "$") {
-        const close = src.indexOf("$$", i + 2);
+        const close = mathClose(src, i + 2, "$$");
         if (close >= 0) {
-          out += put(src.slice(i + 2, close), true);
+          const lineEnd = src.indexOf("\n", close + 2);
+          const display = !src.slice(src.lastIndexOf("\n", i - 1) + 1, i).trim() &&
+            !src.slice(close + 2, lineEnd < 0 ? src.length : lineEnd).trim();
+          out += put(src.slice(i + 2, close), display);
           i = close + 2;
           atLineStart = false;
           continue;

@@ -1,3 +1,4 @@
+import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Rich SessionDetailView, File/Folder/Attachment Route Viewers, Persistent Drafts & Quoting,
 // Inline Expandable Tool Timeline with ANSI SGR & Unified Diff Rendering,
@@ -72,7 +73,9 @@ import {
   RichTranscriptStepDto,
   SCRATCH_PROJECT,
   SecretInputDetailDto,
+  SideModelDto,
   SessionFileDetailDto,
+  usesSystemPreview,
   SessionFolderEntryDto,
   SessionFolderViewDto,
   sessionsL,
@@ -712,6 +715,9 @@ export struct SessionDetailView {
   @State runtimeMode: string = 'auto';
   @State draftQuotes: Array<MessageQuoteDto> = [];
   @State draftAttachments: Array<AttachmentRefDto> = [];
+  @State galleryOpen: boolean = false;
+  @State galleryIndex: number = 0;
+  @State galleryItems: LightboxItem[] = [];
   @State attachmentThumbMap: Record<string, image.PixelMap> = {};
   @State attachmentThumbVersion: number = 0;
   @State uploadingCount: number = 0;
@@ -2074,6 +2080,24 @@ export struct SessionDetailView {
     AppStore.instance.pushRoute(r);
   }
 
+  private showImages(attachments: AttachmentRefDto[], selected: AttachmentRefDto): void {
+    this.galleryItems = attachments.filter((a: AttachmentRefDto) =>
+      isRasterImagePathOrMime(a.name, a.mimeType))
+      .map((a: AttachmentRefDto): LightboxItem => {
+        return { path: a.name, sha: a.blobSha256, uri: '' };
+      });
+    this.galleryIndex = Math.max(0, this.galleryItems.findIndex((item: LightboxItem) => item.sha === selected.blobSha256));
+    this.galleryOpen = true;
+  }
+
+  @Builder
+  gallery() {
+    ImageLightbox({
+      items: this.galleryItems, start: this.galleryIndex, machineId: this.effectiveMachineId(), sessionId: this.sessionId,
+      close: () => { this.galleryOpen = false; }
+    })
+  }
+
   private pushAttachmentRoute(att: AttachmentRefDto): void {
     this.noteInteraction();
     if (this.sideWide) {
@@ -2276,16 +2300,6 @@ export struct SessionDetailView {
     return this.detail.steps.length > this.visibleStepLimit || this.detail.hasEarlierItems;
   }
 
-  private stepThumbStamp(step: RichTranscriptStepDto): string {
-    if (step.attachments.length === 0) return '';
-    let mask = '';
-    for (let i = 0; i < step.attachments.length; i++) {
-      const sha = step.attachments[i].blobSha256;
-      mask += this.attachmentThumbMap[sha] !== undefined ? '1' : '0';
-    }
-    return mask;
-  }
-
   private async loadEarlierMessages(): Promise<void> {
     if (this.detail === null) return;
     const beforeVisible = this.visibleSteps();
@@ -2425,9 +2439,9 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderPromptText(step: RichTranscriptStepDto, maxLines: number) {
+  renderPromptText(entry: RepeatItem<RichTranscriptStepDto>, maxLines: number) {
     Text() {
-      ForEach(decoratedPrompt(step.text, this.markTexts(step), this.flashedItemId === step.id ? this.flashedText : ''),
+      ForEach(decoratedPrompt(entry.item.text, this.markTexts(entry.item), this.flashedItemId === entry.item.id ? this.flashedText : ''),
         (part: MdInlineRun) => {
           Span(part.text)
             .decoration({ type: part.style.mark ? TextDecorationType.Underline : TextDecorationType.None })
@@ -2436,11 +2450,11 @@ export struct SessionDetailView {
     }
     .fontSize(15)
     .lineHeight(22)
-    .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
+    .fontColor(entry.item.isMine ? this.palette.bubbleText : this.palette.ink)
     .maxLines(maxLines)
     .textOverflow({ overflow: TextOverflow.Ellipsis })
     .copyOption(CopyOptions.LocalDevice)
-    .editMenuOptions(this.userSelectionMenu(step))
+    .editMenuOptions(this.userSelectionMenu(entry.item))
   }
 
   private userSelectionMenu(step: RichTranscriptStepDto): EditMenuOptions {
@@ -2948,11 +2962,11 @@ export struct SessionDetailView {
     const mid = this.effectiveMachineId();
     const rMode = qr.runtimeMode.length > 0 ? qr.runtimeMode : this.runtimeMode;
     const iMode = qr.interactionMode.length > 0 ? qr.interactionMode : (this.planMode ? 'plan' : 'code');
-    const savedModel =
+    const savedModel: SideModelDto | undefined =
       qr.providerId.length > 0
-        ? { instanceId: qr.providerId, model: qr.model }
-        : this.providerId.length > 0
-          ? { instanceId: this.providerId, model: this.modelSlug }
+        ? { instanceId: qr.providerId, model: qr.model, label: qr.model }
+        : this.selectedProviderId.length > 0
+          ? { instanceId: this.selectedProviderId, model: this.selectedModelSlug, label: this.selectedModelSlug }
           : undefined;
     this.queueBusy = true;
     try {
@@ -4994,6 +5008,7 @@ export struct SessionDetailView {
           }
           .width('100%')
           .layoutWeight(1)
+          .bindContentCover($$this.galleryOpen, this.gallery)
 
           // Pinned Bottom Stack: ONLY Collaborator Proposals + ToolApproval / SecretInput
           this.renderBottomPinnedStack()
@@ -5584,23 +5599,6 @@ export struct SessionDetailView {
 
   // --- Scrollable Transcript List (Steps + Inline Active Spine, Git Capsule, Queue, Question & Plan Review) ---
 
-  private toolRowReactiveStamp(step: RichTranscriptStepDto): string {
-    if (step.toolCalls.length === 0) {
-      return '';
-    }
-    const parts: Array<string> = [];
-    for (let i = 0; i < step.toolCalls.length; i++) {
-      const cid = step.toolCalls[i].callId;
-      const open = this.expandedToolIds.includes(cid) ? '1' : '0';
-      const loading = this.isToolBodyLoading(step.toolCalls[i]) ? 'L' : '';
-      const inLen = this.toolFullInputMap[cid] !== undefined ? this.toolFullInputMap[cid].length : 0;
-      const outLen = this.toolFullOutputMap[cid] !== undefined ? this.toolFullOutputMap[cid].length : 0;
-      const cp = this.copiedToolId === cid ? 'C' : '';
-      parts.push(`${cid}:${open}${loading}:${inLen}:${outLen}${cp}`);
-    }
-    return parts.join(',');
-  }
-
   @Builder
   renderTranscriptList() {
     if (this.detail !== null) {
@@ -5690,16 +5688,14 @@ export struct SessionDetailView {
         }
 
         // Transcript steps (windowed to last visibleStepLimit steps matching iOS initialStepWindow = 24)
-        ForEach(
-          this.visibleSteps(),
-          (step: RichTranscriptStepDto) => {
+        // Keep RepeatItem live through nested builders so replacement DTOs update the same ListItem.
+        Repeat<RichTranscriptStepDto>(this.visibleSteps())
+          .each((entry: RepeatItem<RichTranscriptStepDto>) => {
             ListItem() {
-              this.renderTranscriptStep(step)
+              this.renderTranscriptStep(entry)
             }
-          },
-          (step: RichTranscriptStepDto) =>
-            `${step.id}-${step.text.length}-${step.streaming}-${this.detail?.resolvedFiles.length}-${step.isMine}-${step.runningToolCount}-${step.ignoredFilesSynced}-${this.isStepExpanded(step.id)}-${this.isStepExpanded('up-' + step.id)}-${this.isMigrationSynced(step.id)}-${this.syncingMigrationStepId === step.id}-${this.copiedReplyStepId === step.id}-${this.flashedItemId === step.id}-${this.markTexts(step).join('|')}-${this.stepThumbStamp(step)}-${this.toolRowReactiveStamp(step)}`
-        )
+          })
+          .key((step: RichTranscriptStepDto) => step.id)
 
         // Trailing Item 1: Inline QuestionSteps or PlanReview
         if (
@@ -5774,20 +5770,20 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderTranscriptStep(step: RichTranscriptStepDto) {
-    if (step.kind === 'turnEnd' && !step.isInterruption && step.turnTimeLine.length === 0) {
+  renderTranscriptStep(entry: RepeatItem<RichTranscriptStepDto>) {
+    if (entry.item.kind === 'turnEnd' && !entry.item.isInterruption && entry.item.turnTimeLine.length === 0) {
       Column()
         .width(0)
         .height(0)
-    } else if (step.kind === 'turn' && step.wakeReason.length === 0 && step.turnTimeLine.length === 0) {
+    } else if (entry.item.kind === 'turn' && entry.item.wakeReason.length === 0 && entry.item.turnTimeLine.length === 0) {
       Column()
         .width(0)
         .height(0)
     } else {
       Column({ space: 6 }) {
         // Centered muted time divider when turnTimeLine is non-empty
-        if (step.turnTimeLine.length > 0) {
-          Text(step.turnTimeLine)
+        if (entry.item.turnTimeLine.length > 0) {
+          Text(entry.item.turnTimeLine)
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
             .width('100%')
@@ -5795,10 +5791,10 @@ export struct SessionDetailView {
             .padding({ top: 4, bottom: 2 })
         }
 
-        if (step.kind === 'turn') {
-          if (step.wakeReason.length > 0) {
+        if (entry.item.kind === 'turn') {
+          if (entry.item.wakeReason.length > 0) {
             Row({ space: 6 }) {
-              Text(L('%@ finished', step.wakeReason))
+              Text(L('%@ finished', entry.item.wakeReason))
                 .fontSize(13)
                 .fontColor(this.palette.inkSecondary)
                 .maxLines(1)
@@ -5812,38 +5808,38 @@ export struct SessionDetailView {
             }
             .padding({ top: 2, bottom: 2 })
             .onClick(() => {
-              this.selectedBgTaskId = step.wakeReason;
+              this.selectedBgTaskId = entry.item.wakeReason;
               this.confirmStopAllBg = false;
               this.bgSheetOpen = true;
             })
           }
-        } else if (step.kind === 'user') {
-          this.renderUserPromptStep(step)
-        } else if (step.kind === 'agent') {
-          this.renderAgentStep(step)
-        } else if (step.kind === 'tools') {
-          this.renderToolsStep(step)
-        } else if (step.kind === 'question') {
-          this.renderSettledQuestionStep(step)
-        } else if (step.kind === 'settledPlanReview') {
-          this.renderSettledPlanReviewStep(step)
-        } else if (step.kind === 'message') {
-          this.renderMailMessageStep(step)
-        } else if (step.kind === 'modelSwitch') {
-          this.renderModelSwitchStep(step)
-        } else if (step.kind === 'workspace') {
-          this.renderWorkspaceStep(step)
-        } else if (step.kind === 'migration') {
-          this.renderMigrationStep(step)
-        } else if (step.kind === 'turnEnd') {
-          this.renderTurnEndStep(step)
-        } else if (step.kind === 'error') {
-          this.renderErrorStep(step)
+        } else if (entry.item.kind === 'user') {
+          this.renderUserPromptStep(entry)
+        } else if (entry.item.kind === 'agent') {
+          this.renderAgentStep(entry)
+        } else if (entry.item.kind === 'tools') {
+          this.renderToolsStep(entry)
+        } else if (entry.item.kind === 'question') {
+          this.renderSettledQuestionStep(entry)
+        } else if (entry.item.kind === 'settledPlanReview') {
+          this.renderSettledPlanReviewStep(entry)
+        } else if (entry.item.kind === 'message') {
+          this.renderMailMessageStep(entry)
+        } else if (entry.item.kind === 'modelSwitch') {
+          this.renderModelSwitchStep(entry)
+        } else if (entry.item.kind === 'workspace') {
+          this.renderWorkspaceStep(entry)
+        } else if (entry.item.kind === 'migration') {
+          this.renderMigrationStep(entry)
+        } else if (entry.item.kind === 'turnEnd') {
+          this.renderTurnEndStep(entry)
+        } else if (entry.item.kind === 'error') {
+          this.renderErrorStep(entry)
         }
       }
       .width('100%')
-      .padding(this.flashedText.length === 0 && this.flashedItemId === step.id ? 6 : 0)
-      .backgroundColor(this.flashedText.length === 0 && this.flashedItemId === step.id ? this.palette.warningSoft : 'transparent')
+      .padding(this.flashedText.length === 0 && this.flashedItemId === entry.item.id ? 6 : 0)
+      .backgroundColor(this.flashedText.length === 0 && this.flashedItemId === entry.item.id ? this.palette.warningSoft : 'transparent')
       .borderRadius(12)
     }
   }
@@ -5863,30 +5859,30 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderUserBubbleContextMenu(step: RichTranscriptStepDto) {
+  renderUserBubbleContextMenu(entry: RepeatItem<RichTranscriptStepDto>) {
     Column() {
-      if (!this.isObserverOnly() && step.text.length > 0) {
+      if (!this.isObserverOnly() && entry.item.text.length > 0) {
         this.renderMoreMenuRow('arrowshape.turn.up.left', L('Reply'), '', false, () => {
-          this.handleQuoteSelection(step, step.text, false, step.isMine);
+          this.handleQuoteSelection(entry.item, entry.item.text, false, entry.item.isMine);
         })
         if (!this.showingSide && this.sideInfo && !this.sideInfo.archived) {
           this.renderMoreMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
-            this.askAside(step, step.text);
+            this.askAside(entry.item, entry.item.text);
           })
         }
         this.renderMoreMenuRow('pencil', L('Mark'), '', false, () => {
-          this.handleQuoteSelection(step, step.text, true, step.isMine);
+          this.handleQuoteSelection(entry.item, entry.item.text, true, entry.item.isMine);
         })
       }
-      if (step.text.length > 0) {
+      if (entry.item.text.length > 0) {
         this.renderMoreMenuRow('doc.on.doc', L('Copy'), '', false, () => {
-          copyTextToClipboard(step.text);
+          copyTextToClipboard(entry.item.text);
           AppStore.instance.showToast(L('Copied'));
         })
       }
       if (
         !this.isObserverOnly() &&
-        step.turn > 0 &&
+        entry.item.turn > 0 &&
         this.detail?.session?.status !== 'archived' &&
         !(this.detail?.session?.isHer ?? false)
       ) {
@@ -5894,10 +5890,10 @@ export struct SessionDetailView {
           .color(this.palette.borderSubtle)
           .strokeWidth(0.5)
         this.renderMoreMenuRow('arrow.uturn.backward', L('Rewind to Here…'), '', false, () => {
-          this.openRewindForTurn(step);
+          this.openRewindForTurn(entry.item);
         })
         this.renderMoreMenuRow('git.branch', L('Fork from Here'), '', false, () => {
-          this.executeForkFromTurn(step.turn, step.text);
+          this.executeForkFromTurn(entry.item.turn, entry.item.text);
         })
       }
     }
@@ -5933,7 +5929,7 @@ export struct SessionDetailView {
                 .margin({ left: 6, bottom: 4 })
                 .border({ width: 0.5, color: this.palette.border })
                 .onClick(() => {
-                  this.pushAttachmentRoute(att);
+                  this.showImages(attachments, att);
                 })
             } else {
               Row({ space: 6 }) {
@@ -5956,7 +5952,8 @@ export struct SessionDetailView {
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(16)
               .onClick(() => {
-                this.pushAttachmentRoute(att);
+                if (isRasterImagePathOrMime(att.name, att.mimeType)) this.showImages(attachments, att);
+                else this.pushAttachmentRoute(att);
               })
             }
           },
@@ -5970,19 +5967,19 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderUserPromptStep(step: RichTranscriptStepDto) {
+  renderUserPromptStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 5 }) {
       // Non-owner sender header: human person avatar OR external agent / Her logo via AgentLogoView
-      if (!step.isMine) {
+      if (!entry.item.isMine) {
         Row({ space: 5 }) {
-          if (this.isHumanSenderStep(step)) {
+          if (this.isHumanSenderStep(entry.item)) {
             Row() {
               Text(
                 avatarInitialForName(
-                  step.person.length > 0
-                    ? step.person
-                    : step.actorLabel.length > 0
-                      ? step.actorLabel
+                  entry.item.person.length > 0
+                    ? entry.item.person
+                    : entry.item.actorLabel.length > 0
+                      ? entry.item.actorLabel
                       : this.detail?.shareInfo.sharedByName ?? '?'
                 )
               )
@@ -5996,26 +5993,26 @@ export struct SessionDetailView {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(
               avatarColorForSeed(
-                step.person.length > 0
-                  ? step.person
-                  : step.actorLabel.length > 0
-                    ? step.actorLabel
+                entry.item.person.length > 0
+                  ? entry.item.person
+                  : entry.item.actorLabel.length > 0
+                    ? entry.item.actorLabel
                     : this.detail?.shareInfo.sharedByName ?? '?'
               )
             )
           } else {
             AgentLogoView({
-              agentId: step.actorLabel.length > 0 ? step.actorLabel : 'Agent',
+              agentId: entry.item.actorLabel.length > 0 ? entry.item.actorLabel : 'Agent',
               sizeVp: 16,
               isDark: this.palette.isDark,
             })
           }
 
           Text(
-            step.person.length > 0
-              ? step.person
-              : step.actorLabel.length > 0
-                ? step.actorLabel
+            entry.item.person.length > 0
+              ? entry.item.person
+              : entry.item.actorLabel.length > 0
+                ? entry.item.actorLabel
                 : this.detail?.shareInfo.sharedByName ?? L('Agent')
           )
             .fontSize(11.5)
@@ -6024,14 +6021,14 @@ export struct SessionDetailView {
         }
       }
 
-      this.renderRunAttachments(step.id, step.attachments)
+      this.renderRunAttachments(entry.item.id, entry.item.attachments)
       // Right-aligned prompt bubble: brand blue (this.palette.bubble) for owner, borderless surfaceElevated for non-owner
-      if (step.text.length > 0 || step.quotes.length > 0) {
+      if (entry.item.text.length > 0 || entry.item.quotes.length > 0) {
         Column({ space: 7 }) {
           // Quoted snippets inside bubble -> tap scrolls to quoted step
-          if (step.quotes.length > 0) {
+          if (entry.item.quotes.length > 0) {
             ForEach(
-              step.quotes,
+              entry.item.quotes,
               (q: MessageQuoteDto, qIdx: number) => {
                 Row({ space: 8 }) {
                   Column()
@@ -6041,25 +6038,25 @@ export struct SessionDetailView {
                     .backgroundColor(
                       q.mark
                         ? (this.palette.isDark ? '#FFC400' : '#E8A000')
-                        : (step.isMine ? this.palette.bubbleText : this.palette.brandAccent)
+                        : (entry.item.isMine ? this.palette.bubbleText : this.palette.brandAccent)
                     )
                   Column({ space: 2 }) {
                     Text(q.side ? L('From the side chat') : q.own ? L('You') : this.agentDisplayName())
                       .fontSize(11)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
-                      .opacity(step.isMine ? 0.92 : 1.0)
+                      .fontColor(entry.item.isMine ? this.palette.bubbleText : this.palette.ink)
+                      .opacity(entry.item.isMine ? 0.92 : 1.0)
                     Text(`“${q.text}”`)
                       .fontSize(12)
-                      .fontColor(step.isMine ? this.palette.bubbleText : this.palette.inkSecondary)
-                      .opacity(step.isMine ? 0.86 : 1.0)
+                      .fontColor(entry.item.isMine ? this.palette.bubbleText : this.palette.inkSecondary)
+                      .opacity(entry.item.isMine ? 0.86 : 1.0)
                       .maxLines(2)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                     if (q.note.length > 0) {
                       Text(q.note)
                         .fontSize(12)
                         .fontWeight(FontWeight.Medium)
-                        .fontColor(step.isMine ? this.palette.bubbleText : this.palette.ink)
+                        .fontColor(entry.item.isMine ? this.palette.bubbleText : this.palette.ink)
                     }
                   }
                   .layoutWeight(1)
@@ -6067,7 +6064,7 @@ export struct SessionDetailView {
                 }
                 .width('100%')
                 .padding(8)
-                .backgroundColor(step.isMine ? 'rgba(255,255,255,0.16)' : this.palette.bg)
+                .backgroundColor(entry.item.isMine ? 'rgba(255,255,255,0.16)' : this.palette.bg)
                 .borderRadius(9)
                 .onClick(() => {
                   if (q.side) {
@@ -6077,59 +6074,59 @@ export struct SessionDetailView {
                   }
                 })
               },
-              (_q: MessageQuoteDto, qIdx: number) => `uq-${step.id}-${qIdx}`
+              (_q: MessageQuoteDto, qIdx: number) => `uq-${entry.item.id}-${qIdx}`
             )
           }
 
-          if (step.text.length > 0) {
-            if (this.isLongUserPrompt(step.text)) {
+          if (entry.item.text.length > 0) {
+            if (this.isLongUserPrompt(entry.item.text)) {
               Column({ space: 5 }) {
                 Stack({ alignContent: Alignment.Bottom }) {
-                  this.renderPromptText(step, this.isStepExpanded(`up-${step.id}`) ? 999 : 6)
-                  if (!this.isStepExpanded(`up-${step.id}`)) {
+                  this.renderPromptText(entry, this.isStepExpanded(`up-${entry.item.id}`) ? 999 : 6)
+                  if (!this.isStepExpanded(`up-${entry.item.id}`)) {
                     Row().height(32).width('100%')
                       .linearGradient({ angle: 180, colors: [['transparent', 0],
-                        [step.isMine ? this.palette.bubble : this.palette.surfaceElevated, 1]] })
+                        [entry.item.isMine ? this.palette.bubble : this.palette.surfaceElevated, 1]] })
                       .hitTestBehavior(HitTestMode.None)
                   }
                 }
 
                 Row({ space: 4 }) {
                   Text(
-                    this.isStepExpanded(`up-${step.id}`)
+                    this.isStepExpanded(`up-${entry.item.id}`)
                       ? L('Collapse')
                       : L('Expand')
                   )
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(step.isMine ? 'rgba(255,255,255,0.88)' : this.palette.brandAccent)
+                    .fontColor(entry.item.isMine ? 'rgba(255,255,255,0.88)' : this.palette.brandAccent)
                   HermeshSymbol({
-                    name: this.isStepExpanded(`up-${step.id}`) ? 'chevron.up' : 'chevron.down',
+                    name: this.isStepExpanded(`up-${entry.item.id}`) ? 'chevron.up' : 'chevron.down',
                     sizeVp: 11,
-                    color: step.isMine ? '#E0FFFFFF' : this.palette.brandAccent,
+                    color: entry.item.isMine ? '#E0FFFFFF' : this.palette.brandAccent,
                     strokeWidth: 2.0,
                   })
                 }
                 .padding({ top: 2 })
                 .onClick(() => {
-                  this.toggleStepExpanded(`up-${step.id}`);
+                  this.toggleStepExpanded(`up-${entry.item.id}`);
                 })
               }
               .alignItems(HorizontalAlign.Start)
             } else {
-              this.renderPromptText(step, 999)
+              this.renderPromptText(entry, 999)
             }
           }
         }
         .margin({ left: 48 })
         .constraintSize({ maxWidth: '86%' })
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
-        .backgroundColor(step.isMine ? this.palette.bubble : this.palette.surfaceElevated)
+        .backgroundColor(entry.item.isMine ? this.palette.bubble : this.palette.surfaceElevated)
         .borderRadius(18)
         .alignItems(HorizontalAlign.Start)
-        .bindContextMenu(this.renderUserBubbleContextMenu(step), ResponseType.LongPress)
+        .bindContextMenu(this.renderUserBubbleContextMenu(entry), ResponseType.LongPress)
       }
-      if (this.detail !== null && this.detail.session !== null && this.detail.session.offlineQueued && step.isMine) {
+      if (this.detail !== null && this.detail.session !== null && this.detail.session.offlineQueued && entry.item.isMine) {
         Row({ space: 8 }) {
           Text(L('Delivered when %@ is back', this.detail.session.machineName))
             .fontSize(11.5)
@@ -6143,7 +6140,7 @@ export struct SessionDetailView {
             })
         }
         .padding({ top: 2, right: 4 })
-      } else if (step.steered) {
+      } else if (entry.item.steered) {
         Text(L('Joined this turn'))
           .fontSize(11.5)
           .fontColor(this.palette.inkTertiary)
@@ -6155,35 +6152,35 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderAgentStep(step: RichTranscriptStepDto) {
+  renderAgentStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 6 }) {
       MarkdownView({
-        markdown: step.text,
+        markdown: entry.item.text,
         resolvedFiles: this.detail?.resolvedFiles ?? [],
         sessionId: this.sessionId,
         machineId: this.effectiveMachineId(),
-        runId: step.runId,
-        marks: this.markTexts(step),
-        flash: this.flashedItemId === step.id ? this.flashedText : '',
+        runId: entry.item.runId,
+        marks: this.markTexts(entry.item),
+        flash: this.flashedItemId === entry.item.id ? this.flashedText : '',
         allowAside: !this.showingSide && this.sideInfo !== null && !this.sideInfo.archived,
-        onAskAside: (text: string) => { this.askAside(step, text); },
-        streaming: step.streaming,
+        onAskAside: (text: string) => { this.askAside(entry.item, text); },
+        streaming: entry.item.streaming,
         palette: this.palette,
         onQuoteReply: (selectedText: string, annotate: boolean) => {
-          this.handleQuoteSelection(step, selectedText, annotate, false);
+          this.handleQuoteSelection(entry.item, selectedText, annotate, false);
         },
         onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => {
-          this.pushFileRoute(path, step.runId, line ?? 0, endLine ?? 0);
+          this.pushFileRoute(path, entry.item.runId, line ?? 0, endLine ?? 0);
         },
-        canRun: !this.isObserverOnly() && !step.streaming,
-        runFor: (key: string) => this.blockRun(`${step.id}:${key}`),
+        canRun: !this.isObserverOnly() && !entry.item.streaming,
+        runFor: (key: string) => this.blockRun(`${entry.item.id}:${key}`),
       })
 
       // Deliverable preview chips with 22x22 borderRadius(6) tinted DeliverableIconWell + SessionFileIconView
-      if (step.deliverables.length > 0) {
+      if (entry.item.deliverables.length > 0) {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(
-            step.deliverables,
+            entry.item.deliverables,
             (deliv: DeliverableItemDto, dIdx: number) => {
               Row({ space: 8 }) {
                 Stack({ alignContent: Alignment.Center }) {
@@ -6227,10 +6224,10 @@ export struct SessionDetailView {
                 offsetY: 1,
               })
               .onClick(() => {
-                this.pushFileRoute(deliv.path, step.runId, 0, 0);
+                this.pushFileRoute(deliv.path, entry.item.runId, 0, 0);
               })
             },
-            (deliv: DeliverableItemDto, dIdx: number) => `deliv-${step.id}-${deliv.path}-${dIdx}`
+            (deliv: DeliverableItemDto, dIdx: number) => `deliv-${entry.item.id}-${deliv.path}-${dIdx}`
           )
         }
         .width('100%')
@@ -6238,14 +6235,14 @@ export struct SessionDetailView {
       }
 
       // Quiet 28x28 icon-only Copy Reply button aligned with leading prose edge
-      if (step.isReplyEnd && !step.streaming) {
+      if (entry.item.isReplyEnd && !entry.item.streaming) {
         Row() {
           Row() {
             HermeshSymbol({
-              name: this.copiedReplyStepId === step.id ? 'checkmark' : 'doc.on.doc',
+              name: this.copiedReplyStepId === entry.item.id ? 'checkmark' : 'doc.on.doc',
               sizeVp: 14,
-              color: this.copiedReplyStepId === step.id ? this.palette.success : this.palette.inkTertiary,
-              strokeWidth: this.copiedReplyStepId === step.id ? 2.2 : 1.75,
+              color: this.copiedReplyStepId === entry.item.id ? this.palette.success : this.palette.inkTertiary,
+              strokeWidth: this.copiedReplyStepId === entry.item.id ? 2.2 : 1.75,
             })
           }
           .width(28)
@@ -6253,7 +6250,7 @@ export struct SessionDetailView {
           .borderRadius(7)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
-            this.copyAgentStepReply(step);
+            this.copyAgentStepReply(entry.item);
           })
         }
         .width('100%')
@@ -6265,17 +6262,19 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderToolsStep(step: RichTranscriptStepDto) {
-    if (step.toolCalls.length === 1) {
-      this.renderSingleToolRow(step.toolCalls[0], false)
-    } else if (step.toolCalls.length > 1) {
+  renderToolsStep(entry: RepeatItem<RichTranscriptStepDto>) {
+    if (entry.item.toolCalls.length === 1) {
+      ForEach(entry.item.toolCalls, (tool: ToolCallDetailDto) => {
+        this.renderSingleToolRow(tool, false)
+      })
+    } else if (entry.item.toolCalls.length > 1) {
       Column({ space: 6 }) {
         // Folded multi-call summary header (no LoadingProgress spinner; rotating vector chevron)
         Row({ space: 6 }) {
-          Text(step.stepSummary)
+          Text(entry.item.stepSummary)
             .fontSize(13)
             .fontColor(this.palette.inkSecondary)
-            .opacity(step.runningToolCount > 0 ? (this.liveNowSec % 2 === 0 ? 1.0 : 0.65) : 1.0)
+            .opacity(entry.item.runningToolCount > 0 ? (this.liveNowSec % 2 === 0 ? 1.0 : 0.65) : 1.0)
             .animation({ duration: 600, curve: Curve.EaseInOut })
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -6285,17 +6284,17 @@ export struct SessionDetailView {
             color: this.palette.inkTertiary,
             strokeWidth: 2.0,
           })
-          .rotate({ angle: this.isStepExpanded(step.id) ? 90 : 0 })
+          .rotate({ angle: this.isStepExpanded(entry.item.id) ? 90 : 0 })
           .animation({ duration: 180, curve: Curve.FastOutSlowIn })
         }
         .padding({ top: 2, bottom: 2 })
         .onClick(() => {
-          this.toggleStepExpanded(step.id);
+          this.toggleStepExpanded(entry.item.id);
         })
 
         // Expanded individual ToolCallDetailDto rows indented with a clean 1.5vp left hairline
-        if (this.isStepExpanded(step.id)) {
-          this.expandedTools(step, new Scroller())
+        if (this.isStepExpanded(entry.item.id)) {
+          this.expandedTools(entry, new Scroller())
         }
       }
       .width('100%')
@@ -6304,21 +6303,21 @@ export struct SessionDetailView {
   }
 
   @Builder
-  expandedTools(step: RichTranscriptStepDto, scroller: Scroller) {
+  expandedTools(entry: RepeatItem<RichTranscriptStepDto>, scroller: Scroller) {
     Scroll(scroller) {
       Column({ space: 2 }) {
         ForEach(
-          step.toolCalls,
+          entry.item.toolCalls,
           (tc: ToolCallDetailDto, tIdx: number) => {
             this.renderSingleToolRow(tc, true)
           },
           (tc: ToolCallDetailDto, tIdx: number) =>
-            `tc-${step.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
+            `tc-${entry.item.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
         )
       }
       .width('100%')
       .onSizeChange(() => {
-        if (step.runningToolCount > 0) scroller.scrollEdge(Edge.Bottom);
+        if (entry.item.runningToolCount > 0) scroller.scrollEdge(Edge.Bottom);
       })
       .padding({ left: 11, top: 1, bottom: 1 })
       .border({ width: { left: 1.5 }, color: this.palette.border })
@@ -6499,16 +6498,16 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderSettledQuestionStep(step: RichTranscriptStepDto) {
-    if (step.settledQuestionRows.length > 0) {
+  renderSettledQuestionStep(entry: RepeatItem<RichTranscriptStepDto>) {
+    if (entry.item.settledQuestionRows.length > 0) {
       Column({ space: 9 }) {
-        if (step.questionResolutionTitle.length > 0) {
-          Text(step.questionResolutionTitle)
+        if (entry.item.questionResolutionTitle.length > 0) {
+          Text(entry.item.questionResolutionTitle)
             .fontSize(11.5)
             .fontColor(this.palette.inkSecondary)
         }
         ForEach(
-          step.settledQuestionRows,
+          entry.item.settledQuestionRows,
           (qr: SettledQuestionRowDto, qIdx: number) => {
             Column({ space: 5 }) {
               if (qr.prompt.length > 0) {
@@ -6555,7 +6554,7 @@ export struct SessionDetailView {
                         .padding({ left: 10, right: 12, top: 7, bottom: 7 })
                       }
                     },
-                    (_c: SettledQuestionChoiceDto, cIdx: number) => `sqc-${step.id}-${qIdx}-${cIdx}`
+                    (_c: SettledQuestionChoiceDto, cIdx: number) => `sqc-${entry.item.id}-${qIdx}-${cIdx}`
                   )
                 }
                 .backgroundColor(this.palette.surface)
@@ -6594,7 +6593,7 @@ export struct SessionDetailView {
             }
             .alignItems(HorizontalAlign.Start)
           },
-          (_qr: SettledQuestionRowDto, qIdx: number) => `sqr-${step.id}-${qIdx}`
+          (_qr: SettledQuestionRowDto, qIdx: number) => `sqr-${entry.item.id}-${qIdx}`
         )
       }
       .width('100%')
@@ -6603,13 +6602,13 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderSettledPlanReviewStep(step: RichTranscriptStepDto) {
+  renderSettledPlanReviewStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Row({ space: 9 }) {
       Row() {
         HermeshSymbol({
-          name: step.settledPlanApproved ? 'checkmark' : 'pencil',
+          name: entry.item.settledPlanApproved ? 'checkmark' : 'pencil',
           sizeVp: 10.5,
-          color: step.settledPlanApproved ? this.palette.success : this.palette.inkSecondary,
+          color: entry.item.settledPlanApproved ? this.palette.success : this.palette.inkSecondary,
           strokeWidth: 2.1,
         })
       }
@@ -6617,26 +6616,26 @@ export struct SessionDetailView {
       .height(18)
       .borderRadius(9)
       .justifyContent(FlexAlign.Center)
-      .backgroundColor(step.settledPlanApproved ? this.palette.successSoft : this.palette.fill2)
+      .backgroundColor(entry.item.settledPlanApproved ? this.palette.successSoft : this.palette.fill2)
       .border({
-        width: step.settledPlanApproved ? 0.5 : 0,
+        width: entry.item.settledPlanApproved ? 0.5 : 0,
         color: this.palette.success,
       })
 
       Column({ space: 3 }) {
         Row({ space: 4 }) {
           Text(
-            step.questionResolutionTitle.length > 0
-              ? step.questionResolutionTitle
-              : step.settledPlanApproved
+            entry.item.questionResolutionTitle.length > 0
+              ? entry.item.questionResolutionTitle
+              : entry.item.settledPlanApproved
                 ? L('Plan approved')
                 : L('Plan revision requested')
           )
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
-            .fontColor(step.settledPlanApproved ? this.palette.ink : this.palette.inkSecondary)
+            .fontColor(entry.item.settledPlanApproved ? this.palette.ink : this.palette.inkSecondary)
 
-          if (step.settledPlanApproved && step.actorKind === 'owner') {
+          if (entry.item.settledPlanApproved && entry.item.actorKind === 'owner') {
             Text('·')
               .fontSize(12)
               .fontColor(this.palette.inkTertiary)
@@ -6646,12 +6645,12 @@ export struct SessionDetailView {
           }
         }
 
-        if (!step.settledPlanApproved && step.settledPlanFeedback.trim().length > 0) {
-          Text(step.settledPlanFeedback.trim())
+        if (!entry.item.settledPlanApproved && entry.item.settledPlanFeedback.trim().length > 0) {
+          Text(entry.item.settledPlanFeedback.trim())
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
-        } else if (step.text.trim().length > 0) {
-          Text(step.text.trim())
+        } else if (entry.item.text.trim().length > 0) {
+          Text(entry.item.text.trim())
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
         }
@@ -6668,7 +6667,7 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMailMessageStep(step: RichTranscriptStepDto) {
+  renderMailMessageStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         HermeshSymbol({
@@ -6677,9 +6676,9 @@ export struct SessionDetailView {
           color: this.palette.inkSecondary,
         })
         Text(
-          step.mailDirection === 'incoming'
-            ? L('Message from %@', step.mailName)
-            : L('Message to %@', step.mailName)
+          entry.item.mailDirection === 'incoming'
+            ? L('Message from %@', entry.item.mailName)
+            : L('Message to %@', entry.item.mailName)
         )
           .fontSize(11.5)
           .fontWeight(FontWeight.Bold)
@@ -6687,13 +6686,13 @@ export struct SessionDetailView {
       }
 
       MarkdownView({
-        markdown: step.text,
+        markdown: entry.item.text,
         resolvedFiles: this.detail?.resolvedFiles ?? [],
         sessionId: this.sessionId,
         machineId: this.effectiveMachineId(),
-        runId: step.runId,
-        marks: this.markTexts(step),
-        flash: this.flashedItemId === step.id ? this.flashedText : '',
+        runId: entry.item.runId,
+        marks: this.markTexts(entry.item),
+        flash: this.flashedItemId === entry.item.id ? this.flashedText : '',
         streaming: false,
         palette: this.palette,
       })
@@ -6706,7 +6705,7 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderModelSwitchStep(step: RichTranscriptStepDto) {
+  renderModelSwitchStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Row({ space: 10 }) {
       Row()
         .height(0.5)
@@ -6714,14 +6713,14 @@ export struct SessionDetailView {
         .layoutWeight(1)
 
       Row({ space: 5 }) {
-        if (step.switchFromInstanceId.length > 0) {
+        if (entry.item.switchFromInstanceId.length > 0) {
           AgentLogoView({
-            agentId: step.switchFromInstanceId,
+            agentId: entry.item.switchFromInstanceId,
             sizeVp: 14,
             isDark: this.palette.isDark,
           })
         }
-        Text(step.switchFromLabel)
+        Text(entry.item.switchFromLabel)
           .fontSize(11.5)
           .fontColor(this.palette.inkSecondary)
           .maxLines(1)
@@ -6733,14 +6732,14 @@ export struct SessionDetailView {
           strokeWidth: 2.0,
         })
 
-        if (step.switchCrossProvider && step.switchToInstanceId.length > 0) {
+        if (entry.item.switchCrossProvider && entry.item.switchToInstanceId.length > 0) {
           AgentLogoView({
-            agentId: step.switchToInstanceId,
+            agentId: entry.item.switchToInstanceId,
             sizeVp: 14,
             isDark: this.palette.isDark,
           })
         }
-        Text(step.switchToLabel)
+        Text(entry.item.switchToLabel)
           .fontSize(11.5)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
@@ -6757,19 +6756,19 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderWorkspaceStep(step: RichTranscriptStepDto) {
+  renderWorkspaceStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         HermeshSymbol({
-          name: step.workspaceState === 'failed' ? 'exclamationmark.triangle' : 'git.branch',
+          name: entry.item.workspaceState === 'failed' ? 'exclamationmark.triangle' : 'git.branch',
           sizeVp: 13,
-          color: step.workspaceState === 'failed' ? this.palette.danger : this.palette.inkTertiary,
+          color: entry.item.workspaceState === 'failed' ? this.palette.danger : this.palette.inkTertiary,
         })
-        Text(step.workspaceTitleText)
+        Text(entry.item.workspaceTitleText)
           .fontSize(13)
-          .fontColor(step.workspaceState === 'failed' ? this.palette.danger : this.palette.inkSecondary)
-        if (step.workspaceTitleCode.length > 0) {
-          Text(step.workspaceTitleCode)
+          .fontColor(entry.item.workspaceState === 'failed' ? this.palette.danger : this.palette.inkSecondary)
+        if (entry.item.workspaceTitleCode.length > 0) {
+          Text(entry.item.workspaceTitleCode)
             .fontFamily('monospace')
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
@@ -6777,29 +6776,29 @@ export struct SessionDetailView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
         }
-        if (step.workspaceDetails.length > 0 || step.workspaceFailure.length > 0) {
+        if (entry.item.workspaceDetails.length > 0 || entry.item.workspaceFailure.length > 0) {
           HermeshSymbol({
             name: 'chevron.right',
             sizeVp: 10.5,
             color: this.palette.inkTertiary,
             strokeWidth: 2.0,
           })
-          .rotate({ angle: this.isStepExpanded(step.id) ? 90 : 0 })
+          .rotate({ angle: this.isStepExpanded(entry.item.id) ? 90 : 0 })
           .animation({ duration: 180, curve: Curve.FastOutSlowIn })
         }
         Blank()
       }
       .width('100%')
       .onClick(() => {
-        if (step.workspaceDetails.length > 0 || step.workspaceFailure.length > 0) {
-          this.toggleStepExpanded(step.id);
+        if (entry.item.workspaceDetails.length > 0 || entry.item.workspaceFailure.length > 0) {
+          this.toggleStepExpanded(entry.item.id);
         }
       })
 
-      if (this.isStepExpanded(step.id)) {
+      if (this.isStepExpanded(entry.item.id)) {
         Column({ space: 4 }) {
           ForEach(
-            step.workspaceDetails,
+            entry.item.workspaceDetails,
             (item: WorkspaceDetailItemDto, wIdx: number) => {
               Row({ space: 12 }) {
                 Text(item.label)
@@ -6815,10 +6814,10 @@ export struct SessionDetailView {
               }
               .width('100%')
             },
-            (_item: WorkspaceDetailItemDto, wIdx: number) => `wsd-${step.id}-${wIdx}`
+            (_item: WorkspaceDetailItemDto, wIdx: number) => `wsd-${entry.item.id}-${wIdx}`
           )
-          if (step.workspaceFailure.length > 0) {
-            Text(step.workspaceFailure)
+          if (entry.item.workspaceFailure.length > 0) {
+            Text(entry.item.workspaceFailure)
               .fontFamily('monospace')
               .fontSize(11.5)
               .fontColor(this.palette.danger)
@@ -6836,7 +6835,7 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMigrationStep(step: RichTranscriptStepDto) {
+  renderMigrationStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 6 }) {
       Row({ space: 10 }) {
         Row()
@@ -6846,11 +6845,11 @@ export struct SessionDetailView {
         Text(
           `${L(
             'Moved from “%@” to “%@”',
-            step.migrationFromMachineName.length > 0 ? step.migrationFromMachineName : step.migrationFromMachineId,
-            step.migrationToMachineName.length > 0 ? step.migrationToMachineName : step.migrationToMachineId
+            entry.item.migrationFromMachineName.length > 0 ? entry.item.migrationFromMachineName : entry.item.migrationFromMachineId,
+            entry.item.migrationToMachineName.length > 0 ? entry.item.migrationToMachineName : entry.item.migrationToMachineId
           )}${
-            step.migrationToAgent.length > 0 && step.migrationFromAgent !== step.migrationToAgent
-              ? ` · ${codingAgentTitle(step.migrationToAgent)}`
+            entry.item.migrationToAgent.length > 0 && entry.item.migrationFromAgent !== entry.item.migrationToAgent
+              ? ` · ${codingAgentTitle(entry.item.migrationToAgent)}`
               : ''
           }`
         )
@@ -6863,21 +6862,21 @@ export struct SessionDetailView {
       }
       .width('100%')
 
-      if (step.skippedIgnoredFiles.length > 0) {
-        if (step.ignoredFilesSynced || this.isMigrationSynced(step.id)) {
+      if (entry.item.skippedIgnoredFiles.length > 0) {
+        if (entry.item.ignoredFilesSynced || this.isMigrationSynced(entry.item.id)) {
           Text(L('Synced local files'))
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
         } else {
           Row({ space: 8 }) {
-            Text(L('Not synced: %@', step.skippedIgnoredFiles.join(', ')))
+            Text(L('Not synced: %@', entry.item.skippedIgnoredFiles.join(', ')))
               .fontSize(11.5)
               .fontColor(this.palette.inkTertiary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .constraintSize({ maxWidth: '68%' })
 
-            Text(this.syncingMigrationStepId === step.id ? L('Syncing…') : L('Sync now'))
+            Text(this.syncingMigrationStepId === entry.item.id ? L('Syncing…') : L('Sync now'))
               .fontSize(11.5)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.palette.ink)
@@ -6885,7 +6884,7 @@ export struct SessionDetailView {
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(6)
               .onClick(() => {
-                this.syncMigrationFilesForStep(step);
+                this.syncMigrationFilesForStep(entry.item);
               })
           }
         }
@@ -6897,12 +6896,12 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderTurnEndStep(step: RichTranscriptStepDto) {
-    if (step.isInterruption) {
+  renderTurnEndStep(entry: RepeatItem<RichTranscriptStepDto>) {
+    if (entry.item.isInterruption) {
       Column() {
         Text(
-          step.interruptedByName.length > 0
-            ? L('%@ interrupted this turn', step.interruptedByName)
+          entry.item.interruptedByName.length > 0
+            ? L('%@ interrupted this turn', entry.item.interruptedByName)
             : L('This turn was interrupted')
         )
           .fontSize(12)
@@ -6917,12 +6916,12 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderErrorStep(step: RichTranscriptStepDto) {
-    if (step.isInterruption) {
+  renderErrorStep(entry: RepeatItem<RichTranscriptStepDto>) {
+    if (entry.item.isInterruption) {
       Column() {
         Text(
-          step.interruptedByName.length > 0
-            ? L('%@ interrupted this turn', step.interruptedByName)
+          entry.item.interruptedByName.length > 0
+            ? L('%@ interrupted this turn', entry.item.interruptedByName)
             : L('This turn was interrupted')
         )
           .fontSize(12)
@@ -6943,42 +6942,42 @@ export struct SessionDetailView {
             color: this.palette.danger,
           })
           Text(
-            step.failureHeadline.length > 0
-              ? step.failureHeadline
-              : step.failureTitle.length > 0
-                ? step.failureTitle
+            entry.item.failureHeadline.length > 0
+              ? entry.item.failureHeadline
+              : entry.item.failureTitle.length > 0
+                ? entry.item.failureTitle
                 : L('Failed')
           )
             .fontSize(12.5)
             .fontColor(this.palette.danger)
             .flexShrink(1)
 
-          if (step.text.length > 0 || step.failureAdvice.length > 0) {
+          if (entry.item.text.length > 0 || entry.item.failureAdvice.length > 0) {
             HermeshSymbol({
               name: 'chevron.right',
               sizeVp: 10.5,
               color: this.palette.danger,
               strokeWidth: 2.0,
             })
-            .rotate({ angle: this.isStepExpanded(step.id) ? 90 : 0 })
+            .rotate({ angle: this.isStepExpanded(entry.item.id) ? 90 : 0 })
             .animation({ duration: 180, curve: Curve.FastOutSlowIn })
           }
         }
         .onClick(() => {
-          if (step.text.length > 0 || step.failureAdvice.length > 0) {
-            this.toggleStepExpanded(step.id);
+          if (entry.item.text.length > 0 || entry.item.failureAdvice.length > 0) {
+            this.toggleStepExpanded(entry.item.id);
           }
         })
 
-        if (this.isStepExpanded(step.id) && (step.text.length > 0 || step.failureAdvice.length > 0)) {
+        if (this.isStepExpanded(entry.item.id) && (entry.item.text.length > 0 || entry.item.failureAdvice.length > 0)) {
           Column({ space: 5 }) {
-            if (step.failureAdvice.length > 0) {
-              Text(step.failureAdvice)
+            if (entry.item.failureAdvice.length > 0) {
+              Text(entry.item.failureAdvice)
                 .fontSize(12)
                 .fontColor(this.palette.inkSecondary)
             }
-            if (step.text.length > 0) {
-              Text(step.text)
+            if (entry.item.text.length > 0) {
+              Text(entry.item.text)
                 .fontFamily('monospace')
                 .fontSize(11.5)
                 .fontColor(this.palette.inkSecondary)
@@ -9676,7 +9675,7 @@ export struct SessionDetailView {
                             .objectFit(ImageFit.Cover)
                             .border({ width: 0.5, color: this.palette.border })
                             .onClick(() => {
-                              this.pushAttachmentRoute(att);
+                              this.showImages(this.draftAttachments, att);
                             })
 
                           Row() {
@@ -12242,7 +12241,7 @@ export struct SessionFileRouteView {
     AppStore.instance.showToast(ok ? L('Saved to Photos') : L('Couldn’t save to Photos'));
   }
 
-  private async exportWholeFile(): Promise<void> {
+  private async exportWholeFile(preview: boolean = false): Promise<void> {
     this.moreMenuOpen = false;
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.exporting) return;
@@ -12256,6 +12255,14 @@ export struct SessionFileRouteView {
         path
       );
       const name = fileBaseNameOf(path);
+      if (preview) {
+        if (bytes.length < (this.fileDetail?.sizeBytes ?? 0)) {
+          AppStore.instance.showToast(L('This file is %@, too large to show here', formatByteCount(this.fileDetail?.sizeBytes ?? 0)));
+          return;
+        }
+        await AppStore.instance.previewBytes(name, bytes, this.fileDetail?.mimeType ?? '');
+        return;
+      }
       const shared = await AppStore.instance.shareBytes(name, bytes);
       if (!shared) {
         await AppStore.instance.saveBytesWithDocumentPicker(name, bytes);
@@ -12714,6 +12721,7 @@ export struct SessionFileRouteView {
             .layoutWeight(1)
         }
       } else if (
+        usesSystemPreview(this.fileDetail.path, this.fileDetail.mimeType) ||
         this.fileDetail.kind === 'binary' ||
         this.fileDetail.kind === 'too_large' ||
         this.fileDetail.kind === 'image'
@@ -12746,15 +12754,18 @@ export struct SessionFileRouteView {
           }
           .fontSize(15.5)
 
-          Text(
-            this.fileDetail.kind === 'too_large'
-              ? L('This file is %@, too large to show here', formatByteCount(this.fileDetail.sizeBytes))
-              : L('This file isn’t text, so it isn’t shown here')
-          )
-            .fontSize(13)
-            .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
-
+          if (usesSystemPreview(this.fileDetail.path, this.fileDetail.mimeType)) {
+            Button(L('Preview')).enabled(!this.exporting).onClick(() => { this.exportWholeFile(true); })
+          } else {
+            Text(
+              this.fileDetail.kind === 'too_large'
+                ? L('This file is %@, too large to show here', formatByteCount(this.fileDetail.sizeBytes))
+                : L('This file isn’t text, so it isn’t shown here')
+            )
+              .fontSize(13)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+          }
           Text(formatByteCount(this.fileDetail.sizeBytes))
             .fontFamily('monospace')
             .fontSize(12)
@@ -13670,7 +13681,7 @@ export struct SessionAttachmentRouteView {
           this.pixelMap = null;
         }
       }
-      if (this.pixelMap === null) {
+      if (this.pixelMap === null && !usesSystemPreview(this.resolvedName(), this.route.attachmentMimeType)) {
         const decoded = decodeUtf8Safe(bytes);
         this.utf8Text = decoded;
         if (decoded !== null) {
@@ -14079,10 +14090,18 @@ export struct SessionAttachmentRouteView {
           }
           .fontSize(15.5)
 
-          Text(L('This file isn’t text, so it isn’t shown here'))
-            .fontSize(13)
-            .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
+          if (this.rawBytes !== null && usesSystemPreview(this.resolvedName(), this.route.attachmentMimeType)) {
+            Button(L('Preview')).onClick(() => {
+              if (this.rawBytes !== null) {
+                AppStore.instance.previewBytes(this.resolvedName(), this.rawBytes, this.route.attachmentMimeType);
+              }
+            })
+          } else {
+            Text(L('This file isn’t text, so it isn’t shown here'))
+              .fontSize(13)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+          }
 
           Row({ space: 7 }) {
             HermeshSymbol({

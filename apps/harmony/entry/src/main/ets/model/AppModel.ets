@@ -2578,7 +2578,7 @@ export class AppStore {
     return this.presentSystemShare(record);
   }
 
-  async shareBytes(name: string, bytes: Uint8Array, mimeType: string = ''): Promise<boolean> {
+  private stageBytes(name: string, bytes: Uint8Array): string {
     const safeName = name.length > 0 ? name : `file-${Date.now()}`;
     const dir = `${this.tempDir}/shared`;
     try {
@@ -2590,9 +2590,21 @@ export class AppStore {
     try {
       writeBinaryFileAtomic(localPath, bytes);
     } catch {
-      return false;
+      return '';
     }
-    return this.shareFile(localPath, mimeType, safeName);
+    return localPath;
+  }
+
+  async shareBytes(name: string, bytes: Uint8Array, mimeType: string = ''): Promise<boolean> {
+    const path = this.stageBytes(name, bytes);
+    return path.length > 0 && this.shareFile(path, mimeType, name);
+  }
+
+  async previewBytes(name: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+    const path = this.stageBytes(name, bytes);
+    if (!await this.openLocalFileWithSystemPreview(path, name, mimeType)) {
+      this.showToast(L('Can’t Open This File'));
+    }
   }
 
   async saveImageToPhotos(bytes: Uint8Array, extension: string = 'png'): Promise<boolean> {
@@ -2779,6 +2791,7 @@ export class AppStore {
 
   onForeground(): void {
     this.isBackgrounded = false;
+    this.engine?.her.setBackgrounded(false);
     const hadPendingGrace = this.pauseGraceTimer >= 0;
     if (this.pauseGraceTimer >= 0) {
       clearTimeout(this.pauseGraceTimer);
@@ -2980,6 +2993,7 @@ export class AppStore {
 
   onBackground(): void {
     this.isBackgrounded = true;
+    this.engine?.her.setBackgrounded(true);
     this.backgroundEpoch += 1;
     this.stopActivityHeartbeat();
     if (this.isDemo) {

@@ -32,6 +32,7 @@ import {
   JoinPollResultDto,
   L,
   MachineDto,
+  ProjectDto,
   PairingDto,
   ParsedDeepLinkDto,
   parseRelayConnectAddress,

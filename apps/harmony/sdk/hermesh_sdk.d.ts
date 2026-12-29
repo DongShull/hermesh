@@ -3080,6 +3080,8 @@ export declare class HerController {
   enableHerOnMachine(machineId: string): Promise<void>;
   disableHerOnMachine(machineId: string, erase?: boolean): Promise<void>;
   pause(): void;
+  setConversationVisible(visible: boolean): void;
+  setBackgrounded(value: boolean): void;
   resume(): void;
   wakeRetries(): void;
   reconnectNow(): void;
@@ -3093,7 +3095,7 @@ export declare class HerController {
   loadEarlierHistory(agentId?: string): Promise<void>;
   answerQuickQuestion(label: string): Promise<boolean>;
   answerDelegatedQuestion(sessionId: string, requestId: string, itemId: string, optionLabel: string): Promise<boolean>;
-  decideApproval(scope: string): Promise<boolean>;
+  decideApproval(scope: string, callId: string): Promise<boolean>;
   answerSecureCard(cardId: string, decision: string, fieldValues?: Record<string, string>): Promise<void>;
   setOnboardingApiKey(provider: string, apiKey: string): Promise<HerApiKeyVerifiedDto>;
   startProviderOAuth(kind: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
@@ -3751,6 +3753,7 @@ export declare function kitL(key: string, ...args: Array<string | number>): stri
 export declare function sessionsL(key: string, ...args: Array<string | number>): string;
 export declare function herL(key: string, ...args: Array<string | number>): string;
 export declare function parseHerChannelMessage(text: string): HerChannelMessageDto | null;
+export declare function usesSystemPreview(name: string, mime: string): boolean;
 export declare function herFilePreviewKind(name: string, isImage?: boolean): string;
 export declare function moveWebSearchSourceOrder(ids: string[], from: number, to: number): string[];
 export declare function herCacheFilePath(cacheDir: string, machineId: string, sha256: string, name: string): string;

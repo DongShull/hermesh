@@ -9,7 +9,7 @@
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -2297,7 +2297,6 @@ interface HerScrollAnchor {
   firstKey: string;
 }
 
-const HER_BOTTOM_OFFSET: number = 10000000;
 const HER_READ_END_TEN_THOUSANDTHS: number = 9800;
 const herScrollAnchors: Map<string, HerScrollAnchor> = new Map();
 
@@ -2377,18 +2376,17 @@ export struct HerPane {
   @State previewLocalBytes: Uint8Array | null = null;
   @State offlineQueuedPrompt: string = '';
   @State followEnd: boolean = true;
-  @State initialChatYOffset: number = HER_BOTTOM_OFFSET;
+  private initialChatYOffset: number = 0;
   private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
   private storeUnsub: (() => void) | null = null;
-  private rowYOffsets: Record<string, number> = {};
   private lastCapsuleTapMs: number = 0;
   private lastCapsuleSessionId: string = '';
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private activeDraftKey: string = 'her-main';
   private lastSavedDraftText: string = '';
-  private chatContentHeight: number = 0;
+  private firstChatIndex: number = 0;
   private chatViewportHeight: number = 0;
   private firstChatKey: string = '';
   private lastRowScrollSig: string = '';
@@ -2437,13 +2435,13 @@ export struct HerPane {
       }
     }, 1000);
     const savedAnchor = herScrollAnchors.get(this.activeDraftKey);
-    if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.yOffset > 0) {
+    if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.firstKey.length > 0) {
       this.followEnd = false;
       this.initialChatYOffset = savedAnchor.yOffset;
       this.firstChatKey = savedAnchor.firstKey;
     } else {
       this.followEnd = true;
-      this.initialChatYOffset = HER_BOTTOM_OFFSET;
+      this.initialChatYOffset = 0;
       herScrollAnchors.delete(this.activeDraftKey);
     }
     this.syncBoundConversation();
@@ -2552,7 +2550,7 @@ export struct HerPane {
     this.stagedPhotos = [];
     this.stagedFiles = [];
     this.followEnd = true;
-    this.initialChatYOffset = HER_BOTTOM_OFFSET;
+    this.initialChatYOffset = 0;
     herScrollAnchors.delete(this.activeDraftKey);
     this.expandedMessages = [];
     this.longMessages = [];
@@ -2638,6 +2636,17 @@ export struct HerPane {
   }
 
   private onHerStateChanged(): void {
+    if (this.previousHer?.pendingApproval?.callId !== this.herState.pendingApproval?.callId ||
+      this.previousHer?.conversationId !== this.herState.conversationId ||
+      this.previousHer?.machineId !== this.herState.machineId || this.previousHer?.botId !== this.herState.botId) {
+      this.approvalScope = 'once';
+    }
+    const oldRows = this.previousHer?.rows;
+    const newRows = this.herState.rows;
+    if (!this.followEnd && oldRows?.length && newRows.length > oldRows.length &&
+      oldRows[0].key !== newRows[0].key && this.firstChatKey.length > 0) {
+      this.restoreChatAnchor(this.firstChatKey, this.currentChatYOffset());
+    }
     this.playConversationFeedback(this.herState);
     if (this.herState.busyAgentIds.length < 2) this.listingAgents = false;
     this.refreshReadingPlaces(false);
@@ -2812,22 +2821,30 @@ export struct HerPane {
 
   private currentChatYOffset(): number {
     try {
-      const off = this.chatScroller.currentOffset();
-      return off !== undefined && off !== null && Number.isFinite(off.yOffset)
-        ? Math.max(0, off.yOffset)
-        : 0;
+      return this.chatScroller.getItemRect(this.firstChatIndex).y;
     } catch {
       return 0;
     }
   }
 
+  private restoreChatAnchor(key: string, y: number): void {
+    setTimeout(() => {
+      if (!this.alive || this.followEnd) return;
+      const index = this.herState.rows.findIndex((row: HerConversationRowDto) => row.key === key);
+      if (index >= 0) {
+        try {
+          this.chatScroller.scrollToIndex(index + 1, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-y) });
+        } catch {
+          // The list may have detached while restoring history.
+        }
+      }
+    }, 0);
+  }
+
   private alignChatToEnd(): void {
     if (!this.followEnd || this.chatViewportHeight <= 0) return;
-    const target = Math.max(0, this.chatContentHeight - this.chatViewportHeight);
     try {
-      if (Math.abs(this.currentChatYOffset() - target) > 1) {
-        this.chatScroller.scrollTo({ xOffset: 0, yOffset: target, animation: false });
-      }
+      this.chatScroller.scrollToIndex(this.herState.rows.length + 1, false, ScrollAlign.END);
     } catch {
       // Scroller not yet attached
     }
@@ -3181,24 +3198,9 @@ export struct HerPane {
     }
     if (targetIdx < 0) return;
     this.highlightedRowKey = targetKey;
-    const recordedY = this.rowYOffsets[targetKey];
     try {
-      if (recordedY !== undefined && Number.isFinite(recordedY)) {
-        this.followEnd = false;
-        this.chatScroller.scrollTo({
-          xOffset: 0,
-          yOffset: Math.max(0, recordedY - 116),
-          animation: { duration: 260, curve: Curve.EaseOut },
-        });
-      } else if (targetIdx === 0) {
-        this.followEnd = false;
-        this.chatScroller.scrollEdge(Edge.Top);
-      } else if (targetIdx >= this.herState.rows.length - 1) {
-        this.chatScroller.scrollEdge(Edge.Bottom);
-      } else {
-        this.followEnd = false;
-        this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
-      }
+      this.followEnd = false;
+      this.chatScroller.scrollToIndex(targetIdx + 1, true, ScrollAlign.CENTER);
     } catch {
       // Best-effort scroll when scroller layout is pending
     }
@@ -3725,10 +3727,11 @@ export struct HerPane {
 
   private async submitApprovalDecision(scope: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null || this.approvalSubmitting) return;
+    if (eng === null || this.approvalSubmitting || !this.isHerConvOnline()) return;
     this.approvalSubmitting = true;
     try {
-      await eng.her.decideApproval(scope);
+      const approval = this.herState.pendingApproval;
+      if (approval !== null) await eng.her.decideApproval(scope, approval.callId);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3786,19 +3789,9 @@ export struct HerPane {
     }
     if (targetIdx < 0) return;
     this.highlightedRowKey = targetKey;
-    const recordedY = this.rowYOffsets[targetKey];
     try {
-      if (recordedY !== undefined && Number.isFinite(recordedY)) {
-        this.followEnd = false;
-        this.chatScroller.scrollTo({
-          xOffset: 0,
-          yOffset: Math.max(0, recordedY - 116),
-          animation: { duration: 260, curve: Curve.EaseOut },
-        });
-      } else {
-        this.followEnd = false;
-        this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
-      }
+      this.followEnd = false;
+      this.chatScroller.scrollToIndex(targetIdx + 1, true, ScrollAlign.CENTER);
     } catch {
       // Best-effort scroll when scroller layout is pending
     }
@@ -3852,19 +3845,14 @@ export struct HerPane {
     return 'neutral';
   }
 
-  private rowTopMarginForKey(key: string): number {
-    for (let idx = 0; idx < this.herState.rows.length; idx++) {
-      if (this.herState.rows[idx].key === key) {
-        if (idx === 0) return 0;
-        const cur = this.herState.rows[idx];
-        const prev = this.herState.rows[idx - 1];
-        if (cur.timeText.length > 0) return 18;
-        const curSide = this.rowSide(cur.kind);
-        const prevSide = this.rowSide(prev.kind);
-        return curSide !== 'neutral' && curSide === prevSide ? 6 : 18;
-      }
-    }
-    return 12;
+  private rowTopMargin(index: number): number {
+    if (index <= 0) return 0;
+    const cur = this.herState.rows[index];
+    const prev = this.herState.rows[index - 1];
+    if (!cur || !prev || cur.timeText.length > 0) return 18;
+    const curSide = this.rowSide(cur.kind);
+    const prevSide = this.rowSide(prev.kind);
+    return curSide !== 'neutral' && curSide === prevSide ? 6 : 18;
   }
 
   private typingTopMarginVp(): number {
@@ -4744,7 +4732,66 @@ export struct HerPane {
 
   @Builder
   renderConversationScroll() {
-    Scroll(this.chatScroller) {
+    List({ scroller: this.chatScroller, initialIndex: this.followEnd ? this.herState.rows.length + 1 : 0 }) {
+      ListItem() {
+        this.renderConversationHeader()
+      }
+      Repeat<HerConversationRowDto>(this.herState.rows)
+        .each((entry: RepeatItem<HerConversationRowDto>) => {
+          ListItem() {
+            Column() {
+              // Recycled slots must not carry Markdown or secure-card state to another message.
+              ForEach([entry.item.key], (_key: string) => {
+                this.renderConversationRow(entry)
+              }, (key: string) => key)
+            }.width('100%')
+          }
+          .onSizeChange(() => {
+            if (this.followEnd) this.scheduleScrollToEnd();
+          })
+        })
+        .key((row: HerConversationRowDto) => row.key)
+        .virtualScroll()
+      ListItem() {
+        this.renderConversationFooter()
+      }
+      .onSizeChange(() => {
+        if (this.followEnd) this.scheduleScrollToEnd();
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16 })
+    .onVisibleAreaChange([0], (visible: boolean) => {
+      AppStore.instance.getEngine()?.her.setConversationVisible(visible);
+    })
+    .onAppear(() => {
+      if (this.followEnd) this.scheduleScrollToEnd();
+      else this.restoreChatAnchor(this.firstChatKey, this.initialChatYOffset);
+    })
+    .onDisAppear(() => { AppStore.instance.getEngine()?.her.setConversationVisible(false); })
+    .onClick(() => { this.activeActionRowKey = ''; })
+    .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+      this.chatViewportHeight = Number(size.height);
+      if (this.followEnd) this.scheduleScrollToEnd();
+    })
+    .onScrollIndex((first: number) => {
+      this.firstChatIndex = Math.max(1, first);
+      this.firstChatKey = this.herState.rows[this.firstChatIndex - 1]?.key ?? '';
+    })
+    .onWillScroll((dy: number, _state: ScrollState, source: ScrollSource) => {
+      if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
+        source === ScrollSource.EDGE_EFFECT || dy >= 0) return;
+      this.followEnd = false;
+      if (this.firstChatIndex <= 2 && this.herState.hasMoreHistory && !this.herState.loadingHistory) {
+        AppStore.instance.getEngine()?.her.loadEarlierHistory().catch(() => {});
+      }
+    })
+    .onReachEnd(() => { this.followEnd = true; })
+  }
+
+  @Builder
+  renderConversationHeader() {
       Column() {
         // Load earlier history trigger
         if (this.herState.hasMoreHistory) {
@@ -4809,16 +4856,14 @@ export struct HerPane {
           .alignItems(HorizontalAlign.Center)
         }
 
-        // All 11 Conversation Row Kinds with sender-aware spacing & centered timestamps
-        ForEach(
-          this.herState.rows,
-          (row: HerConversationRowDto) => {
-            this.renderConversationRow(row)
-          },
-          (row: HerConversationRowDto) =>
-            `${row.key}-${row.kind}-${row.timeText}-${row.text.length}-${row.queued ? 'q' : ''}-${row.deliveryError}-${row.questionOpen}-${row.secureCard?.phase ?? ''}-${row.secureCard?.note ?? ''}-${row.images.length}-${row.files.length}-${row.channel?.text.length ?? 0}-${row.channel?.background.length ?? 0}-${row.delegatedSession?.status ?? ''}-${row.delegatedSession?.currentTool.length ?? 0}-${row.delegatedSession?.questionText ?? ''}-${row.delegatedSession?.quickOptions.length ?? 0}-${this.highlightedRowKey === row.key ? 'hl' : ''}-${this.activeActionRowKey === row.key ? 'act' : ''}`
-        )
+      }
+      .width('100%')
+      .padding({ top: 102 })
+  }
 
+  @Builder
+  renderConversationFooter() {
+      Column() {
         // Conversational No-Model Onboarding
         if (this.herState.onboardingNeeded && this.herState.statusPhase === 'noModel') {
           Column() {
@@ -4903,61 +4948,7 @@ export struct HerPane {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 102, bottom: 18 })
-      .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
-        this.chatContentHeight = Number(size.height);
-        const growth = this.chatContentHeight - Number(oldSize.height);
-        const rows = this.herState.rows;
-        const first = rows.length > 0 ? rows[0].key : '';
-        if (this.followEnd) {
-          this.alignChatToEnd();
-        } else if (growth > 0 && first !== this.firstChatKey &&
-          rows.some((row: HerConversationRowDto) => row.key === this.firstChatKey)) {
-          try {
-            this.chatScroller.scrollBy(0, growth);
-          } catch {
-            // Scroller may not be attached
-          }
-        }
-        this.firstChatKey = first;
-      })
-      .onClick(() => {
-        if (this.activeActionRowKey.length > 0) {
-          this.activeActionRowKey = '';
-        }
-      })
-    }
-    .initialOffset({ yOffset: this.initialChatYOffset })
-    .align(Alignment.Top)
-    .height('100%')
-    .width('100%')
-    .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-      this.chatViewportHeight = Number(size.height);
-      if (this.followEnd) this.alignChatToEnd();
-    })
-    .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
-      if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
-        source === ScrollSource.EDGE_EFFECT || this.chatViewportHeight <= 0) return;
-      let curY: number;
-      try {
-        const off = this.chatScroller.currentOffset();
-        if (off === undefined || off === null || !Number.isFinite(off.yOffset)) return;
-        curY = off.yOffset;
-      } catch {
-        return;
-      }
-      const y = curY + dy;
-      const remaining = this.chatContentHeight - this.chatViewportHeight - y;
-      if (remaining > 20) this.followEnd = false;
-      if (remaining <= 10) this.followEnd = true;
-      if (dy < 0 && y < 2 * this.chatViewportHeight && this.herState.hasMoreHistory && !this.herState.loadingHistory) {
-        const eng = AppStore.instance.getEngine();
-        if (eng !== null) eng.her.loadEarlierHistory().catch(() => {});
-      }
-    })
-    .onReachEnd(() => {
-      this.followEnd = true;
-    })
+      .padding({ bottom: 18 })
   }
 
   @Builder
@@ -4987,8 +4978,8 @@ export struct HerPane {
   }
 
   @Builder
-  renderBubbleActionBar(rowKey: string, fullText: string, own: boolean) {
-    if (this.activeActionRowKey === rowKey && fullText.trim().length > 0) {
+  renderBubbleActionBar(entry: RepeatItem<HerConversationRowDto>, own: boolean) {
+    if (this.activeActionRowKey === entry.item.key && (entry.item.channel?.text ?? entry.item.text).trim().length > 0) {
       Row({ space: 2 }) {
         Row({ space: 5 }) {
           HermeshSymbol({
@@ -5005,7 +4996,7 @@ export struct HerPane {
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
         .onClick(() => {
-          this.stageQuoteFromRow(rowKey, own, fullText, '', false);
+          this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', false);
         })
 
         Row({ space: 5 }) {
@@ -5023,7 +5014,7 @@ export struct HerPane {
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
         .onClick(() => {
-          this.stageQuoteFromRow(rowKey, own, fullText, '', true);
+          this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', true);
         })
 
         Row({ space: 5 }) {
@@ -5042,7 +5033,7 @@ export struct HerPane {
         .borderRadius(14)
         .onClick(() => {
           this.activeActionRowKey = '';
-          copyTextToClipboard(fullText);
+          copyTextToClipboard(entry.item.channel?.text ?? entry.item.text);
           AppStore.instance.showToast(L('Copied'));
         })
       }
@@ -5060,11 +5051,11 @@ export struct HerPane {
   }
 
   @Builder
-  renderConversationRow(row: HerConversationRowDto) {
+  renderConversationRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 4 }) {
-      if (row.timeText.length > 0) {
+      if (entry.item.timeText.length > 0) {
         Row() {
-          Text(row.timeText)
+          Text(entry.item.timeText)
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
             .textAlign(TextAlign.Center)
@@ -5074,26 +5065,28 @@ export struct HerPane {
         .justifyContent(FlexAlign.Center)
       }
 
-      if (row.routineSource !== null) {
-        this.renderRoutineSourceHeader(row.routineSource)
+      if (entry.item.routineSource !== null) {
+        ForEach([entry.item.routineSource], (card: HerRoutineSourceDto) => {
+          this.renderRoutineSourceHeader(card)
+        })
       }
 
-      if (row.kind === 'user' || row.kind === 'waiting' || row.kind === 'sending') {
-        this.renderOwnerBubbleRow(row)
-      } else if (row.kind === 'bot') {
-        this.renderBotMarkdownRow(row)
-      } else if (row.kind === 'attachment') {
-        this.renderAttachmentRow(row)
-      } else if (row.kind === 'question') {
-        this.renderQuestionRow(row)
-      } else if (row.kind === 'card') {
+      if (entry.item.kind === 'user' || entry.item.kind === 'waiting' || entry.item.kind === 'sending') {
+        this.renderOwnerBubbleRow(entry)
+      } else if (entry.item.kind === 'bot') {
+        this.renderBotMarkdownRow(entry)
+      } else if (entry.item.kind === 'attachment') {
+        this.renderAttachmentRow(entry)
+      } else if (entry.item.kind === 'question') {
+        this.renderQuestionRow(entry)
+      } else if (entry.item.kind === 'card') {
         Column({ space: 6 }) {
-          if (row.text.length > 0) {
-            this.renderBotMarkdownRow(row)
+          if (entry.item.text.length > 0) {
+            this.renderBotMarkdownRow(entry)
           }
-          if (row.secureCard !== null) {
+          if (entry.item.secureCard !== null) {
             HerSecureCardView({
-              card: row.secureCard,
+              card: entry.item.secureCard,
               machineName: this.herState.machineName,
               convOnline: this.isHerConvOnline(),
               backgroundEpoch: this.backgroundEpoch,
@@ -5120,46 +5113,46 @@ export struct HerPane {
         }
         .width('100%')
         .padding({ right: 20 })
-      } else if (row.kind === 'session' && row.delegatedSession !== null) {
-        this.renderDelegatedSessionRow(row.delegatedSession, row.key)
-      } else if (row.kind === 'work' && row.workSummaryCard !== null) {
-        this.renderTeamWorkRow(row.workSummaryCard)
-      } else if (row.kind === 'routine' && row.routineEvent !== null) {
-        this.renderRoutineEventRow(row.routineEvent)
-      } else if (row.kind === 'failure') {
-        this.renderFailureRow(row)
+      } else if (entry.item.kind === 'session' && entry.item.delegatedSession !== null) {
+        ForEach([entry.item.delegatedSession], (card: HerDelegatedSessionCardDto) => {
+          this.renderDelegatedSessionRow(card, entry.item.key)
+        })
+      } else if (entry.item.kind === 'work' && entry.item.workSummaryCard !== null) {
+        ForEach([entry.item.workSummaryCard], (card: HerTeamWorkCardDto) => {
+          this.renderTeamWorkRow(card)
+        })
+      } else if (entry.item.kind === 'routine' && entry.item.routineEvent !== null) {
+        ForEach([entry.item.routineEvent], (card: HerRoutineEventDto) => {
+          this.renderRoutineEventRow(card)
+        })
+      } else if (entry.item.kind === 'failure') {
+        this.renderFailureRow(entry)
       }
     }
     .width('100%')
-    .margin({ top: this.rowTopMarginForKey(row.key) })
-    .padding(this.highlightedRowKey === row.key && row.kind !== 'session' ? 4 : 0)
+    .margin({ top: this.rowTopMargin(entry.index) })
+    .padding(this.highlightedRowKey === entry.item.key && entry.item.kind !== 'session' ? 4 : 0)
     .backgroundColor(
-      this.highlightedRowKey === row.key && row.kind !== 'session'
+      this.highlightedRowKey === entry.item.key && entry.item.kind !== 'session'
         ? '#33FBBF24'
         : 'transparent'
     )
     .borderRadius(16)
-    .onAreaChange((_oldArea: Area, newArea: Area) => {
-      const yVal = Number(newArea.position.y);
-      if (Number.isFinite(yVal)) {
-        this.rowYOffsets[row.key] = yVal;
-      }
-    })
     .alignItems(
-      row.kind === 'user' || row.kind === 'waiting' || row.kind === 'sending'
+      entry.item.kind === 'user' || entry.item.kind === 'waiting' || entry.item.kind === 'sending'
         ? HorizontalAlign.End
         : HorizontalAlign.Start
     )
   }
 
   @Builder
-  renderOwnerBubbleRow(row: HerConversationRowDto) {
+  renderOwnerBubbleRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 6 }) {
       // Inline raster images sent by owner
-      if (row.images.length > 0) {
+      if (entry.item.images.length > 0) {
         Row({ space: 6 }) {
           ForEach(
-            row.images,
+            entry.item.images,
             (img: HerInlineImageDto, idx: number) => {
               Image(`data:${img.mimeType.length > 0 ? img.mimeType : 'image/jpeg'};base64,${img.base64Data}`)
                 .width(76)
@@ -5170,16 +5163,16 @@ export struct HerPane {
                   this.openInlineImagePreview(img, L('You'));
                 })
             },
-            (_img: HerInlineImageDto, idx: number) => `${row.key}-img-${idx}`
+            (_img: HerInlineImageDto, idx: number) => `${entry.item.key}-img-${idx}`
           )
         }
       }
 
       // Attached file chips sent by owner
-      if (row.files.length > 0) {
+      if (entry.item.files.length > 0) {
         Row({ space: 6 }) {
           ForEach(
-            row.files,
+            entry.item.files,
             (f: HerAttachmentFileDto, idx: number) => {
               Row({ space: 5 }) {
                 HermeshSymbol({
@@ -5200,19 +5193,19 @@ export struct HerPane {
                 this.downloadAndPreviewFile(f);
               })
             },
-            (f: HerAttachmentFileDto, idx: number) => `${row.key}-uf-${idx}-${f.name}`
+            (f: HerAttachmentFileDto, idx: number) => `${entry.item.key}-uf-${idx}-${f.name}`
           )
         }
       }
 
       // A message a channel (Feishu/Telegram/WeChat) brought: who asked and where above the bubble.
-      if (row.channel !== null) {
+      if (entry.item.channel !== null) {
         Row({ space: 6 }) {
-          Text(row.channel.from)
+          Text(entry.item.channel.from)
             .fontSize(12)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
-          Text(row.channel.place)
+          Text(entry.item.channel.place)
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
             .maxLines(1)
@@ -5222,10 +5215,10 @@ export struct HerPane {
       }
 
       // Signature brand-blue user bubble (`this.palette.bubble`) with `#29FFFFFF` translucent quoted blocks
-      if (row.text.length > 0 || row.replies.length > 0 || row.channel !== null) {
+      if (entry.item.text.length > 0 || entry.item.replies.length > 0 || entry.item.channel !== null) {
         Column({ space: 6 }) {
           ForEach(
-            row.replies,
+            entry.item.replies,
             (q: HerReplyQuoteDto, qIdx: number) => {
               if (!q.mark && !q.partial) {
                 Row({ space: 6 }) {
@@ -5289,55 +5282,55 @@ export struct HerPane {
                 })
               }
             },
-            (_q: HerReplyQuoteDto, qIdx: number) => `${row.key}-rq-${qIdx}`
+            (_q: HerReplyQuoteDto, qIdx: number) => `${entry.item.key}-rq-${qIdx}`
           )
 
-          if (row.channel !== null) {
-            Text(row.channel.text)
+          if (entry.item.channel !== null) {
+            Text(entry.item.channel.text)
               .fontSize(15)
               .lineHeight(21)
               .fontColor(this.palette.bubbleText)
-          } else if (row.segments.length > 0) {
+          } else if (entry.item.segments.length > 0) {
             Text() {
               ForEach(
-                row.segments,
+                entry.item.segments,
                 (seg: HerSkillSegmentDto, sIdx: number) => {
                   Span(seg.text)
                     .fontColor(seg.skill.length > 0 ? '#FEF08A' : this.palette.bubbleText)
                     .fontFamily(seg.skill.length > 0 ? 'monospace' : 'sans-serif')
                     .fontWeight(seg.skill.length > 0 ? FontWeight.Bold : FontWeight.Regular)
                 },
-                (_seg: HerSkillSegmentDto, sIdx: number) => `${row.key}-seg-${sIdx}`
+                (_seg: HerSkillSegmentDto, sIdx: number) => `${entry.item.key}-seg-${sIdx}`
               )
             }
             .fontSize(15)
             .lineHeight(21)
-            .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
+            .maxLines(this.longMessages.includes(entry.item.key) && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .copyOption(CopyOptions.LocalDevice)
             .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-              if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
+              if (Number(size.height) > 127 && !this.longMessages.includes(entry.item.key)) this.longMessages = this.longMessages.concat([entry.item.key]);
             })
-          } else if (row.text.length > 0) {
-            Text(row.text)
+          } else if (entry.item.text.length > 0) {
+            Text(entry.item.text)
               .fontSize(15)
               .lineHeight(21)
-              .maxLines(this.longMessages.includes(row.key) && !this.expandedMessages.includes(row.key) ? 6 : 100000)
+              .maxLines(this.longMessages.includes(entry.item.key) && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .copyOption(CopyOptions.LocalDevice)
               .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-                if (Number(size.height) > 127 && !this.longMessages.includes(row.key)) this.longMessages = this.longMessages.concat([row.key]);
+                if (Number(size.height) > 127 && !this.longMessages.includes(entry.item.key)) this.longMessages = this.longMessages.concat([entry.item.key]);
               })
               .fontColor(this.palette.bubbleText)
           }
-          if (this.longMessages.includes(row.key)) {
+          if (this.longMessages.includes(entry.item.key)) {
             Row({ space: 4 }) {
-              Text(this.expandedMessages.includes(row.key) ? L('Collapse') : L('Expand'))
+              Text(this.expandedMessages.includes(entry.item.key) ? L('Collapse') : L('Expand'))
                 .fontColor('rgba(255,255,255,0.9)')
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
               HermeshSymbol({
-                name: this.expandedMessages.includes(row.key) ? 'chevron.up' : 'chevron.down',
+                name: this.expandedMessages.includes(entry.item.key) ? 'chevron.up' : 'chevron.down',
                 sizeVp: 11,
                 color: '#E6FFFFFF',
                 strokeWidth: 2.0,
@@ -5345,65 +5338,65 @@ export struct HerPane {
             }
             .padding({ top: 3 })
             .onClick(() => {
-              this.expandedMessages = this.expandedMessages.includes(row.key) ?
-                this.expandedMessages.filter((key: string) => key !== row.key) : this.expandedMessages.concat([row.key]);
+              this.expandedMessages = this.expandedMessages.includes(entry.item.key) ?
+                this.expandedMessages.filter((key: string) => key !== entry.item.key) : this.expandedMessages.concat([entry.item.key]);
             })
           }
         }
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
         .backgroundColor(this.palette.bubble)
         .borderRadius(18)
-        .opacity(row.kind === 'waiting' || row.kind === 'sending' || row.queued ? 0.64 : 1.0)
+        .opacity(entry.item.kind === 'waiting' || entry.item.kind === 'sending' || entry.item.queued ? 0.64 : 1.0)
         .constraintSize({ maxWidth: '84%' })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if ((entry.item.channel !== null ? entry.item.channel.text : entry.item.text).trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
         .gesture(
           GestureGroup(
             GestureMode.Exclusive,
             LongPressGesture().onAction(() => {
-              if ((row.channel !== null ? row.channel.text : row.text).trim().length > 0) {
-                this.activeActionRowKey = row.key;
+              if ((entry.item.channel !== null ? entry.item.channel.text : entry.item.text).trim().length > 0) {
+                this.activeActionRowKey = entry.item.key;
               }
             }),
             PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
-              .onActionStart(() => { if ((row.channel?.text ?? row.text).trim().length > 0) triggerHaptic('armed'); })
+              .onActionStart(() => { if ((entry.item.channel?.text ?? entry.item.text).trim().length > 0) triggerHaptic('armed'); })
               .onActionEnd((ev: GestureEvent) => {
                 if (ev.offsetX < -30) {
-                  const text = row.channel !== null ? row.channel.text : row.text;
+                  const text = entry.item.channel !== null ? entry.item.channel.text : entry.item.text;
                   if (text.trim().length > 0) {
-                    this.stageQuoteFromRow(row.key, true, text, '', false);
+                    this.stageQuoteFromRow(entry.item.key, true, text, '', false);
                   }
                 }
               })
           )
         )
 
-        this.renderBubbleActionBar(row.key, row.channel !== null ? row.channel.text : row.text, true)
+        this.renderBubbleActionBar(entry, true)
 
-        if (row.channel !== null && row.channel.background.length > 0) {
+        if (entry.item.channel !== null && entry.item.channel.background.length > 0) {
           Column({ space: 4 }) {
             Row({ space: 4 }) {
               Text(L('Earlier Messages in the Group'))
                 .fontSize(12)
                 .fontColor(this.palette.inkSecondary)
               HermeshSymbol({
-                name: this.channelBackgroundOpen.includes(row.key) ? 'chevron.up' : 'chevron.down',
+                name: this.channelBackgroundOpen.includes(entry.item.key) ? 'chevron.up' : 'chevron.down',
                 sizeVp: 11,
                 color: this.palette.inkSecondary,
               })
             }
             .onClick(() => {
-              this.channelBackgroundOpen = this.channelBackgroundOpen.includes(row.key)
-                ? this.channelBackgroundOpen.filter((key: string) => key !== row.key)
-                : this.channelBackgroundOpen.concat([row.key]);
+              this.channelBackgroundOpen = this.channelBackgroundOpen.includes(entry.item.key)
+                ? this.channelBackgroundOpen.filter((key: string) => key !== entry.item.key)
+                : this.channelBackgroundOpen.concat([entry.item.key]);
             })
 
-            if (this.channelBackgroundOpen.includes(row.key)) {
-              Text(row.channel.background)
+            if (this.channelBackgroundOpen.includes(entry.item.key)) {
+              Text(entry.item.channel.background)
                 .fontSize(12.5)
                 .lineHeight(18)
                 .fontColor(this.palette.inkSecondary)
@@ -5416,9 +5409,9 @@ export struct HerPane {
       }
 
       // Outbox status line for `waiting` & `sending`
-      if (row.kind === 'waiting') {
+      if (entry.item.kind === 'waiting') {
         Row({ space: 8 }) {
-          if (row.deliveryError.length > 0 && row.deliveryError !== 'offline') {
+          if (entry.item.deliveryError.length > 0 && entry.item.deliveryError !== 'offline') {
             HermeshSymbol({
               name: 'exclamationmark.triangle',
               sizeVp: 12,
@@ -5426,9 +5419,9 @@ export struct HerPane {
             })
           }
           Text(
-            row.deliveryError.length === 0 || row.deliveryError === 'offline'
+            entry.item.deliveryError.length === 0 || entry.item.deliveryError === 'offline'
               ? herL('Delivered when %@ is back', this.herState.machineName)
-              : herL('Not delivered: %@', row.deliveryError)
+              : herL('Not delivered: %@', entry.item.deliveryError)
           )
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
@@ -5441,19 +5434,19 @@ export struct HerPane {
             .onClick(() => {
               const eng = AppStore.instance.getEngine();
               if (eng !== null) {
-                eng.her.discardWaiting(row.key);
+                eng.her.discardWaiting(entry.item.key);
               }
             })
         }
-      } else if (row.kind === 'sending') {
+      } else if (entry.item.kind === 'sending') {
         Row({ space: 8 }) {
-          if (row.deliveryError.length > 0) {
+          if (entry.item.deliveryError.length > 0) {
             HermeshSymbol({
               name: 'exclamationmark.triangle',
               sizeVp: 12,
               color: this.palette.danger,
             })
-            Text(herL('Not delivered: %@', row.deliveryError))
+            Text(herL('Not delivered: %@', entry.item.deliveryError))
               .fontSize(11.5)
               .fontColor(this.palette.danger)
               .maxLines(2)
@@ -5462,14 +5455,14 @@ export struct HerPane {
               .fontWeight(FontWeight.Bold)
               .fontColor(this.palette.inkSecondary)
               .onClick(() => {
-                this.retryFailedHerRow(row.key);
+                this.retryFailedHerRow(entry.item.key);
               })
             Text(L('Edit'))
               .fontSize(11.5)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.palette.inkSecondary)
               .onClick(() => {
-                this.editFailedHerRow(row.key);
+                this.editFailedHerRow(entry.item.key);
               })
             Text(L('Discard'))
               .fontSize(11.5)
@@ -5478,7 +5471,7 @@ export struct HerPane {
               .onClick(() => {
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
-                  eng.her.discardWaiting(row.key);
+                  eng.her.discardWaiting(entry.item.key);
                 }
               })
           } else {
@@ -5494,19 +5487,19 @@ export struct HerPane {
   }
 
   @Builder
-  renderBotMarkdownRow(row: HerConversationRowDto) {
+  renderBotMarkdownRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 5 }) {
       Column() {
         Column() {
           MarkdownView({
-            markdown: row.text,
+            markdown: entry.item.text,
             streaming: false,
             palette: this.palette,
             onOpenFileRef: (path: string, _line: number | null, _endLine?: number | null) => {
               this.openInlineFileRef(path);
             },
             onQuoteReply: (selectedText: string, annotate: boolean) => {
-              this.stageQuoteFromRow(row.key, false, row.text, selectedText, annotate);
+              this.stageQuoteFromRow(entry.item.key, false, entry.item.text, selectedText, annotate);
             },
           })
         }
@@ -5518,8 +5511,8 @@ export struct HerPane {
         .border({ width: 0.5, color: this.palette.border })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          if (row.text.trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if (entry.item.text.trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
       }
@@ -5530,35 +5523,35 @@ export struct HerPane {
         GestureGroup(
           GestureMode.Exclusive,
           LongPressGesture().onAction(() => {
-            if (row.text.trim().length > 0) {
-              this.activeActionRowKey = row.key;
+            if (entry.item.text.trim().length > 0) {
+              this.activeActionRowKey = entry.item.key;
             }
           }),
           PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
-            .onActionStart(() => { if (row.text.trim().length > 0) triggerHaptic('armed'); })
+            .onActionStart(() => { if (entry.item.text.trim().length > 0) triggerHaptic('armed'); })
             .onActionEnd((ev: GestureEvent) => {
-              if (ev.offsetX < -30 && row.text.trim().length > 0) {
-                this.stageQuoteFromRow(row.key, false, row.text, '', false);
+              if (ev.offsetX < -30 && entry.item.text.trim().length > 0) {
+                this.stageQuoteFromRow(entry.item.key, false, entry.item.text, '', false);
               }
             })
         )
       )
 
-      this.renderBubbleActionBar(row.key, row.text, false)
+      this.renderBubbleActionBar(entry, false)
     }
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  renderAttachmentRow(row: HerConversationRowDto) {
+  renderAttachmentRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 8 }) {
-      if (row.text.length > 0) {
-        this.renderBotMarkdownRow(row)
+      if (entry.item.text.length > 0) {
+        this.renderBotMarkdownRow(entry)
       }
 
-      if (row.images.length > 0) {
+      if (entry.item.images.length > 0) {
         ForEach(
-          row.images,
+          entry.item.images,
           (img: HerInlineImageDto, idx: number) => {
             Image(`data:${img.mimeType.length > 0 ? img.mimeType : 'image/png'};base64,${img.base64Data}`)
               .width(248)
@@ -5570,14 +5563,14 @@ export struct HerPane {
                 this.openInlineImagePreview(img, this.herState.botName);
               })
           },
-          (_img: HerInlineImageDto, idx: number) => `${row.key}-aimg-${idx}`
+          (_img: HerInlineImageDto, idx: number) => `${entry.item.key}-aimg-${idx}`
         )
       }
 
-      if (row.files.length > 0) {
+      if (entry.item.files.length > 0) {
         Column() {
           ForEach(
-            row.files,
+            entry.item.files,
             (file: HerAttachmentFileDto, idx: number) => {
               Column() {
                 if (idx > 0) {
@@ -5653,7 +5646,7 @@ export struct HerPane {
               }
               .width('100%')
             },
-            (file: HerAttachmentFileDto, idx: number) => `${row.key}-af-${idx}-${file.path}`
+            (file: HerAttachmentFileDto, idx: number) => `${entry.item.key}-af-${idx}-${file.path}`
           )
         }
         .width('90%')
@@ -5667,37 +5660,37 @@ export struct HerPane {
   }
 
   @Builder
-  renderQuestionRow(row: HerConversationRowDto) {
+  renderQuestionRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 5 }) {
       Column() {
         Column() {
           MarkdownView({
-            markdown: row.text,
+            markdown: entry.item.text,
             streaming: false,
             palette: this.palette,
             onQuoteReply: (selectedText: string, annotate: boolean) => {
-              this.stageQuoteFromRow(row.key, false, row.text, selectedText, annotate);
+              this.stageQuoteFromRow(entry.item.key, false, entry.item.text, selectedText, annotate);
             },
           })
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         .onClick(() => {
-          if (row.text.trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if (entry.item.text.trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
         .gesture(
           LongPressGesture().onAction(() => {
-            if (row.text.trim().length > 0) {
-              this.activeActionRowKey = row.key;
+            if (entry.item.text.trim().length > 0) {
+              this.activeActionRowKey = entry.item.key;
             }
           })
         )
 
-        if (row.questionOpen && row.questionOptions.length > 0) {
+        if (entry.item.questionOpen && entry.item.questionOptions.length > 0) {
           ForEach(
-            row.questionOptions,
+            entry.item.questionOptions,
             (opt: string, oIdx: number) => {
               Column() {
                 Divider()
@@ -5726,7 +5719,7 @@ export struct HerPane {
               }
               .width('100%')
             },
-            (opt: string, oIdx: number) => `${row.key}-qo-${oIdx}-${opt}`
+            (opt: string, oIdx: number) => `${entry.item.key}-qo-${oIdx}-${opt}`
           )
         }
       }
@@ -5735,7 +5728,7 @@ export struct HerPane {
       .borderRadius(18)
       .border({ width: 0.5, color: this.palette.border })
 
-      this.renderBubbleActionBar(row.key, row.text, false)
+      this.renderBubbleActionBar(entry, false)
     }
     .alignItems(HorizontalAlign.Start)
   }
@@ -6030,14 +6023,14 @@ export struct HerPane {
   }
 
   @Builder
-  renderFailureRow(row: HerConversationRowDto) {
+  renderFailureRow(entry: RepeatItem<HerConversationRowDto>) {
     Column({ space: 4 }) {
       Text(L('This task didn’t finish'))
         .fontSize(13.5)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.palette.danger)
-      if (row.failureMessage.length > 0) {
-        Text(row.failureMessage)
+      if (entry.item.failureMessage.length > 0) {
+        Text(entry.item.failureMessage)
           .fontSize(12.5)
           .fontColor(this.palette.inkSecondary)
       }
@@ -6291,8 +6284,8 @@ export struct HerPane {
           }
           .width('100%')
           .height(44)
-          .enabled(!this.approvalSubmitting)
-          .opacity(this.approvalSubmitting ? 0.5 : 1.0)
+          .enabled(!this.approvalSubmitting && this.isHerConvOnline())
+          .opacity(this.approvalSubmitting || !this.isHerConvOnline() ? 0.5 : 1.0)
           .backgroundColor(
             this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess'
               ? this.palette.indicatorOrange
@@ -6314,6 +6307,7 @@ export struct HerPane {
             .textAlign(TextAlign.Center)
             .width('100%')
             .padding({ top: 4, bottom: 4 })
+            .enabled(!this.approvalSubmitting && this.isHerConvOnline())
             .onClick(() => {
               this.submitApprovalDecision('deny');
             })

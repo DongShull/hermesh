@@ -4,6 +4,7 @@
 // guarded runnable shell blocks, external link opening, and native in-place text selection
 // with "回复" (Reply) & "标记" (Mark) menu items.
 
+import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { BlockRun, InlineTerminalDrawer } from './InlineTerminalDrawer';
 import { image } from '@kit.ImageKit';
 import * as napi from 'libhermesh_napi.so';
@@ -333,6 +334,9 @@ struct MermaidCardView {
   @State showRaw: boolean = false;
   @State copied: boolean = false;
   @State zoomModalOpen: boolean = false;
+  private pinchBase: number = 1;
+  private pdfBytes: Uint8Array | undefined = undefined;
+  @State fullPm: image.PixelMap | null = null;
   @State zoomScale: number = 1.0;
 
   aboutToAppear(): void {
@@ -351,6 +355,7 @@ struct MermaidCardView {
     RenderBridgeManager.instance.renderMermaidPdfToPixelMap(this.source, this.isDark, (pm: image.PixelMap | null) => {
       if (request !== this.generation) return;
       this.failed = pm === null;
+      this.pdfBytes = RenderBridgeManager.instance.diagramPdf(this.source, this.isDark);
       this.diagramPm = pm;
     });
   }
@@ -412,6 +417,9 @@ struct MermaidCardView {
             .padding(10)
             .onClick(() => {
               this.zoomScale = 1.0;
+              const bridge = RenderBridgeManager.instance;
+              const pdf = this.pdfBytes;
+              this.fullPm = pdf ? bridge.diagramRaster(pdf, true) : null;
               this.zoomModalOpen = true;
             })
         } else if (!this.showRaw && !this.failed) {
@@ -459,6 +467,14 @@ struct MermaidCardView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
           Blank()
+          Button(L('Share…')).onClick(() => {
+            const pdf = this.pdfBytes;
+            if (pdf) AppStore.instance.shareBytes('diagram.pdf', pdf, 'application/pdf');
+          })
+          Button(L('Save')).onClick(() => {
+            const pdf = this.pdfBytes;
+            if (pdf) AppStore.instance.saveBytesWithDocumentPicker('diagram.pdf', pdf);
+          })
           Text(L('Done'))
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
@@ -473,7 +489,7 @@ struct MermaidCardView {
         .border({ width: { bottom: 0.5 }, color: this.palette.separator })
 
         Scroll() {
-          Image(this.diagramPm)
+          Image(this.fullPm ?? this.diagramPm)
             .width(`${Math.round(100 * this.zoomScale)}%`)
             .objectFit(ImageFit.Contain)
             .padding(14)
@@ -486,13 +502,15 @@ struct MermaidCardView {
         })
         .gesture(
           PinchGesture()
+            .onActionStart(() => { this.pinchBase = this.zoomScale; })
             .onActionUpdate((ev: GestureEvent) => {
-              this.zoomScale = Math.min(6.0, Math.max(1.0, ev.scale));
+              this.zoomScale = Math.min(6.0, Math.max(1.0, this.pinchBase * ev.scale));
             })
         )
       }
       .width('100%')
       .height('100%')
+      .onDisAppear(() => { this.fullPm = null; })
       .backgroundColor(this.isDark ? this.palette.surfaceCode : '#FFFFFF')
       .borderRadius(14)
       .clip(true)
@@ -512,7 +530,7 @@ export struct MarkdownView {
   @Prop basePath: string = '';
   @State galleryOpen: boolean = false;
   @State galleryIndex: number = 0;
-  @State galleryItems: string[] = [];
+  @State galleryItems: LightboxItem[] = [];
   @State imageSources: Record<string, string> = {};
   private loading: Set<string> = new Set<string>();
 
@@ -542,7 +560,7 @@ export struct MarkdownView {
     const paths: string[] = [];
     blocks.forEach((block: MdBlock) => {
       block.images.forEach((item: MdImageItem) => {
-        if (this.imageSource(item.path) && !paths.includes(item.path)) paths.push(item.path);
+        if (!paths.includes(item.path)) paths.push(item.path);
       });
       if (block.blocks.length) paths.push(...this.galleryPaths(block.blocks));
       block.items.forEach((item: MdListItem) => paths.push(...this.galleryPaths(item.blocks)));
@@ -550,16 +568,21 @@ export struct MarkdownView {
     return paths;
   }
 
+  private showGallery(path: string): void {
+    const paths = this.galleryPaths(this.parseBlocks());
+    this.galleryItems = paths.map((p: string): LightboxItem => {
+      return { path: p, uri: this.imageSource(p), sha: '' };
+    });
+    this.galleryIndex = Math.max(0, paths.indexOf(path));
+    this.galleryOpen = true;
+  }
+
   @Builder
   gallery() {
-    Column() {
-      Button(L('Done')).onClick(() => { this.galleryOpen = false; })
-      Swiper() {
-        ForEach(this.galleryItems, (path: string) => {
-          Image(this.imageSource(path)).width('100%').height('100%').objectFit(ImageFit.Contain)
-        }, (path: string, i: number) => `${i}-${path}`)
-      }.index(this.galleryIndex).loop(false).layoutWeight(1).width('100%')
-    }.width('100%').height('100%').backgroundColor('#000000').padding({ top: 20, bottom: 24 })
+    ImageLightbox({
+      items: this.galleryItems, start: this.galleryIndex, machineId: this.machineId,
+      sessionId: this.sessionId, runId: this.runId, close: () => { this.galleryOpen = false; }
+    })
   }
 
   @Prop markdown: string = '';
@@ -865,9 +888,7 @@ export struct MarkdownView {
               Column({ space: 4 }) {
                 Image(this.imageSource(img.path))
                   .onClick(() => {
-                    this.galleryItems = this.galleryPaths(this.parseBlocks());
-                    this.galleryIndex = Math.max(0, this.galleryItems.indexOf(img.path));
-                    this.galleryOpen = true;
+                    this.showGallery(img.path);
                   })
                   .width('100%')
                   .constraintSize({ maxHeight: 260 })
@@ -901,7 +922,8 @@ export struct MarkdownView {
               .borderRadius(8)
               .alignItems(VerticalAlign.Center)
               .onClick(() => {
-                this.onOpenFileRef(img.path, null, null);
+                if (this.sessionId && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(img.path)) this.showGallery(img.path);
+                else this.onOpenFileRef(img.path, null, null);
               })
               .onAppear(() => { this.loadWorkspaceImage(img.path); })
             }

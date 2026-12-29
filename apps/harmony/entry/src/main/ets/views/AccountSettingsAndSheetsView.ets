@@ -8729,6 +8729,7 @@ struct GrantScopeSheetPane {
     for (let i = 0; i < this.world.projects.length; i++) {
       const p = this.world.projects[i];
       if (p.unlisted) continue;
+      if (sectionsMap[p.machineId] === undefined) {
         let mName: string = p.machineId;
         let mPlatform: string = '';
         let mOnline: boolean = false;
