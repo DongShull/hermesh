@@ -153,6 +153,11 @@ export interface DeviceDto {
   machineOnline: boolean;
 }
 
+export interface PairingApprovalResult {
+  matchCode: string;
+  machineId: string;
+}
+
 export interface PairingDto {
   code: string;
   verificationCode: string;
@@ -657,6 +662,8 @@ export interface WakeWebhookPartsDto {
 }
 
 export interface NeedCardDto {
+  avatarName: string;
+  avatarUrl: string;
   id: string;
   kind: string;
   badge: string;
@@ -931,6 +938,7 @@ export interface EraseStatusDto {
 // --- Sessions Hub, Composer, Rich SessionDetail & Import DTOs ---
 
 export interface SessionListOptionsDto {
+  sectionLimits?: Record<string, number>;
   sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
@@ -1254,6 +1262,8 @@ export interface ComposerCatalogDto {
   defaultBranch: string;
   busyInPlaceSessionId: string;
   busyInPlaceSessionTitle: string;
+  agentsKnown: boolean;
+  noReadyAgents: boolean;
   readyAgents: string[];
   signedOutAgents: string[];
   providers: ComposerProviderDto[];
@@ -3071,6 +3081,8 @@ export interface WorkbookTileDto {
 }
 
 export declare class HerController {
+  composerPermission(machineId: string): string;
+  setComposerPermission(machineId: string, permissionMode: string): Promise<void>;
   readingPlace(bot: string, path: string, sha: string): Promise<number>;
   leavePlace(bot: string, path: string, sha: string, at: number): Promise<void>;
   subscribe(listener: (state: HerMainStateDto) => void): () => void;
@@ -3284,6 +3296,7 @@ export declare class HermeshEngine {
   runDemoTask(): string;
   simulateDemoPairing(kind: string): Promise<string>;
   getOverviewNeeds(opts: OverviewNeedsOptionsDto): NeedCardDto[];
+  overviewSessions(running: boolean): SessionCardDto[];
   getNextGuideStep(): GuideStepDto | null;
   getLinkMap(
     widthVp: number,
@@ -3339,7 +3352,7 @@ export declare class HermeshEngine {
     label: string,
     scope?: GrantScopeEditorDto,
     pairing?: PairingDto,
-  ): Promise<void>;
+  ): Promise<PairingApprovalResult>;
   createJoinInviteUrl(deviceName: string): Promise<string>;
   loadEraseStatus(eraseId?: string): Promise<EraseStatusDto>;
   startTwoStepErase(): Promise<string>;
@@ -3367,7 +3380,8 @@ export declare class HermeshEngine {
     projectId: string,
     agent: string,
     machineId: string,
-    includeArchived?: boolean
+    includeArchived?: boolean,
+    localOnly?: boolean
   ): Promise<SessionSearchHitDto[]>;
   countArchivedSearchMatches(
     query: string,
@@ -3384,6 +3398,9 @@ export declare class HermeshEngine {
     graceSeconds?: number,
     deleteFiles?: string[]
   ): Promise<string>;
+  pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string;
+  composerHerMode(machineId: string): Promise<string>;
+  setComposerHerMode(machineId: string, mode: string): Promise<void>;
   getComposerCatalog(
     machineId: string,
     projectId: string,

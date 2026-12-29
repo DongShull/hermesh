@@ -674,9 +674,12 @@ struct Index {
             )
             .animation({ duration: this.drawerDragOffsetVp !== 0 ? 0 : 240, curve: Curve.FastOutSlowIn })
             .gesture(
-              PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 16 })
+              PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 16 }).tag('drawer')
+                .onActionStart(() => {
+                  if (!this.routeStack.length && !AppStore.instance.yieldsDrawer()) AppStore.instance.dismissKeyboard();
+                })
                 .onActionUpdate((event: GestureEvent) => {
-                  if (this.routeStack.length > 0) return;
+                  if (this.routeStack.length > 0 || AppStore.instance.yieldsDrawer()) return;
                   if (!this.drawerOpen && event.offsetX > 0) {
                     this.drawerDragOffsetVp = Math.min(322, event.offsetX);
                   } else if (this.drawerOpen && event.offsetX < 0) {
@@ -684,7 +687,7 @@ struct Index {
                   }
                 })
                 .onActionEnd((event: GestureEvent) => {
-                  if (this.routeStack.length > 0) {
+                  if (this.routeStack.length > 0 || AppStore.instance.yieldsDrawer()) {
                     this.drawerDragOffsetVp = 0;
                     return;
                   }
@@ -701,6 +704,12 @@ struct Index {
                   this.drawerDragOffsetVp = 0;
                 })
             )
+            .onGestureJudgeBegin((info: GestureInfo) => {
+              if (info.tag === 'drawer' && (this.routeStack.length > 0 || AppStore.instance.yieldsDrawer())) {
+                return GestureJudgeResult.REJECT;
+              }
+              return GestureJudgeResult.CONTINUE;
+            })
           }
           .width('100%')
           .height('100%')

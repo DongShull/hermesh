@@ -1,3 +1,4 @@
+import inputMethod from '@ohos.inputMethod';
 import { triggerHaptic } from '../design/Haptic';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
@@ -359,6 +360,27 @@ export function harmonyDeviceDisplayName(): string {
 }
 
 export class AppStore {
+  deckIndex: number = 0;
+  composingHer: boolean = false;
+
+  yieldsDrawer(): boolean {
+    return !this.drawerOpen && ((this.root === 'Overview' && this.deckIndex > 0) ||
+      (this.root === 'NewSession' && this.composingHer));
+  }
+
+  dismissKeyboard(): void {
+    inputMethod.getController().stopInputSession().catch(() => {});
+  }
+
+  sessionFolds(key: string): string[] {
+    return JSON.parse(this.getPref('sessions.' + this.world.status.ownerId + '.' + key, '[]')) as string[];
+  }
+
+  saveSessionFolds(key: string, ids: string[]): void {
+    this.setPref('sessions.' + this.world.status.ownerId + '.' + key, JSON.stringify(ids));
+    this.notify();
+  }
+
   static readonly instance: AppStore = new AppStore();
 
   phase: string = 'Starting'; // 'Starting' | 'Onboarding' | 'Ready' | 'Failed'
@@ -1164,6 +1186,7 @@ export class AppStore {
   }
 
   setDrawerOpen(open: boolean): void {
+    if (open) this.dismissKeyboard();
     this.drawerOpen = open;
     this.notify();
   }
@@ -1645,6 +1668,9 @@ export class AppStore {
         const wasRelayConnected = this.world.status.relayConnected;
         this.watchedLive = true;
         this.world = snapshot;
+        if (!this.isDemo && this.guideState === 'later' && eng.getNextGuideStep() === null) {
+          this.setGuideState('done');
+        }
         this.scheduleTidy();
         if (this.herNotifyTimer >= 0) {
           clearTimeout(this.herNotifyTimer);

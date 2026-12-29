@@ -35,6 +35,9 @@ import {
 import {
   ClientSchema,
   DeviceSchema,
+  GetHerConversationResponseSchema,
+  SetHerAssistantModeRequestSchema,
+  ApproveMachinePairingResponseSchema,
   GetHerConsoleResponseSchema,
   GetStatusResponseSchema,
   GrantSpecSchema,
@@ -1567,7 +1570,7 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
     assert.equal(resolveSenderLabel("c-claude", [herClient, oauthClient]), "Claude");
 
     // 3. AgentLimits relative agoText + Gemini suppression when windows are empty
-    const nowSec = 1_750_000_000;
+    const nowSec = new Date(2026, 4, 10, 23, 30).getTime() / 1000;
     const limitMachines = [
       create(MachineSchema, {
         machineId: "m1",
@@ -1606,7 +1609,8 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
     assert.match(quota.bars[0].resetLabel, /^Resets /);
     assert.doesNotMatch(quota.bars[0].resetLabel, / · /);
     const later = computeAgentLimits(limitMachines, nowSec + 3600).find((c) => c.agent === "antigravity")!;
-    assert.equal(later.bars[0].resetLabel, quota.bars[0].resetLabel);
+    assert.equal(quota.bars[0].resetLabel, "Resets Mon 01:30");
+    assert.equal(later.bars[0].resetLabel, "Resets at 01:30");
     assert.equal(computeAgentLimits(limitMachines, nowSec + 7200).find((c) => c.agent === "antigravity")?.bars.length, 0);
     const limitCards = computeAgentLimits(limitMachines, nowSec);
     const claudeLim = limitCards.find((c) => c.agent === "claude")!;
@@ -3554,7 +3558,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       "checkmark_shield", "checkmark_shield_fill", "checkmark_square",
       "chevron_down", "chevron_left", "chevron_right", "chevron_up",
       "clock", "cloud", "cloud_fill", "compass", "contrast", "delete_left",
-      "desktop", "display", "doc", "doc_text", "ellipsis_message", "envelope",
+      "desktop", "display", "doc", "doc_text", "dot_radiowaves_left_and_right", "ellipsis_message", "envelope",
       "exclamationmark_circle", "exclamationmark_circle_fill",
       "exclamationmark_triangle", "exclamationmark_triangle_fill",
       "externaldrive", "eye", "eye_slash", "folder", "folder_fill", "funnel",
@@ -3656,12 +3660,12 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     assert.match(closeFn, /if\s*\(it->second\s*!=\s*nullptr\)/);
   });
 
-  test("7) formatLimitResetText falls back to numeric M/D format when Intl.DateTimeFormat throws", () => {
+  test("7) formatLimitResetText falls back to a short weekday when Intl.DateTimeFormat throws", () => {
     loadAllSyncedStringTables();
     useLanguage(["en"]);
-    const nowSec = Math.floor(Date.UTC(2026, 4, 10, 10, 0, 0) / 1000);
+    const nowSec = Math.floor(new Date(2026, 4, 10, 23, 0, 0).getTime() / 1000);
     const resetDate = new Date((nowSec + 2 * 3600) * 1000);
-    const expectedDate = `${resetDate.getMonth() + 1}/${resetDate.getDate()}`;
+    const expectedDate = "Mon";
     const expectedTime = `${String(resetDate.getHours()).padStart(2, "0")}:${String(resetDate.getMinutes()).padStart(2, "0")}`;
     const machines = [
       create(MachineSchema, {
@@ -3694,7 +3698,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       assert.ok(codex && codex.bars.length === 1);
       assert.ok(
         codex.bars[0]!.resetLabel.includes(expectedDate),
-        `expected numeric date fallback ${expectedDate}, got: ${codex.bars[0]!.resetLabel}`,
+        `expected weekday fallback ${expectedDate}, got: ${codex.bars[0]!.resetLabel}`,
       );
       assert.ok(codex.bars[0]!.resetLabel.includes(expectedTime));
       assert.match(codex.bars[0]!.resetLabel, /2 hr left/);
@@ -4655,7 +4659,7 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
     model.dropSession("a", { grouping: "machine", id: "machine:m2", key: "m2", rows }, "b");
     assert.equal(model.destination, "m2");
     for (const page of [hub, drawer]) {
-      assert.match(page, /sec\.key === m\.machineId && machineSupportsRemoteDesktop/);
+      assert.match(page, /sec\.key === m\.machineId/);
       assert.match(page, /toggleSectionCollapsed\(sec\.id\)/);
     }
     assert.match(drawer, /findMachineById\(sec\.key\)/);
@@ -6339,9 +6343,9 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
     const usage = projectUsageView(page, null, null, "week", "agent", { agent: "", machineId: "", projectId: "", client: "" }, {}, {});
     for (const measure of [usage.sessionsMeasure, usage.tokensMeasure]) {
       assert.equal(measure.allParts.length, 7);
-      assert.equal(measure.foldedCount, 2);
+      assert.equal(measure.foldedCount, 4);
       assert.ok(measure.parts.some((p) => p.isOther));
-      assert.equal(measure.parts.length, 6);
+      assert.equal(measure.parts.length, 4);
     }
 
     // Demo simulated pairing broadcasts a pairing request and returns its code.
@@ -6359,7 +6363,7 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
     }
 
     const hub = read("views/SessionsHubAndNewView.ets");
-    assert.ok(hub.includes("bindContextMenu(this.renderSearchHitMenu(hit"));
+    assert.match(hub, /LongPressGesture\(\).onAction.*this.actionMenuRow = hit/);
     assert.ok(hub.includes("facetStatusCount"));
     assert.match(hub, /countArchivedSearchMatches\(\s*this\.query,[\s\S]*?this\.statusFilter/);
     const overview = read("views/OverviewAndSessionsView.ets");
@@ -7137,9 +7141,8 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   });
 
   test("pairing, approved shares, first publication and accepted answers signal completion", () => {
-    for (const view of ["OnboardingView", "ScreenAndSigningOverlays"]) {
-      assert.match(read("views/" + view + ".ets"), /await eng.approvePairing[^;]+;\s*triggerHaptic\('success'\)/);
-    }
+    assert.match(read("views/ScreenAndSigningOverlays.ets"), /await eng.approvePairingWithScope[^;]+;\s*triggerHaptic\('success'\)/);
+    assert.match(read("views/OnboardingView.ets"), /openSheet\(createSheetEntry\('Pairing', this.presentedCode\)/);
     const sharing = read("views/SessionMigrationAndShareSheets.ets");
     assert.match(sharing, /await eng.decideShareRequest[^;]+;\s*if \(approve\) triggerHaptic\('success'\)/);
     assert.match(sharing, /!wasPublished && res.url.length > 0[^]*?copyTextToClipboard\(res.url\);\s*triggerHaptic\('success'\)/);
@@ -7328,7 +7331,7 @@ describe("Harmony shell, validation and locale boundaries", () => {
   });
 
   test("drawer end and manual retry share the guarded earlier-task loader", () => {
-    assert.match(drawer, /onReachEnd\(\(\) => \{\s*if \(this.world.hasMoreSessions\) this.handleLoadOlderSessions/);
+    assert.match(drawer, /onReachEnd\(\(\) => \{\s*if \(this.world.hasMoreSessions && !this.cachedSections.some.*hiddenCount > 0.*\{\s*this.handleLoadOlderSessions/);
     assert.match(drawer, /eng === null \|\| this.loadingOlder/);
     assert.match(drawer, /Load earlier tasks[\s\S]*?onClick\(\(\) => \{\s*this.handleLoadOlderSessions/);
   });
@@ -8158,5 +8161,218 @@ describe("P1 core experience and performance", () => {
     page.reportVisibleSessions();
     assert.deepEqual(reports, [["visible"]]);
     assert.match(hub, /aboutToDisappear\(\): void \{\s*AppStore.instance.getEngine\(\)\?\.setVisibleSessions\(\[\]\)/);
+  });
+});
+
+describe("Harmony navigation and composer parity", () => {
+  const view = (name: string) => fs.readFileSync(path.join(etsRootDir, "views", name + ".ets"), "utf8");
+  const overview = view("OverviewAndSessionsView");
+  const hub = view("SessionsHubAndNewView");
+  const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+
+  test("P1-2 selecting a folded part uses its buckets and accent instead of Other", () => {
+    const chart = methods(overview, ["bucketTotalValueFor", "stackedSegmentsForBucket", "maxBucketValueFor", "partHexColor"]);
+    chart.soloPartId = "qwenpaw";
+    chart.palette = { brandAccent: "#123456" };
+    const measure = { kind: "tokens", buckets: [{ tokens: 30 }], parts: [{ id: "", bucketTokens: [30] }],
+      allParts: [{ id: "qwenpaw", colorIndex: -1, bucketTokens: [7] }] };
+    assert.equal(chart.bucketTotalValueFor(measure, 0), 7);
+    assert.equal(chart.stackedSegmentsForBucket(measure, 0)[0].colorHex, "#123456");
+    assert.match(overview, /toggleSoloPart\(pt.id\)/);
+  });
+
+  test("P1-3 compact drawer yields to deck and Her, and can still close", () => {
+    const state = methods(model.replace("  yieldsDrawer(", "  private yieldsDrawer("), ["yieldsDrawer"]);
+    Object.assign(state, { root: "Overview", deckIndex: 0, drawerOpen: false });
+    assert.equal(state.yieldsDrawer(), false);
+    state.deckIndex = 1;
+    assert.equal(state.yieldsDrawer(), true);
+    Object.assign(state, { root: "NewSession", composingHer: true });
+    assert.equal(state.yieldsDrawer(), true);
+    state.drawerOpen = true;
+    assert.equal(state.yieldsDrawer(), false);
+    assert.match(model, /stopInputSession\(/);
+    assert.match(fs.readFileSync(path.join(etsRootDir, "pages/Index.ets"), "utf8"), /yieldsDrawer\(\).*\{\s*return GestureJudgeResult.REJECT/);
+  });
+
+  test("P1-4 and P1-5 expand by ten, prefetch the final step and persist collapsed groups", () => {
+    const sessions = Array.from({ length: 22 }, (_, i) => create(SessionSchema, {
+      sessionId: String(i), agent: "codex", projectId: "p", status: SessionStatus.IDLE,
+    }));
+    const section = (sectionLimits: Record<string, number>) => projectSessionSections({ ...emptyWorld, sessions },
+      { grouping: "project", sort: "default", showArchived: false, nest: true, sectionLimits }, new Set(), new Set(), new Set())[0];
+    const first = section({});
+    assert.equal(first.hiddenCount, 17);
+    for (const src of [hub, overview]) {
+      let requests = 0;
+      const load = () => requests++;
+      const list = methods(src, ["expandSectionMore"], { SECTION_INITIAL_LIMIT: 5, SECTION_EXPAND_STEP: 10 });
+      Object.assign(list, { sectionLimits: {}, world: { hasMoreSessions: true }, refreshDrawerData() {}, refreshSections() {},
+        handleLoadOlder: load, handleLoadOlderSessions: load });
+      list.expandSectionMore(first);
+      assert.equal(requests, 0);
+      const more = section(list.sectionLimits);
+      assert.equal(more.hiddenCount, 7);
+      list.expandSectionMore(more);
+      assert.equal(requests, 1);
+      assert.equal(section(list.sectionLimits).hiddenCount, 0);
+      assert.match(src, /saveSessionFolds\('collapsed'/);
+      assert.match(src, /saveSessionFolds\('parents'/);
+      assert.match(src, /bindMenu\(MachineMenuItems/);
+      assert.match(src, /RunningTitleView\(/);
+    }
+  });
+
+  test("P1-6 search local projection skips FTS and preserves attention excerpts and archived visibility", async () => {
+    let remote = 0;
+    const eng = new HermeshEngine({ async unary(method) {
+      if (method.endsWith("SearchSessions")) remote++;
+      return new ArrayBuffer(0);
+    }, openStream() { return 1; }, closeStream() {} });
+    try {
+      Object.assign(eng, { worldState: { ...emptyWorld, sessions: [
+        create(SessionSchema, { sessionId: "s", title: "needle", status: SessionStatus.WAITING_INPUT }),
+      ] } });
+      assert.equal((await eng.searchAllSessions("needle", "all", "", "", "", false, true)).length, 1);
+      assert.equal(remote, 0);
+      await eng.searchAllSessions("needle", "all", "", "", "");
+      assert.equal(remote, 1);
+      const actions: string[] = [];
+      const search = methods(hub, ["isSnippetMatched", "openHit"], { AppStore: { instance: {
+        setBoolPref(key: string) { actions.push(key); }, closeSheet() {}, openSessionById() { actions.push("open"); },
+      } } });
+      search.query = "";
+      search.rememberQuery = () => {};
+      assert.ok(search.isSnippetMatched({ snippet: "Please review", needsAttention: true }));
+      search.openHit({ status: "archived" });
+      assert.deepEqual(actions, ["sessions.showArchived", "open"]);
+      assert.equal(hub.match(/SessionActionHost\(\{/g)?.length, 2);
+      assert.match(hub, /hits.slice\(0, 8\)[^]*?inspectSessionsGit\(ids\)/);
+    } finally { eng.stop(); }
+  });
+
+  test("P1-7 approval keeps the leading zero and routes the guide through editable scope", async () => {
+    const eng = new HermeshEngine({ async unary() {
+      return Uint8Array.from(toBinary(ApproveMachinePairingResponseSchema,
+        create(ApproveMachinePairingResponseSchema, { matchCode: "04" }))).buffer;
+    }, openStream() { return 1; }, closeStream() {} });
+    try {
+      assert.equal((await eng.approvePairingWithScope("CODE", "machine", "Desk")).matchCode, "04");
+      assert.doesNotMatch(view("OnboardingView"), /eng.approvePairing\(/);
+      assert.match(view("ScreenAndSigningOverlays"), /guideState === 'on' \|\| this.listedProjectsCount/);
+      assert.match(view("ScreenAndSigningOverlays"), /Text\(this.joiningDigits\)/);
+    } finally { eng.stop(); }
+  });
+
+  test("P1-8 active child keeps Her parent running, waiting child prevents completion", () => {
+    const eng = HermeshEngine.createDemo();
+    try {
+      const child = create(SessionSchema, { sessionId: "kid", agent: "codex", status: SessionStatus.RUNNING,
+        lineage: { relationship: "her", parentSessionId: "her" } });
+      Object.assign(eng, { worldState: { ...emptyWorld, sessions: [
+        create(SessionSchema, { sessionId: "her", agent: "her", status: SessionStatus.IDLE }), child,
+      ] } });
+      assert.ok(eng.overviewSessions(true).some((s) => s.sessionId === "her"));
+      assert.equal(eng.overviewSessions(false).length, 0);
+      child.status = SessionStatus.WAITING_INPUT;
+      assert.equal(eng.overviewSessions(false).length, 0);
+      child.status = SessionStatus.IDLE;
+      assert.equal(eng.overviewSessions(false).length, 2);
+      const deck = methods(overview, ["quickOptionsFit"]);
+      deck.linkMapWidthVp = 320;
+      deck.getUIContext = () => ({ vp2px: Number, getMeasureUtils: () => ({
+        measureText: ({ textContent }: { textContent: string }) => textContent.length * 10,
+      }) });
+      assert.equal(deck.quickOptionsFit(["Short", "Yes"]), true);
+      assert.equal(deck.quickOptionsFit(["Very long answer that must wrap", "Yes"]), false);
+      assert.match(model, /guideState === 'later' && eng.getNextGuideStep\(\) === null/);
+    } finally { eng.stop(); }
+  });
+
+  test("P1-9 default machine prefers ready agents, explicit target wins, Her permissions round trip", async () => {
+    const writes: string[] = [];
+    const eng = new HermeshEngine({ async unary(method, bytes) {
+      if (method.endsWith("GetHerConversation")) {
+        return Uint8Array.from(toBinary(GetHerConversationResponseSchema, create(GetHerConversationResponseSchema, {
+          snapshot: new TextEncoder().encode('{"session":{"permission_mode":"accept-edits"}}'),
+        }))).buffer;
+      }
+      if (method.endsWith("SetHerAssistantMode")) writes.push(fromBinary(SetHerAssistantModeRequestSchema, bytes).permissionMode);
+      return new ArrayBuffer(0);
+    }, openStream() { return 1; }, closeStream() {} });
+    try {
+      Object.assign(eng, { worldState: { ...emptyWorld, machines: [
+        create(MachineSchema, { machineId: "empty", local: true }),
+        create(MachineSchema, { machineId: "ready", online: true,
+          status: { agents: [{ name: "codex", available: true, loggedIn: true }] } }),
+      ] } });
+      assert.equal(eng.pickNewSessionMachine("", "", ""), "ready");
+      assert.equal(eng.pickNewSessionMachine("empty", "", ""), "empty");
+      assert.equal(await eng.composerHerMode("ready"), "auto_edits");
+      await Promise.all([eng.setComposerHerMode("ready", "full_access"), eng.setComposerHerMode("ready", "supervised")]);
+      assert.deepEqual(writes, ["bypass-permissions", "manual"]);
+    } finally { eng.stop(); }
+  });
+
+  test("P1-9 project and provider cache, Her model, effort and automatic role guards", () => {
+    const prefs = new Map<string, string>();
+    const store = {
+      getPref(key: string, fallback = "") { return prefs.get(key) ?? fallback; },
+      setPref(key: string, value: string) { prefs.set(key, value); },
+      newSessionTargetMachineId: "",
+    };
+    const composer = methods(hub, ["projectsFor", "choiceKey", "restoreCatalog", "saveRememberedChoice",
+      "autoSelectHerIfNeeded", "selectReasoningEffort", "preferredEffort", "selectProviderModel", "hasReasoningChoice"], {
+      AppStore: { instance: store }, SCRATCH_PROJECT, L: (key: string) => key, reasoningLevelTitle: String,
+    });
+    const machine = { machineId: "m", online: true };
+    Object.assign(composer, {
+      world: { status: { ownerId: "o" }, machines: [machine], projects: [
+        { machineId: "m", projectId: "p" }, { machineId: "m", projectId: "hidden", unlisted: true },
+      ] },
+      machineId: "m", projectId: "p", modelSlug: "model", roleIsHer: false, mayChooseHer: true,
+      hasHer: () => true, isHerReadyOnSelectedMachine: () => true,
+      switchRole: (her: boolean) => { composer.roleIsHer = her; },
+    });
+    composer.restoreCatalog({ machineId: "m", machineOnline: true, providers: [{ instanceId: "codex" }] });
+    machine.online = false;
+    composer.world.projects = [];
+    const offline = { machineId: "m", machineOnline: false, providers: [] };
+    composer.restoreCatalog(offline);
+    assert.deepEqual(JSON.parse(JSON.stringify(offline.providers)), [{ instanceId: "codex" }]);
+    assert.equal(composer.projectsFor("m").length, 1);
+    assert.equal(composer.projectsFor("m")[0].projectId, "p");
+    composer.selectReasoningEffort("high");
+    assert.equal(composer.preferredEffort(), "high");
+    assert.equal(prefs.get("composer.o.byProject.p"), "m");
+    let warning = "";
+    Object.assign(store, { showToast: (text: string) => { warning = text; } });
+    Object.assign(composer, { catalog: null, currentSupportedRuntimeModes: () => ["auto"], clampModeToSupported: () => "auto" });
+    composer.selectProviderModel({ instanceId: "codex" }, { slug: "small", name: "Small",
+      reasoningChoices: [{ id: "low" }], defaultReasoning: "low" });
+    assert.equal(composer.reasoningEffort, "low");
+    assert.match(warning, /has no/);
+    assert.equal(composer.preferredEffort(), "high");
+    const cat = { machineId: "m", agentsKnown: true, readyAgents: [], signedOutAgents: ["codex"], noReadyAgents: true };
+    store.newSessionTargetMachineId = "m";
+    assert.equal(composer.autoSelectHerIfNeeded(cat), false);
+    store.newSessionTargetMachineId = "";
+    assert.equal(composer.autoSelectHerIfNeeded(cat), true);
+    composer.modelSlug = "her-choice";
+    composer.saveRememberedChoice();
+    assert.equal(prefs.get("composer.o.herModel.m"), "her-choice");
+  });
+
+  test("P1-10 and P1-11 gate subsets, preserve Her models and explain collaborator and switch effects", () => {
+    assert.match(hub, /isProjectGroup && this.catalog.canGroupSubset &&/);
+    assert.match(hub, /memberProjectIds: cat .*cat.canGroupSubset \?/);
+    const detail = view("SessionDetailView");
+    const label = detail.indexOf("Text(this.currentModelDisplayLabel())");
+    assert.ok(label > 0);
+    const button = detail.slice(detail.lastIndexOf("if (", label), label);
+    assert.doesNotMatch(button, /isHer/);
+    assert.match(detail.slice(label, label + 1600), /this.modelSheetOpen = true/);
+    assert.match(detail, /runningBackgroundTasks\(\).length > 0\s*\? L\('Workspace file changes are kept/);
+    assert.match(detail, /chooses the permission mode.*this.detail.shareInfo.sharedByName/);
   });
 });

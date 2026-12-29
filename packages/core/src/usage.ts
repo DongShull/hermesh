@@ -211,7 +211,7 @@ export function usageParts(
   range: UsageRange,
   group: UsageGroup,
   filter: UsageFilter,
-  order: { agents: readonly string[]; machines: readonly string[] },
+  order: { agents: readonly string[]; machines: readonly string[]; drawn?: number },
 ): UsageParts | null {
   if (group === "total") return null;
   const n = range === "today" ? 24 : rangeDays[range];
@@ -240,7 +240,8 @@ export function usageParts(
   each(res?.turns, (p, x) => p.buckets[x.bucket] && (p.buckets[x.bucket].tokens += tok(x)));
 
   const parts = [...all.values()].filter((p) => p.sessions || p.tokens).sort((a, b) => b.sessions - a.sessions || b.tokens - a.tokens || a.id.localeCompare(b.id));
-  const shown = parts.length > usagePartColors ? parts.slice(0, usagePartColors - 1) : parts;
+  const drawn = order.drawn ?? usagePartColors;
+  const shown = parts.length > drawn ? parts.slice(0, drawn - 1) : parts;
   const known = by === "agent" ? order.agents : by === "machine" ? order.machines : shown.map((p) => p.id).sort();
   const place = (id: string) => (known.indexOf(id) < 0 ? Infinity : known.indexOf(id));
   const inOrder = [...shown].sort((a, b) => place(a.id) - place(b.id) || a.id.localeCompare(b.id));

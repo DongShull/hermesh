@@ -1579,6 +1579,31 @@ export struct SessionFileIconView {
   }
 }
 
+@Component
+export struct RunningTitleView {
+  @Prop title: string;
+  @Prop titleSize: number;
+  @Prop ink: string;
+  @Prop accent: string;
+  @State shineX: string = '-100%';
+
+  build() {
+    Stack({ alignContent: Alignment.Start }) {
+      Text(this.title).fontSize(this.titleSize).fontColor(this.ink).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row().width('100%').height(24)
+        .linearGradient({ direction: GradientDirection.Right, colors: [[Color.Transparent, 0], [this.accent, 0.5], [Color.Transparent, 1]] })
+        .translate({ x: this.shineX })
+        .blendMode(BlendMode.SRC_ATOP)
+        .onAppear(() => {
+          this.getUIContext().animateTo({ duration: 1800, iterations: -1, curve: Curve.Linear }, () => {
+            this.shineX = '100%';
+          });
+        })
+    }.clip(true).blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+  }
+}
+
 // --- RunningWaveDotsView: Continuous 1.2s 120-degree Sine-Wave 3-Dot Indicator ---
 
 @Component

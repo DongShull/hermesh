@@ -9826,7 +9826,7 @@ export struct SessionDetailView {
               })
 
               // 36vp Agent · Model · Effort capsule
-              if (!(this.detail.session?.isHer ?? false)) {
+              if (this.detail.session !== null) {
                 Row({ space: 5 }) {
                   AgentLogoView({
                     agentId: this.agentRawId().length > 0 ? this.agentRawId() : this.agentDisplayName(),
@@ -10918,6 +10918,10 @@ export struct SessionDetailView {
           .width('100%')
         }
 
+        if (this.detail?.shareInfo.isSharedWithMe) {
+          Text(L('%@ chooses the permission mode. Your messages run in this session’s mode.', this.detail.shareInfo.sharedByName))
+            .fontSize(13).fontColor(this.palette.inkSecondary)
+        }
         // Inset-grouped Permission Mode card
         if (!(this.detail?.session?.isHer ?? false) && !(this.detail?.shareInfo.isSharedWithMe ?? false)) {
           Column({ space: 6 }) {
@@ -11500,6 +11504,12 @@ export struct SessionDetailView {
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.palette.ink)
             }
+            Text(this.runningBackgroundTasks().length > 0
+              ? L('Workspace file changes are kept. On your next message, running background tasks in %@ will stop and earlier conversation will be summarized for %@.',
+                this.pendingProviderSwitch.fromName, this.pendingProviderSwitch.toName)
+              : L('Workspace file changes are kept. On your next message, earlier conversation with %@ will be summarized for %@ without full raw tool outputs.',
+                this.pendingProviderSwitch.fromName, this.pendingProviderSwitch.toName))
+              .fontSize(14).fontColor(this.palette.inkSecondary)
             Row({ space: 10 }) {
               Button(L('Cancel'))
                 .layoutWeight(1)

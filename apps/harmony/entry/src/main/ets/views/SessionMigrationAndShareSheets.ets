@@ -431,7 +431,7 @@ function groupChangedEntriesByRepo(entries: Array<ChangedFileEntry>, rawQuery: s
 }
 
 @Component
-struct SheetPersonAvatar {
+export struct SheetPersonAvatar {
   @Prop name: string = '';
   @Prop avatarUrl: string = '';
   @Prop seed: string = '';

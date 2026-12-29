@@ -2910,6 +2910,7 @@ export struct PairingApprovalSheetView {
   @State errorText: string = '';
   @State approvedClientName: string = '';
   @State approvedClientId: string = '';
+  @State joiningDigits: string = '';
   @State joiningMachineName: string = '';
   @State joiningMachineId: string = '';
   @State joiningLongWait: boolean = false;
@@ -2921,6 +2922,7 @@ export struct PairingApprovalSheetView {
   private knownSessionIdsBeforeApproval: Array<string> = [];
   private autoOpenedFirstSession: boolean = false;
   private joiningLongTimer: number = -1;
+  private guideCloseTimer: number = -1;
   private readonly backHandler: () => boolean = (): boolean => {
     if (this.subPage.length > 0) {
       this.subPage = '';
@@ -2933,13 +2935,14 @@ export struct PairingApprovalSheetView {
     AppStore.instance.setSheetBackHandler(this.backHandler);
     void AppStore.instance.retainPrivacyScreen('pairing');
     const def = defaultGrantScope();
-    const allProj = this.listedProjectsCount() === 0;
+    const allProj = AppStore.instance.guideState === 'on' || this.listedProjectsCount() === 0;
     this.scopeChoice = cloneGrantScope(def, allProj, def.projectKeys, true, def.agents, 30);
     this.ensurePairingLoaded();
   }
 
   aboutToDisappear(): void {
     AppStore.instance.releasePrivacyScreen('pairing');
+    if (this.guideCloseTimer >= 0) clearTimeout(this.guideCloseTimer);
     if (this.joiningLongTimer >= 0) {
       clearTimeout(this.joiningLongTimer);
       this.joiningLongTimer = -1;
@@ -2954,18 +2957,26 @@ export struct PairingApprovalSheetView {
     if (this.joiningMachineName.length > 0 && this.joiningMachineId.length === 0) {
       for (let i = 0; i < this.world.machines.length; i++) {
         const m = this.world.machines[i];
-        if (this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0 || m.name === this.joiningMachineName) {
+        if ((AppStore.instance.guideState !== 'on' && this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0) || m.name === this.joiningMachineName) {
           this.joiningMachineId = m.machineId;
           break;
         }
       }
     }
+    this.closeGuideWhenJoined();
     if (this.approvedClientName.length > 0) {
       if (this.approvedClientId.length === 0) {
         this.approvedClientId = this.findApprovedClientId(this.world);
       }
       this.checkAutoOpenFirstTaskSession();
     }
+  }
+
+  private closeGuideWhenJoined(): void {
+    if (AppStore.instance.guideState !== 'on' || this.guideCloseTimer >= 0 || !this.hasJoinedMachine()) return;
+    this.guideCloseTimer = setTimeout(() => {
+      if (AppStore.instance.activeSheet?.id === this.pairingCode) AppStore.instance.closeSheet();
+    }, 1300);
   }
 
   private findApprovedClientId(snap: WorldSnapshotDto): string {
@@ -3314,9 +3325,19 @@ export struct PairingApprovalSheetView {
 
     try {
       const label = p.kind === 'machine' ? this.machineNameDraft.trim() : p.label;
-      await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined, p);
+      const approval = await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined, p);
       triggerHaptic('success');
       const snap = eng.snapshot();
+      const guide = AppStore.instance.guideState === 'on';
+      if (guide && p.kind === 'client') {
+        AppStore.instance.closeSheet();
+        return;
+      }
+      if (guide) {
+        const match = AppStore.instance.joinMatchOverlay;
+        this.joiningDigits = approval.matchCode || match?.digits || '';
+        if (match && match.digits === this.joiningDigits) AppStore.instance.dismissJoinMatchOverlay();
+      }
       if (p.kind === 'client') {
         this.knownGrantIdsBeforeApproval = beforeGrantIds;
         this.knownClientIdsBeforeApproval = beforeClientIds;
@@ -3327,11 +3348,11 @@ export struct PairingApprovalSheetView {
           this.approvedClientId = this.findApprovedClientId(this.world);
         }
         this.checkAutoOpenFirstTaskSession();
-      } else if (p.kind === 'machine') {
+      } else if (p.kind === 'machine' || guide) {
         this.knownMachineIdsBeforeApproval = beforeMachineIds;
         this.joiningMachineName = label;
-        let resolvedMachineId = '';
-        for (let i = 0; i < snap.machines.length; i++) {
+        let resolvedMachineId = approval.machineId;
+        for (let i = 0; !resolvedMachineId && !guide && i < snap.machines.length; i++) {
           if (beforeMachineIds.indexOf(snap.machines[i].machineId) < 0) {
             resolvedMachineId = snap.machines[i].machineId;
             break;
@@ -3346,6 +3367,7 @@ export struct PairingApprovalSheetView {
           }
         }
         this.joiningMachineId = resolvedMachineId;
+        this.closeGuideWhenJoined();
         this.joiningLongWait = false;
         if (this.joiningLongTimer >= 0) {
           clearTimeout(this.joiningLongTimer);
@@ -3392,7 +3414,7 @@ export struct PairingApprovalSheetView {
       const m = this.world.machines[i];
       if (
         m.online &&
-        (this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0 || m.name === this.joiningMachineName)
+        ((AppStore.instance.guideState !== 'on' && this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0) || m.name === this.joiningMachineName)
       ) {
         return m;
       }
@@ -4428,23 +4450,25 @@ export struct PairingApprovalSheetView {
             .fontColor(this.palette.ink)
             .textAlign(TextAlign.Center)
 
-          Text(L('Add projects to it on its page.'))
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
+          if (AppStore.instance.guideState !== 'on') {
+            Text(L('Add projects to it on its page.'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
 
-          Button(L('Open %@', this.joiningMachineName))
-            .width('100%')
-            .height(48)
-            .fontSize(15.5)
-            .fontWeight(FontWeight.Medium)
-            .margin({ top: 10 })
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(24)
-            .onClick(() => {
-              this.openJoinedMachineNow();
-            })
+            Button(L('Open %@', this.joiningMachineName))
+              .width('100%')
+              .height(48)
+              .fontSize(15.5)
+              .fontWeight(FontWeight.Medium)
+              .margin({ top: 10 })
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(24)
+              .onClick(() => {
+                this.openJoinedMachineNow();
+              })
+          }
         } else {
           MovingMarkView({
             sizeVp: 56,
@@ -4465,7 +4489,12 @@ export struct PairingApprovalSheetView {
           }
           .margin({ top: 8 })
 
-          if (this.joiningLongWait) {
+          if (this.joiningDigits.length === 2) {
+            Text(this.joiningDigits).fontSize(54).letterSpacing(14).fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(L('Type these digits on “%@”', this.joiningMachineName)).fontColor(this.palette.inkSecondary)
+          }
+          if (this.joiningLongWait && AppStore.instance.guideState !== 'on') {
             Text(L('It didn’t join? Remove it'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)

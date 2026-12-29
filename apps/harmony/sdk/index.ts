@@ -6,6 +6,7 @@
 import "./polyfills.ts";
 import { installArkJsPolyfills, type ArkJsHostConstructors } from "./polyfills.ts";
 import { create, equals } from "@bufbuild/protobuf";
+import type { PermissionMode } from "@hermesh/her-protocol";
 import {
   AgentDefaultsSchema,
   AgentSpeed,
@@ -81,6 +82,7 @@ import {
   type SessionEvent,
   type SessionProjection,
 } from "@hermesh/proto/session";
+import { teamState } from "@hermesh/core/team";
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
 import { finishedTurns } from "@hermesh/core/unread";
 import { sideChatUnread } from "@hermesh/core/sideChat";
@@ -2498,6 +2500,10 @@ export interface SideChatInfoDto {
   models: SideModelDto[];
 }
 
+const herPermissions: Record<string, PermissionMode> = {
+  supervised: "manual", auto_edits: "accept-edits", auto: "auto", full_access: "bypass-permissions",
+};
+
 export class HermeshEngine {
   readonly client: HarmonyClient;
   readonly isDemo: boolean;
@@ -3075,6 +3081,13 @@ export class HermeshEngine {
     return computeOverviewNeeds(this.worldState, opts);
   }
 
+  overviewSessions(running: boolean): SessionCardDto[] {
+    const team = teamState(withKnownState(this.worldState.sessions, this.worldState.machines), 0);
+    const names = this.machineNames();
+    const unread = this.readTracker.unreadIds(this.worldState.sessions);
+    return (running ? team.running : team.finished.slice(0, 3)).map((s) => mapSession(s, names, unread));
+  }
+
   getNextGuideStep(): GuideStepDto | null {
     return computeNextGuideStep(this.worldState);
   }
@@ -3390,23 +3403,22 @@ export class HermeshEngine {
     label: string,
     scope?: GrantScopeEditorDto,
     pairing?: PairingDto,
-  ): Promise<void> {
+  ): Promise<{ matchCode: string; machineId: string }> {
     const type = kind === "device" ? SIGNING_TYPES.ROOT_CERT :
       kind === "machine" ? SIGNING_TYPES.MACHINE_CERT : SIGNING_TYPES.GRANT;
     const expected = pairing && pairing.code === code && pairing.kind === kind
       ? pairing.confirmed ? { types: [type] } : { code: pairing.verificationCode }
       : undefined;
     if (kind === "device") {
-      await this.client.approveDevicePairing(code, expected);
-      return;
+      return { matchCode: (await this.client.approveDevicePairing(code, expected)).matchCode, machineId: "" };
     }
     if (kind === "machine") {
-      await this.client.approveMachinePairing(code, label, expected);
-      return;
+      return this.client.approveMachinePairing(code, label, expected);
     }
     const effectiveScope = scope ?? { ...defaultGrantScope(), allProjects: true, isComplete: true };
     const spec = buildGrantSpecFromScope(label, effectiveScope);
     await this.client.approveClientPairing({ code, spec }, expected);
+    return { matchCode: "", machineId: "" };
   }
 
   async createJoinInviteUrl(deviceName: string): Promise<string> {
@@ -3552,13 +3564,14 @@ export class HermeshEngine {
     agent: string,
     machineId: string,
     includeArchived?: boolean,
+    localOnly = false,
   ): Promise<SessionSearchHitDto[]> {
     const trimmed = query.trim();
     const wantArchived = statusFilter === "archived" || includeArchived === true;
     let remoteHits: Array<{ sessionId: string; snippet: string }> | undefined;
     let searchWorld = this.worldState;
 
-    if (trimmed.length > 0) {
+    if (!localOnly && trimmed.length > 0) {
       try {
         const res = await this.client.searchSessions({
           machineId,
@@ -3732,6 +3745,42 @@ export class HermeshEngine {
       ),
     );
     return results[0]?.transitionApplied || sessionId;
+  }
+
+  pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string {
+    return pickAgentMachine(this.worldState.machines, { askedMachineId, askedAgentId, lastMachineId })?.machineId ?? "";
+  }
+
+  private herModeWrite = Promise.resolve();
+
+  async composerHerMode(machineId: string): Promise<string> {
+    await this.herModeWrite;
+    const option = this.cachedProvidersByMachine.get(machineId)?.find((provider) => provider.instanceId === "her")
+      ?.workspaceOptions.find((opt) => opt.id === "permission_mode")?.currentValue?.kind;
+    let permission = this.her.composerPermission(machineId) || (option?.case === "stringValue" ? option.value : "");
+    if (!permission && !this.isDemo) {
+      const res = await this.client.getHerConversation(machineId);
+      if (res.snapshot.length) {
+        const kept = JSON.parse(new TextDecoder().decode(res.snapshot)) as { session?: { permission_mode?: string } };
+        permission = kept.session?.permission_mode ?? "";
+      }
+    }
+    return Object.keys(herPermissions).find((key) => herPermissions[key] === permission) ?? "";
+  }
+
+  setComposerHerMode(machineId: string, mode: string): Promise<void> {
+    const permissionMode = herPermissions[mode];
+    if (!permissionMode || this.isDemo) return Promise.resolve();
+    const write = this.herModeWrite.then(async () => {
+      await this.her.setComposerPermission(machineId, permissionMode);
+      const option = this.cachedProvidersByMachine.get(machineId)?.find((provider) => provider.instanceId === "her")
+        ?.workspaceOptions.find((opt) => opt.id === "permission_mode")?.currentValue;
+      if (option) option.kind = { case: "stringValue", value: permissionMode };
+    });
+    this.herModeWrite = write.catch(() => {
+      // The caller reports this failure. Keep subsequent mode changes ordered and runnable.
+    });
+    return write;
   }
 
   async getComposerCatalog(

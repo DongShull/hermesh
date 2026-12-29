@@ -1,3 +1,4 @@
+import { SheetPersonAvatar } from './SessionMigrationAndShareSheets';
 import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
 // Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Canvas LinkMapView, Recently Finished / Through),
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
@@ -15,6 +16,7 @@ import {
   MovingMarkView,
   rawfileIconForAgent,
   RunningWaveDotsView,
+  RunningTitleView,
   SharedGitDeliveryGlyphView,
 } from '../design/Theme';
 import {
@@ -56,6 +58,8 @@ import {
   UsagePartDto,
   UsageViewDto,
   WorldSnapshotDto,
+  SECTION_INITIAL_LIMIT,
+  SECTION_EXPAND_STEP,
 } from '../gen/hermesh_sdk';
 import {
   AppRouteEntry,
@@ -578,7 +582,7 @@ export struct DrawerSidebarView {
   @State accountMenuOpen: boolean = false;
 
   @State collapsedSections: Array<string> = [];
-  @State expandedSections: Array<string> = [];
+  private sectionLimits: Record<string, number> = {};
   @State expandedParents: Array<string> = [];
   @State loadingOlder: boolean = false;
 
@@ -682,6 +686,11 @@ export struct DrawerSidebarView {
   }
 
   private syncStoreState(): void {
+    if (!AppStore.instance.isDemo) this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
+    const folds = AppStore.instance.sessionFolds('collapsed');
+    for (const id of folds) this.sectionLimits[id] = SECTION_INITIAL_LIMIT;
+    this.collapsedSections = folds;
+    this.expandedParents = AppStore.instance.sessionFolds('parents');
     const s: AppStore = AppStore.instance;
     this.rootName = s.root;
     this.routeDepth = s.routeStack.length;
@@ -705,7 +714,7 @@ export struct DrawerSidebarView {
 
   private setGroupingMode(mode: string): void {
     this.grouping = mode;
-    this.expandedSections = [];
+    this.sectionLimits = {};
     AppStore.instance.setPref('sessions.grouping', mode);
     this.refreshDrawerData();
   }
@@ -762,11 +771,12 @@ export struct DrawerSidebarView {
     const sortVal: string = this.effectiveSortPrefValue();
     const stamp: string =
       `${this.grouping}|${sortVal}|${this.newestFirst}|${this.nestSubtasks}|${this.showArchived}|` +
-      `${this.expandedSections.join(',')}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
+      `${JSON.stringify(this.sectionLimits)}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
     if (this.cachedSectionsWorldRef === this.world && this.cachedSectionsStamp === stamp) {
       return this.cachedSections;
     }
     const opts: SessionListOptionsDto = {
+      sectionLimits: this.sectionLimits,
       sectionOrder: AppStore.instance.sessionOrders(),
       grouping: this.grouping,
       sort: sortVal,
@@ -777,7 +787,7 @@ export struct DrawerSidebarView {
     };
     this.cachedSections = eng.getSessionSections(
       opts,
-      this.expandedSections,
+      [],
       this.expandedParents,
       this.selectedSessionId
     );
@@ -862,27 +872,17 @@ export struct DrawerSidebarView {
     return this.collapsedSections.indexOf(sectionKey) < 0;
   }
 
-  private toggleSectionCollapsed(sectionKey: string): void {
-    const idx: number = this.collapsedSections.indexOf(sectionKey);
-    if (idx >= 0) {
-      const next: Array<string> = [];
-      for (let i: number = 0; i < this.collapsedSections.length; i++) {
-        if (i !== idx) {
-          next.push(this.collapsedSections[i]);
-        }
-      }
-      this.collapsedSections = next;
-    } else {
-      this.collapsedSections = this.collapsedSections.concat([sectionKey]);
-    }
-    this.refreshDrawerData();
+  private toggleSectionCollapsed(id: string): void {
+    const folds = this.collapsedSections.includes(id)
+      ? this.collapsedSections.filter((key: string) => key !== id)
+      : this.collapsedSections.concat([id]);
+    AppStore.instance.saveSessionFolds('collapsed', folds);
   }
 
-  private expandSectionMore(sectionKey: string): void {
-    if (this.expandedSections.indexOf(sectionKey) < 0) {
-      this.expandedSections = this.expandedSections.concat([sectionKey]);
-      this.refreshDrawerData();
-    }
+  private expandSectionMore(sec: SessionSectionDto): void {
+    this.sectionLimits[sec.id] = (this.sectionLimits[sec.id] ?? SECTION_INITIAL_LIMIT) + SECTION_EXPAND_STEP;
+    this.refreshDrawerData();
+    if (sec.hiddenCount <= SECTION_EXPAND_STEP && this.world.hasMoreSessions) this.handleLoadOlderSessions();
   }
 
   private isParentTreeShut(sessionId: string): boolean {
@@ -910,13 +910,13 @@ export struct DrawerSidebarView {
       next.push(tag);
       this.expandedParents = next;
     }
-    this.refreshDrawerData();
+    AppStore.instance.saveSessionFolds('parents', this.expandedParents);
   }
 
   private expandParentChildren(sessionId: string): void {
     if (this.expandedParents.indexOf(sessionId) < 0) {
       this.expandedParents = this.expandedParents.concat([sessionId]);
-      this.refreshDrawerData();
+      AppStore.instance.saveSessionFolds('parents', this.expandedParents);
     }
   }
 
@@ -1365,7 +1365,7 @@ export struct DrawerSidebarView {
                   .padding({ left: item.row.indentLevel > 0 ? 28 : 10, right: 10 })
                 } else if (item.kind === 'secMore' && item.section !== undefined) {
                   this.renderShowMoreRow(item.section.hiddenCount, false, () => {
-                    this.expandSectionMore(item.section!.id);
+                    this.expandSectionMore(item.section!);
                   })
                 }
               }
@@ -1391,8 +1391,11 @@ export struct DrawerSidebarView {
         .layoutWeight(1)
         .cachedCount(6)
         .scrollBar(BarState.Off)
+        .onScrollStart(() => AppStore.instance.dismissKeyboard())
         .onReachEnd(() => {
-          if (this.world.hasMoreSessions) this.handleLoadOlderSessions();
+          if (this.world.hasMoreSessions && !this.cachedSections.some((sec: SessionSectionDto) => sec.hiddenCount > 0)) {
+            this.handleLoadOlderSessions();
+          }
         })
 
         // Dedicated pinned bottom footer bar BELOW Scroll() so list rows never collide with avatar
@@ -1772,9 +1775,9 @@ export struct DrawerSidebarView {
     this.cachedSectionsStamp = ''; this.refreshDrawerData();
   }
 
-  private desktopMachine(sec: SessionSectionDto): MachineDto | undefined {
+  private sectionMachine(sec: SessionSectionDto): MachineDto | undefined {
     return AppStore.instance.world.machines.find((m: MachineDto) =>
-      sec.grouping === 'machine' && sec.key === m.machineId && machineSupportsRemoteDesktop(m));
+      sec.grouping === 'machine' && sec.key === m.machineId);
   }
 
   @Builder
@@ -1836,14 +1839,11 @@ export struct DrawerSidebarView {
           this.toggleSectionCollapsed(sec.id);
         })
 
-        if (this.desktopMachine(sec)) {
+        if (this.sectionMachine(sec)) {
         Button({ type: ButtonType.Circle }) {
-          HermeshSymbol({ name: 'desktopcomputer', sizeVp: 16, color: this.palette.inkSecondary })
-        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('Remote Desktop'))
-          .onClick(() => {
-            const m = this.desktopMachine(sec);
-            if (m) launchRemoteDesktopForMachine(m);
-          })
+          SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
+        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
+          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true))
       }
       if (sec.canStartScoped) {
           Row() {
@@ -1893,15 +1893,20 @@ export struct DrawerSidebarView {
               })
             }
 
-            Text(row.title)
-              .fontSize(row.indentLevel > 0 ? 14 : 15)
-              .fontWeight(row.unread ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(
-                row.status === 'archived' ? this.palette.inkSecondary : this.palette.ink
-              )
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
+            if (row.status === 'running') {
+              RunningTitleView({ title: row.title, titleSize: row.indentLevel > 0 ? 14 : 15, ink: this.palette.ink,
+                accent: this.palette.brandAccent }).layoutWeight(1)
+            } else {
+              Text(row.title)
+                .fontSize(row.indentLevel > 0 ? 14 : 15)
+                .fontWeight(row.unread ? FontWeight.Medium : FontWeight.Regular)
+                .fontColor(
+                  row.status === 'archived' ? this.palette.inkSecondary : this.palette.ink
+                )
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
 
             if (row.pullRequests.length > 1) {
               Text(`#${row.gitPrNumber > 0 ? row.gitPrNumber : row.pullRequests[0].number} +${row.pullRequests.length - 1}`)
@@ -2659,6 +2664,7 @@ export struct CompactRailView {
           .justifyContent(FlexAlign.Center)
           .margin({ bottom: 4 })
           .onClick(() => {
+            AppStore.instance.dismissKeyboard();
             this.handleExpandSidebar();
           })
 
@@ -2695,6 +2701,7 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
+            AppStore.instance.dismissKeyboard();
             AppStore.instance.openRoot('NewSession');
           })
 
@@ -2747,6 +2754,7 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
+            AppStore.instance.dismissKeyboard();
             AppStore.instance.openRoot('Her');
           })
 
@@ -2796,6 +2804,7 @@ export struct CompactRailView {
           .width(74)
           .height(48)
           .onClick(() => {
+            AppStore.instance.dismissKeyboard();
             AppStore.instance.openRoot('Overview');
           })
 
@@ -2817,6 +2826,7 @@ export struct CompactRailView {
           .height(48)
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
+            AppStore.instance.dismissKeyboard();
             this.openSearchSheet();
           })
 
@@ -2856,6 +2866,7 @@ export struct CompactRailView {
       .borderRadius(22)
       .margin({ top: 6, bottom: 10 })
       .onClick(() => {
+        AppStore.instance.dismissKeyboard();
         this.pickerAgentKey = '';
         this.accountMenuOpen = !this.accountMenuOpen;
       })
@@ -2943,6 +2954,7 @@ export struct CompactRailView {
     .width(74)
     .height(48)
     .onClick(() => {
+      AppStore.instance.dismissKeyboard();
       this.accountMenuOpen = false;
       if (g.sessions.length === 1) {
         this.pickerAgentKey = '';
@@ -3013,6 +3025,7 @@ export struct CompactRailView {
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
             .borderRadius(10)
             .onClick(() => {
+              AppStore.instance.dismissKeyboard();
               this.pickerAgentKey = '';
               AppStore.instance.openSession(s);
             })
@@ -3055,6 +3068,7 @@ export struct CompactRailView {
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
       .onClick(() => {
+        AppStore.instance.dismissKeyboard();
         this.openUsageLimitsSheet();
       })
 
@@ -3084,6 +3098,7 @@ export struct CompactRailView {
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
       .onClick(() => {
+        AppStore.instance.dismissKeyboard();
         this.accountMenuOpen = false;
         AppStore.instance.openAccountSettings();
       })
@@ -3113,7 +3128,11 @@ export struct OverviewPane {
   @State notificationsAllowed: boolean = true;
   @State plusMenuOpen: boolean = false;
 
-  @State deckIndex: number = 0;
+  syncDrawerGesture(): void {
+    AppStore.instance.deckIndex = this.deckIndex;
+  }
+
+  @State @Watch('syncDrawerGesture') deckIndex: number = 0;
   @State deckFrontId: string = '';
   @State linkMapDip: boolean = false;
   @State answeringNeedId: string = '';
@@ -3121,6 +3140,8 @@ export struct OverviewPane {
   @State pickedNodeId: string = '';
   @State linkMapWidthVp: number = 340;
   @State storeRev: number = 0;
+  @State runningTeam: SessionCardDto[] = [];
+  @State finishedTeam: SessionCardDto[] = [];
   @State cometClockSec: number = 0;
   @State nowEpochSec: number = Math.floor(Date.now() / 1000);
   @State sweepPercent: number = 31;
@@ -3137,6 +3158,7 @@ export struct OverviewPane {
 
   aboutToAppear(): void {
     this.isVisibleNow = true;
+    this.refreshTeam();
     this.syncStoreFields();
     this.refreshNotificationStatus();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
@@ -3147,6 +3169,7 @@ export struct OverviewPane {
   }
 
   aboutToDisappear(): void {
+    AppStore.instance.deckIndex = 0;
     this.isVisibleNow = false;
     if (this.unsubscribeStore !== null) {
       this.unsubscribeStore();
@@ -3167,6 +3190,7 @@ export struct OverviewPane {
   }
 
   onWorldPropChanged(): void {
+    this.refreshTeam();
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
     this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
@@ -3394,64 +3418,14 @@ export struct OverviewPane {
     return out;
   }
 
-  private runningSessions(): Array<SessionCardDto> {
-    const out: Array<SessionCardDto> = [];
-    for (let i: number = 0; i < this.world.sessions.length; i++) {
-      const s: SessionCardDto = this.world.sessions[i];
-      if (s.status === 'running' && !s.needsAttention) {
-        out.push(s);
-      }
-    }
-    if (out.length <= 1) {
-      return out;
-    }
-
-    // Query SDK's createdAt-descending section order so tiles stay anchored and never jump on turn updates
-    const createdRank: Map<string, number> = new Map<string, number>();
+  private refreshTeam(): void {
     const eng = AppStore.instance.getEngine();
-    if (eng !== null) {
-      const opts: SessionListOptionsDto = {
-        grouping: 'status',
-        sort: 'created',
-        sortMode: 'created',
-        newestFirst: true,
-        nest: false,
-        showArchived: false,
-      };
-      const secs: Array<SessionSectionDto> = eng.getSessionSections(
-        opts,
-        ['status:active', 'pinned:pinned'],
-        [],
-        ''
-      );
-      let rank: number = 0;
-      for (let i: number = 0; i < secs.length; i++) {
-        for (let j: number = 0; j < secs[i].rows.length; j++) {
-          const sid: string = secs[i].rows[j].sessionId;
-          if (!createdRank.has(sid)) {
-            createdRank.set(sid, rank);
-            rank += 1;
-          }
-        }
-      }
-    }
-
-    out.sort((a: SessionCardDto, b: SessionCardDto) => {
-      const ra: number | undefined = createdRank.get(a.sessionId);
-      const rb: number | undefined = createdRank.get(b.sessionId);
-      if (ra !== undefined && rb !== undefined && ra !== rb) {
-        return ra - rb;
-      }
-      if (a.turnStartedAtSec !== b.turnStartedAtSec) {
-        return b.turnStartedAtSec - a.turnStartedAtSec;
-      }
-      return b.sessionId.localeCompare(a.sessionId);
-    });
-    return out;
+    this.runningTeam = eng?.overviewSessions(true) ?? [];
+    this.finishedTeam = eng?.overviewSessions(false) ?? [];
   }
 
   private runningSessionRows(): Array<SessionGridRowPair> {
-    const list: Array<SessionCardDto> = this.runningSessions();
+    const list: Array<SessionCardDto> = this.runningTeam;
     const rows: Array<SessionGridRowPair> = [];
     if (list.length === 1) {
       const single: SessionGridRowPair = {
@@ -3491,24 +3465,6 @@ export struct OverviewPane {
       }
     }
     return true;
-  }
-
-  private recentlyFinishedSessions(): Array<SessionCardDto> {
-    const list: Array<SessionCardDto> = [];
-    for (let i: number = 0; i < this.world.sessions.length; i++) {
-      const s: SessionCardDto = this.world.sessions[i];
-      if (
-        s.status !== 'archived' &&
-        s.status !== 'running' &&
-        s.status !== 'waiting' &&
-        s.status !== 'failed' &&
-        !s.needsAttention
-      ) {
-        list.push(s);
-      }
-    }
-    list.sort((a: SessionCardDto, b: SessionCardDto) => b.updatedAtSec - a.updatedAtSec);
-    return list.slice(0, 3);
   }
 
   private currentLinkMap(): LinkMapDto {
@@ -3787,6 +3743,7 @@ export struct OverviewPane {
   }
 
   private needAgentId(card: NeedCardDto): string {
+    if (card.avatarName) return card.kind === 'expiring' && resolveAgentIconPath(card.avatarName) ? card.avatarName : '';
     if (card.kind === 'herOff') {
       return 'her';
     }
@@ -3802,17 +3759,6 @@ export struct OverviewPane {
     if (card.kind === 'pairing' && resolveAgentIconPath(card.subtitle).length > 0) {
       return card.subtitle.trim();
     }
-    if (card.kind === 'expiring' && card.grantId.length > 0) {
-      for (let i: number = 0; i < this.world.clients.length; i++) {
-        if (this.world.clients[i].grantId === card.grantId) {
-          const lbl: string = this.world.clients[i].label.trim();
-          if (resolveAgentIconPath(lbl).length > 0) {
-            return lbl;
-          }
-          break;
-        }
-      }
-    }
     return '';
   }
 
@@ -3820,7 +3766,7 @@ export struct OverviewPane {
     if (card.kind === 'pairing') return 'key';
     if (card.kind === 'guide') return 'gauge';
     if (card.kind === 'expiring') return 'clock';
-    if (card.kind === 'notificationsOff' || card.kind === 'onlyInUse') return 'bell.slash';
+    if (card.kind === 'notificationsOff') return 'bell.slash';
     if (card.kind === 'secondDevice') return 'iphone';
     if (card.kind === 'shareRequest' || card.kind === 'shareInvite' || card.kind === 'pageAsk') {
       return 'arrow.left.arrow.right';
@@ -4083,7 +4029,7 @@ export struct OverviewPane {
               }
 
               // 4. RunningTiles
-              if (this.runningSessions().length > 0) {
+              if (this.runningTeam.length > 0) {
                 this.renderRunningTiles()
               }
 
@@ -4094,50 +4040,11 @@ export struct OverviewPane {
 
               // 6. LinkMapView using ArkUI Canvas
               this.renderLinkMapCard()
-              if (this.world.machines.some((m: MachineDto) => machineSupportsRemoteDesktop(m))) {
-                Scroll() {
-                  Row({ space: 8 }) {
-                    ForEach(
-                      this.world.machines.filter((m: MachineDto) => machineSupportsRemoteDesktop(m)),
-                      (m: MachineDto) => {
-                        Row({ space: 6 }) {
-                          HermeshSymbol({
-                            name: 'desktopcomputer',
-                            sizeVp: 14,
-                            color: m.online ? this.palette.brandAccent : this.palette.inkTertiary,
-                          })
-                          Text(m.name)
-                            .fontSize(13)
-                            .fontWeight(FontWeight.Medium)
-                            .fontColor(m.online ? this.palette.ink : this.palette.inkSecondary)
-                            .maxLines(1)
-                        }
-                        .height(34)
-                        .padding({ left: 12, right: 12 })
-                        .backgroundColor(this.palette.surface)
-                        .borderRadius(17)
-                        .border({ width: 0.5, color: this.palette.border })
-                        .opacity(m.online ? 1.0 : 0.6)
-                        .accessibilityText(`${L('Remote Desktop')} · ${m.name}`)
-                        .onClick(() => {
-                          if (m.online) {
-                            launchRemoteDesktopForMachine(m);
-                          }
-                        })
-                      },
-                      (m: MachineDto) => `ov-rd-${m.machineId}-${m.name}-${m.online}-${m.screenAvailable}`
-                    )
-                  }
-                }
-                .scrollable(ScrollDirection.Horizontal)
-                .scrollBar(BarState.Off)
-                .width('100%')
-              }
 
               // 7. Recently Finished OR Through node-filtered sessions
               if (this.currentLinkMap().pickedNodeId.length > 0) {
                 this.renderThroughNodeSection()
-              } else if (this.recentlyFinishedSessions().length > 0) {
+              } else if (this.finishedTeam.length > 0) {
                 this.renderRecentlyFinishedSection()
               }
             }
@@ -4399,7 +4306,15 @@ export struct OverviewPane {
 
   @Builder
   renderNeedCardIcon(card: NeedCardDto) {
-    if (this.needAgentId(card).length > 0) {
+    if (card.avatarName && !this.needAgentId(card)) {
+      SheetPersonAvatar({ name: card.avatarName, avatarUrl: card.avatarUrl, sizeVp: 30, palette: this.palette })
+    } else if (card.kind === 'onlyInUse') {
+      Stack() {
+        SymbolGlyph($r('sys.symbol.dot_radiowaves_left_and_right')).fontSize(30).fontColor([this.palette.inkSecondary])
+        SymbolGlyph($r('sys.symbol.bell')).fontSize(14).fontColor([this.palette.inkSecondary])
+          .backgroundColor(this.palette.surface)
+      }
+    } else if (this.needAgentId(card).length > 0) {
       Row() {
         AgentLogoView({
           agentId: this.needAgentId(card),
@@ -4422,6 +4337,13 @@ export struct OverviewPane {
       .backgroundColor(this.palette.surfaceElevated)
       .justifyContent(FlexAlign.Center)
     }
+  }
+
+  private quickOptionsFit(options: string[]): boolean {
+    const ctx = this.getUIContext();
+    const available = ctx.vp2px((this.linkMapWidthVp - 32 - (options.length - 1) * 8) / options.length - 24);
+    return options.every((label: string) =>
+      ctx.getMeasureUtils().measureText({ textContent: label, fontSize: 14, fontWeight: '500' }) <= available);
   }
 
   @Builder
@@ -4485,7 +4407,7 @@ export struct OverviewPane {
 
       // Equal-width borderless 44vp pill CTAs for quick-choice questions OR prominent/neutral actions
       if (card.kind === 'question' && card.quickOptions.length > 0) {
-        if (card.quickOptions.length <= 3) {
+        if (this.quickOptionsFit(card.quickOptions)) {
           Row({ space: 8 }) {
             ForEach(
               card.quickOptions,
@@ -4512,11 +4434,12 @@ export struct OverviewPane {
             ForEach(
               card.quickOptions,
               (opt: string) => {
-                Button(opt)
+                Button({ type: ButtonType.Normal }) {
+                  Text(opt).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.ink)
+                    .textAlign(TextAlign.Center).padding(10)
+                }
                   .width('100%')
-                  .height(44)
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Medium)
+                  .constraintSize({ minHeight: 44 })
                   .enabled(this.answeringNeedId !== card.id)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
@@ -4581,7 +4504,7 @@ export struct OverviewPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.inkSecondary)
           .layoutWeight(1)
-        Text(`${this.runningSessions().length}`)
+        Text(`${this.runningTeam.length}`)
           .fontSize(13)
           .fontFeature('"tnum" 1')
           .fontColor(this.palette.inkSecondary)
@@ -4594,11 +4517,11 @@ export struct OverviewPane {
         (pair: SessionGridRowPair) => {
           Row({ space: 10 }) {
             Column() {
-              this.renderSingleRunningTile(pair.first, this.runningSessions().length === 1)
+              this.renderSingleRunningTile(pair.first, this.runningTeam.length === 1)
             }
             .layoutWeight(1)
 
-            if (this.runningSessions().length > 1) {
+            if (this.runningTeam.length > 1) {
               if (pair.second !== null) {
                 Column() {
                   this.renderSingleRunningTile(pair.second, false)
@@ -5040,7 +4963,7 @@ export struct OverviewPane {
 
       Column() {
         ForEach(
-          this.recentlyFinishedSessions(),
+          this.finishedTeam,
           (s: SessionCardDto, idx: number) => {
             Column() {
               if (idx > 0) {
@@ -5344,6 +5267,7 @@ export struct UsageLimitsSheetView {
     }
     this.usageGroup = grp;
     this.soloPartId = '';
+    this.openedOtherCard = '';
     this.pickedSessionsBucketIdx = -1;
     this.pickedTokensBucketIdx = -1;
     this.reloadUsageData();
@@ -5444,31 +5368,9 @@ export struct UsageLimitsSheetView {
     this.openedOtherCard = this.openedOtherCard === key ? '' : key;
   }
 
-  private foldedPartsFor(measure: UsageMeasureDto): Array<UsagePartDto> {
-    const out: Array<UsagePartDto> = [];
-    if (measure.allParts.length === 0 || measure.foldedCount <= 0) return out;
-    for (let i = 0; i < measure.allParts.length; i++) {
-      const candidate: UsagePartDto = measure.allParts[i];
-      let shown: boolean = false;
-      for (let j = 0; j < measure.parts.length; j++) {
-        if (measure.parts[j].id === candidate.id) {
-          shown = true;
-          break;
-        }
-      }
-      if (!shown) out.push(candidate);
-    }
-    return out;
-  }
-
-  private foldedPartValueText(measure: UsageMeasureDto, pt: UsagePartDto): string {
-    return measure.kind === 'tokens' ? pt.tokensText : `${pt.sessions}`;
-  }
-
-  private foldedPartShareText(measure: UsageMeasureDto, pt: UsagePartDto): string {
-    const value: number = measure.kind === 'tokens' ? pt.tokens : pt.sessions;
-    const total: number = measure.totalValue;
-    return `${total > 0 ? Math.round((value / total) * 100) : 0}%`;
+  private foldedPartsFor(isTokensCard: boolean): UsagePartDto[] {
+    const measure = this.measureForCard(isTokensCard);
+    return this.openedOtherCard === this.otherCardKey(isTokensCard) ? measure.allParts : measure.parts;
   }
 
   private bucketIndexForChartX(x: number, measure: UsageMeasureDto): number {
@@ -5490,7 +5392,7 @@ export struct UsageLimitsSheetView {
   }
 
   private partHexColor(part: UsagePartDto): string {
-    if (part.isOther && this.soloPartId === part.id) {
+    if (part.colorIndex < 0 && this.soloPartId.length > 0 && this.soloPartId === part.id) {
       return this.palette.brandAccent;
     }
     return this.palette.isDark ? part.darkHex : part.lightHex;
@@ -5510,13 +5412,14 @@ export struct UsageLimitsSheetView {
   }
 
   private bucketTotalValueFor(measure: UsageMeasureDto, bucketIdx: number): number {
+    const parts = this.soloPartId ? measure.allParts : measure.parts;
     const isTokens: boolean = measure.kind === 'tokens';
-    if (this.soloPartId.length > 0 && measure.parts.length > 0) {
-      for (let i: number = 0; i < measure.parts.length; i++) {
-        if (measure.parts[i].id === this.soloPartId) {
+    if (this.soloPartId.length > 0 && parts.length > 0) {
+      for (let i: number = 0; i < parts.length; i++) {
+        if (parts[i].id === this.soloPartId) {
           const arr: Array<number> = isTokens
-            ? measure.parts[i].bucketTokens
-            : measure.parts[i].bucketSessions;
+            ? parts[i].bucketTokens
+            : parts[i].bucketSessions;
           return bucketIdx < arr.length ? arr[bucketIdx] : 0;
         }
       }
@@ -5529,16 +5432,17 @@ export struct UsageLimitsSheetView {
     measure: UsageMeasureDto,
     bucketIdx: number
   ): Array<StackedSegmentSpec> {
+    const parts = this.soloPartId ? measure.allParts : measure.parts;
     const b: UsageBucketDto = measure.buckets[bucketIdx];
-    if (b.isFuture || measure.parts.length === 0) {
+    if (b.isFuture || parts.length === 0) {
       return [];
     }
     const isTokens: boolean = measure.kind === 'tokens';
     const maxVal: number = this.maxBucketValueFor(measure);
     const activeParts: Array<UsagePartDto> = [];
     let sumVal: number = 0;
-    for (let i: number = 0; i < measure.parts.length; i++) {
-      const pt: UsagePartDto = measure.parts[i];
+    for (let i: number = 0; i < parts.length; i++) {
+      const pt: UsagePartDto = parts[i];
       if (this.soloPartId.length > 0 && pt.id !== this.soloPartId) {
         continue;
       }
@@ -5613,9 +5517,9 @@ export struct UsageLimitsSheetView {
       return '';
     }
     const b: UsageBucketDto = measure.buckets[bucketIdx];
-    if (this.soloPartId.length > 0 && measure.parts.length > 0) {
-      for (let i: number = 0; i < measure.parts.length; i++) {
-        if (measure.parts[i].id === this.soloPartId) {
+    if (this.soloPartId.length > 0 && measure.allParts.length > 0) {
+      for (let i: number = 0; i < measure.allParts.length; i++) {
+        if (measure.allParts[i].id === this.soloPartId) {
           const val: number = this.bucketTotalValueFor(measure, bucketIdx);
           return measure.kind === 'tokens'
             ? `${formatLocalizedTokensText(val)} token`
@@ -5632,9 +5536,9 @@ export struct UsageLimitsSheetView {
     }
     const when: string = measure.buckets[bucketIdx].label;
     if (this.soloPartId.length > 0) {
-      for (let i: number = 0; i < measure.parts.length; i++) {
-        if (measure.parts[i].id === this.soloPartId) {
-          return `${measure.parts[i].name} · ${when}`;
+      for (let i: number = 0; i < measure.allParts.length; i++) {
+        if (measure.allParts[i].id === this.soloPartId) {
+          return `${measure.allParts[i].name} · ${when}`;
         }
       }
     }
@@ -6559,7 +6463,7 @@ export struct UsageLimitsSheetView {
         if (this.measureForCard(isTokensCard).parts.length > 0) {
           Column({ space: 3 }) {
             ForEach(
-              this.measureForCard(isTokensCard).parts,
+              this.foldedPartsFor(isTokensCard),
               (pt: UsagePartDto) => {
                 Column({ space: 2 }) {
                   Row({ space: 8 }) {
@@ -6569,7 +6473,7 @@ export struct UsageLimitsSheetView {
                       .borderRadius(2.5)
                       .backgroundColor(this.partHexColor(pt))
 
-                    Text(pt.name)
+                    Text(pt.isOther ? L('%lld others', this.measureForCard(isTokensCard).foldedCount) : pt.name)
                       .fontSize(13.5)
                       .fontWeight(
                         !pt.isOther && this.soloPartId === pt.id ? FontWeight.Bold : FontWeight.Regular
@@ -6594,10 +6498,7 @@ export struct UsageLimitsSheetView {
 
                     if (pt.isOther) {
                       HermeshSymbol({
-                        name:
-                          this.openedOtherCard === this.otherCardKey(isTokensCard)
-                            ? 'chevron.up'
-                            : 'chevron.down',
+                        name: 'chevron.down',
                         sizeVp: 10.5,
                         color: this.palette.inkTertiary,
                         strokeWidth: 2.0,
@@ -6607,8 +6508,7 @@ export struct UsageLimitsSheetView {
                   .width('100%')
                   .padding({ left: 8, right: 8, top: 6, bottom: 6 })
                   .backgroundColor(
-                    (pt.isOther && this.openedOtherCard === this.otherCardKey(isTokensCard)) ||
-                      (!pt.isOther && this.soloPartId === pt.id)
+                    !pt.isOther && this.soloPartId === pt.id
                       ? this.palette.surfaceElevated
                       : 'transparent'
                   )
@@ -6622,50 +6522,19 @@ export struct UsageLimitsSheetView {
                     }
                   })
 
-                  if (pt.isOther && this.openedOtherCard === this.otherCardKey(isTokensCard)) {
-                    Column({ space: 0 }) {
-                      ForEach(
-                        this.foldedPartsFor(this.measureForCard(isTokensCard)),
-                        (folded: UsagePartDto) => {
-                          Row({ space: 8 }) {
-                            Row()
-                              .width(8)
-                              .height(8)
-                              .borderRadius(2)
-                              .backgroundColor(this.partHexColor(folded))
-                            Text(folded.name)
-                              .fontSize(12.5)
-                              .fontColor(this.palette.ink)
-                              .maxLines(1)
-                              .textOverflow({ overflow: TextOverflow.Ellipsis })
-                              .layoutWeight(1)
-                            Text(this.foldedPartValueText(this.measureForCard(isTokensCard), folded))
-                              .fontSize(12.5)
-                              .fontWeight(FontWeight.Medium)
-                              .fontFeature('"tnum" 1')
-                              .fontColor(this.palette.ink)
-                            Text(this.foldedPartShareText(this.measureForCard(isTokensCard), folded))
-                              .fontSize(11.5)
-                              .fontFeature('"tnum" 1')
-                              .fontColor(this.palette.inkSecondary)
-                              .width(38)
-                              .textAlign(TextAlign.End)
-                          }
-                          .width('100%')
-                          .padding({ left: 22, right: 8, top: 4, bottom: 4 })
-                        },
-                        (folded: UsagePartDto) =>
-                          `fold-${isTokensCard ? 'tok' : 'ses'}-${folded.id}-${folded.tokens}-${folded.sessions}`
-                      )
-                    }
-                    .width('100%')
-                  }
                 }
                 .width('100%')
               },
               (pt: UsagePartDto) =>
                 `leg-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${pt.tokens}-${pt.sessions}-${this.soloPartId}-${this.openedOtherCard}`
             )
+            if (this.measureForCard(isTokensCard).foldedCount > 0 && this.openedOtherCard === this.otherCardKey(isTokensCard)) {
+              Row({ space: 4 }) {
+                Text(L('Show Less')).fontSize(13.5).fontColor(this.palette.brandAccent)
+                HermeshSymbol({ name: 'chevron.up', sizeVp: 11, color: this.palette.brandAccent })
+              }.width('100%').height(34).justifyContent(FlexAlign.Center)
+                .onClick(() => this.toggleOtherParts(isTokensCard))
+            }
           }
           .width('100%')
         }

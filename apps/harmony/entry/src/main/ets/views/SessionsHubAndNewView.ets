@@ -1,6 +1,6 @@
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage, gitPushedTone, gitMergedTone } from './SessionActions';
-import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
+import { MachineMenuItems } from './EnvironmentsGrantsAccountView';
 // HarmonyOS NEXT ArkUI Stage Views for:
 //   1. SessionsHubView — grouped/sorted collapsible session tree with Her nesting, flush borderless rows,
 //      brandAccent running wave, muted Git/PR delivery marks, Shared with Me, CheckArchive flow, and 6s Undo toast.
@@ -24,6 +24,7 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   RunningWaveDotsView,
+  RunningTitleView,
   SharedGitDeliveryGlyphView,
 } from '../design/Theme';
 import { HerAvatarView } from './HerAndOfficeView';
@@ -40,6 +41,7 @@ import {
   ComposerProviderDto,
   ComposerReasoningChoiceDto,
   currentLanguage,
+  currentBcp47Locale,
   EnvironmentConnectionDto,
   EnvironmentOrderItemDto,
   EnvironmentOrderStabilizer,
@@ -68,6 +70,8 @@ import {
   SharingOverviewDto,
   StartRichSessionParamsDto,
   WorldSnapshotDto,
+  SECTION_INITIAL_LIMIT,
+  SECTION_EXPAND_STEP,
 } from '../gen/hermesh_sdk';
 import {
   AppRouteEntry,
@@ -606,6 +610,418 @@ class HubFlatDataSource implements IDataSource {
 }
 
 @Component
+struct SessionActionHost {
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Link actionMenuRow: SessionTreeRowDto | null;
+  @Link checkingArchiveId: string;
+  @Link @Watch('dispatchSwipe') swipeAction: string;
+  refreshSections: () => void = () => {};
+  @State renameRow: SessionTreeRowDto | null = null;
+  @State renameTitle: string = '';
+  @State deleteConfirmRow: SessionTreeRowDto | null = null;
+  @State archiveDialog: ArchiveDialogState | null = null;
+
+  dispatchSwipe(): void {
+    if (this.swipeAction.length > 0) {
+      this.handleRowActionSpecTap(this.swipeAction);
+      this.swipeAction = '';
+    }
+  }
+
+  private openRowSheet(kind: string, row: SessionTreeRowDto): void {
+    this.actionMenuRow = null;
+    const entry: AppSheetEntry = createSheetEntry(kind, row.sessionId, kind === 'MigrateSession' ? '' : row.machineId);
+    entry.sessionId = row.sessionId;
+    AppStore.instance.openSheet(entry);
+  }
+
+  private openRenameModal(row: SessionTreeRowDto): void {
+    this.actionMenuRow = null;
+    this.renameRow = row;
+    this.renameTitle = row.title;
+  }
+
+  private async submitRenameSession(): Promise<void> {
+    const target = this.renameRow;
+    const nextTitle = this.renameTitle.trim();
+    this.renameRow = null;
+    if (target === null || nextTitle.length === 0 || nextTitle === target.title) {
+      return;
+    }
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.updateSessionConfig(target.machineId, target.sessionId, nextTitle);
+      this.refreshSections();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async toggleRowPin(row: SessionTreeRowDto): Promise<void> {
+    this.actionMenuRow = null;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.setSessionPinned(row.machineId, row.sessionId, !row.pinned);
+      this.refreshSections();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async interruptRowSession(row: SessionTreeRowDto): Promise<void> {
+    this.actionMenuRow = null;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.interruptSession(row.machineId, row.sessionId);
+      this.refreshSections();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async handleArchiveRequest(row: SessionTreeRowDto): Promise<void> {
+    this.actionMenuRow = null;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+
+    if (row.status === 'archived') {
+      try {
+        await eng.archiveSessionTree(row.machineId, row.sessionId, false, 0, []);
+        this.refreshSections();
+        const targetMachineId = row.machineId;
+        const targetSessionId = row.sessionId;
+        AppStore.instance.showToast(L('Unarchived “%@”', row.title), () => {
+          const liveEng = AppStore.instance.getEngine();
+          if (liveEng !== null) {
+            liveEng.archiveSessionTree(targetMachineId, targetSessionId, true, 0, []).then(() => {
+              this.refreshSections();
+            });
+          }
+        });
+      } catch (err) {
+        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
+    if (!row.isArchivable && row.isActive) {
+      return;
+    }
+
+    this.checkingArchiveId = row.sessionId;
+    try {
+      const check = await eng.checkSessionArchive(row.machineId, row.sessionId);
+      this.checkingArchiveId = '';
+      const childCount = Math.max(row.childCount, check.childCount);
+      if (childCount > 0 || check.localFiles.length > 0 || check.uncommittedFiles > 0) {
+        const dlg: ArchiveDialogState = {
+          row: row,
+          check: check,
+        };
+        this.archiveDialog = dlg;
+        return;
+      }
+      await this.executeArchive(row, []);
+    } catch (err) {
+      this.checkingArchiveId = '';
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>): Promise<void> {
+    this.archiveDialog = null;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
+      this.refreshSections();
+      const targetMachineId = row.machineId;
+      const targetSessionId = row.sessionId;
+      AppStore.instance.showToast(L('Archived “%@”', row.title), () => {
+        const liveEng = AppStore.instance.getEngine();
+        if (liveEng !== null) {
+          liveEng.archiveSessionTree(targetMachineId, targetSessionId, false, 0, []).then(() => {
+            this.refreshSections();
+          });
+        }
+      });
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async confirmDeleteSession(row: SessionTreeRowDto): Promise<void> {
+    this.deleteConfirmRow = null;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const deletedTitle = row.title;
+    try {
+      await eng.deleteSession(row.machineId, row.sessionId);
+      this.refreshSections();
+      AppStore.instance.showToast(L('Deleted “%@”', deletedTitle));
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private handleRowActionSpecTap(actionId: string): void {
+    const target = this.actionMenuRow;
+    if (target === null) return;
+    if (actionId === 'migrate') {
+      this.openRowSheet('MigrateSession', target);
+    } else if (actionId === 'pin') {
+      this.toggleRowPin(target);
+    } else if (actionId === 'rename') {
+      this.openRenameModal(target);
+    } else if (actionId === 'interrupt') {
+      this.interruptRowSession(target);
+    } else if (actionId === 'collaborate') {
+      this.openRowSheet('Share', target);
+    } else if (actionId === 'share') {
+      this.openRowSheet('Publish', target);
+    } else if (actionId === 'archive') {
+      this.handleArchiveRequest(target);
+    } else if (actionId === 'delete') {
+      this.actionMenuRow = null;
+      this.deleteConfirmRow = target;
+    }
+  }
+
+  private confirmDeleteFromModal(): void {
+    const target = this.deleteConfirmRow;
+    if (target !== null) {
+      this.confirmDeleteSession(target);
+    }
+  }
+
+  @Builder
+  renderSheetGrabber() {
+    Row()
+      .width(36)
+      .height(4)
+      .borderRadius(2)
+      .backgroundColor(this.palette.fill3)
+      .margin({ bottom: 4 })
+  }
+
+  @Builder
+  renderRenameModal() {
+    if (this.renameRow !== null) {
+      Column() {
+        Column({ space: 14 }) {
+          this.renderSheetGrabber()
+
+          Row() {
+            Text(L('Rename Session'))
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Blank()
+            Row() {
+              HermeshSymbol({
+                name: 'xmark',
+                sizeVp: 13,
+                color: this.palette.inkSecondary,
+                strokeWidth: 2.1,
+              })
+            }
+            .width(30)
+            .height(30)
+            .borderRadius(15)
+            .backgroundColor(this.palette.fill2)
+            .justifyContent(FlexAlign.Center)
+            .onClick(() => {
+              this.renameRow = null;
+            })
+          }
+          .width('100%')
+
+          TextInput({ text: this.renameTitle, placeholder: L('Session title') })
+            .defaultFocus(true)
+            .width('100%')
+            .height(44)
+            .fontSize(15)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.renameTitle = v;
+            })
+            .onSubmit(() => {
+              this.submitRenameSession();
+            })
+
+          Row({ space: 10 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(21)
+              .onClick(() => {
+                this.renameRow = null;
+              })
+
+            Button(L('Rename'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(21)
+              .opacity(this.renameTitle.trim().length > 0 ? 1.0 : 0.4)
+              .enabled(this.renameTitle.trim().length > 0)
+              .onClick(() => {
+                this.submitRenameSession();
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 540 })
+        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .backgroundColor(this.palette.bg)
+        .borderRadius({ topLeft: 26, topRight: 26 })
+        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
+        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
+        .onClick(() => {})
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#52000000')
+      .justifyContent(FlexAlign.End)
+      .onClick(() => {
+        this.renameRow = null;
+      })
+    }
+  }
+
+  @Builder
+  renderDeleteConfirmModal() {
+    if (this.deleteConfirmRow !== null) {
+      Column() {
+        Column({ space: 14 }) {
+          this.renderSheetGrabber()
+
+          Row() {
+            Text(
+              this.deleteConfirmRow.isChannelPlace
+                ? L('Clear the conversation in “%@”?', this.deleteConfirmRow.title)
+                : L('Delete “%@”?', this.deleteConfirmRow.title)
+            )
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+
+            Row() {
+              HermeshSymbol({
+                name: 'xmark',
+                sizeVp: 13,
+                color: this.palette.inkSecondary,
+                strokeWidth: 2.1,
+              })
+            }
+            .width(30)
+            .height(30)
+            .borderRadius(15)
+            .backgroundColor(this.palette.fill2)
+            .justifyContent(FlexAlign.Center)
+            .onClick(() => {
+              this.deleteConfirmRow = null;
+            })
+          }
+          .width('100%')
+
+          Text(sessionDeleteMessage(this.deleteConfirmRow))
+            .fontSize(13.5)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+
+          Row({ space: 10 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(21)
+              .onClick(() => {
+                this.deleteConfirmRow = null;
+              })
+
+            Button(this.deleteConfirmRow.isChannelPlace ? L('Clear Conversation') : L('Delete'))
+              .layoutWeight(1)
+              .height(42)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .backgroundColor(this.palette.danger)
+              .fontColor('#FFFFFF')
+              .borderRadius(21)
+              .onClick(() => {
+                this.confirmDeleteFromModal();
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 540 })
+        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .backgroundColor(this.palette.bg)
+        .borderRadius({ topLeft: 26, topRight: 26 })
+        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
+        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
+        .onClick(() => {})
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#52000000')
+      .justifyContent(FlexAlign.End)
+      .onClick(() => {
+        this.deleteConfirmRow = null;
+      })
+    }
+  }
+
+  build() {
+    Stack() {
+      if (this.actionMenuRow !== null) {
+        SessionActions({
+          actionMenuRow: this.actionMenuRow, palette: this.palette,
+          onClose: () => { this.actionMenuRow = null; },
+          onAction: (id: string) => { this.handleRowActionSpecTap(id); },
+        })
+      }
+
+      if (this.renameRow !== null) {
+        this.renderRenameModal()
+      }
+
+      if (this.archiveDialog !== null) {
+        ArchiveConfirmModal({
+          title: this.archiveDialog.row.title, childCount: this.archiveDialog.row.childCount,
+          check: this.archiveDialog.check, palette: this.palette,
+          onClose: () => { this.archiveDialog = null; },
+          onConfirm: (files: string[]) => {
+            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
+          },
+        })
+      }
+
+      if (this.deleteConfirmRow !== null) {
+        this.renderDeleteConfirmModal()
+      }
+    }
+  }
+}
+
+@Component
 export struct SessionsHubView {
   @Prop @Watch('onWorldChanged') world: WorldSnapshotDto = AppStore.instance.world;
   @Prop isPushed: boolean = false;
@@ -622,17 +1038,14 @@ export struct SessionsHubView {
   @State networkOffline: boolean = AppStore.instance.isNetworkOffline();
 
   @State collapsedSections: Array<string> = [];
-  @State expandedSections: Array<string> = [];
+  private sectionLimits: Record<string, number> = {};
   @State expandedParents: Array<string> = [];
   @State sections: Array<SessionSectionDto> = [];
   @State sharingOverview: SharingOverviewDto | null = null;
 
   @State showViewMenu: boolean = false;
   @State actionMenuRow: SessionTreeRowDto | null = null;
-  @State renameRow: SessionTreeRowDto | null = null;
-  @State renameTitle: string = '';
-  @State deleteConfirmRow: SessionTreeRowDto | null = null;
-  @State archiveDialog: ArchiveDialogState | null = null;
+  @State swipeAction: string = '';
   @State @Watch('onPaletteChanged') checkingArchiveId: string = '';
   @State loadingOlder: boolean = false;
   @State ptrRefreshing: boolean = false;
@@ -866,6 +1279,11 @@ export struct SessionsHubView {
   }
 
   private syncFromStore(): void {
+    if (!AppStore.instance.isDemo) this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
+    const folds = AppStore.instance.sessionFolds('collapsed');
+    for (const id of folds) this.sectionLimits[id] = SECTION_INITIAL_LIMIT;
+    this.collapsedSections = folds;
+    this.expandedParents = AppStore.instance.sessionFolds('parents');
     this.syncText = AppStore.instance.syncText;
     this.syncOffline = AppStore.instance.syncOffline;
     this.networkOffline = AppStore.instance.isNetworkOffline();
@@ -901,7 +1319,7 @@ export struct SessionsHubView {
 
   private setGrouping(next: string): void {
     this.grouping = next;
-    this.expandedSections = [];
+    this.sectionLimits = {};
     if (!AppStore.instance.isDemo) {
       AppStore.instance.setPref('sessions.grouping', next);
     }
@@ -960,7 +1378,7 @@ export struct SessionsHubView {
     }
     const stamp =
       `${this.grouping}|${this.effectiveSortKey()}|${this.newestFirst}|${this.nest}|${this.showArchived}|` +
-      `${this.machineFilter}|${this.expandedSections.join(',')}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
+      `${this.machineFilter}|${JSON.stringify(this.sectionLimits)}|${this.expandedParents.join(',')}|${this.selectedSessionId}`;
     if (this.lastSectionsWorldRef === this.world && this.lastSectionsStamp === stamp) {
       this.syncHubDataSource();
       return;
@@ -1062,6 +1480,7 @@ export struct SessionsHubView {
     }
     const sortKey = this.effectiveSortKey();
     const opts: SessionListOptionsDto = {
+      sectionLimits: this.sectionLimits,
       sectionOrder: AppStore.instance.sessionOrders(),
       grouping: this.grouping,
       sort: sortKey,
@@ -1070,7 +1489,7 @@ export struct SessionsHubView {
       nest: this.nest,
       showArchived: this.showArchived,
     };
-    const raw = eng.getSessionSections(opts, this.expandedSections, this.expandedParents, this.selectedSessionId);
+    const raw = eng.getSessionSections(opts, [], this.expandedParents, this.selectedSessionId);
     if (this.machineFilter.length === 0) {
       return raw;
     }
@@ -1108,14 +1527,17 @@ export struct SessionsHubView {
     return this.collapsedSections.includes(secKey);
   }
 
-  private toggleSectionCollapsed(secKey: string): void {
-    this.collapsedSections = toggleStringInList(this.collapsedSections, secKey);
-    this.syncHubDataSource();
+  private toggleSectionCollapsed(id: string): void {
+    const folds = this.collapsedSections.includes(id)
+      ? this.collapsedSections.filter((key: string) => key !== id)
+      : this.collapsedSections.concat([id]);
+    AppStore.instance.saveSessionFolds('collapsed', folds);
   }
 
-  private expandSectionMore(secKey: string): void {
-    this.expandedSections = addUniqueString(this.expandedSections, secKey);
+  private expandSectionMore(sec: SessionSectionDto): void {
+    this.sectionLimits[sec.id] = (this.sectionLimits[sec.id] ?? SECTION_INITIAL_LIMIT) + SECTION_EXPAND_STEP;
     this.refreshSections();
+    if (sec.hiddenCount <= SECTION_EXPAND_STEP && this.world.hasMoreSessions) this.handleLoadOlder();
   }
 
   private isParentCollapsed(sessionId: string): boolean {
@@ -1130,13 +1552,13 @@ export struct SessionsHubView {
       const withoutExpand = removeStringFromList(this.expandedParents, sessionId);
       this.expandedParents = addUniqueString(withoutExpand, collapsedKey);
     }
-    this.refreshSections();
+    AppStore.instance.saveSessionFolds('parents', this.expandedParents);
   }
 
   private expandParentChildren(sessionId: string): void {
     const withoutCollapse = removeStringFromList(this.expandedParents, `collapsed:${sessionId}`);
     this.expandedParents = addUniqueString(withoutCollapse, sessionId);
-    this.refreshSections();
+    AppStore.instance.saveSessionFolds('parents', this.expandedParents);
   }
 
   private sortLabel(sortId: string): string {
@@ -1201,145 +1623,6 @@ export struct SessionsHubView {
     const isHer = sec.targetAgent === 'her' || sec.targetProjectId === 'her';
     const targetMid = sec.targetMachineId.length > 0 ? sec.targetMachineId : this.machineFilter;
     AppStore.instance.openRoot('NewSession', targetMid, isHer ? '' : sec.targetProjectId, sec.targetAgent, isHer);
-  }
-
-  private openRowSheet(kind: string, row: SessionTreeRowDto): void {
-    this.actionMenuRow = null;
-    const entry: AppSheetEntry = createSheetEntry(kind, row.sessionId, kind === 'MigrateSession' ? '' : row.machineId);
-    entry.sessionId = row.sessionId;
-    AppStore.instance.openSheet(entry);
-  }
-
-  private openRenameModal(row: SessionTreeRowDto): void {
-    this.actionMenuRow = null;
-    this.renameRow = row;
-    this.renameTitle = row.title;
-  }
-
-  private async submitRenameSession(): Promise<void> {
-    const target = this.renameRow;
-    const nextTitle = this.renameTitle.trim();
-    this.renameRow = null;
-    if (target === null || nextTitle.length === 0 || nextTitle === target.title) {
-      return;
-    }
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.updateSessionConfig(target.machineId, target.sessionId, nextTitle);
-      this.refreshSections();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async toggleRowPin(row: SessionTreeRowDto): Promise<void> {
-    this.actionMenuRow = null;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.setSessionPinned(row.machineId, row.sessionId, !row.pinned);
-      this.refreshSections();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async interruptRowSession(row: SessionTreeRowDto): Promise<void> {
-    this.actionMenuRow = null;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.interruptSession(row.machineId, row.sessionId);
-      this.refreshSections();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async handleArchiveRequest(row: SessionTreeRowDto): Promise<void> {
-    this.actionMenuRow = null;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-
-    if (row.status === 'archived') {
-      try {
-        await eng.archiveSessionTree(row.machineId, row.sessionId, false, 0, []);
-        this.refreshSections();
-        const targetMachineId = row.machineId;
-        const targetSessionId = row.sessionId;
-        AppStore.instance.showToast(L('Unarchived “%@”', row.title), () => {
-          const liveEng = AppStore.instance.getEngine();
-          if (liveEng !== null) {
-            liveEng.archiveSessionTree(targetMachineId, targetSessionId, true, 0, []).then(() => {
-              this.refreshSections();
-            });
-          }
-        });
-      } catch (err) {
-        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-      }
-      return;
-    }
-
-    if (!row.isArchivable && row.isActive) {
-      return;
-    }
-
-    this.checkingArchiveId = row.sessionId;
-    try {
-      const check = await eng.checkSessionArchive(row.machineId, row.sessionId);
-      this.checkingArchiveId = '';
-      const childCount = Math.max(row.childCount, check.childCount);
-      if (childCount > 0 || check.localFiles.length > 0 || check.uncommittedFiles > 0) {
-        const dlg: ArchiveDialogState = {
-          row: row,
-          check: check,
-        };
-        this.archiveDialog = dlg;
-        return;
-      }
-      await this.executeArchive(row, []);
-    } catch (err) {
-      this.checkingArchiveId = '';
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>): Promise<void> {
-    this.archiveDialog = null;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
-      this.refreshSections();
-      const targetMachineId = row.machineId;
-      const targetSessionId = row.sessionId;
-      AppStore.instance.showToast(L('Archived “%@”', row.title), () => {
-        const liveEng = AppStore.instance.getEngine();
-        if (liveEng !== null) {
-          liveEng.archiveSessionTree(targetMachineId, targetSessionId, false, 0, []).then(() => {
-            this.refreshSections();
-          });
-        }
-      });
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async confirmDeleteSession(row: SessionTreeRowDto): Promise<void> {
-    this.deleteConfirmRow = null;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    const deletedTitle = row.title;
-    try {
-      await eng.deleteSession(row.machineId, row.sessionId);
-      this.refreshSections();
-      AppStore.instance.showToast(L('Deleted “%@”', deletedTitle));
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
   }
 
   private async handleLoadOlder(): Promise<void> {
@@ -1419,36 +1702,6 @@ export struct SessionsHubView {
     return parent !== null ? parent.sessionId : sec.rows[rowIdx].parentSessionId;
   }
 
-  private handleRowActionSpecTap(actionId: string): void {
-    const target = this.actionMenuRow;
-    if (target === null) return;
-    if (actionId === 'migrate') {
-      this.openRowSheet('MigrateSession', target);
-    } else if (actionId === 'pin') {
-      this.toggleRowPin(target);
-    } else if (actionId === 'rename') {
-      this.openRenameModal(target);
-    } else if (actionId === 'interrupt') {
-      this.interruptRowSession(target);
-    } else if (actionId === 'collaborate') {
-      this.openRowSheet('Share', target);
-    } else if (actionId === 'share') {
-      this.openRowSheet('Publish', target);
-    } else if (actionId === 'archive') {
-      this.handleArchiveRequest(target);
-    } else if (actionId === 'delete') {
-      this.actionMenuRow = null;
-      this.deleteConfirmRow = target;
-    }
-  }
-
-  private confirmDeleteFromModal(): void {
-    const target = this.deleteConfirmRow;
-    if (target !== null) {
-      this.confirmDeleteSession(target);
-    }
-  }
-
   build() {
     Stack() {
       Column({ space: 0 }) {
@@ -1488,32 +1741,8 @@ export struct SessionsHubView {
         this.renderViewOptionsModal()
       }
 
-      if (this.actionMenuRow !== null) {
-        SessionActions({
-          actionMenuRow: this.actionMenuRow, palette: this.palette,
-          onClose: () => { this.actionMenuRow = null; },
-          onAction: (id: string) => { this.handleRowActionSpecTap(id); },
-        })
-      }
-
-      if (this.renameRow !== null) {
-        this.renderRenameModal()
-      }
-
-      if (this.archiveDialog !== null) {
-        ArchiveConfirmModal({
-          title: this.archiveDialog.row.title, childCount: this.archiveDialog.row.childCount,
-          check: this.archiveDialog.check, palette: this.palette,
-          onClose: () => { this.archiveDialog = null; },
-          onConfirm: (files: string[]) => {
-            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
-          },
-        })
-      }
-
-      if (this.deleteConfirmRow !== null) {
-        this.renderDeleteConfirmModal()
-      }
+      SessionActionHost({ palette: this.palette, actionMenuRow: $actionMenuRow, checkingArchiveId: $checkingArchiveId,
+        swipeAction: $swipeAction, refreshSections: () => this.refreshSections() })
     }
     .width('100%')
     .height('100%')
@@ -1984,6 +2213,11 @@ export struct SessionsHubView {
         this.reportVisibleSessions();
       })
       .cachedCount(6)
+      .onReachEnd(() => {
+        if (this.world.hasMoreSessions && !this.sections.some((sec: SessionSectionDto) => sec.hiddenCount > 0)) {
+          this.handleLoadOlder();
+        }
+      })
       .padding({ bottom: 20 })
     }
   }
@@ -1996,15 +2230,19 @@ export struct SessionsHubView {
     this.refreshSections();
   }
 
-  private desktopMachine(sec: SessionSectionDto): MachineDto | undefined {
+  private sectionMachine(sec: SessionSectionDto): MachineDto | undefined {
     return AppStore.instance.world.machines.find((m: MachineDto) =>
-      sec.grouping === 'machine' && sec.key === m.machineId && machineSupportsRemoteDesktop(m));
+      sec.grouping === 'machine' && sec.key === m.machineId);
   }
 
   @Builder
   renderSectionHeader(sec: SessionSectionDto) {
     Row({ space: 4 }) {
       Row({ space: 5 }) {
+        if (this.sectionMachine(sec)) {
+          EnvironmentBadgeView({ platform: this.sectionMachine(sec)!.platform, machineName: sec.title,
+            online: this.sectionMachine(sec)!.online, sizeVp: 16, tiled: false, showDot: true, isDark: this.palette.isDark })
+        }
         Text(sec.title)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -2043,14 +2281,11 @@ export struct SessionsHubView {
         this.toggleSectionCollapsed(sec.id);
       })
 
-      if (this.desktopMachine(sec)) {
+      if (this.sectionMachine(sec)) {
         Button({ type: ButtonType.Circle }) {
-          HermeshSymbol({ name: 'desktopcomputer', sizeVp: 16, color: this.palette.inkSecondary })
-        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('Remote Desktop'))
-          .onClick(() => {
-            const m = this.desktopMachine(sec);
-            if (m) launchRemoteDesktopForMachine(m);
-          })
+          SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
+        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
+          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true))
       }
       if (sec.canStartScoped) {
         Row() {
@@ -2148,13 +2383,18 @@ export struct SessionsHubView {
               })
             }
 
-            Text(row.title)
-              .fontSize(row.indentLevel > 0 ? 14 : 15.5)
-              .fontWeight(FontWeight.Regular)
-              .fontColor(row.status === 'archived' ? this.palette.inkSecondary : this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
+            if (row.status === 'running') {
+              RunningTitleView({ title: row.title, titleSize: row.indentLevel > 0 ? 14 : 15, ink: this.palette.ink,
+                accent: this.palette.brandAccent }).layoutWeight(1)
+            } else {
+              Text(row.title)
+                .fontSize(row.indentLevel > 0 ? 14 : 15.5)
+                .fontWeight(FontWeight.Regular)
+                .fontColor(row.status === 'archived' ? this.palette.inkSecondary : this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
 
             if (row.pullRequests.length > 1) {
               Text(`#${row.gitPrNumber > 0 ? row.gitPrNumber : row.pullRequests[0].number} +${row.pullRequests.length - 1}`)
@@ -2363,7 +2603,8 @@ export struct SessionsHubView {
           .fontColor(this.palette.ink)
           .borderRadius(8)
           .onClick(() => {
-            this.toggleRowPin(row);
+            this.actionMenuRow = row;
+            this.swipeAction = 'pin';
           })
       }
 
@@ -2374,7 +2615,8 @@ export struct SessionsHubView {
         .fontColor(this.palette.ink)
         .borderRadius(8)
         .onClick(() => {
-          this.openRenameModal(row);
+          this.actionMenuRow = row;
+          this.swipeAction = 'rename';
         })
 
       if (row.status === 'archived' || row.isArchivable) {
@@ -2385,7 +2627,8 @@ export struct SessionsHubView {
           .fontColor(this.palette.warning)
           .borderRadius(8)
           .onClick(() => {
-            this.handleArchiveRequest(row);
+            this.actionMenuRow = row;
+            this.swipeAction = 'archive';
           })
       }
 
@@ -2396,7 +2639,8 @@ export struct SessionsHubView {
         .fontColor(this.palette.danger)
         .borderRadius(8)
         .onClick(() => {
-          this.deleteConfirmRow = row;
+          this.actionMenuRow = row;
+          this.swipeAction = 'delete';
         })
     }
     .padding({ left: 8, right: 4 })
@@ -2434,7 +2678,7 @@ export struct SessionsHubView {
     .width('100%')
     .padding({ left: 26, right: 16, top: 8, bottom: 8 })
     .onClick(() => {
-      this.expandSectionMore(sec.id);
+      this.expandSectionMore(sec);
     })
   }
 
@@ -2770,187 +3014,7 @@ export struct SessionsHubView {
     })
   }
 
-  @Builder
-  renderRenameModal() {
-    if (this.renameRow !== null) {
-      Column() {
-        Column({ space: 14 }) {
-          this.renderSheetGrabber()
 
-          Row() {
-            Text(L('Rename Session'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Blank()
-            Row() {
-              HermeshSymbol({
-                name: 'xmark',
-                sizeVp: 13,
-                color: this.palette.inkSecondary,
-                strokeWidth: 2.1,
-              })
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.fill2)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.renameRow = null;
-            })
-          }
-          .width('100%')
-
-          TextInput({ text: this.renameTitle, placeholder: L('Session title') })
-            .defaultFocus(true)
-            .width('100%')
-            .height(44)
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.surface)
-            .borderRadius(12)
-            .border({ width: 0.5, color: this.palette.border })
-            .onChange((v: string) => {
-              this.renameTitle = v;
-            })
-            .onSubmit(() => {
-              this.submitRenameSession();
-            })
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(21)
-              .onClick(() => {
-                this.renameRow = null;
-              })
-
-            Button(L('Rename'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(21)
-              .opacity(this.renameTitle.trim().length > 0 ? 1.0 : 0.4)
-              .enabled(this.renameTitle.trim().length > 0)
-              .onClick(() => {
-                this.submitRenameSession();
-              })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.renameRow = null;
-      })
-    }
-  }
-
-  @Builder
-  renderDeleteConfirmModal() {
-    if (this.deleteConfirmRow !== null) {
-      Column() {
-        Column({ space: 14 }) {
-          this.renderSheetGrabber()
-
-          Row() {
-            Text(
-              this.deleteConfirmRow.isChannelPlace
-                ? L('Clear the conversation in “%@”?', this.deleteConfirmRow.title)
-                : L('Delete “%@”?', this.deleteConfirmRow.title)
-            )
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-
-            Row() {
-              HermeshSymbol({
-                name: 'xmark',
-                sizeVp: 13,
-                color: this.palette.inkSecondary,
-                strokeWidth: 2.1,
-              })
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.fill2)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.deleteConfirmRow = null;
-            })
-          }
-          .width('100%')
-
-          Text(sessionDeleteMessage(this.deleteConfirmRow))
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(21)
-              .onClick(() => {
-                this.deleteConfirmRow = null;
-              })
-
-            Button(this.deleteConfirmRow.isChannelPlace ? L('Clear Conversation') : L('Delete'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(21)
-              .onClick(() => {
-                this.confirmDeleteFromModal();
-              })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.deleteConfirmRow = null;
-      })
-    }
-  }
 }
 
 // ============================================================================
@@ -2962,7 +3026,11 @@ export struct NewSessionView {
   @Prop @Watch('onWorldChanged') world: WorldSnapshotDto = AppStore.instance.world;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
-  @State roleIsHer: boolean = false;
+  syncDrawerGesture(): void {
+    AppStore.instance.composingHer = this.roleIsHer;
+  }
+
+  @State @Watch('syncDrawerGesture') roleIsHer: boolean = false;
   @State roleProgress: number = 0;
   @State machineId: string = '';
   @State projectId: string = '';
@@ -3004,6 +3072,8 @@ export struct NewSessionView {
 
   private unsubscribe: (() => void) | null = null;
   private lastTargetSig: string = '';
+  private mayChooseHer: boolean = false;
+  private herModeVersion: number = 0;
   private catalogReqSeq: number = 0;
   private branchReqSeq: number = 0;
   private savedAgentMachineId: string = '';
@@ -3030,6 +3100,7 @@ export struct NewSessionView {
   }
 
   aboutToDisappear(): void {
+    AppStore.instance.composingHer = false;
     try {
       this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
     } catch {
@@ -3042,6 +3113,7 @@ export struct NewSessionView {
   }
 
   private onWorldChanged(): void {
+    if (this.catalog !== null && this.autoSelectHerIfNeeded(this.catalog)) return;
     if (this.roleIsHer && !this.hasHer()) {
       this.roleIsHer = false;
       this.roleProgress = 0;
@@ -3112,13 +3184,14 @@ export struct NewSessionView {
 
     const rememberedTarget = this.readRememberedTarget();
     const herAvailable = this.hasHer();
+    this.mayChooseHer = rememberedTarget === null && !s.newSessionTargetProjectId && !s.newSessionTargetAgent;
 
     if (hasExplicit) {
       const wantsHer = (s.newSessionRoleIsHer || s.newSessionTargetAgent === 'her') && herAvailable;
       this.roleIsHer = wantsHer;
       this.roleProgress = wantsHer ? 1 : 0;
       this.preferredAgent = s.newSessionTargetAgent === 'her' ? '' : s.newSessionTargetAgent;
-      this.machineId = this.resolveInitialMachineId(s.newSessionTargetMachineId, wantsHer);
+      this.machineId = this.resolveInitialMachineId(s.newSessionTargetMachineId, wantsHer, s.newSessionTargetProjectId);
       this.projectId = wantsHer
         ? SCRATCH_PROJECT
         : this.resolveInitialProjectId(this.machineId, s.newSessionTargetProjectId);
@@ -3151,7 +3224,7 @@ export struct NewSessionView {
     this.loadCatalog();
   }
 
-  private resolveInitialMachineId(askedMachineId: string, forHer: boolean): string {
+  private resolveInitialMachineId(askedMachineId: string, forHer: boolean, project: string = ''): string {
     if (forHer) {
       if (askedMachineId.length > 0) {
         for (let i = 0; i < this.world.machines.length; i++) {
@@ -3196,39 +3269,31 @@ export struct NewSessionView {
       return this.world.machines.length > 0 ? this.world.machines[0].machineId : askedMachineId;
     }
 
-    if (askedMachineId.length > 0) {
-      for (let i = 0; i < this.world.machines.length; i++) {
-        if (this.world.machines[i].machineId === askedMachineId) {
-          return askedMachineId;
-        }
-      }
-    }
-    for (let i = 0; i < this.world.machines.length; i++) {
-      if (this.world.machines[i].online || this.world.machines[i].local) {
-        return this.world.machines[i].machineId;
-      }
-    }
-    return this.world.machines.length > 0 ? this.world.machines[0].machineId : askedMachineId;
+    const store = AppStore.instance;
+    const preferred = !store.isDemo && project && project !== SCRATCH_PROJECT
+      ? store.getPref(this.choiceKey('byProject', project)) : '';
+    const valid = preferred && this.projectsFor(preferred).some((p: ProjectDto) => p.projectId === project);
+    const last = this.readRememberedTarget();
+    return store.getEngine()?.pickNewSessionMachine(askedMachineId || (valid ? preferred : ''),
+      this.preferredAgent, last?.machineId ?? '') ?? askedMachineId;
+  }
+
+  private choiceKey(kind: string, id: string): string {
+    return `composer.${this.world.status.ownerId}.${kind}.${id}`;
+  }
+
+  private projectsFor(mid: string): ProjectDto[] {
+    const list = this.world.projects.filter((p: ProjectDto) => p.machineId === mid && !p.unlisted);
+    const machine = this.world.machines.find((m: MachineDto) => m.machineId === mid);
+    if (AppStore.instance.isDemo || list.length || machine?.online || machine?.local) return list;
+    return JSON.parse(AppStore.instance.getPref(this.choiceKey('projects', mid), '[]')) as ProjectDto[];
   }
 
   private resolveInitialProjectId(targetMid: string, askedProjectId: string): string {
-    if (askedProjectId === SCRATCH_PROJECT) {
-      return SCRATCH_PROJECT;
-    }
-    if (askedProjectId.length > 0) {
-      for (let i = 0; i < this.world.projects.length; i++) {
-        const p = this.world.projects[i];
-        if (!p.unlisted && p.machineId === targetMid && p.projectId === askedProjectId) {
-          return askedProjectId;
-        }
-      }
-    }
-    for (let i = 0; i < this.world.projects.length; i++) {
-      if (!this.world.projects[i].unlisted && this.world.projects[i].machineId === targetMid) {
-        return this.world.projects[i].projectId;
-      }
-    }
-    return SCRATCH_PROJECT;
+    if (askedProjectId === SCRATCH_PROJECT) return SCRATCH_PROJECT;
+    const projects = this.projectsFor(targetMid);
+    return projects.some((pr: ProjectDto) => pr.projectId === askedProjectId)
+      ? askedProjectId : projects[0]?.projectId ?? SCRATCH_PROJECT;
   }
 
   private readRememberedChoice(mid: string, pid: string): RememberedProjectChoiceDto | null {
@@ -3242,11 +3307,16 @@ export struct NewSessionView {
     }
   }
 
-  private saveRememberedChoice(): void {
+  private saveRememberedChoice(targetOnly: boolean = false): void {
     if (AppStore.instance.isDemo || this.machineId.length === 0) {
       return;
     }
     if (this.roleIsHer) {
+      if (!targetOnly && this.modelSlug) {
+        const provider = this.catalog?.providers.find((p: ComposerProviderDto) => p.instanceId === 'her');
+        AppStore.instance.setPref(this.choiceKey('herModel', this.machineId),
+          provider?.defaultModelSlug === this.modelSlug ? '' : this.modelSlug);
+      }
       AppStore.instance.setPref('her-env', this.machineId);
       const t: RememberedTargetDto = {
         machineId: this.machineId,
@@ -3267,7 +3337,8 @@ export struct NewSessionView {
       fromRemote: this.fromRemote,
       branch: '',
     };
-    AppStore.instance.setPref(`composer.choice.${this.machineId}.${pid}`, JSON.stringify(choice));
+    if (pid !== SCRATCH_PROJECT) AppStore.instance.setPref(this.choiceKey('byProject', pid), this.machineId);
+    if (!targetOnly) AppStore.instance.setPref(`composer.choice.${this.machineId}.${pid}`, JSON.stringify(choice));
     const t: RememberedTargetDto = {
       machineId: this.machineId,
       projectId: pid,
@@ -3276,23 +3347,64 @@ export struct NewSessionView {
     AppStore.instance.setPref('composer.lastTarget', JSON.stringify(t));
   }
 
+  private restoreCatalog(cat: ComposerCatalogDto): void {
+    const store = AppStore.instance;
+    if (store.isDemo) return;
+    const key = this.choiceKey(cat.roleIsHer ? 'herProviders' : 'providers', cat.machineId);
+    if (cat.machineOnline) {
+      const projects = this.projectsFor(cat.machineId);
+      const projectKey = this.choiceKey('projects', cat.machineId);
+      const json = JSON.stringify(projects);
+      if (json !== store.getPref(projectKey)) store.setPref(projectKey, json);
+      const providers = JSON.stringify(cat.providers);
+      if (cat.providers.length && store.getPref(key) !== providers) store.setPref(key, providers);
+    } else {
+      const cached = JSON.parse(store.getPref(key, '[]')) as ComposerProviderDto[];
+      if (cached.length) cat.providers = cached;
+    }
+  }
+
+  private autoSelectHerIfNeeded(cat: ComposerCatalogDto): boolean {
+    if (!this.mayChooseHer || this.roleIsHer || cat.roleIsHer || cat.machineId !== this.machineId ||
+      !this.hasHer() || this.sending) return false;
+    const requested = AppStore.instance.newSessionTargetMachineId;
+    if (requested) {
+      if (requested !== this.machineId || !this.isHerReadyOnSelectedMachine() || !cat.agentsKnown ||
+        cat.readyAgents.length > 0 || cat.signedOutAgents.length > 0) return false;
+    } else if (!cat.noReadyAgents) {
+      return false;
+    }
+    this.switchRole(true, true);
+    return true;
+  }
+
   private async loadCatalog(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const seq = ++this.catalogReqSeq;
+    const version = this.herModeVersion;
     this.loadingCatalog = true;
     try {
       const cat = await eng.getComposerCatalog(this.machineId, this.projectId, this.roleIsHer);
       if (seq !== this.catalogReqSeq) return;
+      if (this.autoSelectHerIfNeeded(cat)) return;
+      this.restoreCatalog(cat);
       this.catalog = cat;
       if (cat.machineId.length > 0) {
         this.machineId = cat.machineId;
       }
-      if (!this.roleIsHer && cat.projectId.length > 0) {
+      if (!this.roleIsHer && cat.machineOnline && cat.projectId.length > 0) {
         this.projectId = cat.projectId;
       }
+      const currentMode = this.runtimeMode;
       this.reconcileChoicesWithCatalog(cat);
-      void this.loadLiveBranches(cat);
+      if (this.roleIsHer && version !== this.herModeVersion) this.runtimeMode = currentMode;
+      if (this.roleIsHer) {
+        const mode = await eng.composerHerMode(cat.machineId).catch(() => '');
+        if (seq === this.catalogReqSeq && version === this.herModeVersion && mode &&
+          this.currentSupportedRuntimeModes(cat).includes(mode)) this.runtimeMode = mode;
+      }
+      if (seq === this.catalogReqSeq && !this.roleIsHer) void this.loadLiveBranches(cat);
     } catch (err) {
       if (seq === this.catalogReqSeq) {
         AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
@@ -3357,6 +3469,10 @@ export struct NewSessionView {
     if (chosenProvider !== null) {
       this.providerId = chosenProvider.instanceId;
       let chosenModel: ComposerModelDto | null = null;
+      if (this.roleIsHer && !AppStore.instance.isDemo) {
+        const slug = AppStore.instance.getPref(this.choiceKey('herModel', cat.machineId));
+        if (slug) chosenModel = this.findModelInProvider(chosenProvider, slug);
+      }
       if (remembered !== null && remembered.providerId === chosenProvider.instanceId && remembered.modelSlug.length > 0) {
         chosenModel = this.findModelInProvider(chosenProvider, remembered.modelSlug);
       }
@@ -3380,7 +3496,8 @@ export struct NewSessionView {
         ) {
           this.reasoningEffort = remembered.reasoningEffort;
         } else {
-          this.reasoningEffort = chosenModel.defaultReasoning;
+          const effort = this.preferredEffort();
+          this.reasoningEffort = this.hasReasoningChoice(chosenModel.reasoningChoices, effort) ? effort : chosenModel.defaultReasoning;
         }
       } else {
         this.modelSlug = cat.selectedModelSlug;
@@ -3494,7 +3611,8 @@ export struct NewSessionView {
     return allowed.length > 0 ? allowed[0] : 'auto';
   }
 
-  private switchRole(nextIsHer: boolean): void {
+  private switchRole(nextIsHer: boolean, automatic: boolean = false): void {
+    this.mayChooseHer = false;
     if (nextIsHer && !this.hasHer()) return;
     if (this.roleIsHer === nextIsHer) {
       this.roleProgress = nextIsHer ? 1 : 0;
@@ -3506,7 +3624,7 @@ export struct NewSessionView {
       this.savedAgentProjectId = this.projectId;
       this.roleIsHer = true;
       this.roleProgress = 1;
-      const remHer = !AppStore.instance.isDemo ? AppStore.instance.getPref('her-env', '') : '';
+      const remHer = !automatic && !AppStore.instance.isDemo ? AppStore.instance.getPref('her-env', '') : '';
       this.machineId = this.resolveInitialMachineId(remHer.length > 0 ? remHer : this.machineId, true);
       this.projectId = SCRATCH_PROJECT;
     } else {
@@ -3515,7 +3633,7 @@ export struct NewSessionView {
       this.machineId = this.resolveInitialMachineId(this.savedAgentMachineId, false);
       this.projectId = this.resolveInitialProjectId(this.machineId, this.savedAgentProjectId);
     }
-    this.saveRememberedChoice();
+    if (!automatic) this.saveRememberedChoice(true);
     this.loadCatalog();
   }
 
@@ -3545,23 +3663,25 @@ export struct NewSessionView {
   }
 
   private selectProjectOnCurrentMachine(pid: string): void {
+    this.mayChooseHer = false;
     this.projectId = pid;
     this.savedAgentMachineId = this.machineId;
     this.savedAgentProjectId = pid;
     this.preferredAgent = '';
     this.activePicker = '';
-    this.saveRememberedChoice();
+    this.saveRememberedChoice(true);
     this.loadCatalog();
   }
 
   private selectAgentEnvironment(mid: string): void {
+    this.mayChooseHer = false;
     this.machineId = mid;
     this.projectId = this.resolveInitialProjectId(mid, this.projectId);
     this.savedAgentMachineId = mid;
     this.savedAgentProjectId = this.projectId;
     this.preferredAgent = '';
     this.activePicker = '';
-    this.saveRememberedChoice();
+    this.saveRememberedChoice(true);
     this.loadCatalog();
   }
 
@@ -3572,7 +3692,7 @@ export struct NewSessionView {
     if (eng !== null) {
       eng.her.selectMachine(mid);
     }
-    this.saveRememberedChoice();
+    this.saveRememberedChoice(true);
     this.loadCatalog();
   }
 
@@ -3646,12 +3766,20 @@ export struct NewSessionView {
     }
   }
 
+  private preferredEffort(): string {
+    return this.roleIsHer || AppStore.instance.isDemo ? '' : AppStore.instance.getPref(this.choiceKey('effort', 'global'));
+  }
+
   private selectProviderModel(prov: ComposerProviderDto, model: ComposerModelDto): void {
     this.providerId = prov.instanceId;
     this.modelSlug = model.slug;
     this.reasoningOptionId = model.reasoningOptionId;
-    if (!this.hasReasoningChoice(model.reasoningChoices, this.reasoningEffort)) {
-      this.reasoningEffort = model.defaultReasoning;
+    const before = this.reasoningEffort;
+    const wanted = before || this.preferredEffort();
+    this.reasoningEffort = this.hasReasoningChoice(model.reasoningChoices, wanted) ? wanted : model.defaultReasoning;
+    if (before && this.reasoningEffort && before !== this.reasoningEffort) {
+      AppStore.instance.showToast(L('%@ has no “%@” level; thinking is now “%@”', model.shortName || model.name,
+        reasoningLevelTitle(before, before), reasoningLevelTitle(this.reasoningEffort, this.reasoningEffort)));
     }
     const allowed = this.currentSupportedRuntimeModes(this.catalog);
     this.runtimeMode = this.clampModeToSupported(
@@ -3665,6 +3793,7 @@ export struct NewSessionView {
 
   private selectReasoningEffort(choiceId: string): void {
     this.reasoningEffort = choiceId;
+    if (!this.roleIsHer && !AppStore.instance.isDemo) AppStore.instance.setPref(this.choiceKey('effort', 'global'), choiceId);
     this.saveRememberedChoice();
   }
 
@@ -3672,6 +3801,11 @@ export struct NewSessionView {
     const allowed = this.currentSupportedRuntimeModes(this.catalog);
     if (!allowed.includes(modeId)) return;
     this.runtimeMode = modeId;
+    if (this.roleIsHer) {
+      this.herModeVersion++;
+      AppStore.instance.getEngine()?.setComposerHerMode(this.machineId, modeId)
+        .catch((err: Error) => AppStore.instance.showToast(err.message));
+    }
     this.saveRememberedChoice();
     this.activePicker = '';
   }
@@ -3711,13 +3845,7 @@ export struct NewSessionView {
   }
 
   private projectsOnCurrentMachine(): Array<ProjectDto> {
-    const out: Array<ProjectDto> = [];
-    for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === this.machineId && !this.world.projects[i].unlisted) {
-        out.push(this.world.projects[i]);
-      }
-    }
-    return out;
+    return this.projectsFor(this.machineId);
   }
 
   private readyAgentIds(): Array<string> {
@@ -4279,7 +4407,7 @@ export struct NewSessionView {
         baseRef: resolvedWs !== null ? resolvedWs.baseRef : '',
         branch: resolvedWs !== null ? resolvedWs.branch : '',
         fromRemote: resolvedWs !== null ? resolvedWs.fromRemote : false,
-        memberProjectIds: cat !== null && cat.isProjectGroup ? this.selectedGroupMembers : [],
+        memberProjectIds: cat !== null && cat.isProjectGroup && cat.canGroupSubset ? this.selectedGroupMembers : [],
         prompt: promptText,
         attachments: sentAttachments,
       };
@@ -4483,7 +4611,7 @@ export struct NewSessionView {
         this.renderProjectPickerModal()
       } else if (this.activePicker === 'environment' || this.activePicker === 'her_environment') {
         this.renderEnvironmentPickerModal()
-      } else if (this.activePicker === 'group_repos') {
+      } else if (this.activePicker === 'group_repos' && this.catalog?.canGroupSubset) {
         this.renderGroupReposModal()
       } else if (this.activePicker === 'model') {
         this.renderModelPickerModal()
@@ -5155,7 +5283,7 @@ export struct NewSessionView {
         // 2. (When isProjectGroup): Repositories X/Y pill (32vp)
         if (
           this.catalog !== null &&
-          this.catalog.isProjectGroup &&
+          this.catalog.isProjectGroup && this.catalog.canGroupSubset &&
           this.catalog.projectGroupMembers.length > 0
         ) {
           Row({ space: 5 }) {
@@ -7142,7 +7270,10 @@ export struct SessionSearchSheetView {
 
   // '' | 'project' | 'agent' | 'status' | 'machine'
   @State activeFacetModal: string = '';
-  @State deleteHit: SessionSearchHitDto | null = null;
+  @State actionMenuRow: SessionTreeRowDto | null = null;
+  @State swipeAction: string = '';
+  @State checkingArchiveId: string = '';
+  private inspectedIds: string = '';
 
   private debounceTimer: number = -1;
   private searchSeq: number = 0;
@@ -7164,7 +7295,8 @@ export struct SessionSearchSheetView {
   }
 
   private onWorldChanged(): void {
-    this.runSearchImmediate();
+    if (this.debounceTimer >= 0) this.executeSearch(true);
+    else this.runSearchImmediate();
   }
 
   private loadRecentSearches(): void {
@@ -7212,10 +7344,12 @@ export struct SessionSearchSheetView {
 
   private onQueryTyped(next: string): void {
     this.query = next;
+    this.executeSearch(true);
     if (this.debounceTimer >= 0) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = -1;
     }
+    if (!next.trim()) return;
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = -1;
       this.runSearchImmediate();
@@ -7234,7 +7368,7 @@ export struct SessionSearchSheetView {
     return this.query.trim().length > 0 || this.hasActiveFilters();
   }
 
-  private async executeSearch(): Promise<void> {
+  private async executeSearch(localOnly: boolean = false): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const seq = ++this.searchSeq;
@@ -7247,7 +7381,7 @@ export struct SessionSearchSheetView {
         this.projectFilter,
         this.agentFilter,
         this.machineFilter,
-        this.includeArchived
+        this.includeArchived, localOnly
       );
       if (seq === this.searchSeq) {
         if (!activeSearch) {
@@ -7270,6 +7404,11 @@ export struct SessionSearchSheetView {
                 this.statusFilter
               )
             : 0;
+        }
+        const ids = this.hits.slice(0, 8).map((hit: SessionSearchHitDto) => hit.sessionId);
+        if (ids.join(',') !== this.inspectedIds) {
+          this.inspectedIds = ids.join(',');
+          if (ids.length) eng.inspectSessionsGit(ids).catch(() => {});
         }
       }
     } catch {
@@ -7429,11 +7568,13 @@ export struct SessionSearchSheetView {
   private isSnippetMatched(hit: SessionSearchHitDto): boolean {
     const q = this.query.trim().toLowerCase();
     const snip = hit.snippet.trim();
-    return q.length > 0 && snip.length > 0 && snip.toLowerCase().includes(q);
+    return snip.length > 0 && (q.length === 0 ? hit.needsAttention :
+      snip.toLowerCase().includes(q) && !hit.title.toLowerCase().includes(q));
   }
 
   private openHit(hit: SessionSearchHitDto): void {
     this.rememberQuery(this.query);
+    if (hit.status === 'archived') AppStore.instance.setBoolPref('sessions.showArchived', true);
     AppStore.instance.closeSheet();
     AppStore.instance.openSessionById(hit.sessionId, hit.machineId, false);
   }
@@ -7731,6 +7872,11 @@ export struct SessionSearchSheetView {
         };
         out.push(machOpt);
       }
+    }
+    if (this.activeFacetModal !== 'status' && out.length > 1) {
+      const locale = currentBcp47Locale();
+      return [out[0]].concat(out.slice(1).sort((a: FacetOptionSpecDto, b: FacetOptionSpecDto) =>
+        a.label.localeCompare(b.label, locale)));
     }
     return out;
   }
@@ -8062,9 +8208,9 @@ export struct SessionSearchSheetView {
         this.renderFacetPickerModal()
       }
 
-      if (this.deleteHit !== null) {
-        this.renderSearchDeleteModal()
-      }
+      SessionActionHost({ palette: this.palette, actionMenuRow: $actionMenuRow, checkingArchiveId: $checkingArchiveId,
+        swipeAction: $swipeAction, refreshSections: () => this.runSearchImmediate() })
+
     }
     .width('100%')
     .height('100%')
@@ -8251,73 +8397,6 @@ export struct SessionSearchSheetView {
     .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
 
-  private async toggleSearchHitPin(hit: SessionSearchHitDto): Promise<void> {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.setSessionPinned(hit.machineId, hit.sessionId, !hit.pinned);
-      this.runSearchImmediate();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async toggleSearchHitArchive(hit: SessionSearchHitDto): Promise<void> {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.setSessionArchived(hit.machineId, hit.sessionId, hit.status !== 'archived');
-      this.runSearchImmediate();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  private async confirmDeleteSearchHit(): Promise<void> {
-    const hit = this.deleteHit;
-    this.deleteHit = null;
-    if (hit === null) return;
-    const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    try {
-      await eng.deleteSession(hit.machineId, hit.sessionId);
-      this.runSearchImmediate();
-    } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  @Builder
-  renderSearchHitMenu(hit: SessionSearchHitDto) {
-    Menu() {
-      MenuItem({ content: L('Open') })
-        .onClick(() => {
-          this.openHit(hit);
-        })
-      if (hit.status !== 'archived') {
-        MenuItem({ content: hit.pinned ? L('Unpin') : L('Pin') })
-          .onClick(() => {
-            this.toggleSearchHitPin(hit);
-          })
-      }
-      MenuItem({ content: hit.status === 'archived' ? L('Unarchive') : L('Archive') })
-        .onClick(() => {
-          this.toggleSearchHitArchive(hit);
-        })
-      if (hit.branch.length > 0) {
-        MenuItem({ content: L('Copy Branch Name') })
-          .onClick(() => {
-            copyTextToClipboard(hit.branch);
-            AppStore.instance.showToast(L('Copied'));
-          })
-      }
-      MenuItem({ content: L('Delete…') })
-        .onClick(() => {
-          this.deleteHit = hit;
-        })
-    }
-  }
-
   @Builder
   renderSearchHitRow(hit: SessionSearchHitDto) {
     Row({ space: 12 }) {
@@ -8411,65 +8490,10 @@ export struct SessionSearchSheetView {
     .alignItems(VerticalAlign.Top)
     .padding({ left: 10, right: 10, top: 10, bottom: 10 })
     .borderRadius(12)
-    .bindContextMenu(this.renderSearchHitMenu(hit), ResponseType.LongPress)
+    .gesture(LongPressGesture().onAction(() => { this.actionMenuRow = hit; }))
     .onClick(() => {
       this.openHit(hit);
     })
-  }
-
-  @Builder
-  renderSearchDeleteModal() {
-    if (this.deleteHit !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.deleteHit = null;
-          })
-        Column({ space: 12 }) {
-          Text(L('Delete Session?'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .width('100%')
-          Text(this.deleteHit.title)
-            .fontSize(14)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(40)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(12)
-              .onClick(() => {
-                this.deleteHit = null;
-              })
-            Button(L('Delete'))
-              .layoutWeight(1)
-              .height(40)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(12)
-              .onClick(() => {
-                this.confirmDeleteSearchHit();
-              })
-          }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 360 })
-        .padding(20)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(20)
-        .border({ width: 0.5, color: this.palette.border })
-      }
-      .width('100%')
-      .height('100%')
-    }
   }
 
   @Builder

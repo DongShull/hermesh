@@ -2179,6 +2179,23 @@ export class HerController {
     return this.conversationId === "" && !this.awaitingConversationRef ? this.keptBot : null;
   }
 
+  composerPermission(machineId: string): string {
+    return this.selectedMachineId === machineId ? this.activeSessionView()?.info.permission_mode ?? "" : "";
+  }
+
+  async setComposerPermission(machineId: string, permissionMode: PermissionMode): Promise<void> {
+    const botId = this.selectedMachineId === machineId ? this.activeBot()?.id ?? "" : "";
+    await this.client.setHerAssistantMode({ machineId, botId, permissionMode });
+    if (this.selectedMachineId !== machineId || (this.activeBot()?.id ?? "") !== botId) return;
+    const view = this.activeSessionView();
+    if (view) {
+      const updated = { ...view, info: { ...view.info, permission_mode: permissionMode } };
+      if (view === this.liveView) this.liveView = updated;
+      else this.keptView = updated;
+      this.emit();
+    }
+  }
+
   private activeSessionView(): SessionView | null {
     if (this.awaitingConversationRef) {
       return null;

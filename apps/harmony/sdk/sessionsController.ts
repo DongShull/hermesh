@@ -37,6 +37,8 @@ import {
 import {
   SCRATCH_PROJECT,
   agentPresenceOf,
+  allReachableAgentsKnown,
+  hasAnyReadyAgent,
   busyInPlaceSession,
   crossProviderSwitchFrom,
   pickAgentMachine,
@@ -364,6 +366,7 @@ export function projectUnreachableBanner(
 // --- 2. Sessions Hub & Drawer Grouping / Trees / Unread / Search ---
 
 export interface SessionListOptionsDto {
+  sectionLimits?: Record<string, number>;
   sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
@@ -684,7 +687,7 @@ export function projectSessionSections(
   return sections.map((sec) => {
     const compoundKey = `${sec.grouping}:${sec.key}`;
     const isSectionExpanded = expandedSections.has(compoundKey) || expandedSections.has(sec.key);
-    const limit = isSectionExpanded ? sec.sessions.length : SECTION_INITIAL_LIMIT;
+    const limit = isSectionExpanded ? sec.sessions.length : opts.sectionLimits?.[compoundKey] ?? SECTION_INITIAL_LIMIT;
     const slice = sliceSectionSessions(sec.sessions, sec.grouping, limit, selectedSessionId, allTrees);
     const target = sectionNewTarget(sec, {
       projects: listedProjects(world.projects),
@@ -1421,6 +1424,8 @@ export interface ComposerCatalogDto {
   defaultBranch: string;
   busyInPlaceSessionId: string;
   busyInPlaceSessionTitle: string;
+  agentsKnown: boolean;
+  noReadyAgents: boolean;
   readyAgents: string[];
   signedOutAgents: string[];
   providers: ComposerProviderDto[];
@@ -1762,6 +1767,9 @@ export function projectComposerCatalog(
     defaultBranch,
     busyInPlaceSessionId: busy?.sessionId ?? "",
     busyInPlaceSessionTitle: busy ? displayTitle(busy) : "",
+    agentsKnown: presence.known,
+    noReadyAgents: allReachableAgentsKnown(world.machines, resolvedMachineId, presence) &&
+      !hasAnyReadyAgent(world.machines, resolvedMachineId, presence),
     readyAgents: presence.ready,
     signedOutAgents: presence.signedOut,
     providers: providerDtos,

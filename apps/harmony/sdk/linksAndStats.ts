@@ -10,6 +10,7 @@ import type {
   QueryWorkResponse,
 } from "@hermesh/proto/local";
 import type { Session } from "@hermesh/proto/session";
+import { codingAgentIds } from "@hermesh/core/agents";
 import { agentLimits, limitLow, type LimitShown } from "@hermesh/core/limits";
 import { pairingCheckCode, pairingTitle } from "@hermesh/core/notices";
 import { asksOf } from "@hermesh/core/published";
@@ -119,7 +120,6 @@ const WEBHOOK_LABELS = new Set([
 const BUILTIN_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const REPORTING_LIMIT_AGENTS = new Set(["claude", "codex", "antigravity"]);
 const GOOGLE_HARNESS_AGENTS = new Set(["gemini"]);
-const CODING_AGENT_ORDER = ["claude", "codex", "antigravity", "cursor", "opencode", "gemini"] as const;
 
 const USAGE_PART_HEX_LIGHT = ["#2A78D6", "#EB6834", "#1BAF7A", "#EDA100", "#E87BA4", "#008300"] as const;
 const USAGE_PART_HEX_DARK = ["#3987E5", "#D95926", "#199E70", "#C98500", "#D55181", "#0CA30C"] as const;
@@ -668,6 +668,8 @@ export function splitWakeWebhookPaste(rawText: string): WakeWebhookPartsDto {
 // --- 2. Overview NeedsDeck, GuideStep, LinkMap & UsageLimits Projections ---
 
 export interface NeedCardDto {
+  avatarName: string;
+  avatarUrl: string;
   id: string;
   kind: string;
   badge: string;
@@ -780,6 +782,8 @@ function emptyNeedCard(init: Partial<NeedCardDto> & Pick<NeedCardDto, "id" | "ki
   const dotTone = init.dotTone ?? needDotToneForKind(init.kind);
   const prominent = init.prominent ?? PROMINENT_NEED_KINDS.has(init.kind);
   return {
+    avatarName: "",
+    avatarUrl: "",
     badge: "",
     title: "",
     subtitle: "",
@@ -900,6 +904,7 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
       emptyNeedCard({
         id: `sr:${r.offerId}`,
         kind: "shareRequest",
+        avatarName: person, avatarUrl: r.requester?.avatarUrl ?? "",
         badge: L("Sharing"),
         title: L("%@ accepted your invite to “%@” and waits for you to confirm", person, sTitle),
         detail: r.email ? L("Invited by email · %@", r.email) : "",
@@ -921,6 +926,7 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
         emptyNeedCard({
           id: `pa:${viewer.viewerId}`,
           kind: "pageAsk",
+          avatarName: person, avatarUrl: viewer.avatarUrl,
           badge: L("Share"),
           title: L("%@ asks to view “%@”", person, sTitle),
           detail: L("Once you allow it, they can open the page."),
@@ -965,6 +971,7 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
       emptyNeedCard({
         id: `si:${inv.offerId}`,
         kind: "shareInvite",
+        avatarName: person, avatarUrl: inv.sharer?.avatarUrl ?? "",
         badge: L("Sharing"),
         title: L("%@ invited you to collaborate on a session", person),
         detail: L("Sent to your email address. They confirm after you accept."),
@@ -1008,6 +1015,7 @@ export function computeOverviewNeeds(world: World, options: OverviewNeedsOptions
         emptyNeedCard({
           id: `g:${c.grantId}`,
           kind: "expiring",
+          avatarName: label,
           badge: L("Grants"),
           title:
             days === 0
@@ -1597,17 +1605,18 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
     return L("Starts counting when first used");
   }
   const hhmm = `${padTwo(w.resetsAt.getHours())}:${padTwo(w.resetsAt.getMinutes())}`;
-  let date: string;
-  if (currentLanguage() === "zh-Hans") {
-    date = `${w.resetsAt.getMonth() + 1}月${w.resetsAt.getDate()}日`;
+  let atText: string;
+  if (w.resetsAt.toDateString() === now.toDateString()) {
+    atText = L("Resets at %@", hhmm);
   } else {
+    let weekday: string;
     try {
-      date = new Intl.DateTimeFormat(currentBcp47Locale(), { month: "short", day: "numeric" }).format(w.resetsAt);
+      weekday = new Intl.DateTimeFormat(currentBcp47Locale(), { weekday: "short" }).format(w.resetsAt);
     } catch {
-      date = `${w.resetsAt.getMonth() + 1}/${w.resetsAt.getDate()}`;
+      weekday = w.resetsAt.toDateString().slice(0, 3);
     }
+    atText = L("Resets %@ %@", weekday, hhmm);
   }
-  const atText = L("Resets %@ %@", date, hhmm);
   if (w.minutes > 1440) return atText;
   const minsLeft = Math.max(1, Math.ceil((w.resetsAt.getTime() - now.getTime()) / 60_000));
   let leftText: string;
@@ -1886,7 +1895,8 @@ export function projectUsageView(
 
   const page = usagePage(pageRes, range, today);
   const rawParts = usageParts(pageRes, range, group, normalizedFilter, {
-    agents: CODING_AGENT_ORDER,
+    agents: codingAgentIds,
+    drawn: 4,
     machines: Object.keys(machineNames),
   });
   const rawChoices = usageChoices(menusRes, normalizedFilter);
@@ -1934,7 +1944,8 @@ export function projectUsageView(
     };
   };
   const mappedParts: UsagePartDto[] = rawParts ? rawParts.parts.map(mapUsagePart) : [];
-  const mappedAllParts: UsagePartDto[] = rawParts ? rawParts.allParts.map(mapUsagePart) : [];
+  const mappedAllParts: UsagePartDto[] = rawParts ? rawParts.allParts.map((part, index) =>
+    mapUsagePart(index < rawParts.allParts.length - rawParts.foldedCount ? part : { ...part, color: -1 })) : [];
 
   const sessionsMeasure: UsageMeasureDto = {
     kind: "sessions",

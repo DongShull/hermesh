@@ -2859,7 +2859,7 @@ export struct PostSetupGuideView {
   @State currentStep: string = ''; // 'computer' | 'mac' | 'linux' | 'agents:<machineId>' | 'connect' | 'try:<clientId>'
   @State selectedPersonalAgent: string = 'Claude Code';
   @State rescanning: boolean = false;
-  @State approvingCode: string = '';
+  private presentedCode: string = '';
   @State firstSessionAnswerText: string = '';
   @State routeStack: Array<AppRouteEntry> = AppStore.instance.routeStack;
   @State copiedTag: string = '';
@@ -3067,6 +3067,13 @@ export struct PostSetupGuideView {
   }
 
   private evaluateLiveWatchers(): void {
+    const pending = this.matchingPairingsForCurrentStep();
+    if (pending.length && pending[0].code !== this.presentedCode && AppStore.instance.activeSheet === null) {
+      this.presentedCode = pending[0].code;
+      AppStore.instance.openSheet(createSheetEntry('Pairing', this.presentedCode));
+      return;
+    }
+    if (AppStore.instance.activeSheet?.kind === 'Pairing') return;
     const kind: string = this.stepKind();
     if (kind === 'mac' || kind === 'linux') {
       for (let i: number = 0; i < this.world.machines.length; i++) {
@@ -3126,21 +3133,6 @@ export struct PostSetupGuideView {
       }
     }
     return out;
-  }
-
-  private async handleInlineApprovePairing(p: PairingDto): Promise<void> {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null || this.approvingCode.length > 0) return;
-    this.approvingCode = p.code;
-    try {
-      const fallbackLabel: string = p.label.length > 0 ? p.label : this.selectedPersonalAgent;
-      await eng.approvePairing(p.code, p.kind, fallbackLabel);
-      triggerHaptic('success');
-    } catch (err) {
-      AppStore.instance.showProblem(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.approvingCode = '';
-    }
   }
 
   private maybeAutoScanAgents(machineId: string): void {
@@ -3767,11 +3759,10 @@ export struct PostSetupGuideView {
         }
         .layoutWeight(1)
         .height(38)
-        .enabled(this.approvingCode !== p.code)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
-          this.handleInlineApprovePairing(p);
+          AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
         })
       }
       .width('100%')
