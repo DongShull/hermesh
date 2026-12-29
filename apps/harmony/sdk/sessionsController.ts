@@ -1294,6 +1294,7 @@ export interface SidePanelTabDto {
   turnOrdinal: number;
   attachment?: AttachmentRefDto;
   title: string;
+  pageTitle: string;
 }
 
 export function buildSidePanelTab(params: {
@@ -1305,6 +1306,7 @@ export function buildSidePanelTab(params: {
   turnOrdinal?: number;
   attachment?: AttachmentRefDto;
   title?: string;
+  pageTitle?: string;
 }): SidePanelTabDto {
   const path = params.path ?? "";
   const att = params.attachment;
@@ -1336,6 +1338,7 @@ export function buildSidePanelTab(params: {
     turnOrdinal: params.turnOrdinal ?? 0,
     ...(att ? { attachment: att } : {}),
     title,
+    pageTitle: params.pageTitle ?? "",
   };
 }
 
@@ -2181,6 +2184,81 @@ export interface MigrationTargetOptionDto {
   fallbackAgents: string[];
   isRunning: boolean;
   isWaitingInput: boolean;
+}
+
+export interface MigrationPreflightDto {
+  level: string;
+  reason: string;
+  targetProjectId: string;
+}
+
+export interface ContinueOnMenuStateDto {
+  kind: string;
+  reason: string;
+  targetMachineIds: string[];
+}
+
+export function archiveToastText(title: string, archived: boolean, childCount: number, keeps: boolean): string {
+  if (!archived) return L("Unarchived “%@”", title);
+  if (childCount === 1) return L("Archived “%@” and %lld task", title, childCount);
+  if (childCount > 1) return L("Archived “%@” and %lld tasks", title, childCount);
+  if (keeps) return L("Archived “%@”; local files kept", title);
+  return L("Archived “%@”", title);
+}
+
+export function archiveKeptToastText(title: string, childCount: number): string {
+  if (childCount === 1) return L("Archived “%@” and %lld task; local files kept", title, childCount);
+  if (childCount > 1) return L("Archived “%@” and %lld tasks; local files kept", title, childCount);
+  return L("Archived “%@”; local files kept", title);
+}
+
+export function migrationBlockedMessage(reason: string, targetName: string): string {
+  switch (reason) {
+    case "target_offline":
+    case "source_offline":
+    case "target_paused":
+      return L("“%@” is offline", targetName);
+    case "project_missing":
+      return L("“%@” doesn’t have this project", targetName);
+    case "no_ready_agent":
+      return L("No available agent on “%@”", targetName);
+    case "her_unsupported":
+      return L("Her conversations can’t be moved yet");
+    case "scratch_unsupported":
+      return L("Sessions without a project can’t be moved yet");
+    case "source_archived":
+      return L("Unarchive the session to move it");
+    case "target_outdated":
+    case "target_no_git":
+      return L("Update Hermesh on “%@” to move tasks", targetName);
+    case "target_disk_low":
+      return L("Not enough free space on “%@”", targetName);
+    default:
+      return "";
+  }
+}
+
+export function migrationShortReason(reason: string): string {
+  switch (reason) {
+    case "project_missing":
+      return L("No project");
+    case "no_ready_agent":
+      return L("No agent");
+    case "target_disk_low":
+      return L("Low disk");
+    case "target_outdated":
+    case "target_no_git":
+      return L("Needs update");
+    case "target_paused":
+      return L("Paused");
+    case "scratch_unsupported":
+      return L("Requires project");
+    case "source_offline":
+    case "target_offline":
+      return L("Offline");
+    default:
+      return "";
+  }
 }
 
 export interface ResolvedFileMetaDto {

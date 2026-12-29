@@ -84,6 +84,7 @@ import {
 } from "@hermesh/proto/session";
 import { teamState } from "@hermesh/core/team";
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
+import { evaluateMigrationTarget } from "@hermesh/core/migration";
 import { finishedTurns } from "@hermesh/core/unread";
 import { sideChatUnread } from "@hermesh/core/sideChat";
 export {
@@ -95,7 +96,16 @@ export {
 } from "./screenTyping.ts";
 export { sideCommand } from "@hermesh/core/sideChat";
 import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
-export { hasProviderUpdate } from "@hermesh/core/machines";
+import { hasProviderUpdate, joinFolderPath } from "@hermesh/core/machines";
+export { hasProviderUpdate };
+export {
+  folderCrumbs,
+  folderName,
+  isUnchoosableFolderRoot,
+  joinFolderPath,
+  normalizeBrowserPath,
+  type FolderCrumb,
+} from "@hermesh/core/machines";
 import {
   groupBranches,
   isProjectGroup,
@@ -137,10 +147,12 @@ import {
   fileOfCode,
   fileOfLink,
   fileView,
+  pageTabTitle,
   groupChangesByRepo,
   parseUnifiedDiff,
   type DiffFile,
 } from "./fileRefs.ts";
+export { pageTabTitle };
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
@@ -229,6 +241,7 @@ import {
   type HerStorageUsageDto,
   type HerSubscriptionStatusDto,
   type HerTeamWorkCardDto,
+  type HerWorkGroupDto,
   type HerWebSearchDto,
   type HerWebSearchSourceDto,
   type HerWebSearchTestDto,
@@ -264,6 +277,7 @@ export {
   gitOpenBranchUrl,
   gitRepoBaseUrl,
   referencedRelativeAssetPaths,
+  refersToOwnFiles,
   relativeAssetRequestPath,
   resolveRelativeSessionAssetPath,
 } from "./gitLinks.ts";
@@ -461,7 +475,11 @@ import {
   buildSidePanelTab,
   closeSidePanelTab,
   combineQueuedRunsPayload,
+  archiveKeptToastText,
+  archiveToastText,
   formatSingleProjectBranches,
+  migrationBlockedMessage,
+  migrationShortReason,
   openSidePanelTab,
   resolveNewSessionWorkspace,
   withReasoning,
@@ -478,6 +496,7 @@ import {
   type ComposerProjectMemberDto,
   type ComposerProviderDto,
   type ComposerReasoningChoiceDto,
+  type ContinueOnMenuStateDto,
   type DeliverableItemDto,
   type FailedWorkspaceSwitchDto,
   type GrantScopeEditorDto,
@@ -486,6 +505,7 @@ import {
   type MarkSeenTriggerDto,
   type MessageProposalDto,
   type MessageQuoteDto,
+  type MigrationPreflightDto,
   type MigrationTargetOptionDto,
   type ParsedFileDiff,
   type PlanReviewDetailDto,
@@ -570,6 +590,7 @@ import {
   formatSwiftString,
   herL,
   kitL,
+  mailLocale,
   registerStringTable as rawRegisterStringTable,
   sessionsL,
   setStringTableLoader as rawSetStringTableLoader,
@@ -577,6 +598,7 @@ import {
   useLanguage as applyLanguage,
   type StringTable,
 } from "./strings.ts";
+import { emailErrorText, inviteErrorText, mappedError, publishError } from "./shareErrors.ts";
 import {
   cleanShellCommand,
   effectiveCodeLang,
@@ -794,6 +816,7 @@ export interface MachineDto {
   screenOff: boolean;
   screenError: string;
   screenViewer: string;
+  screenWay: string;
   proxyMode: string;
   proxyUrl: string;
   detectedSystemProxy: string;
@@ -830,6 +853,16 @@ export interface ClientGrantDto {
   fingerprint: string;
   lastSeenSec: number;
   daysLeft: number;
+  /** Whether the grant has an explicit scope spec (a grant still being signed has none). */
+  hasSpec: boolean;
+  machineIds: string[];
+  projectIds: string[];
+}
+
+export interface GrantReachDto {
+  clientId: string;
+  label: string;
+  all: boolean;
 }
 
 export interface DeviceDto {
@@ -898,6 +931,8 @@ export interface SessionCardDto {
   pinned: boolean;
   isHer: boolean;
   isChannelPlace: boolean;
+  herPlaceKind: string;
+  herPlaceName: string;
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
@@ -1796,6 +1831,7 @@ function mapMachine(m: Machine): MachineDto {
     screenOff: m.status?.screen?.off === true,
     screenError: m.status?.screen?.error ?? "",
     screenViewer: m.status?.screen?.viewer ?? "",
+    screenWay: m.status?.screen?.way ?? "",
     proxyMode: mapProxyModeString(m.status?.networkProxy?.mode, false),
     proxyUrl: m.status?.networkProxy?.url ?? "",
     detectedSystemProxy: m.status?.networkProxy?.detectedSystemUrl ?? "",
@@ -1838,7 +1874,27 @@ function mapClient(c: Client, nowMs: number = Date.now()): ClientGrantDto {
     fingerprint: c.fingerprint ?? "",
     lastSeenSec: Number(c.lastSeen?.seconds ?? 0n),
     daysLeft,
+    hasSpec: c.spec !== undefined,
+    machineIds: [...(c.spec?.machineIds ?? [])],
+    projectIds: [...(c.spec?.projectIds ?? [])],
   };
+}
+
+/**
+ * The grants a new project on a machine would reach at once, without anyone
+ * signing anything: those whose machines include it and whose projects are
+ * all ("*") or name it. all: by "*".
+ */
+export function grantsReaching(
+  clients: Array<ClientGrantDto>,
+  machineId: string,
+  projectId: string
+): Array<GrantReachDto> {
+  return clients
+    .filter((c) => !c.revoked && c.hasSpec)
+    .filter((c) => c.machineIds.includes("*") || c.machineIds.includes(machineId))
+    .filter((c) => c.projectIds.includes("*") || (projectId !== "" && c.projectIds.includes(projectId)))
+    .map((c) => ({ clientId: c.clientId, label: c.label, all: c.projectIds.includes("*") }));
 }
 
 function mapDevice(d: Device): DeviceDto {
@@ -1935,6 +1991,8 @@ function mapSession(
     pinned: s.pinned,
     isHer: her,
     isChannelPlace: isChannelPlace(s),
+    herPlaceKind: s.herSource?.placeKind ?? "",
+    herPlaceName: s.herSource?.placeName ?? "",
     providerSessionRef: s.providerSessionRef ?? "",
     offlineQueued: s.offlineQueued === true,
     createdBy: s.createdBy ?? "",
@@ -2013,6 +2071,8 @@ function emptySessionCard(): SessionCardDto {
     pinned: false,
     isHer: false,
     isChannelPlace: false,
+    herPlaceKind: "",
+    herPlaceName: "",
     providerSessionRef: "",
     offlineQueued: false,
     createdBy: "",
@@ -2776,7 +2836,7 @@ export class HermeshEngine {
       this.worldState.machines !== prevMachines ||
       this.worldState.sessions !== prevSessions
     ) {
-      this.her.updateWorld(this.worldState.machines, this.worldState.sessions);
+      this.her.updateWorld(this.worldState.machines, this.worldState.sessions, this.worldState.clients);
     }
     if (this.worldState.loaded) {
       this.readTracker.reconcile(this.worldState.sessions, {
@@ -3767,6 +3827,35 @@ export class HermeshEngine {
       ),
     );
     return results[0]?.transitionApplied || sessionId;
+  }
+
+  preflightSessionMigration(sessionId: string, targetMachineId: string): MigrationPreflightDto | null {
+    const sess = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!sess) return null;
+    const sourceMachine = this.worldState.machines.find((m) => m.machineId === sess.machineId);
+    const targetMachine = this.worldState.machines.find((m) => m.machineId === targetMachineId);
+    const pre = evaluateMigrationTarget(sess, targetMachine, sourceMachine, this.worldState.projects);
+    if (pre.level === "same") return { level: "same", reason: "", targetProjectId: "" };
+    if (pre.level === "blocked") {
+      return { level: "blocked", reason: pre.reason, targetProjectId: pre.projectId ?? "" };
+    }
+    if (pre.level === "resolve") {
+      return { level: "resolve", reason: "", targetProjectId: pre.targetProjectId };
+    }
+    return { level: "ready", reason: "", targetProjectId: pre.targetProjectId };
+  }
+
+  continueOnMenuState(sessionId: string): ContinueOnMenuStateDto {
+    const sess = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!sess) return { kind: "hidden", reason: "", targetMachineIds: [] };
+    const state = evaluateContinueOnMenu(sess, this.worldState.machines, this.worldState.projects);
+    if (state.kind === "hidden") return { kind: "hidden", reason: "", targetMachineIds: [] };
+    if (state.kind === "disabled") return { kind: "disabled", reason: state.reason, targetMachineIds: [] };
+    return {
+      kind: "submenu",
+      reason: "",
+      targetMachineIds: state.targets.map((t) => t.machine.machineId),
+    };
   }
 
   pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string {
@@ -5244,30 +5333,42 @@ export class HermeshEngine {
     email: string,
     role: string,
   ): Promise<boolean> {
-    const res = await this.client.inviteShareByEmail({
-      machineId,
-      sessionId,
-      email: email.trim(),
-      role: parseShareRoleString(role),
-    });
-    return !res.already;
+    try {
+      const res = await this.client.inviteShareByEmail({
+        machineId,
+        sessionId,
+        email: email.trim(),
+        role: parseShareRoleString(role),
+      });
+      return !res.already;
+    } catch (err) {
+      throw mappedError(err, emailErrorText(err));
+    }
   }
 
   async previewShareInviteLink(link: string): Promise<ShareInvitePreviewDto> {
     const clean = link.trim();
-    const res = await this.client.previewShareInvite(clean);
-    return {
-      link: clean,
-      sharerOwnerId: res.sharer?.ownerId ?? "",
-      sharerName: res.sharer?.name || res.sharer?.accountHint || "",
-      sharerAvatarUrl: res.sharer?.avatarUrl ?? "",
-      expiresAtSec: Number(res.expiresAt?.seconds ?? 0n),
-    };
+    try {
+      const res = await this.client.previewShareInvite(clean);
+      return {
+        link: clean,
+        sharerOwnerId: res.sharer?.ownerId ?? "",
+        sharerName: res.sharer?.name || res.sharer?.accountHint || "",
+        sharerAvatarUrl: res.sharer?.avatarUrl ?? "",
+        expiresAtSec: Number(res.expiresAt?.seconds ?? 0n),
+      };
+    } catch (err) {
+      throw mappedError(err, inviteErrorText(err));
+    }
   }
 
   async acceptShareInviteLink(link: string): Promise<string> {
-    const res = await this.client.acceptShareInvite(link.trim());
-    return res.sharer?.name || res.sharer?.accountHint || res.sharerName || "";
+    try {
+      const res = await this.client.acceptShareInvite(link.trim());
+      return res.sharer?.name || res.sharer?.accountHint || res.sharerName || "";
+    } catch (err) {
+      throw mappedError(err, inviteErrorText(err));
+    }
   }
 
   async decideShareRequest(offerId: string, approve: boolean): Promise<void> {
@@ -5278,11 +5379,12 @@ export class HermeshEngine {
     }
   }
 
-  async changeCollaboratorRole(shareId: string, role: string): Promise<void> {
-    await this.client.changeShare({
+  async changeCollaboratorRole(shareId: string, role: string): Promise<boolean> {
+    const res = await this.client.changeShare({
       shareId,
       role: parseShareRoleString(role),
     });
+    return res.applied;
   }
 
   async revokeCollaboratorShare(shareId: string): Promise<void> {
@@ -5374,35 +5476,59 @@ export class HermeshEngine {
     sessionId: string,
     publicMode: boolean,
   ): Promise<SessionPublishInfoDto | null> {
-    const res = await this.client.publishSession({
-      sessionId,
-      mode: publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
-    });
-    return mapPublishedSessionDto(res.session, this.worldState);
+    try {
+      const res = await this.client.publishSession({
+        sessionId,
+        mode: publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
+      });
+      return mapPublishedSessionDto(res.session, this.worldState);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async setWebPageVisibility(publishId: string, publicMode: boolean): Promise<void> {
-    await this.client.setPublishedSessionMode(
-      publishId,
-      publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
-    );
+    try {
+      await this.client.setPublishedSessionMode(
+        publishId,
+        publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
+      );
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async addWebPageViewer(publishId: string, email: string): Promise<boolean> {
-    const res = await this.client.addPublishedSessionViewer(publishId, email.trim());
-    return !res.notMailed;
+    try {
+      const res = await this.client.addPublishedSessionViewer(publishId, email.trim());
+      return !res.notMailed;
+    } catch (err) {
+      throw publishError(err, true);
+    }
   }
 
   async removeWebPageViewer(publishId: string, viewerId: string): Promise<void> {
-    await this.client.removePublishedSessionViewer(publishId, viewerId);
+    try {
+      await this.client.removePublishedSessionViewer(publishId, viewerId);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async answerWebPageAccessAsk(publishId: string, viewerId: string, allow: boolean): Promise<void> {
-    await this.client.answerPublishedSessionRequest(publishId, viewerId, allow);
+    try {
+      await this.client.answerPublishedSessionRequest(publishId, viewerId, allow);
+    } catch (err) {
+      throw publishError(err, true);
+    }
   }
 
   async unpublishWebPage(publishId: string): Promise<void> {
-    await this.client.unpublishSession(publishId);
+    try {
+      await this.client.unpublishSession(publishId);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   // --- Environments, Providers, Proxy, Folders, Project Groups, Storage, Grants & Wakes ---
@@ -5728,8 +5854,8 @@ export class HermeshEngine {
     gitInit: boolean,
   ): Promise<string> {
     await this.client.createMachineFolder(machineId, parent, name, gitInit);
-    const cleanParent = parent.replace(/\/+$/, "");
-    return cleanParent.length > 0 ? `${cleanParent}/${name}` : name;
+    const cleanParent = parent.trim();
+    return cleanParent.length > 0 ? joinFolderPath(cleanParent, name) : name;
   }
 
   async addProject(machineId: string, path: string): Promise<void> {
@@ -5737,7 +5863,8 @@ export class HermeshEngine {
     const taken = this.worldState.projects
       .filter((p) => p.machineId === machineId)
       .map((p) => p.projectId);
-    const projectId = projectIdFromFolder(folderName, taken, true);
+    const machine = this.worldState.machines.find((m) => m.machineId === machineId);
+    const projectId = projectIdFromFolder(folderName, taken, namesInAnyScript(machine));
     await this.client.addProject({ machineId, projectId, path });
   }
 
@@ -6343,6 +6470,7 @@ export {
   applyLanguage as useLanguage,
   currentLanguage,
   currentBcp47Locale,
+  mailLocale,
   formatSwiftString,
   translate,
   L,
@@ -6443,7 +6571,11 @@ export {
   buildSidePanelTab,
   closeSidePanelTab,
   combineQueuedRunsPayload,
+  archiveKeptToastText,
+  archiveToastText,
   formatSingleProjectBranches,
+  migrationBlockedMessage,
+  migrationShortReason,
   openSidePanelTab,
   resolveNewSessionWorkspace,
   type SidePanelTabDto,
@@ -6466,6 +6598,8 @@ export {
   type ComposerProjectGroupSummaryDto,
   type ComposerCatalogDto,
   type MessageQuoteDto,
+  type ContinueOnMenuStateDto,
+  type MigrationPreflightDto,
   type AttachmentRefDto,
   type DeliverableItemDto,
   type ToolCallDetailDto,
@@ -6537,6 +6671,7 @@ export {
   type HerSecureCardDto,
   type HerDelegatedSessionCardDto,
   type HerTeamWorkCardDto,
+  type HerWorkGroupDto,
   type HerRoutineEventDto,
   type HerRoutineSourceDto,
   type HerConversationRowDto,

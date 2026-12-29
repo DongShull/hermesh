@@ -29,11 +29,14 @@ import {
   defaultGrantScope,
   DeviceDto,
   EraseItemDto,
+  folderCrumbs,
   formatDateTime,
+  grantsReaching,
   GrantScopeEditorDto,
   hostedAccountDeletionBrowserUrl,
   InviteForMeItemDto,
   isGrantScopeComplete,
+  isUnchoosableFolderRoot,
   kitL,
   L,
   MachineDto,
@@ -44,6 +47,7 @@ import {
   ProfileDto,
   ProjectDto,
   memberProjectId,
+  normalizeBrowserPath,
   projectIdFromFolder,
   SessionShareEntryDto,
   SharedWithMeItemDto,
@@ -66,6 +70,7 @@ import {
   harmonyDeviceDisplayName,
   NotificationPrefsDto,
 } from '../model/AppModel';
+import { MachineMenuItems } from './MachineMenu';
 
 // ============================================================================
 // Nominal Interfaces & Constants
@@ -404,69 +409,45 @@ function folderDisplayName(rawPath: string): string {
 }
 
 function parentFolderPath(rawPath: string): string {
-  const clean = rawPath.trim().replace(/[\\/]+$/, '');
-  if (clean.length === 0 || clean === '~' || clean === '/') return '/';
-  if (clean.startsWith('~/')) {
-    const idx = clean.lastIndexOf('/');
-    return idx <= 1 ? '~' : clean.slice(0, idx);
+  const clean = rawPath.trim();
+  const win = /^([A-Za-z]:)[\\/]*(.*)$/.exec(clean);
+  if (win !== null) {
+    const root = `${win[1]}\\`;
+    const rest = (win[2] ?? '').replace(/^[\\/]+|[\\/]+$/g, '');
+    if (rest.length === 0) return root;
+    const idx = Math.max(rest.lastIndexOf('/'), rest.lastIndexOf('\\'));
+    if (idx < 0) return root;
+    return `${root}${rest.slice(0, idx)}`;
   }
   const slashIdx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
-  if (slashIdx <= 0) return '/';
-  return clean.slice(0, slashIdx);
+  if (slashIdx < 0) return clean;
+  const parent = clean.slice(0, slashIdx);
+  return parent.length === 0 ? '/' : parent;
 }
 
-function isUnchoosableFolderRoot(rawPath: string): boolean {
-  const clean = rawPath.trim().replace(/[\\/]+$/, '');
-  if (clean.length === 0 || clean === '/' || clean === '~') return true;
-  if (clean.length === 2 && clean.charAt(1) === ':') return true;
-  return false;
+function formatReachLabels(labels: Array<string>): string {
+  if (labels.length === 0) return '';
+  let acc: string = labels[0];
+  for (let i: number = 1; i < labels.length; i++) {
+    acc = L('%@, %@', acc, labels[i]);
+  }
+  return acc;
 }
 
-function buildFolderBreadcrumbs(shownPath: string): Array<FolderBreadcrumb> {
+function buildFolderBreadcrumbs(
+  shownPath: string,
+  fullPath: string,
+  homeFullPath: string
+): Array<FolderBreadcrumb> {
   const clean = shownPath.trim();
   const out: Array<FolderBreadcrumb> = [];
-  if (clean === '~' || clean.startsWith('~/')) {
-    out.push({ label: '/', targetPath: '/', isCurrent: false });
-    const rel = clean === '~' ? '' : clean.slice(2);
-    const segs = rel.length > 0 ? rel.split('/').filter((s: string) => s.length > 0) : [];
-    out.push({ label: L('Home'), targetPath: '~', isCurrent: segs.length === 0 });
-    let acc = '~';
-    for (let i = 0; i < segs.length; i++) {
-      acc = `${acc}/${segs[i]}`;
-      out.push({
-        label: segs[i],
-        targetPath: acc,
-        isCurrent: i === segs.length - 1,
-      });
-    }
-    return out;
-  }
-  const isWinDrive = clean.length >= 2 && clean.charAt(1) === ':';
-  if (isWinDrive) {
-    const drive = clean.slice(0, 2);
-    const rest = clean.slice(2).replace(/^[\\/]+/, '');
-    const segs = rest.length > 0 ? rest.split(/[\\/]/).filter((s: string) => s.length > 0) : [];
-    out.push({ label: drive, targetPath: `${drive}\\`, isCurrent: segs.length === 0 });
-    let acc = drive;
-    for (let i = 0; i < segs.length; i++) {
-      acc = `${acc}\\${segs[i]}`;
-      out.push({
-        label: segs[i],
-        targetPath: acc,
-        isCurrent: i === segs.length - 1,
-      });
-    }
-    return out;
-  }
-  const segs = clean.split('/').filter((s: string) => s.length > 0);
-  out.push({ label: '/', targetPath: '/', isCurrent: segs.length === 0 });
-  let acc = '';
-  for (let i = 0; i < segs.length; i++) {
-    acc = `${acc}/${segs[i]}`;
+  const crumbs = folderCrumbs(clean, fullPath, homeFullPath);
+  for (let i = 0; i < crumbs.length; i++) {
+    const c = crumbs[i];
     out.push({
-      label: segs[i],
-      targetPath: acc,
-      isCurrent: i === segs.length - 1,
+      label: c.path === '~' ? L('Home') : c.label,
+      targetPath: c.path,
+      isCurrent: c.path === clean,
     });
   }
   return out;
@@ -1266,6 +1247,7 @@ struct AccountSettingsRootPane {
       .onClick(() => {
         AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
       })
+      .bindContextMenu(MachineMenuItems(m, false, false), ResponseType.LongPress)
 
       Row() {
         Row()
@@ -6425,6 +6407,7 @@ struct AddProjectSheetPane {
   // Interactive Remote FolderBrowser state
   @State browserOpen: boolean = false;
   @State browsePath: string = '~';
+  @State homeFullPath: string = '';
   @State showHiddenFolders: boolean = false;
   @State browserListing: MachineFolderListDto | null = null;
   @State browserLoading: boolean = false;
@@ -6502,6 +6485,23 @@ struct AddProjectSheetPane {
     return this.selectedMachineId;
   }
 
+  private pathPlaceholder(): string {
+    const m = this.currentMachine();
+    if (m !== null && m.platform.toLowerCase().startsWith('windows')) {
+      return 'C:\\code\\my-app';
+    }
+    return '/path/to/my-app';
+  }
+
+  private breadcrumbsForDisplay(): Array<FolderBreadcrumb> {
+    const shown =
+      this.browserListing !== null && this.browserListing.path.length > 0
+        ? this.browserListing.path
+        : this.browsePath;
+    const full = this.browserListing !== null ? this.browserListing.fullPath : '';
+    return buildFolderBreadcrumbs(shown, full, this.homeFullPath);
+  }
+
   private isCurrentMachineOnline(): boolean {
     const m = this.currentMachine();
     return m !== null && m.online;
@@ -6574,6 +6574,40 @@ struct AddProjectSheetPane {
     return p !== null ? p.projectId : '';
   }
 
+  private anyScriptNames(): boolean {
+    return this.currentMachine()?.namesInAnyScript === true;
+  }
+
+  private derivedProjectNameBase(): string {
+    return projectIdFromFolder(folderDisplayName(this.chosenPath), [], this.anyScriptNames());
+  }
+
+  private reachAllLabels(): Array<string> {
+    const reaching = grantsReaching(
+      this.world.clients,
+      this.selectedMachineId,
+      this.projectIdInput.trim()
+    );
+    const out: Array<string> = [];
+    for (let i = 0; i < reaching.length; i++) {
+      if (reaching[i].all) out.push(reaching[i].label);
+    }
+    return out;
+  }
+
+  private reachNamedLabels(): Array<string> {
+    const reaching = grantsReaching(
+      this.world.clients,
+      this.selectedMachineId,
+      this.projectIdInput.trim()
+    );
+    const out: Array<string> = [];
+    for (let i = 0; i < reaching.length; i++) {
+      if (!reaching[i].all) out.push(reaching[i].label);
+    }
+    return out;
+  }
+
   private async loadRecentRepos(machineId: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || machineId.length === 0) return;
@@ -6618,6 +6652,9 @@ struct AddProjectSheetPane {
       this.browserListing = listing;
       if (listing.path.length > 0) {
         this.browsePath = listing.path;
+      }
+      if (listing.path === '~' && listing.fullPath.length > 0) {
+        this.homeFullPath = listing.fullPath;
       }
     } catch (err) {
       this.browserListing = null;
@@ -6667,7 +6704,7 @@ struct AddProjectSheetPane {
           : projectIdFromFolder(
               folderDisplayName(clean),
               this.takenProjectIdsOnMachine(),
-              this.currentMachine()?.namesInAnyScript ?? true
+              this.anyScriptNames()
             );
     this.projectIdInput = derived;
     this.projectIdEdited = false;
@@ -6682,6 +6719,9 @@ struct AddProjectSheetPane {
       const l = await eng.browseMachineFolders(this.selectedMachineId, clean, this.showHiddenFolders);
       if (this.chosenPath === clean) {
         this.chosenListing = l;
+        if (l.path === '~' && l.fullPath.length > 0) {
+          this.homeFullPath = l.fullPath;
+        }
         this.applyChosenListing(l);
       }
     } catch {
@@ -6700,7 +6740,11 @@ struct AddProjectSheetPane {
       }
     }
     this.useWorktree = listing.isRepo;
+    this.nestedReposCount = 0;
     if (!listing.isRepo) {
+      if (!(this.currentMachine()?.abilities.includes('project_group_root') === true)) {
+        return;
+      }
       const eng = AppStore.instance.getEngine();
       if (eng !== null) {
         try {
@@ -6784,7 +6828,7 @@ struct AddProjectSheetPane {
   }
 
   private submitTypedPathModal(): void {
-    const next: string = this.typedPathDraft.trim();
+    const next: string = normalizeBrowserPath(this.typedPathDraft);
     this.typePathModalOpen = false;
     if (this.browserOpen) {
       this.browseTo(next);
@@ -6833,7 +6877,7 @@ struct AddProjectSheetPane {
             Text(L('A folder on %@.', this.currentMachineName()))
               .fontSize(13)
               .fontColor(this.palette.inkSecondary)
-            TextInput({ text: this.typedPathDraft, placeholder: '~/code/my-app' })
+            TextInput({ text: this.typedPathDraft, placeholder: this.pathPlaceholder() })
               .height(44)
               .fontSize(14)
               .fontColor(this.palette.ink)
@@ -7190,44 +7234,46 @@ struct AddProjectSheetPane {
                   this.openFolderBrowser('~');
                 })
 
-                Row() {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
-                }
-                .width('100%')
-                .padding({ left: 50 })
-
-                Row({ space: 12 }) {
+                if (this.currentMachine()?.abilities.includes('project_groups') === true) {
                   Row() {
+                    Row()
+                      .width('100%')
+                      .height(0.5)
+                      .backgroundColor(this.palette.separator)
+                  }
+                  .width('100%')
+                  .padding({ left: 50 })
+
+                  Row({ space: 12 }) {
+                    Row() {
+                      HermeshSymbol({
+                        name: 'square.stack.3d.up',
+                        sizeVp: 19,
+                        color: this.palette.brandAccent,
+                      })
+                    }
+                    .width(22)
+                    .height(22)
+                    .justifyContent(FlexAlign.Center)
+
+                    Text(L('New Project Group…'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .layoutWeight(1)
                     HermeshSymbol({
-                      name: 'square.stack.3d.up',
-                      sizeVp: 19,
-                      color: this.palette.brandAccent,
+                      name: 'chevron.right',
+                      sizeVp: 15,
+                      color: this.palette.inkTertiary,
+                      strokeWidth: 2.0,
                     })
                   }
-                  .width(22)
-                  .height(22)
-                  .justifyContent(FlexAlign.Center)
-
-                  Text(L('New Project Group…'))
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
-                  HermeshSymbol({
-                    name: 'chevron.right',
-                    sizeVp: 15,
-                    color: this.palette.inkTertiary,
-                    strokeWidth: 2.0,
+                  .width('100%')
+                  .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                  .onClick(() => {
+                    this.openNewProjectGroupSheet();
                   })
                 }
-                .width('100%')
-                .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-                .onClick(() => {
-                  this.openNewProjectGroupSheet();
-                })
               }
               .width('100%')
               .backgroundColor(this.palette.surface)
@@ -7305,11 +7351,53 @@ struct AddProjectSheetPane {
                   .fontSize(12.5)
                   .fontColor(this.isForSession() ? this.palette.inkSecondary : this.palette.warning)
                   .padding({ left: 12 })
-              } else if (this.chosenListing !== null && !this.chosenListing.isRepo) {
-                Text(L('Not a git repository: agents change the files in this folder directly.'))
-                  .fontSize(12)
-                  .fontColor(this.palette.inkSecondary)
-                  .padding({ left: 12 })
+              } else {
+                if (this.projectIdInput !== this.derivedProjectNameBase()) {
+                  Text(
+                    L(
+                      'Agents call it “%@”: another project here is called “%@”.',
+                      this.projectIdInput,
+                      this.derivedProjectNameBase()
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                } else if (this.projectIdInput !== folderDisplayName(this.chosenPath)) {
+                  Text(L('Agents call it “%@”.', this.projectIdInput))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.chosenListing !== null && !this.chosenListing.isRepo) {
+                  Text(L('Not a git repository: agents change the files in this folder directly.'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.reachAllLabels().length > 0) {
+                  Text(
+                    L(
+                      '%@ may use every project on this machine, so this one too once it’s added.',
+                      formatReachLabels(this.reachAllLabels())
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.reachNamedLabels().length > 0) {
+                  Text(
+                    L(
+                      '%@ may use a project called “%@”, so this folder too once it’s added.',
+                      formatReachLabels(this.reachNamedLabels()),
+                      this.projectIdInput.trim()
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
               }
             }
             .width('100%')
@@ -7347,7 +7435,8 @@ struct AddProjectSheetPane {
               this.chosenListing !== null &&
               !this.chosenListing.isRepo &&
               this.existingProjectForChosenPath() === null &&
-              this.nestedReposCount >= 2
+              this.nestedReposCount >= 2 &&
+              this.currentMachine()?.abilities.includes('project_group_root') === true
             ) {
               Column({ space: 6 }) {
                 Row({ space: 10 }) {
@@ -7474,6 +7563,7 @@ struct AddProjectSheetPane {
         this.selectedMachineId = m.machineId;
         this.chosenPath = '';
         this.chosenListing = null;
+        this.homeFullPath = '';
         this.loadRecentRepos(m.machineId);
       }
     })
@@ -7708,7 +7798,7 @@ struct AddProjectSheetPane {
       // Breadcrumb Bar + Up + Type a Path… + Show Hidden Folders
       Column({ space: 8 }) {
         Row({ space: 8 }) {
-          if (this.browsePath !== '/') {
+          if (parentFolderPath(this.browsePath) !== this.browsePath) {
             Stack({ alignContent: Alignment.Center }) {
               HermeshSymbol({
                 name: 'arrow.up',
@@ -7729,7 +7819,7 @@ struct AddProjectSheetPane {
           Scroll() {
             Row({ space: 4 }) {
               ForEach(
-                buildFolderBreadcrumbs(this.browsePath),
+                this.breadcrumbsForDisplay(),
                 (crumb: FolderBreadcrumb) => {
                   this.renderBreadcrumbChip(crumb)
                 },
@@ -8177,7 +8267,7 @@ struct AddProjectGroupSheetPane {
       this.groupName =
         this.sheet.secondExtra.trim().length > 0
           ? this.sheet.secondExtra.trim()
-          : projectIdFromFolder(folderDisplayName(root), taken, this.groupMachine()?.namesInAnyScript ?? true);
+          : projectIdFromFolder(folderDisplayName(root), taken, this.groupMachine()?.namesInAnyScript === true);
     }
 
     if (root.length === 0) {
@@ -8225,7 +8315,7 @@ struct AddProjectGroupSheetPane {
             defaultInNewSessions: true,
           });
         } else {
-          const newId = memberProjectId(root, r.path, usedNames, this.groupMachine()?.namesInAnyScript ?? true);
+          const newId = memberProjectId(root, r.path, usedNames, this.groupMachine()?.namesInAnyScript === true);
           usedNames.push(newId);
           built.push({
             path: r.path,

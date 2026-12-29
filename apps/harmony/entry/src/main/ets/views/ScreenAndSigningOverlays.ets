@@ -3506,7 +3506,7 @@ export struct PairingApprovalSheetView {
   }
 
   private projectFolderBadgeKind(proj: ProjectDto): string {
-    if (proj.repoUrl.length > 0 || proj.defaultBranch.length > 0 || proj.useWorktree) {
+    if (proj.isRepo || proj.useWorktree) {
       return 'git';
     }
     return '';

@@ -70,8 +70,14 @@ import {
   AccountSettingsRouteView,
   ManagementSheetDispatcherView,
 } from './AccountSettingsAndSheetsView';
+import {
+  MachineMenuItems,
+  launchRemoteDesktopForMachine,
+  machineSupportsRemoteDesktop,
+} from './MachineMenu';
 
 export { ManagementSheetDispatcherView };
+export { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop };
 
 // --- Static Catalogs & Strict ArkTS Helper Functions ---
 
@@ -142,34 +148,6 @@ function canManageProviderOnMachine(
   detail: MachineDetailDto | null
 ): boolean {
   return m !== null && detail !== null && detail.providerMaintenance.some((p: ProviderMaintenanceDto) => p.provider === agent && p.packageName.length > 0);
-}
-
-export function machineSupportsRemoteDesktop(m: MachineDto): boolean {
-  return !m.local && (m.screenAvailable || m.screenOff || m.screenError.length > 0);
-}
-
-export function launchRemoteDesktopForMachine(m: MachineDto): void {
-  if (m.local || !m.online) return;
-  if (m.screenOff) {
-    AppStore.instance.showToast(
-      L('Remote Desktop is turned off on “%@”. Turn it on in Environment Settings.', m.name)
-    );
-    return;
-  }
-  if (m.screenError === 'consent') {
-    AppStore.instance.showToast(
-      L(
-        '“%@” is waiting for desktop permission at its screen (or run “hermeshd screen allow”).',
-        m.name
-      )
-    );
-    return;
-  }
-  AppStore.instance.openRemoteDesktopWithAuth(
-    m.machineId,
-    m.name,
-    m.platform.toLowerCase().startsWith('linux')
-  );
 }
 
 function isVerifiedDomainGrant(label: string): boolean {
@@ -645,33 +623,6 @@ struct EnvRouteHeaderBar {
 }
 
 // --- 1. Environments List (`Machines` / `Environments`) ---
-
-@Builder
-export function MachineMenuItems(m: MachineDto, settings: boolean, diagnostics: boolean) {
-  Menu() {
-    if (m.online && machineSupportsRemoteDesktop(m)) {
-      MenuItem({ content: L('Remote Desktop') })
-        .onClick(() => { launchRemoteDesktopForMachine(m); })
-    } else if (!m.local && !m.online) {
-      MenuItem({ content: L('Remote Desktop'), labelInfo: L('Offline') }).enabled(false)
-    }
-    MenuItem({ content: L('New Session on %@', m.name) })
-      .onClick(() => { AppStore.instance.openRoot('NewSession', m.machineId); })
-    if (settings) {
-      MenuItem({ content: L('Environment Settings') })
-        .onClick(() => {
-          AppStore.instance.drawerOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
-        })
-    }
-    if (diagnostics) {
-      MenuItem({ content: L('Connection Diagnostics') })
-        .onClick(() => {
-          AppStore.instance.pushMainRoute(createRouteEntry('NetworkDiagnostics', m.machineId, m.machineId));
-        })
-    }
-  }
-}
 
 @Component
 struct MachinesListView {
@@ -5148,7 +5099,12 @@ struct MachineAgentRouteView {
 
                     if (
                       this.mustProvider().activeOperationPhase === 'failed' &&
-                      this.mustProvider().activeOperationDetail.length > 0
+                      this.mustProvider().activeOperationDetail.length > 0 &&
+                      (hasProviderUpdate(
+                        this.mustProvider().managedVersion,
+                        this.mustProvider().targetVersion
+                      ) ||
+                        this.mustProvider().activeOperationAction !== 'update')
                     ) {
                       Text(this.mustProvider().activeOperationDetail)
                         .fontSize(11.5)
@@ -7102,7 +7058,7 @@ struct ProjectsRouteView {
                             FolderBadgeIconView({
                               sizeVp: 22,
                               color: this.palette.brandAccent,
-                              badge: p.repoUrl.length > 0 || p.useWorktree ? 'git' : '',
+                              badge: p.isRepo || p.useWorktree ? 'git' : '',
                               cutoutHex: this.palette.surface,
                             })
                           }
@@ -7193,28 +7149,30 @@ struct ProjectsRouteView {
                   AppStore.instance.openSheet(createSheetEntry('AddProject', this.machineId, this.machineId));
                 })
 
-              Row({ space: 8 }) {
-                HermeshSymbol({
-                  name: 'square.stack.3d.up',
-                  sizeVp: 16,
-                  color: this.palette.brandAccent,
+              if (this.findMachine()?.abilities.includes('project_groups') === true) {
+                Row({ space: 8 }) {
+                  HermeshSymbol({
+                    name: 'square.stack.3d.up',
+                    sizeVp: 16,
+                    color: this.palette.brandAccent,
+                  })
+                  Text(L('New Project Group…'))
+                    .fontSize(14.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                }
+                .width('100%')
+                .height(46)
+                .justifyContent(FlexAlign.Center)
+                .backgroundColor(this.palette.surface)
+                .borderRadius(14)
+                .border({ width: 0.5, color: this.palette.borderSubtle })
+                .enabled(this.findMachine()?.online === true)
+                .opacity(this.findMachine()?.online === true ? 1 : 0.45)
+                .onClick(() => {
+                  AppStore.instance.openSheet(createSheetEntry('AddGroup', this.machineId, this.machineId));
                 })
-                Text(L('New Project Group…'))
-                  .fontSize(14.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
               }
-              .width('100%')
-              .height(46)
-              .justifyContent(FlexAlign.Center)
-              .backgroundColor(this.palette.surface)
-              .borderRadius(14)
-              .border({ width: 0.5, color: this.palette.borderSubtle })
-              .enabled(this.findMachine()?.online === true)
-              .opacity(this.findMachine()?.online === true ? 1 : 0.45)
-              .onClick(() => {
-                AppStore.instance.openSheet(createSheetEntry('AddGroup', this.machineId, this.machineId));
-              })
             }
             .width('100%')
           }
@@ -7559,7 +7517,7 @@ struct ProjectDetailRouteView {
               sizeVp: 22,
               color: this.palette.brandAccent,
               badge:
-                this.mustProject().repoUrl.length > 0 || this.mustProject().useWorktree
+                this.mustProject().isRepo || this.mustProject().useWorktree
                   ? 'git'
                   : '',
               cutoutHex: this.palette.surface,
@@ -7648,7 +7606,11 @@ struct ProjectDetailRouteView {
         }
         .width('100%')
 
-        if (!this.mustProject().useWorktree && this.mustProject().repoUrl.length === 0) {
+        if (
+          !this.mustProject().useWorktree &&
+          !this.mustProject().isRepo &&
+          this.findMachine()?.abilities.includes('project_group_in_place') === true
+        ) {
           Row({ space: 8 }) {
             HermeshSymbol({
               name: 'square.stack.3d.up',

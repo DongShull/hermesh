@@ -144,6 +144,15 @@ export function referencedRelativeAssetPaths(html: string): string[] {
   return found;
 }
 
+/** Whether an attached page refers to files beside it (a script, a style sheet, a picture by a relative address). */
+export function refersToOwnFiles(html: string): boolean {
+  const refs = [
+    ...html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']*)["']/gi),
+    ...html.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi),
+  ].map((m) => (m[1] ?? "").trim());
+  return refs.some((r) => r !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(r));
+}
+
 export function assetMimeType(path: string): string {
   const lower = path.toLowerCase();
   if (lower.endsWith(".css")) return "text/css";

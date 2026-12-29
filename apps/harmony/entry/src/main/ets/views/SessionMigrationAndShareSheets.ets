@@ -15,6 +15,8 @@ import {
 } from '../design/Theme';
 import {
   ArchiveCheckResultDto,
+  archiveKeptToastText,
+  archiveToastText,
   ChangedDirGroup,
   ChangedFileEntry,
   ChangedRepoGroup,
@@ -1159,7 +1161,12 @@ export struct SessionInfoSheetView {
       this.archiveDeleteLocalFiles && this.archiveCheck !== null
         ? this.archiveCheck.localFiles
         : [];
-    this.commitArchive(del);
+    const check = this.archiveCheck;
+    this.commitArchive(
+      del,
+      check !== null ? Math.max(check.childCount, this.detail?.session?.childCount ?? 0) : 0,
+      check !== null && check.localFiles.length > 0 && del.length === 0
+    );
   }
 
   private async togglePinned(): Promise<void> {
@@ -1274,6 +1281,11 @@ export struct SessionInfoSheetView {
       try {
         await eng.archiveSessionTree(mid, this.sessionId, false);
         AppStore.instance.closeSheet();
+        const title = sess.title;
+        AppStore.instance.showToast(archiveToastText(title, false, 0, false), () => {
+          const e = AppStore.instance.getEngine();
+          if (e !== null) e.archiveSessionTree(mid, this.sessionId, true, 6, []).catch(() => {});
+        });
       } catch (err) {
         AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
       } finally {
@@ -1285,36 +1297,42 @@ export struct SessionInfoSheetView {
     this.busy = true;
     try {
       const chk = await eng.checkSessionArchive(mid, this.sessionId);
+      const childCount = Math.max(chk.childCount, sess.childCount);
       if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || chk.childCount > 0) {
         this.archiveCheck = chk;
         this.archiveDeleteLocalFiles = false;
         this.archiveShowAllLocalFiles = false;
         this.archiveConfirmOpen = true;
       } else {
-        await this.commitArchive([]);
+        await this.commitArchive([], childCount, false);
       }
     } catch {
-      await this.commitArchive([]);
+      await this.commitArchive([], 0, false);
     } finally {
       this.busy = false;
     }
   }
 
-  private async commitArchive(deleteFiles: Array<string>): Promise<void> {
+  private async commitArchive(deleteFiles: Array<string>, childCount: number, keeps: boolean): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const mid = this.effectiveMachineId();
     const sid = this.sessionId;
+    const title = this.detail?.session?.title ?? '';
     try {
-      await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
+      const applied = await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
       this.archiveConfirmOpen = false;
       AppStore.instance.closeSheet();
-      AppStore.instance.showToast(sessionsL('Archived'), () => {
+      const undo = () => {
         const e = AppStore.instance.getEngine();
         if (e !== null) {
           e.archiveSessionTree(mid, sid, false).catch(() => {});
         }
-      });
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, childCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, childCount), undo);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -5244,9 +5262,13 @@ export struct SessionShareSheetView {
     if (eng === null || this.busy || currentRole === nextRole) return;
     this.busy = true;
     try {
-      await eng.changeCollaboratorRole(shareId, nextRole);
+      const applied = await eng.changeCollaboratorRole(shareId, nextRole);
       this.expandedShareId = '';
-      AppStore.instance.showToast(L('%@ is now %@', personName, shareRoleDisplayName(nextRole)));
+      AppStore.instance.showToast(
+        applied
+          ? L('%@ is now %@', personName, shareRoleDisplayName(nextRole))
+          : L('%@ will be %@ once the environment is online', personName, shareRoleDisplayName(nextRole))
+      );
     } catch (err) {
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {

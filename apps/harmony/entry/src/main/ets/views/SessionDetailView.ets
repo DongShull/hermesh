@@ -24,6 +24,8 @@ import {
 } from '../design/Theme';
 import {
   ArchiveCheckResultDto,
+  archiveKeptToastText,
+  archiveToastText,
   AttachmentRefDto,
   BackgroundTaskDto,
   base64Decode,
@@ -51,7 +53,9 @@ import {
   assetMimeType,
   gitCompareUrl,
   gitOpenBranchUrl,
+  pageTabTitle,
   referencedRelativeAssetPaths,
+  refersToOwnFiles,
   relativeAssetRequestPath,
   resolveRelativeSessionAssetPath,
   kitL,
@@ -413,6 +417,36 @@ function buildSandboxedWebIntercept(
   blocked.setResponseCode(403);
   blocked.setReasonMessage('Blocked');
   return blocked;
+}
+
+function sandboxedWebTitle(event: OnTitleReceiveEvent | undefined): string {
+  if (!event || event.isRealTitle === false) return '';
+  const title = event.title.trim();
+  if (title.length === 0) return '';
+  if (/^(?:https?:\/\/)?sandbox\.invalid(?:[/:]|$)/i.test(title)) return '';
+  return title;
+}
+
+function handleSandboxedWebLoadIntercept(event: OnLoadInterceptEvent | undefined): boolean {
+  if (!event) return false;
+  const reqUrl = event.data.getRequestUrl();
+  if (
+    reqUrl === 'https://sandbox.invalid' ||
+    reqUrl.startsWith('https://sandbox.invalid/') ||
+    reqUrl.startsWith('about:') ||
+    reqUrl.startsWith('data:') ||
+    reqUrl.startsWith('blob:')
+  ) {
+    return false;
+  }
+  if (
+    event.data.isMainFrame() &&
+    event.data.isRequestGesture() &&
+    (reqUrl.startsWith('https://') || reqUrl.startsWith('http://'))
+  ) {
+    AppStore.instance.openExternalUrl(reqUrl);
+  }
+  return true;
 }
 
 function decodeUtf8Safe(bytes: Uint8Array): string | null {
@@ -1266,10 +1300,44 @@ export struct SessionDetailView {
     if (tab.kind === 'side') return L('Side Chat');
     if (tab.kind === 'changes') return L('Changes');
     if (tab.kind === 'files') return L('Project Files');
+    if (tab.kind === 'file' && isHtmlPathOrMime(tab.path, '')) {
+      return pageTabTitle(tab.path, tab.pageTitle);
+    }
+    if (tab.kind === 'attachment' && tab.attachment !== undefined && isHtmlPathOrMime(tab.attachment.name, tab.attachment.mimeType)) {
+      return pageTabTitle(tab.attachment.name, tab.pageTitle);
+    }
     if (tab.title.length > 0) return tab.title;
     if (tab.attachment !== undefined && tab.attachment.name.length > 0) return fileBaseNameOf(tab.attachment.name);
     if (tab.path.length > 0) return fileBaseNameOf(tab.path);
     return L('Project Files');
+  }
+
+  private updateSidePanelPageTitle(tabId: string, title: string): void {
+    const tabs = this.sidePanelTabs.slice();
+    let changed = false;
+    for (let i = 0; i < tabs.length; i++) {
+      if (tabs[i].id !== tabId || tabs[i].pageTitle === title) continue;
+      const t = tabs[i];
+      const updated: SidePanelTabDto = {
+        id: t.id,
+        kind: t.kind,
+        path: t.path,
+        turnId: t.turnId,
+        line: t.line,
+        endLine: t.endLine,
+        turnOrdinal: t.turnOrdinal,
+        title: t.title,
+        pageTitle: title,
+      };
+      if (t.attachment !== undefined) {
+        updated.attachment = t.attachment;
+      }
+      tabs[i] = updated;
+      changed = true;
+    }
+    if (changed) {
+      this.sidePanelTabs = tabs;
+    }
   }
 
   private openWideSidePanel(kind: string, turnOrdinal: number = 0): void {
@@ -2546,6 +2614,11 @@ export struct SessionDetailView {
       this.actionModalBusy = true;
       try {
         await eng.archiveSessionTree(mid, this.sessionId, false);
+        const title = this.sessionTitle();
+        AppStore.instance.showToast(archiveToastText(title, false, 0, false), () => {
+          const e = AppStore.instance.getEngine();
+          if (e !== null) e.archiveSessionTree(mid, this.sessionId, true, 6, []).catch(() => {});
+        });
       } catch (err) {
         AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
       } finally {
@@ -2556,33 +2629,39 @@ export struct SessionDetailView {
     this.actionModalBusy = true;
     try {
       const chk = await eng.checkSessionArchive(mid, this.sessionId);
+      const childCount = Math.max(chk.childCount, this.detail?.session?.childCount ?? 0);
       if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || chk.childCount > 0) {
         this.archiveCheck = chk;
         this.archiveModalOpen = true;
       } else {
-        await this.commitArchiveSession([]);
+        await this.commitArchiveSession([], childCount, false);
       }
     } catch {
-      await this.commitArchiveSession([]);
+      await this.commitArchiveSession([], 0, false);
     } finally {
       this.actionModalBusy = false;
     }
   }
 
-  private async commitArchiveSession(deleteFiles: Array<string>): Promise<void> {
+  private async commitArchiveSession(deleteFiles: Array<string>, childCount: number, keeps: boolean): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const mid = this.effectiveMachineId();
     const sid = this.sessionId;
+    const title = this.sessionTitle();
     try {
-      await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
+      const applied = await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
       this.archiveModalOpen = false;
-      AppStore.instance.showToast(L('Archived'), () => {
+      const undo = () => {
         const e = AppStore.instance.getEngine();
         if (e !== null) {
           e.archiveSessionTree(mid, sid, false).catch(() => hilog.warn(0, 'Hermesh', 'Undo archive failed'));
         }
-      });
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, childCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, childCount), undo);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -4599,7 +4678,15 @@ export struct SessionDetailView {
   private handleUnarchiveCurrentSession(): void {
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
-      eng.archiveSessionTree(this.effectiveMachineId(), this.sessionId, false).catch(() => hilog.warn(0, 'Hermesh', 'Unarchive failed'));
+      const mid = this.effectiveMachineId();
+      const sid = this.sessionId;
+      const title = this.sessionTitle();
+      eng.archiveSessionTree(mid, sid, false).then(() => {
+        AppStore.instance.showToast(archiveToastText(title, false, 0, false), () => {
+          const e = AppStore.instance.getEngine();
+          if (e !== null) e.archiveSessionTree(mid, sid, true, 6, []).catch(() => {});
+        });
+      }).catch(() => hilog.warn(0, 'Hermesh', 'Unarchive failed'));
     }
   }
 
@@ -5138,6 +5225,10 @@ export struct SessionDetailView {
           palette: this.palette,
           embedded: true,
           showFolderDrawerBar: !(this.detail?.shareInfo.isSharedWithMe ?? false),
+          onPageTitle: (title: string) => {
+            const tab = this.activeSideTab();
+            if (tab !== null) this.updateSidePanelPageTitle(tab.id, title);
+          },
           onOpenFolderDrawer: () => {
             this.revealPathInSideTree(this.activeSideTab()!.path);
             this.sidePanelDrawerOpen = true;
@@ -5199,6 +5290,10 @@ export struct SessionDetailView {
         route: this.buildRouteForSideTab(this.activeSideTab()!),
         palette: this.palette,
         embedded: true,
+        onPageTitle: (title: string) => {
+          const tab = this.activeSideTab();
+          if (tab !== null) this.updateSidePanelPageTitle(tab.id, title);
+        },
       })
     } else {
       this.renderSideFilesPanel(false)
@@ -5477,7 +5572,15 @@ export struct SessionDetailView {
         ArchiveConfirmModal({
           title: this.sessionTitle(), check: this.archiveCheck, palette: this.palette,
           onClose: () => { this.archiveModalOpen = false; },
-          onConfirm: (files: string[]) => { this.commitArchiveSession(files); },
+          onConfirm: (files: string[]) => {
+            const chk = this.archiveCheck;
+            const keeps = chk !== null && chk.localFiles.length > 0 && files.length === 0;
+            this.commitArchiveSession(
+              files,
+              chk !== null ? Math.max(chk.childCount, this.detail?.session?.childCount ?? 0) : 0,
+              keeps
+            );
+          },
         })
       }
       if (this.deleteModalOpen) {
@@ -12471,6 +12574,7 @@ export struct SessionFileRouteView {
   @Prop embedded: boolean = false;
   @Prop showFolderDrawerBar: boolean = false;
   onOpenFolderDrawer: () => void = () => {};
+  onPageTitle: (title: string) => void = () => {};
 
   @State fileDetail: SessionFileDetailDto | null = null;
   @State activeTurnId: string = '';
@@ -12483,6 +12587,7 @@ export struct SessionFileRouteView {
   @State exporting: boolean = false;
   @State codeLines: Array<NumberedCodeLine> = [];
   @State webPreviewReady: boolean = false;
+  @State pageTitle: string = '';
 
   private readonly webPreviewAssets: Map<string, ArrayBuffer> = new Map();
   private readonly webPreviewMimes: Map<string, string> = new Map();
@@ -12517,6 +12622,7 @@ export struct SessionFileRouteView {
     this.activeTurnId = this.route.turnId;
     this.showRawSource = false;
     this.moreMenuOpen = false;
+    this.pageTitle = '';
     this.loadFile(this.activeTurnId);
   }
 
@@ -12579,6 +12685,14 @@ export struct SessionFileRouteView {
     );
   }
 
+  private htmlPageDisplayTitle(): string {
+    const d = this.fileDetail;
+    if (d === null || d.kind !== 'text' || !isHtmlPathOrMime(d.path, d.mimeType)) {
+      return '';
+    }
+    return pageTabTitle(d.path, this.pageTitle);
+  }
+
   private async loadFile(turnRunId: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     const sid = this.resolvedSessionId();
@@ -12594,6 +12708,7 @@ export struct SessionFileRouteView {
     this.imagePixelMap = null;
     this.codeLines = [];
     this.webPreviewReady = false;
+    this.pageTitle = '';
     this.webPreviewAssets.clear();
     this.webPreviewMimes.clear();
     try {
@@ -12850,21 +12965,37 @@ export struct SessionFileRouteView {
             })
 
             Column({ space: 1.5 }) {
-              Text() {
-                Span(fileNameStemPart(this.resolvedPath()))
-                  .fontColor(this.palette.ink)
+              if (this.htmlPageDisplayTitle().length > 0) {
+                Text(this.htmlPageDisplayTitle())
+                  .fontSize(15)
                   .fontWeight(FontWeight.Bold)
-                if (fileNameExtPart(this.resolvedPath()).length > 0) {
-                  Span(fileNameExtPart(this.resolvedPath()))
-                    .fontColor(this.palette.inkTertiary)
-                    .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              } else {
+                Text() {
+                  Span(fileNameStemPart(this.resolvedPath()))
+                    .fontColor(this.palette.ink)
+                    .fontWeight(FontWeight.Bold)
+                  if (fileNameExtPart(this.resolvedPath()).length > 0) {
+                    Span(fileNameExtPart(this.resolvedPath()))
+                      .fontColor(this.palette.inkTertiary)
+                      .fontWeight(FontWeight.Medium)
+                  }
                 }
+                .fontSize(15)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
               }
-              .fontSize(15)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-              if (fileDirOf(this.resolvedPath()).length > 0) {
+              if (this.htmlPageDisplayTitle().length > 0 && this.pageTitle.trim().length > 0) {
+                Text(this.resolvedPath())
+                  .fontFamily('monospace')
+                  .fontSize(11)
+                  .fontColor(this.palette.inkSecondary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              } else if (fileDirOf(this.resolvedPath()).length > 0) {
                 Text(fileDirOf(this.resolvedPath()))
                   .fontFamily('monospace')
                   .fontSize(11)
@@ -13250,6 +13381,24 @@ export struct SessionFileRouteView {
             .javaScriptAccess(!isSvgPathOrMime(this.fileDetail.path, ''))
             .fileAccess(false)
             .domStorageAccess(false)
+            .multiWindowAccess(true)
+            .onWindowNew((event) => {
+              if (!event) return;
+              const url = event.targetUrl;
+              if (url.startsWith('https://') || url.startsWith('http://')) {
+                AppStore.instance.openExternalUrl(url);
+              }
+              event.handler.setWebController(null);
+            })
+            .onTitleReceive((event: OnTitleReceiveEvent | undefined) => {
+              const title = sandboxedWebTitle(event);
+              if (title.length === 0) return;
+              this.pageTitle = title;
+              this.onPageTitle(title);
+            })
+            .onLoadIntercept((event: OnLoadInterceptEvent | undefined) => {
+              return handleSandboxedWebLoadIntercept(event);
+            })
             .onInterceptRequest((event: OnInterceptRequestEvent | undefined) => {
               return buildSandboxedWebIntercept(
                 event,
@@ -14107,6 +14256,7 @@ export struct SessionAttachmentRouteView {
   @Prop @Watch('onRouteChanged') route: AppRouteEntry = createRouteEntry('SessionAttachment');
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Prop embedded: boolean = false;
+  onPageTitle: (title: string) => void = () => {};
 
   @State loading: boolean = true;
   @State errorText: string = '';
@@ -14116,6 +14266,8 @@ export struct SessionAttachmentRouteView {
   @State showRawSource: boolean = false;
   @State codeLines: Array<NumberedCodeLine> = [];
   @State zoomScale: number = 1.0;
+  @State pageTitle: string = '';
+  @State hasOrphanResources: boolean = false;
 
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
   private pinchStartScale: number = 1.0;
@@ -14132,6 +14284,8 @@ export struct SessionAttachmentRouteView {
     if (key === this.lastLoadedAttKey) return;
     this.lastLoadedAttKey = key;
     this.showRawSource = false;
+    this.pageTitle = '';
+    this.hasOrphanResources = false;
     this.loadAttachment();
   }
 
@@ -14161,6 +14315,13 @@ export struct SessionAttachmentRouteView {
       isHtmlPathOrMime(name, this.route.attachmentMimeType) ||
       isSvgPathOrMime(name, this.route.attachmentMimeType)
     );
+  }
+
+  private attachmentDisplayTitle(): string {
+    if (!isHtmlPathOrMime(this.resolvedName(), this.route.attachmentMimeType)) {
+      return '';
+    }
+    return pageTabTitle(this.resolvedName(), this.pageTitle);
   }
 
   private prepareHighlightedLines(rawText: string, fileName: string): void {
@@ -14211,6 +14372,8 @@ export struct SessionAttachmentRouteView {
     this.pixelMap = null;
     this.utf8Text = null;
     this.codeLines = [];
+    this.pageTitle = '';
+    this.hasOrphanResources = false;
     try {
       const bytes = await eng.downloadBlobBytes(this.resolvedMachineId(), this.resolvedSessionId(), sha);
       this.rawBytes = bytes;
@@ -14228,6 +14391,9 @@ export struct SessionAttachmentRouteView {
         this.utf8Text = decoded;
         if (decoded !== null) {
           this.prepareHighlightedLines(decoded, this.resolvedName());
+          if (isHtmlPathOrMime(this.resolvedName(), this.route.attachmentMimeType)) {
+            this.hasOrphanResources = refersToOwnFiles(decoded);
+          }
         }
       }
     } catch (err) {
@@ -14293,19 +14459,28 @@ export struct SessionAttachmentRouteView {
           })
 
           Column({ space: 1.5 }) {
-            Text() {
-              Span(fileNameStemPart(this.resolvedName()))
-                .fontColor(this.palette.ink)
+            if (this.attachmentDisplayTitle().length > 0) {
+              Text(this.attachmentDisplayTitle())
+                .fontSize(15)
                 .fontWeight(FontWeight.Bold)
-              if (fileNameExtPart(this.resolvedName()).length > 0) {
-                Span(fileNameExtPart(this.resolvedName()))
-                  .fontColor(this.palette.inkTertiary)
-                  .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else {
+              Text() {
+                Span(fileNameStemPart(this.resolvedName()))
+                  .fontColor(this.palette.ink)
+                  .fontWeight(FontWeight.Bold)
+                if (fileNameExtPart(this.resolvedName()).length > 0) {
+                  Span(fileNameExtPart(this.resolvedName()))
+                    .fontColor(this.palette.inkTertiary)
+                    .fontWeight(FontWeight.Medium)
+                }
               }
+              .fontSize(15)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
-            .fontSize(15)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
 
             Text(
               L(
@@ -14527,19 +14702,51 @@ export struct SessionAttachmentRouteView {
             isSvgPathOrMime(this.resolvedName(), this.route.attachmentMimeType)) &&
           !this.showRawSource
         ) {
-          Web({ src: 'https://sandbox.invalid/preview', controller: this.webPreviewCtrl })
-            .javaScriptAccess(!isSvgPathOrMime(this.resolvedName(), this.route.attachmentMimeType))
-            .fileAccess(false)
-            .domStorageAccess(false)
-            .onInterceptRequest((event: OnInterceptRequestEvent | undefined) => {
-              return buildSandboxedWebIntercept(
-                event,
-                this.utf8Text ?? '',
-                isSvgPathOrMime(this.resolvedName(), this.route.attachmentMimeType)
-              );
-            })
-            .width('100%')
-            .layoutWeight(1)
+          Column() {
+            Web({ src: 'https://sandbox.invalid/preview', controller: this.webPreviewCtrl })
+              .javaScriptAccess(!isSvgPathOrMime(this.resolvedName(), this.route.attachmentMimeType))
+              .fileAccess(false)
+              .domStorageAccess(false)
+              .multiWindowAccess(true)
+              .onWindowNew((event) => {
+                if (!event) return;
+                const url = event.targetUrl;
+                if (url.startsWith('https://') || url.startsWith('http://')) {
+                  AppStore.instance.openExternalUrl(url);
+                }
+                event.handler.setWebController(null);
+              })
+              .onTitleReceive((event: OnTitleReceiveEvent | undefined) => {
+                const title = sandboxedWebTitle(event);
+                if (title.length === 0) return;
+                this.pageTitle = title;
+                this.onPageTitle(title);
+              })
+              .onLoadIntercept((event: OnLoadInterceptEvent | undefined) => {
+                return handleSandboxedWebLoadIntercept(event);
+              })
+              .onInterceptRequest((event: OnInterceptRequestEvent | undefined) => {
+                return buildSandboxedWebIntercept(
+                  event,
+                  this.utf8Text ?? '',
+                  isSvgPathOrMime(this.resolvedName(), this.route.attachmentMimeType)
+                );
+              })
+              .width('100%')
+              .layoutWeight(1)
+
+            if (isHtmlPathOrMime(this.resolvedName(), this.route.attachmentMimeType) && this.hasOrphanResources) {
+              Text(L('Only this file was sent; the files the page refers to aren’t here'))
+                .fontSize(12.5)
+                .fontColor(this.palette.inkSecondary)
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+                .backgroundColor(this.palette.surface)
+                .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
         } else {
           // Shiki syntax-highlighted code lines with 0.5vp gutter separator & horizontal scrolling
           Scroll() {

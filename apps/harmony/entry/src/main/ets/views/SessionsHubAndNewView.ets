@@ -31,6 +31,8 @@ import {
 import { HerAvatarView } from './HerAndOfficeView';
 import {
   ArchiveCheckResultDto,
+  archiveKeptToastText,
+  archiveToastText,
   AttachmentRefDto,
   agoText,
   base64Encode,
@@ -730,30 +732,36 @@ struct SessionActionHost {
         this.archiveDialog = dlg;
         return;
       }
-      await this.executeArchive(row, []);
+      await this.executeArchive(row, [], childCount, false);
     } catch (err) {
       this.checkingArchiveId = '';
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
   }
 
-  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>): Promise<void> {
+  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>, childCount: number = 0, keeps: boolean = false): Promise<void> {
     this.archiveDialog = null;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const title = row.title;
+    const resolvedChildCount = Math.max(childCount, row.childCount);
     try {
-      await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
+      const applied = await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
       this.refreshSections();
       const targetMachineId = row.machineId;
       const targetSessionId = row.sessionId;
-      AppStore.instance.showToast(L('Archived “%@”', row.title), () => {
+      const undo = () => {
         const liveEng = AppStore.instance.getEngine();
         if (liveEng !== null) {
           liveEng.archiveSessionTree(targetMachineId, targetSessionId, false, 0, []).then(() => {
             this.refreshSections();
           });
         }
-      });
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, resolvedChildCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, resolvedChildCount), undo);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -1015,7 +1023,15 @@ struct SessionActionHost {
           check: this.archiveDialog.check, palette: this.palette,
           onClose: () => { this.archiveDialog = null; },
           onConfirm: (files: string[]) => {
-            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
+            if (this.archiveDialog !== null) {
+              const dlg = this.archiveDialog;
+              this.executeArchive(
+                dlg.row,
+                files,
+                Math.max(dlg.row.childCount, dlg.check.childCount),
+                dlg.check.localFiles.length > 0 && files.length === 0
+              );
+            }
           },
         })
       }
@@ -2045,6 +2061,9 @@ export struct SessionsHubView {
               }
               .height(36)
               .bindContextMenu(MachineMenuItems(m, true, true), ResponseType.LongPress)
+              .onDrop(() => {
+                this.dropOnMachine(m);
+              })
               .padding({ left: 12, right: 13 })
               .borderRadius(18)
               .backgroundColor(
@@ -2265,6 +2284,13 @@ export struct SessionsHubView {
 
   private dropRow(sec: SessionSectionDto, target: string): void {
     AppStore.instance.dropSession(this.draggedSession, sec, target);
+    this.draggedSession = '';
+    this.refreshSections();
+  }
+
+  private dropOnMachine(m: MachineDto): void {
+    if (this.draggedSession.length === 0) return;
+    AppStore.instance.dropSessionOnMachine(this.draggedSession, m.machineId, m.name);
     this.draggedSession = '';
     this.refreshSections();
   }
@@ -6216,7 +6242,7 @@ export struct NewSessionView {
                     FolderBadgeIconView({
                       sizeVp: 22,
                       color: this.palette.brandAccent,
-                      badge: proj.isGroup ? '' : (proj.repoUrl.length > 0 || proj.useWorktree ? 'git' : ''),
+                      badge: proj.isGroup ? '' : (proj.isRepo || proj.useWorktree ? 'git' : ''),
                       cutoutHex: this.palette.surface,
                     })
 

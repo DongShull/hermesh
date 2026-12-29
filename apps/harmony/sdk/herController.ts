@@ -17,11 +17,12 @@ import {
   HerCallRequestSchema,
   HerPictureSchema,
   HerReplySchema,
+  type Client,
   type HerWaiting,
   type Machine,
 } from "@hermesh/proto/local";
 import { ApprovalDecision as ProtoApprovalDecision, QuestionAnswerSchema, SessionStatus, type Session } from "@hermesh/proto/session";
-import { displayTitle, isActive, isFailed, pendingQuestion, updatedDate } from "@hermesh/core/sessions";
+import { createdDate, displayTitle, isActive, isFailed, pendingQuestion, updatedDate } from "@hermesh/core/sessions";
 import { conversationTasks, quickChoice } from "@hermesh/core/team";
 import { parseHerChannelMessage, type HerChannelMessageDto } from "./herParity.ts";
 import type {
@@ -119,10 +120,12 @@ export type HerStatusPhase = "ready" | "starting" | "offline" | "failed" | "noMo
 export interface HerMachineOptionDto {
   machineId: string;
   machineName: string;
+  platform: string;
   online: boolean;
   herEnabled: boolean;
   herRunning: boolean;
   modelReady: boolean;
+  herData: boolean;
   unreadCount: number;
   canEnable: boolean;
   unavailableReason: string;
@@ -269,8 +272,14 @@ export interface HerTeamWorkCardDto {
   tokens: number;
   tokensLabel: string;
   buckets: number[];
-  topAgents: string[];
-  topSenders: string[];
+  topAgents: HerWorkGroupDto[];
+  topSenders: HerWorkGroupDto[];
+}
+
+export interface HerWorkGroupDto {
+  id: string;
+  title: string;
+  sessions: number;
 }
 
 export interface HerRoutineEventDto {
@@ -394,6 +403,9 @@ export interface HerDelegatedTaskRowDto {
   agentTitle: string;
   status: "waiting" | "failed" | "running" | "done";
   timeText: string;
+  turnStartedAtSec: number;
+  createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface HerMainStateDto {
@@ -501,6 +513,7 @@ export interface HerRoutineItemDto {
   subtitleKind: "running" | "failed" | "next" | "when";
   subtitle: string;
   hasUnseenFailure: boolean;
+  runningSinceMs: number;
 }
 
 export interface HerRoutineGroupDto {
@@ -530,12 +543,14 @@ export interface HerRoutineDetailDto {
   state: string;
   enabled: boolean;
   running: boolean;
+  runningSinceMs: number;
   when: string;
   prompt: string;
   upcomingRunsText: string;
   runs: HerRoutineRunRowDto[];
   hasMoreRuns: boolean;
   lastRunId: string;
+  gone: boolean;
 }
 
 export interface HerRoutineRunDetailDto {
@@ -558,6 +573,7 @@ export interface HerRoutineRunDetailDto {
   errorHintText: string;
   deliveredInChat: boolean;
   steps: HerStepRowDto[];
+  gone: boolean;
 }
 
 export interface HerDeliveryVersionDto {
@@ -1742,6 +1758,7 @@ export class HerController {
 
   private machines: Machine[] = [];
   private worldSessions: Session[] = [];
+  private worldClients: Client[] = [];
   private missingMethods = new Set<string>();
   private selectedMachineId: string = "";
   private conversationId: string = "";
@@ -1778,6 +1795,7 @@ export class HerController {
   private convErrorText: string = "";
   private envTimer: ReturnType<typeof setTimeout> | null = null;
   private convTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryStatusTimer: ReturnType<typeof setTimeout> | null = null;
   private envFailures: number = 0;
   private convFailures: number = 0;
   private streamEpoch: number = 0;
@@ -1862,6 +1880,7 @@ export class HerController {
     this.convEpoch += 1;
     this.loadingHistoryState = false;
     this.loadingAgentHistoryIds.clear();
+    this.scheduleRetryStatusFlip();
     void this.markBotReadIfNeeded();
     return true;
   }
@@ -1900,7 +1919,7 @@ export class HerController {
     }
   }
 
-  updateWorld(machines: readonly Machine[], sessions?: readonly Session[]): void {
+  updateWorld(machines: readonly Machine[], sessions?: readonly Session[], clients?: readonly Client[]): void {
     const before = this.activeMachine();
     this.machines = [...machines];
     const after = this.activeMachine();
@@ -1911,6 +1930,9 @@ export class HerController {
     }
     if (sessions !== undefined) {
       this.worldSessions = [...sessions];
+    }
+    if (clients !== undefined) {
+      this.worldClients = [...clients];
     }
 
     const herMachines = this.herEnabledMachines();
@@ -2103,6 +2125,10 @@ export class HerController {
       clearTimeout(this.convTimer);
       this.convTimer = null;
     }
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
     this.closeConvStream();
     this.liveView = null;
     this.sendingList = [];
@@ -2155,6 +2181,25 @@ export class HerController {
       clearTimeout(this.convTimer);
       this.convTimer = null;
     }
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
+  }
+
+  private scheduleRetryStatusFlip(): void {
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
+    const retry = this.liveView?.live?.retry;
+    if (!retry) return;
+    const wait = retry.at + 10_000 - Date.now();
+    if (wait <= 0) return;
+    this.retryStatusTimer = setTimeout(() => {
+      this.retryStatusTimer = null;
+      this.emit();
+    }, wait + 15);
   }
 
   private closeEnvStream(): void {
@@ -2509,6 +2554,7 @@ export class HerController {
           void this.refreshWaitingList();
         }
         void this.markBotReadIfNeeded();
+        this.scheduleRetryStatusFlip();
         this.emit();
       },
     });
@@ -2542,6 +2588,7 @@ export class HerController {
         }
       }
       this.settleSendingQueue(false);
+      this.scheduleRetryStatusFlip();
       this.emit();
     });
 
@@ -2651,7 +2698,10 @@ export class HerController {
     }
   }
 
-  private readonly pendingPlaces = new Map<string, number>();
+  private readonly pendingPlaces = new Map<
+    string,
+    { machineId: string; bot: string; path: string; sha: string; at: number }
+  >();
 
   private placeKey(bot: string, path: string, sha: string): string {
     return JSON.stringify([this.selectedMachineId, bot, sha || path]);
@@ -2661,8 +2711,8 @@ export class HerController {
     const key = this.placeKey(bot, path, sha);
     const pending = this.pendingPlaces.get(key);
     if (pending !== undefined) {
-      void this.leavePlace(bot, path, sha, pending);
-      return pending;
+      void this.leavePlace(bot, path, sha, pending.at);
+      return pending.at;
     }
     const list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
     for (const item of asArray(list?.places)) {
@@ -2677,25 +2727,51 @@ export class HerController {
   async loadReadingPlaces(bot: string): Promise<Record<string, number>> {
     const out: Record<string, number> = {};
     if (!bot) return out;
-    const list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
-    const places = asArray(list?.places);
-    for (let i = places.length - 1; i >= 0; i--) {
-      const p = asRecord(places[i]);
-      if (!p) continue;
-      const path = asString(p.path);
-      const at = asNumber(p.at);
-      if (!path && !asString(p.sha256)) continue;
-      out[herReadingKey(path, asString(p.sha256))] = Math.min(10000, Math.max(0, at));
+    const pendingEntries = [...this.pendingPlaces.entries()];
+    for (const [key, p] of pendingEntries) {
+      try {
+        await this.callEnvOrAlone("reading/set", {
+          bot_id: p.bot,
+          path: p.path,
+          sha256: p.sha || undefined,
+          at: p.at,
+        });
+        if (this.pendingPlaces.get(key) === p) this.pendingPlaces.delete(key);
+      } catch {
+        // Still offline: merge it below so the local position stays.
+      }
+    }
+    let list: JsonRecord | null = null;
+    try {
+      list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
+    } catch (err) {
+      if (this.pendingPlaces.size === 0) throw err;
+    }
+    if (list !== null) {
+      const places = asArray(list.places);
+      for (let i = places.length - 1; i >= 0; i--) {
+        const p = asRecord(places[i]);
+        if (!p) continue;
+        const path = asString(p.path);
+        const at = asNumber(p.at);
+        if (!path && !asString(p.sha256)) continue;
+        out[herReadingKey(path, asString(p.sha256))] = Math.min(10000, Math.max(0, at));
+      }
+    }
+    for (const p of this.pendingPlaces.values()) {
+      if (p.bot !== bot || p.machineId !== this.selectedMachineId) continue;
+      out[herReadingKey(p.path, p.sha)] = Math.min(10000, Math.max(0, p.at));
     }
     return out;
   }
 
   async leavePlace(bot: string, path: string, sha: string, at: number): Promise<void> {
     const key = this.placeKey(bot, path, sha);
-    this.pendingPlaces.set(key, at);
+    const entry = { machineId: this.selectedMachineId, bot, path, sha, at };
+    this.pendingPlaces.set(key, entry);
     try {
       await this.callEnvOrAlone("reading/set", { bot_id: bot, path, sha256: sha || undefined, at });
-      if (this.pendingPlaces.get(key) === at) this.pendingPlaces.delete(key);
+      if (this.pendingPlaces.get(key) === entry) this.pendingPlaces.delete(key);
     } catch {
       // Retry on reopen, without losing the local position while offline.
     }
@@ -2746,10 +2822,12 @@ export class HerController {
       return {
         machineId: m.machineId,
         machineName: m.machineName || m.status?.name || m.machineId.slice(0, 12),
+        platform: m.status?.platform ?? "",
         online: m.online || m.local,
         herEnabled: enabled,
         herRunning: running,
         modelReady,
+        herData: (m.status?.her?.data ?? m.her?.data) === true,
         unreadCount: m.her?.unread ?? 0,
         canEnable: !enabled && unavailableReason === "",
         unavailableReason,
@@ -2849,6 +2927,8 @@ export class HerController {
               ? "running"
               : "done";
       const updSec = Math.trunc(updatedDate(s).getTime() / 1000);
+      const createdSec = Math.trunc(createdDate(s).getTime() / 1000);
+      const startedSec = Number(s.progress?.turnStartedAt?.seconds ?? 0n);
       return {
         sessionId: s.sessionId,
         title: displayTitle(s),
@@ -2856,6 +2936,9 @@ export class HerController {
         agentTitle: codingAgentTitle(s.agent),
         status: st,
         timeText: updSec > 0 ? formatDateTime(updSec) : "",
+        turnStartedAtSec: startedSec,
+        createdAtSec: createdSec,
+        updatedAtSec: updSec,
       };
     });
 
@@ -3004,6 +3087,19 @@ export class HerController {
       isLiveWorkbook: office.isLiveWorkbook,
       officeSessionId: sessionId,
     };
+  }
+
+  private clientLabel(clientId: string): string {
+    const c = this.worldClients.find((x) => x.clientId === clientId);
+    if (!c) return L("Disconnected agent");
+    return c.label || c.spec?.label || c.clientId.slice(0, 12);
+  }
+
+  private senderName(clientId: string): string {
+    if (clientId === "owner") return L("You");
+    const c = this.worldClients.find((x) => x.clientId === clientId);
+    if (c && (c.herMachineId ?? "").length > 0) return "Her";
+    return this.clientLabel(clientId);
   }
 
   private projectSecureCard(rawCard: unknown, view: SessionView, machineName: string): HerSecureCardDto | null {
@@ -3367,8 +3463,16 @@ export class HerController {
                 tokens: item.work.tokens,
                 tokensLabel: tokensText(item.work.tokens, lang),
                 buckets: [...item.work.buckets],
-                topAgents: item.work.agents.slice(0, 3).map((a) => codingAgentTitle(a.id)),
-                topSenders: item.work.senders.slice(0, 3).map((s) => (s.id === "owner" ? L("You") : s.id)),
+                topAgents: item.work.agents.slice(0, 3).map((a) => ({
+                  id: a.id,
+                  title: codingAgentTitle(a.id),
+                  sessions: a.sessions,
+                })),
+                topSenders: item.work.senders.slice(0, 3).map((s) => ({
+                  id: s.id,
+                  title: this.senderName(s.id),
+                  sessions: s.sessions,
+                })),
               },
             }),
           );
@@ -4505,6 +4609,7 @@ export class HerController {
       subtitleKind: line.kind,
       subtitle,
       hasUnseenFailure: line.kind === "failed",
+      runningSinceMs: line.kind === "running" && line.since ? line.since.getTime() : 0,
     };
   }
 
@@ -4556,15 +4661,38 @@ export class HerController {
     const bot = this.activeBot();
     if (!bot) throw new Error(herL("Her isn’t on"));
     const pageLimit = 20;
-    const [detailRaw, runsRaw] = await Promise.all([
-      this.callEnvOrAlone("bots/routine", { bot_id: bot.id, routine_id: routineId }),
-      this.callEnvOrAlone("bots/routine_runs", {
-        bot_id: bot.id,
-        routine_id: routineId,
-        limit: pageLimit,
-        ...(beforeRunId ? { before: beforeRunId } : {}),
-      }),
-    ]);
+    let detailRaw: unknown;
+    let runsRaw: unknown;
+    try {
+      [detailRaw, runsRaw] = await Promise.all([
+        this.callEnvOrAlone("bots/routine", { bot_id: bot.id, routine_id: routineId }),
+        this.callEnvOrAlone("bots/routine_runs", {
+          bot_id: bot.id,
+          routine_id: routineId,
+          limit: pageLimit,
+          ...(beforeRunId ? { before: beforeRunId } : {}),
+        }),
+      ]);
+    } catch (err) {
+      if (err instanceof HerRpcCallError && err.kind === "routine_not_found") {
+        return {
+          id: routineId,
+          name: "",
+          state: "",
+          enabled: false,
+          running: false,
+          runningSinceMs: 0,
+          when: "",
+          prompt: "",
+          upcomingRunsText: "",
+          runs: [],
+          hasMoreRuns: false,
+          lastRunId: "",
+          gone: true,
+        };
+      }
+      throw err;
+    }
 
     const routineObj = asRecord(asRecord(detailRaw)?.routine);
     const rawRuns = asArray(asRecord(runsRaw)?.runs) as RoutineRunInfo[];
@@ -4619,6 +4747,18 @@ export class HerController {
     });
 
     const summary = bot.routines?.find((r) => r.id === routineId);
+    const summaryRecord = asRecord(routineObj?.summary);
+    const running =
+      summary !== undefined ? summary.running === true : asBool(summaryRecord?.running);
+    let runningSinceMs = 0;
+    if (summary !== undefined) {
+      const line = routineLine(summary, this.seenRoutineFailures);
+      if (line.kind === "running" && line.since) runningSinceMs = line.since.getTime();
+    } else if (running) {
+      const lastRun = asRecord(summaryRecord?.last_run);
+      const started = asString(lastRun?.started);
+      if (started.length > 0) runningSinceMs = Date.parse(started);
+    }
     const upcoming = asArray(routineObj?.upcoming)
       .filter((x): x is string => typeof x === "string")
       .map((iso) => formatDateTime(Math.trunc(Date.parse(iso) / 1000)))
@@ -4627,16 +4767,18 @@ export class HerController {
 
     return {
       id: routineId,
-      name: asString(routineObj?.name, summary?.name ?? ""),
-      state: asString(routineObj?.state, summary?.state ?? "active"),
-      enabled: asString(routineObj?.state, summary?.state ?? "active") === "active",
-      running: summary?.running === true,
-      when: asString(routineObj?.when, summary?.when ?? ""),
+      name: asString(summaryRecord?.name, summary?.name ?? ""),
+      state: asString(summaryRecord?.state, summary?.state ?? "active"),
+      enabled: asString(summaryRecord?.state, summary?.state ?? "active") === "active",
+      running,
+      runningSinceMs,
+      when: asString(summaryRecord?.when, summary?.when ?? ""),
       prompt: asString(routineObj?.prompt),
       upcomingRunsText: upcoming,
       runs: mappedRuns,
       hasMoreRuns: rawRuns.length === pageLimit,
       lastRunId: rawRuns.at(-1)?.id ?? "",
+      gone: false,
     };
   }
 
@@ -4665,13 +4807,42 @@ export class HerController {
   async loadRoutineRunDetail(routineId: string, runId: string): Promise<HerRoutineRunDetailDto> {
     const bot = this.activeBot();
     if (!bot) throw new Error(herL("Her isn’t on"));
-    const raw = asRecord(
-      await this.callEnvOrAlone("bots/routine_run", {
-        bot_id: bot.id,
-        routine_id: routineId,
-        run_id: runId,
-      }),
-    );
+    let raw: JsonRecord | null;
+    try {
+      raw = asRecord(
+        await this.callEnvOrAlone("bots/routine_run", {
+          bot_id: bot.id,
+          routine_id: routineId,
+          run_id: runId,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof HerRpcCallError && err.kind === "routine_not_found") {
+        return {
+          routineId,
+          routineName: "",
+          routineDeleted: true,
+          runId,
+          outcome: "",
+          statusLabel: "",
+          isWarning: false,
+          startedText: "—",
+          scheduledText: "—",
+          durationMs: 0,
+          lateMs: 0,
+          tokensCount: 0,
+          tokensLabel: "",
+          note: "",
+          report: "",
+          errorHintKind: "",
+          errorHintText: "",
+          deliveredInChat: false,
+          steps: [],
+          gone: true,
+        };
+      }
+      throw err;
+    }
     const run = (asRecord(raw?.run) ?? { id: runId, scheduled: new Date().toISOString() }) as RoutineRunInfo;
     const transcript = asArray(raw?.transcript) as TranscriptItem[];
 
@@ -4726,6 +4897,7 @@ export class HerController {
       errorHintText: hintText,
       deliveredInChat: Boolean(run.delivered),
       steps: this.mapStepsToRows(conversation(runView)),
+      gone: false,
     };
   }
 

@@ -114,6 +114,7 @@ export interface MachineDto {
   screenOff: boolean;
   screenError: string;
   screenViewer: string;
+  screenWay: string;
   proxyMode: string;
   proxyUrl: string;
   detectedSystemProxy: string;
@@ -152,7 +153,22 @@ export interface ClientGrantDto {
   fingerprint: string;
   lastSeenSec: number;
   daysLeft: number;
+  hasSpec: boolean;
+  machineIds: string[];
+  projectIds: string[];
 }
+
+export interface GrantReachDto {
+  clientId: string;
+  label: string;
+  all: boolean;
+}
+
+export declare function grantsReaching(
+  clients: ClientGrantDto[],
+  machineId: string,
+  projectId: string
+): GrantReachDto[];
 
 export interface DeviceDto {
   keyId: string;
@@ -225,6 +241,8 @@ export interface SessionCardDto {
   pinned: boolean;
   isHer: boolean;
   isChannelPlace: boolean;
+  herPlaceKind: string;
+  herPlaceName: string;
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
@@ -1199,6 +1217,7 @@ export interface SidePanelTabDto {
   turnOrdinal: number;
   attachment?: AttachmentRefDto;
   title: string;
+  pageTitle: string;
 }
 
 export interface BuildSidePanelTabParamsDto {
@@ -1210,6 +1229,7 @@ export interface BuildSidePanelTabParamsDto {
   turnOrdinal?: number;
   attachment?: AttachmentRefDto;
   title?: string;
+  pageTitle?: string;
 }
 
 export interface SidePanelTabsStateDto {
@@ -1685,6 +1705,23 @@ export interface MigrationTargetOptionDto {
   isRunning: boolean;
   isWaitingInput: boolean;
 }
+
+export interface MigrationPreflightDto {
+  level: string;
+  reason: string;
+  targetProjectId: string;
+}
+
+export interface ContinueOnMenuStateDto {
+  kind: string;
+  reason: string;
+  targetMachineIds: string[];
+}
+
+export declare function archiveToastText(title: string, archived: boolean, childCount: number, keeps: boolean): string;
+export declare function archiveKeptToastText(title: string, childCount: number): string;
+export declare function migrationBlockedMessage(reason: string, targetName: string): string;
+export declare function migrationShortReason(reason: string): string;
 
 export interface ResolvedFileMetaDto {
   exists?: boolean;
@@ -2191,10 +2228,12 @@ export interface WakeSaveResultDto {
 export interface HerMachineOptionDto {
   machineId: string;
   machineName: string;
+  platform: string;
   online: boolean;
   herEnabled: boolean;
   herRunning: boolean;
   modelReady: boolean;
+  herData: boolean;
   unreadCount: number;
   canEnable: boolean;
   unavailableReason: string;
@@ -2325,8 +2364,14 @@ export interface HerTeamWorkCardDto {
   tokens: number;
   tokensLabel: string;
   buckets: number[];
-  topAgents: string[];
-  topSenders: string[];
+  topAgents: HerWorkGroupDto[];
+  topSenders: HerWorkGroupDto[];
+}
+
+export interface HerWorkGroupDto {
+  id: string;
+  title: string;
+  sessions: number;
 }
 
 export interface HerRoutineEventDto {
@@ -2409,6 +2454,9 @@ export interface HerDelegatedTaskRowDto {
   agentTitle: string;
   status: string;
   timeText: string;
+  turnStartedAtSec: number;
+  createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface HerMainStateDto {
@@ -2514,6 +2562,7 @@ export interface HerRoutineItemDto {
   subtitleKind: string;
   subtitle: string;
   hasUnseenFailure: boolean;
+  runningSinceMs: number;
 }
 
 export interface HerRoutineGroupDto {
@@ -2543,12 +2592,14 @@ export interface HerRoutineDetailDto {
   state: string;
   enabled: boolean;
   running: boolean;
+  runningSinceMs: number;
   when: string;
   prompt: string;
   upcomingRunsText: string;
   runs: HerRoutineRunRowDto[];
   hasMoreRuns: boolean;
   lastRunId: string;
+  gone: boolean;
 }
 
 export interface HerRoutineRunDetailDto {
@@ -2571,6 +2622,7 @@ export interface HerRoutineRunDetailDto {
   errorHintText: string;
   deliveredInChat: boolean;
   steps: HerStepRowDto[];
+  gone: boolean;
 }
 
 export interface HerDeliveryVersionDto {
@@ -3422,6 +3474,8 @@ export declare class HermeshEngine {
     graceSeconds?: number,
     deleteFiles?: string[]
   ): Promise<string>;
+  preflightSessionMigration(sessionId: string, targetMachineId: string): MigrationPreflightDto | null;
+  continueOnMenuState(sessionId: string): ContinueOnMenuStateDto;
   pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string;
   composerHerMode(machineId: string): Promise<string>;
   setComposerHerMode(machineId: string, mode: string): Promise<void>;
@@ -3627,7 +3681,7 @@ export declare class HermeshEngine {
   previewShareInviteLink(link: string): Promise<ShareInvitePreviewDto>;
   acceptShareInviteLink(link: string): Promise<string>;
   decideShareRequest(offerId: string, approve: boolean): Promise<void>;
-  changeCollaboratorRole(shareId: string, role: string): Promise<void>;
+  changeCollaboratorRole(shareId: string, role: string): Promise<boolean>;
   revokeCollaboratorShare(shareId: string): Promise<void>;
   leaveSharedSession(shareId: string): Promise<void>;
   actOnProposal(
@@ -3785,6 +3839,7 @@ export declare function selectLanguage(preferredTags: string[]): string;
 export declare function useLanguage(preferredTags: string[]): string;
 export declare function currentLanguage(): string;
 export declare function currentBcp47Locale(): string;
+export declare function mailLocale(): string;
 export declare function formatSwiftString(
   pattern: string,
   args: Array<string | number | boolean | null | undefined>
@@ -3834,6 +3889,17 @@ export declare function splitWakeWebhookPaste(rawText: string): WakeWebhookParts
 export declare function defaultGrantScope(): GrantScopeEditorDto;
 export declare function isGrantScopeComplete(choice: GrantScopeEditorDto): boolean;
 export declare function hasProviderUpdate(current: string, target: string): boolean;
+
+export interface FolderCrumb {
+  label: string;
+  path: string;
+}
+
+export declare function folderName(path: string): string;
+export declare function isUnchoosableFolderRoot(path: string): boolean;
+export declare function normalizeBrowserPath(raw: string): string;
+export declare function joinFolderPath(parent: string, name: string): string;
+export declare function folderCrumbs(shown: string, fullPath?: string, homeFullPath?: string): FolderCrumb[];
 export declare function memberProjectId(root: string, path: string, taken: string[], anyScript: boolean): string;
 export declare function projectIdFromFolder(name: string, taken: string[], anyScript: boolean): string;
 export declare function cleanClientDisplayLabel(label: string): string;
@@ -4130,7 +4196,9 @@ export declare function gitCompareUrl(
 export declare function resolveRelativeSessionAssetPath(baseFilePath: string, reference: string): string;
 export declare function relativeAssetRequestPath(reference: string): string;
 export declare function referencedRelativeAssetPaths(html: string): string[];
+export declare function refersToOwnFiles(html: string): boolean;
 export declare function assetMimeType(path: string): string;
+export declare function pageTabTitle(path: string, pageTitle?: string | null): string;
 
 export interface SessionConnectionFactsDto {
   noNetwork: boolean;

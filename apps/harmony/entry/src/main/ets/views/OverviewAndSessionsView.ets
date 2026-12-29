@@ -24,6 +24,8 @@ import {
   AgentLimitBarDto,
   AgentLimitCardDto,
   ArchiveCheckResultDto,
+  archiveKeptToastText,
+  archiveToastText,
   arrivedNeed,
   codingAgentTitle,
   currentBcp47Locale,
@@ -1078,6 +1080,7 @@ export struct DrawerSidebarView {
     try {
       const check: ArchiveCheckResultDto = await eng.checkSessionArchive(row.machineId, row.sessionId);
       this.checkingArchiveId = '';
+      const childCount = Math.max(row.childCount, check.childCount);
       if (check.uncommittedFiles > 0 || check.localFiles.length > 0 || check.childCount > 0 || row.childCount > 0) {
         const dlg: DrawerArchiveDialogState = {
           row: row,
@@ -1086,27 +1089,33 @@ export struct DrawerSidebarView {
         this.archiveDialog = dlg;
         return;
       }
-      await this.executeArchive(row, []);
+      await this.executeArchive(row, [], childCount, false);
     } catch (err) {
       this.checkingArchiveId = '';
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
   }
 
-  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>): Promise<void> {
+  private async executeArchive(row: SessionTreeRowDto, deleteFiles: Array<string>, childCount: number = 0, keeps: boolean = false): Promise<void> {
     this.archiveDialog = null;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const title = row.title;
+    const resolvedChildCount = Math.max(childCount, row.childCount);
     try {
-      await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
+      const applied = await eng.archiveSessionTree(row.machineId, row.sessionId, true, 6, deleteFiles);
       const targetMachineId: string = row.machineId;
       const targetSessionId: string = row.sessionId;
-      AppStore.instance.showToast(L('Archived “%@”', row.title), () => {
+      const undo = () => {
         const liveEng = AppStore.instance.getEngine();
         if (liveEng !== null) {
           liveEng.archiveSessionTree(targetMachineId, targetSessionId, false, 0, []);
         }
-      });
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, resolvedChildCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, resolvedChildCount), undo);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -1516,7 +1525,15 @@ export struct DrawerSidebarView {
           check: this.archiveDialog.check, palette: this.palette,
           onClose: () => { this.archiveDialog = null; },
           onConfirm: (files: string[]) => {
-            if (this.archiveDialog !== null) this.executeArchive(this.archiveDialog.row, files);
+            if (this.archiveDialog !== null) {
+              const dlg = this.archiveDialog;
+              this.executeArchive(
+                dlg.row,
+                files,
+                Math.max(dlg.row.childCount, dlg.check.childCount),
+                dlg.check.localFiles.length > 0 && files.length === 0
+              );
+            }
           },
         })
       }

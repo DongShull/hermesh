@@ -326,7 +326,6 @@ struct AvcDecoder {
             running = false;
             qCv.notify_all();
         }
-        onFirstFrame = nullptr;
         if (dec) {
             OH_VideoDecoder_Stop(dec);
             OH_VideoDecoder_Destroy(dec);

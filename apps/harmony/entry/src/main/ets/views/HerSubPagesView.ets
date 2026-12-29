@@ -663,6 +663,23 @@ function channelInSentence(kind: string): string {
   return kind;
 }
 
+function searchKeySheetAbout(sourceId: string): string {
+  switch (sourceId) {
+    case 'exa':
+      return herL('Works without a key. With one it uses your own credit, at higher limits.');
+    case 'parallel':
+      return herL('Works without a key. With one the limits are higher.');
+    case 'tavily':
+      return herL('1,000 searches free a month, then about $0.008 each.');
+    case 'brave':
+      return herL('$5 free a month, about 1,000 searches. Signing up needs a card.');
+    case 'bocha':
+      return herL('A search service for Chinese content.');
+    default:
+      return '';
+  }
+}
+
 /** "Google Chrome" of "Google Chrome 141.0.7390.54". */
 function herChromeName(s: string): string {
   return s.replace(/\s+[\d.]+$/, '');
@@ -2624,9 +2641,13 @@ struct HerProgressAgentPageView {
 
 @Component
 struct HerRoutinesPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @State refreshTick: number = 0;
+
+  private onHerStateChanged(): void {
+    this.refreshTick += 1;
+  }
 
   private group(): HerRoutineGroupDto {
     const tick: number = this.refreshTick;
@@ -2847,7 +2868,7 @@ struct HerRoutinesPageView {
 @Component
 struct HerRoutineDetailPageView {
   @Prop routineId: string = '';
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State detail: HerRoutineDetailDto | null = null;
@@ -2855,9 +2876,51 @@ struct HerRoutineDetailPageView {
   @State errorText: string = '';
   @State confirmAction: string = ''; // '' | 'run' | 'delete'
   @State busy: boolean = false;
+  @State nowEpochSec: number = Math.floor(Date.now() / 1000);
+  private alive: boolean = false;
+  private clockTimer: number = -1;
+  private lastRoutineSig: string = '';
 
   aboutToAppear(): void {
+    this.alive = true;
+    this.lastRoutineSig = this.summarySignature();
     this.reloadDetail();
+    this.clockTimer = setInterval(() => {
+      if (!this.alive) return;
+      if (this.detail !== null && this.detail.running) {
+        this.nowEpochSec = Math.floor(Date.now() / 1000);
+      }
+    }, 1000);
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
+    if (this.clockTimer >= 0) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = -1;
+    }
+  }
+
+  private summarySignature(): string {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return '';
+    const grp = eng.her.getRoutines();
+    const all = grp.active.concat(grp.paused).concat(grp.finished);
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i];
+      if (r.id === this.routineId) {
+        return `${r.state}|${r.enabled}|${r.running}|${r.runningSinceMs}|${r.nextRun}|${r.hasUnseenFailure}|${r.subtitle}`;
+      }
+    }
+    return 'missing';
+  }
+
+  private onHerStateChanged(): void {
+    if (!this.alive) return;
+    const sig = this.summarySignature();
+    if (sig === this.lastRoutineSig) return;
+    this.lastRoutineSig = sig;
+    void this.reloadDetail();
   }
 
   private async reloadDetail(beforeRunId?: string): Promise<void> {
@@ -2876,12 +2939,14 @@ struct HerRoutineDetailPageView {
           state: next.state,
           enabled: next.enabled,
           running: next.running,
+          runningSinceMs: next.runningSinceMs,
           when: next.when,
           prompt: next.prompt,
           upcomingRunsText: next.upcomingRunsText,
           runs: mergedRuns,
           hasMoreRuns: next.hasMoreRuns,
           lastRunId: next.lastRunId,
+          gone: next.gone,
         };
         this.detail = combined;
       } else {
@@ -2957,14 +3022,24 @@ struct HerRoutineDetailPageView {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
-        } else if (this.detail === null) {
+        } else if (this.detail === null || this.detail.gone) {
           Column({ space: 10 }) {
             HermeshSymbol({
-              name: this.errorText.length > 0 ? 'exclamationmark.triangle' : 'clock',
+              name: this.detail !== null && this.detail.gone
+                ? 'clock'
+                : this.errorText.length > 0
+                  ? 'exclamationmark.triangle'
+                  : 'clock',
               sizeVp: 34,
               color: this.palette.inkTertiary,
             })
-            Text(this.errorText.length > 0 ? this.errorText : herL('This Scheduled Task Is Gone'))
+            Text(
+              this.detail !== null && this.detail.gone
+                ? herL('This Scheduled Task Is Gone')
+                : this.errorText.length > 0
+                  ? this.errorText
+                  : herL('This Scheduled Task Is Gone')
+            )
               .fontSize(14.5)
               .fontColor(this.palette.inkSecondary)
               .textAlign(TextAlign.Center)
@@ -3013,6 +3088,25 @@ struct HerRoutineDetailPageView {
                       });
                     }
                   })
+              }
+              .width('100%')
+            }
+
+            if (this.detail.running && this.detail.runningSinceMs > 0) {
+              Row() {
+                Text(herL('Running for'))
+                  .fontSize(14)
+                  .fontColor(this.palette.inkSecondary)
+                Blank()
+                Text(
+                  formatDurationMs(
+                    Math.max(1000, this.nowEpochSec * 1000 - this.detail.runningSinceMs)
+                  )
+                )
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+                  .fontFeature('"tnum" 1')
               }
               .width('100%')
             }
@@ -3317,7 +3411,7 @@ struct HerRoutineDetailPageView {
 struct HerRoutineRunPageView {
   @Prop routineId: string = '';
   @Prop runId: string = '';
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State detail: HerRoutineRunDetailDto | null = null;
@@ -3325,9 +3419,46 @@ struct HerRoutineRunPageView {
   @State errorText: string = '';
   @State confirmRetryOpen: boolean = false;
   @State actionBusy: boolean = false;
+  private alive: boolean = false;
+  private lastRoutineSig: string = '';
 
   aboutToAppear(): void {
+    this.alive = true;
+    this.lastRoutineSig = this.routineSignature();
     this.loadRun();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
+  }
+
+  private routineSignature(): string {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return '';
+    const grp = eng.her.getRoutines();
+    const all = grp.active.concat(grp.paused).concat(grp.finished);
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i];
+      if (r.id === this.routineId) return `${r.running}|${r.runningSinceMs}|${r.subtitle}`;
+    }
+    return 'missing';
+  }
+
+  private onHerStateChanged(): void {
+    if (!this.alive) return;
+    const sig = this.routineSignature();
+    if (sig === this.lastRoutineSig) return;
+    this.lastRoutineSig = sig;
+    void this.loadRun();
+  }
+
+  private isFromRoutine(): boolean {
+    const stack = AppStore.instance.routeStack;
+    return (
+      stack.length >= 2 &&
+      stack[stack.length - 2].kind === 'Routine' &&
+      stack[stack.length - 2].id === this.routineId
+    );
   }
 
   private async loadRun(): Promise<void> {
@@ -3383,12 +3514,7 @@ struct HerRoutineRunPageView {
     this.confirmRetryOpen = false;
     try {
       await eng.her.runRoutineNow(d.routineId);
-      const stack = AppStore.instance.routeStack;
-      const fromRoutine: boolean =
-        stack.length >= 2 &&
-        stack[stack.length - 2].kind === 'Routine' &&
-        stack[stack.length - 2].id === d.routineId;
-      if (fromRoutine) {
+      if (this.isFromRoutine()) {
         AppStore.instance.popRoute();
       } else {
         AppStore.instance.pushRoute(createRouteEntry('Routine', d.routineId));
@@ -3424,6 +3550,27 @@ struct HerRoutineRunPageView {
           }
           .width('100%')
           .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.detail !== null && this.detail.gone) {
+          Column({ space: 10 }) {
+            HermeshSymbol({
+              name: 'clock',
+              sizeVp: 34,
+              color: this.palette.inkTertiary,
+            })
+            Text(herL('This Run Is Gone'))
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(herL('Its scheduled task may have been deleted.'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding(24)
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         } else if (this.detail === null) {
@@ -3530,8 +3677,14 @@ struct HerRoutineRunPageView {
                 )
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.detail.routineDeleted ? this.palette.inkSecondary : this.palette.accentText)
-                if (!this.detail.routineDeleted) {
+                  .fontColor(
+                    this.detail.routineDeleted
+                      ? this.palette.inkSecondary
+                      : this.isFromRoutine()
+                        ? this.palette.ink
+                        : this.palette.accentText
+                  )
+                if (!this.detail.routineDeleted && !this.isFromRoutine()) {
                   HermeshSymbol({
                     name: 'chevron.right',
                     sizeVp: 13,
@@ -3543,7 +3696,7 @@ struct HerRoutineRunPageView {
               .alignItems(VerticalAlign.Center)
               .onClick(() => {
                 const cur = this.detail;
-                if (cur !== null && !cur.routineDeleted) {
+                if (cur !== null && !cur.routineDeleted && !this.isFromRoutine()) {
                   AppStore.instance.pushRoute(createRouteEntry('Routine', cur.routineId));
                 }
               })
@@ -3704,9 +3857,10 @@ struct HerRoutineRunPageView {
               .onClick(() => {
                 this.stopRunningRoutine();
               })
-          } else if (this.detail.outcome === 'failed') {
+          }
+          if (this.detail.outcome === 'failed') {
             Column({ space: 8 }) {
-              if (!this.detail.routineDeleted) {
+              if (!this.detail.routineDeleted && !this.isRoutineRunning(this.detail)) {
                 Button(herL('Run Again'))
                   .width('100%')
                   .height(40)
@@ -5161,9 +5315,52 @@ struct HerSettingsPageView {
   @State modelGroups: Array<HerModelGroupDto> = [];
   @State fullAccessConfirmOpen: boolean = false;
   @State clearConfirmOpen: boolean = false;
+  private channelsPollTimer: number = -1;
+  private channelsPollBusy: boolean = false;
+  private settingsAlive: boolean = false;
 
   aboutToAppear(): void {
+    this.settingsAlive = true;
     this.loadAbilitySummaries();
+    this.syncChannelsPolling();
+  }
+
+  aboutToDisappear(): void {
+    this.settingsAlive = false;
+    if (this.channelsPollTimer >= 0) {
+      clearInterval(this.channelsPollTimer);
+      this.channelsPollTimer = -1;
+    }
+  }
+
+  private async pollChannelsSummary(): Promise<void> {
+    if (!this.settingsAlive || this.channelsPollBusy || this.activeTab !== 'abilities') return;
+    if (this.lacks('channels/list') || !this.isHerMachineOnline()) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.channelsPollBusy = true;
+    try {
+      const ch: HerChannelsViewDto = await eng.her.loadChannels();
+      if (this.settingsAlive) {
+        this.channelsAccounts = ch.accounts;
+        this.channelsAttentionCount = ch.attentionCount;
+      }
+    } catch {
+      // Best-effort poll: keep what is shown.
+    } finally {
+      this.channelsPollBusy = false;
+    }
+  }
+
+  private syncChannelsPolling(): void {
+    if (this.channelsPollTimer >= 0) {
+      clearInterval(this.channelsPollTimer);
+      this.channelsPollTimer = -1;
+    }
+    if (!this.settingsAlive || this.activeTab !== 'abilities') return;
+    this.channelsPollTimer = setInterval(() => {
+      void this.pollChannelsSummary();
+    }, 10000);
   }
 
   private loadAbilitySummaries(): void {
@@ -5236,15 +5433,7 @@ struct HerSettingsPageView {
         })
         .catch(() => {});
     }
-    if (!needsUpdate(this.activeMachine()?.herMethods, 'channels/list')) {
-      eng.her
-        .loadChannels()
-        .then((ch: HerChannelsViewDto) => {
-          this.channelsAccounts = ch.accounts;
-          this.channelsAttentionCount = ch.attentionCount;
-        })
-        .catch(() => {});
-    }
+    void this.pollChannelsSummary();
     eng.her
       .loadModelsAndProviders()
       .then((ms: HerModelsSettingsDto) => {
@@ -5709,6 +5898,7 @@ struct HerSettingsPageView {
       if (this.activeTab !== id) {
         this.activeTab = id;
         AppStore.instance.setPref('herTab', id);
+        this.syncChannelsPolling();
         this.loadAbilitySummaries();
       }
     })
@@ -8141,6 +8331,9 @@ struct HerMemoryPageView {
   @State confirmClearOpen: boolean = false;
   @State pagePreviewTitle: string = '';
   @State pagePreviewText: string = '';
+  @State pagePreviewCodeMode: boolean = false;
+  @State pagePreviewImageBase64: string = '';
+  @State pagePreviewImageMime: string = 'image/png';
 
   aboutToAppear(): void {
     this.loadMem();
@@ -8166,6 +8359,9 @@ struct HerMemoryPageView {
     if (eng === null) return;
     this.pagePreviewTitle = p.name;
     this.pagePreviewText = L('Loading preview…');
+    this.pagePreviewCodeMode = false;
+    this.pagePreviewImageBase64 = '';
+    const previewKind = herFilePreviewKind(p.name, false);
     try {
       if (AppStore.instance.isDemo) {
         this.pagePreviewText = `# ${p.name}\n\n\`${p.path}\``;
@@ -8178,10 +8374,32 @@ struct HerMemoryPageView {
         '',
         AppStore.instance.tempDir
       );
+      if (previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook') {
+        this.pagePreviewTitle = '';
+        await AppStore.instance.openLocalFileWithSystemPreview(localPath, p.name, '');
+        return;
+      }
       const raw = readBinaryFile(localPath);
       if (raw !== null) {
+        if (previewKind === 'image') {
+          const lower = p.name.toLowerCase();
+          this.pagePreviewImageMime = lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
+              ? 'image/webp'
+              : lower.endsWith('.gif')
+                ? 'image/gif'
+                : lower.endsWith('.bmp')
+                  ? 'image/bmp'
+                  : 'image/jpeg';
+          const helper = new util.Base64Helper();
+          this.pagePreviewImageBase64 = helper.encodeToStringSync(raw);
+          this.pagePreviewText = '';
+          return;
+        }
         const dec = new util.TextDecoder('utf-8');
         this.pagePreviewText = dec.decodeToString(raw);
+        this.pagePreviewCodeMode = previewKind === 'code';
       }
     } catch (err) {
       this.pagePreviewText = err instanceof Error ? err.message : String(err);
@@ -8384,6 +8602,8 @@ struct HerMemoryPageView {
                     eng.her.clearMemory().then(() => {
                       AppStore.instance.showToast(herL('Memory cleared'));
                       this.loadMem();
+                    }).catch((err: Error) => {
+                      AppStore.instance.showToast(err.message);
                     });
                   }
                 })
@@ -8425,11 +8645,24 @@ struct HerMemoryPageView {
             }
             .width('100%')
             Scroll() {
-              MarkdownView({
-                markdown: this.pagePreviewText,
-                streaming: false,
-                palette: this.palette,
-              })
+              if (this.pagePreviewImageBase64.length > 0) {
+                Image(`data:${this.pagePreviewImageMime};base64,${this.pagePreviewImageBase64}`)
+                  .width('100%')
+                  .objectFit(ImageFit.Contain)
+              } else if (this.pagePreviewCodeMode) {
+                Text(this.pagePreviewText)
+                  .fontSize(12.5)
+                  .fontFamily('monospace')
+                  .fontColor(this.palette.ink)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+              } else {
+                MarkdownView({
+                  markdown: this.pagePreviewText,
+                  streaming: false,
+                  palette: this.palette,
+                })
+              }
             }
             .align(Alignment.Top)
             .layoutWeight(1)
@@ -8469,6 +8702,15 @@ struct HerSkillsPageView {
     this.reloadSkills();
   }
 
+  private isMachineOnline(): boolean {
+    if (this.herState.statusPhase === 'offline') return false;
+    for (let i = 0; i < this.herState.availableMachines.length; i++) {
+      const m = this.herState.availableMachines[i];
+      if (m.machineId === this.herState.machineId) return m.online;
+    }
+    return true;
+  }
+
   private async reloadSkills(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) {
@@ -8491,7 +8733,7 @@ struct HerSkillsPageView {
   private async pickAndDryRunUpload(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     const client = getEngineClient();
-    if (eng === null || client === null || this.uploading) return;
+    if (eng === null || client === null || this.uploading || !this.isMachineOnline()) return;
     const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickDocumentsFromSystem(1);
     if (picked.length === 0) return;
     const archive = picked[0];
@@ -8665,9 +8907,17 @@ struct HerSkillsPageView {
         this.renderSkillGroupSection(L('Installed'), 'user', true)
         if (this.skillsView.extraSkills.length > 0) {
           this.renderSkillGroupSection(herL('Configured Paths'), 'extra', false)
+          Text(herL('Folders in skills.paths.'))
+            .fontSize(11.5)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 4 })
         }
         if (this.skillsView.systemSkills.length > 0) {
           this.renderSkillGroupSection(herL('Built In'), 'system', false)
+          Text(herL('Updated with Her.'))
+            .fontSize(11.5)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 4 })
         }
 
         Button(this.uploading ? herL('Checking…') : herL('Upload a Skill'))
@@ -8675,13 +8925,23 @@ struct HerSkillsPageView {
           .height(42)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .enabled(!this.uploading)
+          .enabled(!this.uploading && this.isMachineOnline())
+          .opacity(this.isMachineOnline() ? 1.0 : 0.45)
           .backgroundColor(this.palette.brandAccent)
           .fontColor('#FFFFFF')
           .borderRadius(14)
           .onClick(() => {
             this.pickAndDryRunUpload();
           })
+        Text(
+          herL(
+            'A skill is a folder with a SKILL.md, uploaded as a .zip or .skill archive from Files. Her checks its header, then copies it into ~/.her/skills on %@.',
+            this.herState.machineName
+          )
+        )
+          .fontSize(11.5)
+          .fontColor(this.palette.inkSecondary)
+          .padding({ left: 4, right: 4 })
       }
       .width('100%')
     }
@@ -8747,9 +9007,11 @@ struct HerSkillsPageView {
 
                   Toggle({ type: ToggleType.Switch, isOn: s.enabled })
                     .selectedColor(this.palette.brandAccent)
+                    .enabled(this.isMachineOnline())
+                    .opacity(this.isMachineOnline() ? 1.0 : 0.45)
                     .onChange((isOn: boolean) => {
                       const eng = AppStore.instance.getEngine();
-                      if (eng !== null && isOn !== s.enabled) {
+                      if (eng !== null && isOn !== s.enabled && this.isMachineOnline()) {
                         eng.her.setSkillEnabled(s.dir, isOn).then(() => {
                           AppStore.instance.showToast(
                             isOn
@@ -8905,6 +9167,11 @@ struct HerSkillsPageView {
           }
           .width('100%')
 
+          Text(herL('Her skipped them; the other skills are not affected. Once they are fixed, the list updates by itself.'))
+            .fontSize(12.5)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 2, right: 2 })
+
           Scroll() {
             Column({ space: 10 }) {
               ForEach(
@@ -8954,6 +9221,8 @@ struct HerSkillDetailPageView {
   @State detail: HerSkillDetailDto | null = null;
   @State fileModalOpen: boolean = false;
   @State confirmDeleteOpen: boolean = false;
+  @State loading: boolean = true;
+  @State gone: boolean = false;
 
   aboutToAppear(): void {
     this.loadSkill();
@@ -8971,22 +9240,43 @@ struct HerSkillDetailPageView {
   private async loadSkill(filePath?: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.skillDir.length === 0) return;
+    this.loading = true;
     try {
       const all = await eng.her.loadSkills();
       const combined = all.userSkills.concat(all.extraSkills).concat(all.systemSkills);
+      let found: HerSkillItemDto | null = null;
       for (let i = 0; i < combined.length; i++) {
         if (combined[i].dir === this.skillDir) {
-          this.skillItem = combined[i];
+          found = combined[i];
           break;
         }
       }
+      if (found === null) {
+        this.skillItem = null;
+        this.detail = null;
+        this.gone = true;
+        return;
+      }
+      this.skillItem = found;
+      this.gone = false;
       this.detail = await eng.her.loadSkillDetail(this.skillDir, filePath);
       if (filePath !== undefined) {
         this.fileModalOpen = true;
       }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.loading = false;
     }
+  }
+
+  private isMachineOnline(): boolean {
+    if (this.herState.statusPhase === 'offline') return false;
+    for (let i = 0; i < this.herState.availableMachines.length; i++) {
+      const m = this.herState.availableMachines[i];
+      if (m.machineId === this.herState.machineId) return m.online;
+    }
+    return true;
   }
 
   build() {
@@ -8997,31 +9287,66 @@ struct HerSkillDetailPageView {
           palette: this.palette,
         })
 
-        Scroll() {
-          Column({ space: 16 }) {
-            this.renderSkillMeta()
-
-            this.renderSkillFiles()
-
-            if (this.skillItem !== null && this.skillItem.removable) {
-              Button(herL('Delete Skill'))
-                .width('100%')
-                .height(40)
-                .fontSize(14)
-                .backgroundColor(this.palette.dangerSoft)
-                .fontColor(this.palette.danger)
-                .borderRadius(12)
-                .onClick(() => {
-                  this.confirmDeleteOpen = true;
-                })
-            }
+        if (this.loading && this.skillItem === null && !this.gone) {
+          Column() {
+            MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
           }
           .width('100%')
-          .padding(16)
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.skillItem === null && this.gone) {
+          Column({ space: 10 }) {
+            HermeshSymbol({
+              name: 'book',
+              sizeVp: 34,
+              color: this.palette.inkTertiary,
+            })
+            Text(herL('This Skill Is Gone'))
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(herL('It was removed, here or elsewhere.'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding(24)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else {
+          Scroll() {
+            Column({ space: 16 }) {
+              this.renderSkillMeta()
+
+              this.renderSkillFiles()
+
+              if (this.skillItem !== null && this.skillItem.removable) {
+                Button(herL('Delete Skill'))
+                  .width('100%')
+                  .height(40)
+                  .fontSize(14)
+                  .enabled(this.isMachineOnline())
+                  .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+                  .backgroundColor(this.palette.dangerSoft)
+                  .fontColor(this.palette.danger)
+                  .borderRadius(12)
+                  .onClick(() => {
+                    if (this.isMachineOnline()) {
+                      this.confirmDeleteOpen = true;
+                    }
+                  })
+              }
+            }
+            .width('100%')
+            .padding(16)
+          }
+          .align(Alignment.Top)
+          .layoutWeight(1)
+          .width('100%')
         }
-        .align(Alignment.Top)
-        .layoutWeight(1)
-        .width('100%')
       }
       .width('100%')
       .height('100%')
@@ -9112,10 +9437,12 @@ struct HerSkillDetailPageView {
             .layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.skillItem.enabled })
             .selectedColor(this.palette.brandAccent)
+            .enabled(this.isMachineOnline())
+            .opacity(this.isMachineOnline() ? 1.0 : 0.45)
             .onChange((isOn: boolean) => {
               const eng = AppStore.instance.getEngine();
               const cur = this.skillItem;
-              if (eng !== null && cur !== null && isOn !== cur.enabled) {
+              if (eng !== null && cur !== null && isOn !== cur.enabled && this.isMachineOnline()) {
                 eng.her.setSkillEnabled(cur.dir, isOn).then(() => {
                   this.loadSkill();
                 });
@@ -9179,6 +9506,18 @@ struct HerSkillDetailPageView {
       .backgroundColor(this.palette.surface)
       .borderRadius(18)
       .border({ width: 0.5, color: this.palette.border })
+
+      if (!this.skillItem.modelInvocable) {
+        Text(herL('Her uses it only when you name it.'))
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .padding({ left: 4 })
+      } else if (this.skillItem.source === 'extra') {
+        Text(herL('This skill comes from a folder in skills.paths. It can only be turned off here.'))
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .padding({ left: 4 })
+      }
     }
   }
 
@@ -9441,6 +9780,16 @@ struct HerConnectorConnectModal {
     return this.probeRes?.connectWay ?? 'open';
   }
 
+  private addressProblem(): string {
+    const u = this.urlInput.trim();
+    if (u.length === 0) return '';
+    const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#\s]+)/.exec(u);
+    if (!m) return herL('Enter an address that starts with https://.');
+    const scheme = (m[1] ?? '').toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return herL('Only http and https addresses work.');
+    return '';
+  }
+
   private tokenReasonText(): string {
     if (this.tokenWhyChosen) return herL('A token can let Her reach less than your account does.');
     const why = this.probeRes?.tokenReason ?? '';
@@ -9563,6 +9912,18 @@ struct HerConnectorConnectModal {
               this.urlInput = v;
             })
 
+          if (this.addressProblem().length > 0) {
+            Text(this.addressProblem())
+              .fontSize(12)
+              .fontColor(this.palette.danger)
+              .width('100%')
+          }
+
+          Text(herL('Connectors that run as a command are added on the Mac.'))
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+
           Row({ space: 10 }) {
             Button(L('Cancel'))
               .layoutWeight(1)
@@ -9577,7 +9938,11 @@ struct HerConnectorConnectModal {
               .layoutWeight(1)
               .height(40)
               .fontWeight(FontWeight.Medium)
-              .enabled(!this.busy && this.urlInput.trim().startsWith('http'))
+              .enabled(
+                !this.busy &&
+                this.urlInput.trim().length > 0 &&
+                this.addressProblem().length === 0
+              )
               .backgroundColor(this.palette.brandAccent)
               .fontColor('#FFFFFF')
               .borderRadius(20)
@@ -9587,6 +9952,12 @@ struct HerConnectorConnectModal {
           }
           .width('100%')
         } else if (this.step === 'intro') {
+          HerConnectorTileView({
+            connectorId: this.initialName.length > 0 ? this.initialName : (this.probeRes?.suggestedName ?? 'mcp'),
+            title: this.connectTitleText(),
+            sizeVp: 56,
+            palette: this.palette,
+          })
           Text(this.connectTitleText())
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
@@ -9664,6 +10035,12 @@ struct HerConnectorConnectModal {
               })
           }
         } else if (this.step === 'token') {
+          HerConnectorTileView({
+            connectorId: this.initialName.length > 0 ? this.initialName : (this.probeRes?.suggestedName ?? 'mcp'),
+            title: this.connectTitleText(),
+            sizeVp: 60,
+            palette: this.palette,
+          })
           Text(
             herL(
               'Connect %@ with a Token',
@@ -9789,6 +10166,11 @@ struct HerConnectorConnectModal {
               this.onClose();
             })
         } else {
+          HermeshSymbol({
+            name: 'xmark.circle.fill',
+            sizeVp: 46,
+            color: this.palette.danger,
+          })
           Text(herL('Couldn’t Connect %@', this.initialTitle.length > 0 ? this.initialTitle : 'MCP'))
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
@@ -11184,6 +11566,7 @@ struct HerChannelsPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State channelsView: HerChannelsViewDto | null = null;
+  @State channelError: string = '';
   private pollTimer: number = -1;
 
   aboutToAppear(): void {
@@ -11205,8 +11588,11 @@ struct HerChannelsPageView {
     if (eng === null) return;
     try {
       this.channelsView = await eng.her.loadChannels();
-    } catch {
-      // Best-effort poll
+      this.channelError = '';
+    } catch (err) {
+      if (this.channelsView === null) {
+        this.channelError = err instanceof Error ? err.message : String(err);
+      }
     }
   }
 
@@ -11219,7 +11605,8 @@ struct HerChannelsPageView {
 
       Scroll() {
         Column({ space: 18 }) {
-          if (this.channelsView !== null && this.channelsView.accounts.length > 0) {
+          if (this.channelsView !== null) {
+          if (this.channelsView.accounts.length > 0) {
             Column({ space: 8 }) {
               Text(L('Connected'))
                 .fontSize(13)
@@ -11282,11 +11669,13 @@ struct HerChannelsPageView {
           }
 
           Column({ space: 8 }) {
-            Text(herL('Available'))
-              .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.inkSecondary)
-              .padding({ left: 4 })
+            if (this.channelsView.accounts.length > 0) {
+              Text(herL('Available'))
+                .fontSize(13)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 4 })
+            }
 
             Column() {
               this.renderChannelOffer(
@@ -11319,6 +11708,12 @@ struct HerChannelsPageView {
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
 
+            if (this.channelsView.accounts.length > 0) {
+              Text(herL('A channel can be connected more than once, such as Feishu for two companies.'))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 4, right: 4 })
+            }
             Text(
               herL(
                 'Feishu’s, Telegram’s and WeChat’s servers handle the content of these conversations, unlike end-to-end encrypted conversations in Hermesh. App credentials are stored on %@ and never pass through Hermesh’s servers.',
@@ -11328,9 +11723,34 @@ struct HerChannelsPageView {
               .fontSize(12)
               .fontColor(this.palette.inkSecondary)
               .padding({ left: 4, right: 4 })
+            if (this.channelsView.accounts.length === 0) {
+              Text(
+                herL(
+                  'Once connected, you can talk with Her in Feishu or Telegram, and add her to groups, where anyone can @ her with a question.'
+                )
+              )
+                .fontSize(13)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 4, right: 4 })
+            }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
+          } else if (this.channelError.length > 0) {
+            Text(this.channelError)
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
+              .padding(16)
+          } else {
+            Column() {
+              MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
+            }
+            .width('100%')
+            .padding({ top: 48 })
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+          }
         }
         .width('100%')
         .padding(16)
@@ -12964,6 +13384,8 @@ struct HerChannelPlacePageView {
                 if (eng !== null && cur !== null && isOn === cur.paused) {
                   eng.her.setChannelPlacePaused(this.accountId, this.placeId, !isOn).then(() => {
                     this.loadPlace();
+                  }).catch((err: Error) => {
+                    AppStore.instance.showToast(err.message);
                   });
                 }
               })
@@ -13021,7 +13443,10 @@ struct HerChannelPlacePageView {
                               if (eng !== null) {
                                 eng.her
                                   .setChannelPersonBlocked(this.accountId, person.id, !person.blocked)
-                                  .then(() => this.loadPlace());
+                                  .then(() => this.loadPlace())
+                                  .catch((err: Error) => {
+                                    AppStore.instance.showToast(err.message);
+                                  });
                               }
                             })
                         }
@@ -13037,6 +13462,16 @@ struct HerChannelPlacePageView {
               .backgroundColor(this.palette.surface)
               .borderRadius(18)
               .border({ width: 0.5, color: this.palette.border })
+
+              Text(
+                herL(
+                  'Her ignores everything a blocked person sends in %@.',
+                  channelInSentence(this.accountKind)
+                )
+              )
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 4, right: 4 })
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
@@ -13051,6 +13486,11 @@ struct HerChannelPlacePageView {
               .onClick(() => {
                 this.confirmClear = true;
               })
+
+            Text(channelPlaceClearNote(this.place.isGroup, this.accountKind))
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+              .padding({ left: 4, right: 4 })
           }
         }
         .width('100%')
@@ -13108,6 +13548,8 @@ struct HerChannelPlacePageView {
                   eng.her.clearChannelPlace(this.accountId, this.placeId).then(() => {
                     AppStore.instance.showToast(herL('Cleared'));
                     this.loadPlace();
+                  }).catch((err: Error) => {
+                    AppStore.instance.showToast(err.message);
                   });
                 }
               })
@@ -13139,6 +13581,7 @@ struct HerSearchPageView {
   @State keyTarget: HerWebSearchSourceDto | null = null;
   @State confirmRemoveTarget: HerWebSearchSourceDto | null = null;
   @State keyDraft: string = '';
+  @State keyError: string = '';
   @State savingKey: boolean = false;
   @State testingId: string = '';
   @State reorderingSources: boolean = false;
@@ -13222,10 +13665,13 @@ struct HerSearchPageView {
     this.keyDraft = '';
     if (eng === null || target === null || rawKey.length === 0 || this.savingKey) return;
     this.savingKey = true;
+    this.keyError = '';
     try {
       const res = await eng.her.setWebSearchKey(target.id, rawKey);
       if (!res.saved) {
-        AppStore.instance.showToast(herL('%@ refused this key. It was not saved.', target.name));
+        const refused = herL('%@ refused this key. It was not saved.', target.name);
+        this.keyError = refused;
+        AppStore.instance.showToast(refused);
       } else {
         AppStore.instance.showToast(
           res.ok
@@ -13236,7 +13682,9 @@ struct HerSearchPageView {
         await this.loadSearch();
       }
     } catch (err) {
-      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      this.keyError = msg;
+      AppStore.instance.showToast(msg);
     } finally {
       this.savingKey = false;
     }
@@ -13479,6 +13927,7 @@ struct HerSearchPageView {
                                 AppStore.instance.pushRoute(createRouteEntry('HerModel'));
                               } else {
                                 this.keyDraft = '';
+                                this.keyError = '';
                                 this.keyTarget = src;
                               }
                             })
@@ -13505,6 +13954,7 @@ struct HerSearchPageView {
                             .fontColor(this.palette.accentText)
                             .onClick(() => {
                               this.keyDraft = '';
+                              this.keyError = '';
                               this.keyTarget = src;
                             })
                         }
@@ -13574,6 +14024,7 @@ struct HerSearchPageView {
           .backgroundColor('#66000000')
           .onClick(() => {
             this.keyDraft = '';
+            this.keyError = '';
             this.keyTarget = null;
           })
 
@@ -13586,6 +14037,14 @@ struct HerSearchPageView {
             .fontSize(16.5)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
+
+          if (searchKeySheetAbout(this.keyTarget.id).length > 0) {
+            Text(searchKeySheetAbout(this.keyTarget.id))
+              .fontSize(12.5)
+              .lineHeight(17)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
+          }
 
           TextInput({
             text: this.keyDraft,
@@ -13615,6 +14074,18 @@ struct HerSearchPageView {
               })
           }
 
+          if (this.keyError.length > 0) {
+            Text(this.keyError)
+              .fontSize(12)
+              .fontColor(this.palette.danger)
+              .width('100%')
+          }
+
+          Text(herL('Kept in the credential store on %@.', this.herState.machineName))
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+
           Row({ space: 10 }) {
             Button(L('Cancel'))
               .layoutWeight(1)
@@ -13624,6 +14095,7 @@ struct HerSearchPageView {
               .borderRadius(10)
               .onClick(() => {
                 this.keyDraft = '';
+                this.keyError = '';
                 this.keyTarget = null;
               })
             Button(this.savingKey ? herL('Checking…') : herL('Save and Test'))
@@ -13735,10 +14207,14 @@ struct HerLiveBrowserView {
   @State errorText: string = '';
   @State typedText: string = '';
   @State zoomScale: number = 1.0;
+  @State zoomAnchorX: number = 0;
+  @State zoomAnchorY: number = 0;
+  @State zoomAnchorSet: boolean = false;
 
   private canvasWidthVp: number = 360;
   private canvasHeightVp: number = 540;
   private pinchBaseScale: number = 1.0;
+  private pinchAnchorCaptured: boolean = false;
   private touchDownX: number = 0;
   private touchDownY: number = 0;
   private lastTouchX: number = 0;
@@ -13805,10 +14281,11 @@ struct HerLiveBrowserView {
     this.stopped = false;
     this.connecting = true;
     this.errorText = '';
+    this.resetZoom();
     try {
       const started = await eng.her.startLiveBrowser(
         this.effectiveSessionId(),
-        this.initialTab.length > 0 ? this.initialTab : undefined
+        this.startTab()
       );
       if (!this.alive || attempt !== this.attempt) {
         void eng.her.stopLiveBrowser(this.effectiveSessionId(), started.tab);
@@ -13884,8 +14361,10 @@ struct HerLiveBrowserView {
     const z = Math.max(1.0, this.zoomScale);
     const cx = cw / 2;
     const cy = ch / 2;
-    const unzoomedX = cx + (touchX - cx) / z;
-    const unzoomedY = cy + (touchY - cy) / z;
+    const ax = this.zoomAnchorSet ? this.zoomAnchorX : cx;
+    const ay = this.zoomAnchorSet ? this.zoomAnchorY : cy;
+    const unzoomedX = ax + (touchX - ax) / z;
+    const unzoomedY = ay + (touchY - ay) / z;
     const scale = Math.min(cw / fw, ch / fh);
     const drawnW = fw * scale;
     const drawnH = fh * scale;
@@ -13901,6 +14380,31 @@ struct HerLiveBrowserView {
       y: Math.round(relY * fh),
     };
     return pt;
+  }
+
+  private startTab(): string | undefined {
+    if (this.activeTab.length > 0) return this.activeTab;
+    return this.initialTab.length > 0 ? this.initialTab : undefined;
+  }
+
+  private resetZoom(): void {
+    this.zoomScale = 1.0;
+    this.pinchBaseScale = 1.0;
+    this.zoomAnchorX = 0;
+    this.zoomAnchorY = 0;
+    this.zoomAnchorSet = false;
+    this.pinchAnchorCaptured = false;
+  }
+
+  private displayUrl(): string {
+    if (
+      this.hasFrame() &&
+      this.herState.liveBrowserFrame !== null &&
+      this.herState.liveBrowserFrame.url.length > 0
+    ) {
+      return this.herState.liveBrowserFrame.url;
+    }
+    return this.currentUrl.length > 0 ? this.currentUrl : 'about:blank';
   }
 
   private sendInputPayload(payload: Record<string, Object | string | number | boolean | null>): void {
@@ -14053,19 +14557,11 @@ struct HerLiveBrowserView {
       // URL Bar + 1x..4x Zoom Reset
       Row({ space: 6 }) {
         HermeshSymbol({
-          name: 'lock.fill',
+          name: this.displayUrl().startsWith('https://') ? 'lock.fill' : 'globe',
           sizeVp: 12,
           color: this.palette.inkTertiary,
         })
-        Text(
-          this.hasFrame() &&
-            this.herState.liveBrowserFrame !== null &&
-            this.herState.liveBrowserFrame.url.length > 0
-            ? this.herState.liveBrowserFrame.url
-            : this.currentUrl.length > 0
-              ? this.currentUrl
-              : 'about:blank'
-        )
+        Text(this.displayUrl())
           .fontSize(12)
           .fontFamily('monospace')
           .fontColor(this.palette.inkSecondary)
@@ -14081,8 +14577,7 @@ struct HerLiveBrowserView {
             .backgroundColor(this.palette.surface)
             .borderRadius(10)
             .onClick(() => {
-              this.zoomScale = 1.0;
-              this.pinchBaseScale = 1.0;
+              this.resetZoom();
             })
         }
       }
@@ -14108,6 +14603,7 @@ struct HerLiveBrowserView {
               .borderRadius(18)
               .onClick(() => {
                 this.errorText = '';
+                this.resetZoom();
                 this.startStream();
               })
           }
@@ -14118,7 +14614,12 @@ struct HerLiveBrowserView {
             .width('100%')
             .height('100%')
             .objectFit(ImageFit.Contain)
-            .scale({ x: this.zoomScale, y: this.zoomScale })
+            .scale({
+              x: this.zoomScale,
+              y: this.zoomScale,
+              centerX: this.zoomAnchorSet ? this.zoomAnchorX : this.canvasWidthVp / 2,
+              centerY: this.zoomAnchorSet ? this.zoomAnchorY : this.canvasHeightVp / 2,
+            })
         } else {
           Column({ space: 8 }) {
             LoadingProgress().width(28).height(28).color('#FFFFFF')
@@ -14145,9 +14646,18 @@ struct HerLiveBrowserView {
         PinchGesture({ fingers: 2 })
           .onActionStart(() => {
             this.pinchBaseScale = this.zoomScale;
+            this.pinchAnchorCaptured = false;
             this.didDrag = true;
           })
           .onActionUpdate((ev: GestureEvent) => {
+            if (!this.pinchAnchorCaptured) {
+              this.pinchAnchorCaptured = true;
+              if (this.pinchBaseScale <= 1.0001) {
+                this.zoomAnchorX = ev.pinchCenterX;
+                this.zoomAnchorY = ev.pinchCenterY;
+                this.zoomAnchorSet = true;
+              }
+            }
             const clamped: number = Math.min(4.0, Math.max(1.0, this.pinchBaseScale * ev.scale));
             this.zoomScale = clamped;
           })
@@ -14924,6 +15434,7 @@ struct HerEnvironmentPageView {
                       }
                       Row({ space: 10 }) {
                         EnvironmentBadgeView({
+                          platform: m.platform,
                           machineName: m.machineName,
                           online: m.online,
                           sizeVp: 20,
@@ -15113,6 +15624,14 @@ struct HerEnvironmentPageView {
                 this.otherMachines(),
                 (m: HerMachineOptionDto) => {
                   Row({ space: 10 }) {
+                    EnvironmentBadgeView({
+                      platform: m.platform,
+                      machineName: m.machineName,
+                      online: m.online,
+                      sizeVp: 28,
+                      tiled: true,
+                      isDark: this.palette.isDark,
+                    })
                     Column({ space: 2 }) {
                       Text(m.machineName)
                         .fontSize(14.5)
@@ -15120,6 +15639,11 @@ struct HerEnvironmentPageView {
                         .fontColor(this.palette.ink)
                       if (m.unavailableReason.length > 0) {
                         Text(m.unavailableReason)
+                          .fontSize(12)
+                          .fontColor(this.palette.inkSecondary)
+                      }
+                      if (m.herData) {
+                        Text(L('Her’s data from before is still here'))
                           .fontSize(12)
                           .fontColor(this.palette.inkSecondary)
                       }
@@ -15151,6 +15675,11 @@ struct HerEnvironmentPageView {
                 },
                 (m: HerMachineOptionDto) => `addm-${m.machineId}`
               )
+              Text(L('Her can use all your computers: start coding agents in any project, read their sessions and answer them. This doesn’t expire. Turn Her off to end it.'))
+                .fontSize(12)
+                .lineHeight(17)
+                .fontColor(this.palette.inkSecondary)
+                .padding({ left: 2, right: 2, top: 2 })
             }
           }
           .width('100%')

@@ -71,6 +71,16 @@ export function currentBcp47Locale(): string {
   return currentLang === "zh-Hans" ? "zh-CN" : currentLang;
 }
 
+/// The language of an invite email: the center's names for the app's languages.
+export function mailLocale(): string {
+  const l = currentBcp47Locale().toLowerCase();
+  if (l.startsWith("zh")) return "zh";
+  if (l.startsWith("ja")) return "ja";
+  if (l.startsWith("ko")) return "ko";
+  if (l.startsWith("de")) return "de";
+  return "en";
+}
+
 function getTable(bundle: string, lang: string): StringTable {
   const k = `${bundle}/${lang}`;
   const hit = loadedTables.get(k);

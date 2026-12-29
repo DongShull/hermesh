@@ -42,6 +42,7 @@ import {
   JoinMatchResult,
   L,
   MachineDto,
+  migrationBlockedMessage,
   MessageQuoteDto,
   MigrationOversizeFileDto,
   MigrationProgressDto,
@@ -950,7 +951,7 @@ export class AppStore {
     const source = this.world.sessions.find((s: SessionCardDto) => s.sessionId === id);
     if (!source || source.status === 'archived' || !id || id === target) return;
     if (section.grouping === 'machine' && source.machineId !== section.key) {
-      this.openSheet(createSheetEntry('MigrateSession', id, section.key));
+      this.dropSessionOnMachine(id, section.key, section.title);
       return;
     }
     const ordered = section.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId);
@@ -963,6 +964,24 @@ export class AppStore {
     orders[section.id] = ordered.concat(rest);
     this.setPref('session.order.' + this.world.status.ownerId, JSON.stringify(orders));
     this.notify();
+  }
+
+  dropSessionOnMachine(id: string, targetMachineId: string, targetMachineName: string = ''): void {
+    const source = this.world.sessions.find((s: SessionCardDto) => s.sessionId === id);
+    if (!source || source.status === 'archived' || !id || source.machineId === targetMachineId) return;
+    let name = targetMachineName.trim();
+    if (name.length === 0) {
+      const target = this.world.machines.find((m: MachineDto) => m.machineId === targetMachineId);
+      name = target !== undefined ? target.name : targetMachineId;
+    }
+    const eng = this.getEngine();
+    const pre = eng !== null ? eng.preflightSessionMigration(id, targetMachineId) : null;
+    if (pre !== null && pre.level === 'blocked') {
+      triggerHaptic('warning');
+      this.showToast(migrationBlockedMessage(pre.reason, name));
+      return;
+    }
+    this.openSheet(createSheetEntry('MigrateSession', id, targetMachineId));
   }
 
   getNotificationPrefs(): NotificationPrefsDto {

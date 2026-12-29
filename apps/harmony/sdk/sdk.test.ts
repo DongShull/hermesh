@@ -50,6 +50,10 @@ import {
   SetHerCommandConnectorResponseSchema,
   SetProjectGroupRequestSchema,
   PairingDetailsSchema,
+  ChangeShareRequestSchema,
+  ChangeShareResponseSchema,
+  InviteShareByEmailRequestSchema,
+  InviteShareByEmailResponseSchema,
   ProjectRefSchema,
   ProjectSchema,
   PublishedSessionsSchema,
@@ -98,6 +102,7 @@ import {
   ForkSessionResponseSchema,
   GitState,
   GitStatusSchema,
+  HerSourceSchema,
   NoticeSchema,
   PlanReviewPayloadSchema,
   PullRequestState,
@@ -134,6 +139,7 @@ import {
   HerStatusSchema,
   ListFoldersResponseSchema,
   MachineStatusSchema,
+  ScreenStatusSchema,
 } from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
 import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, ResponseSchema as HerProtoResponseSchema } from "@hermesh/proto/her";
@@ -150,7 +156,13 @@ import {
   resolveRelativeSessionAssetPath,
   relativeAssetRequestPath,
   referencedRelativeAssetPaths,
+  refersToOwnFiles,
+  pageTabTitle,
   assetMimeType,
+  archiveToastText,
+  archiveKeptToastText,
+  migrationBlockedMessage,
+  migrationShortReason,
   connectionNoticeFor,
   isRetryingConnectionNotice,
   shouldShowStepWait,
@@ -173,6 +185,11 @@ import {
   extractHerReturnedInput,
   formatSingleProjectBranches,
   listedProjects,
+  grantsReaching,
+  folderCrumbs,
+  isUnchoosableFolderRoot,
+  joinFolderPath,
+  normalizeBrowserPath,
   openSidePanelTab,
   resolveNewSessionWorkspace,
   isHeadlessLinuxBrowser,
@@ -211,6 +228,7 @@ import {
   type RichSessionDetailDto,
   buildNotificationWantParams,
   chooseLanguage,
+  currentLanguage,
   clampMenuWidth, sidebarFits, validEnvironmentName, privacyPolicyUrl,
   ROLE_SWIPE_SPACING,
   roleSwipeRubberBand,
@@ -299,6 +317,7 @@ import {
   stripTerminalEscapes,
   translate,
   useLanguage,
+  mailLocale,
   verificationCode,
   type FfiTransport,
   type MigrationProgressDto,
@@ -307,6 +326,7 @@ import {
 } from "./index.ts";
 import { projectRichSessionDetail, projectSessionSections } from "./sessionsController.ts";
 import { SIGNING_TYPES, matchesSigningExpectation } from "./signingPreview.ts";
+import { emailErrorText, inviteErrorText, publishErrorText } from "./shareErrors.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
@@ -4694,10 +4714,11 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
     const drop = src.slice(src.indexOf("  dropSession("), src.indexOf("  getNotificationPrefs("));
     const model = runInNewContext(stripTypeScriptTypes(`
       new class {
-        world = { status: { ownerId: 'owner' }, sessions: [{sessionId: 'a', machineId: 'm'}] };
+        world = { status: { ownerId: 'owner' }, sessions: [{sessionId: 'a', machineId: 'm'}], machines: [] };
         sessionOrders() { return {}; }
         setPref(key, value) { this.order = value; }
         notify() {}
+        getEngine() { return null; }
         openSheet(sheet) { this.destination = sheet; }
         ${drop}
       }
@@ -7383,7 +7404,8 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   test("approval count, top senders and plain Reply versus Mark composer rules", () => {
     assert.match(pages, /approval.waiting > 1[^]*?1 of %lld/);
     assert.match(her, /pendingApproval.waiting > 1\) \{\s*Text\(herL\('1 of %lld', this.herState.pendingApproval.waiting\)/);
-    assert.ok(her.includes("Text(work.topSenders.join(' · '))"));
+    assert.ok(her.includes("work.topSenders,"));
+    assert.ok(her.includes("AgentLogoView({\n                  agentId: ag.id,"));
     const pane = methods(her, ["canSendComposer"]);
     Object.assign(pane, { herState: {}, composerText: "  ", stagedFiles: [], stagedPhotos: [], stagedQuotes: [{ mark: false }] });
     assert.equal(pane.canSendComposer(), false);
@@ -8688,19 +8710,22 @@ describe("P1 final infrastructure parity (P1-40/41/42)", () => {
     assert.match(overlay, /this\.textFrame\(pending, true\)/);
     assert.doesNotMatch(overlay, /text\.length === 1\)\)/);
 
-    const env = readEts("views/EnvironmentsGrantsAccountView");
-    const launch = env.slice(
-      env.indexOf("export function launchRemoteDesktopForMachine"),
-      env.indexOf("function isVerifiedDomainGrant"),
+    const menu = readEts("views/MachineMenu");
+    const launch = menu.slice(
+      menu.indexOf("export function launchRemoteDesktopForMachine"),
+      menu.indexOf("@Builder"),
     );
     assert.ok(launch.length > 0);
     assert.doesNotMatch(launch, /screen_recording/);
     assert.match(launch, /m\.screenError === 'consent'/);
     assert.match(launch, /openRemoteDesktopWithAuth/);
+    assert.match(menu, /m\.screenWay\.length > 0/);
 
     const cpp = readCpp("screen_napi.cpp");
     const take = cpp.slice(cpp.indexOf("bool takeParts("), cpp.indexOf("void stop()"));
     assert.match(take, /if \(!running\) \{\s*\/\/[^]*?if \(!key\) return true;\s*if \(!start\(true\)\) return false;\s*\}/);
+    const stop = cpp.slice(cpp.indexOf("void stop()"), cpp.indexOf("};\n\nstatic std::string urlEncode"));
+    assert.doesNotMatch(stop, /onFirstFrame\s*=\s*nullptr/);
   });
 
   test("P1-42: wake links keep pendingDeepLink before Ready, push retry ORs permission, and RPC timeouts match iOS", async () => {
@@ -8809,8 +8834,8 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
     assert.match(hub, /onScrollStart\(\(\) => \{\s*this\.pillsScrolling = true;/);
     assert.match(hub, /envOrderStabilizer\.update\(items, Date\.now\(\), globalDown, this\.pillsScrolling\)/);
-    const env = view("EnvironmentsGrantsAccountView");
-    assert.match(env, /if \(diagnostics\) \{[^]*?L\('Connection Diagnostics'\)/);
+    const menu = view("MachineMenu");
+    assert.match(menu, /if \(diagnostics\) \{[^]*?L\('Connection Diagnostics'\)/);
   });
 
   test("P2-5 Drawer and SessionsHub sync every list view preference field from the store", () => {
@@ -8951,5 +8976,687 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(session, /editMenuOptions\(this\.composerEditMenu\(\)\)/);
     assert.match(hub, /editMenuOptions\(this\.newComposerEditMenu\(\)\)/);
     assert.match(hub, /TextMenuItemId\.of\('new_composer_clear'\)/);
+  });
+
+  test("P2-13 collaboration/publish surface applied, localized RPC errors and zh/ja/ko/de/en mail locale", async () => {
+    const saved = currentLanguage();
+    const selectLanguage = useLanguage;
+    try {
+      for (const [tag, expected] of [
+        ["zh-CN", "zh"],
+        ["zh-Hans", "zh"],
+        ["ja-JP", "ja"],
+        ["ko", "ko"],
+        ["de-DE", "de"],
+        ["en-US", "en"],
+      ] as const) {
+        selectLanguage([tag]);
+        assert.equal(mailLocale(), expected);
+      }
+    } finally {
+      selectLanguage([saved]);
+    }
+
+    assert.match(inviteErrorText(new Error("not_found: gone")) ?? "", /This link was used by someone else/);
+    assert.equal(
+      inviteErrorText(new Error("this is your own link: x")),
+      "This is your own invite link. Send it to the person you want to share with; they open it on their device.",
+    );
+    assert.match(inviteErrorText(new Error("this link is from another server")) ?? "", /from another server/);
+    assert.match(inviteErrorText(new Error("not a share link")) ?? "", /isn’t a Hermesh invite link/);
+    assert.equal(emailErrorText(new Error("resource_exhausted: too many")), "You've sent too many email invites for now. Wait until people accept them or they expire, or try again tomorrow.");
+    assert.equal(emailErrorText(new Error("invalid_argument: bad")), "Enter one email address.");
+    assert.equal(publishErrorText(new Error("resource_exhausted: full"), true), "The list is full.");
+    assert.equal(publishErrorText(new Error("resource_exhausted: full"), false), "This is more than you can share. Stop sharing another session first.");
+    assert.equal(publishErrorText(new Error("invalid_argument: bad"), true), "This address can’t be added. Enter someone else’s email address.");
+    assert.equal(publishErrorText(new Error("invalid_argument: bad"), false), null);
+    assert.match(publishErrorText(new Error("failed_precondition: old"), false) ?? "", /too old/);
+    assert.match(publishErrorText(new Error("deadline_exceeded: slow"), false) ?? "", /Check your network/);
+    assert.match(publishErrorText(new Error("not_found: gone"), false) ?? "", /no longer there/);
+
+    const ab = (bytes: Uint8Array): ArrayBuffer =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    let invitedLocale = "";
+    let applied = false;
+    const engine = HermeshEngine.createLive({
+      async unary(method: string, bytes: Uint8Array): Promise<ArrayBuffer> {
+        if (method === "InviteShareByEmail") {
+          invitedLocale = fromBinary(InviteShareByEmailRequestSchema, new Uint8Array(bytes)).locale;
+          return ab(
+            toBinary(
+              InviteShareByEmailResponseSchema,
+              create(InviteShareByEmailResponseSchema, { already: false }),
+            ),
+          );
+        }
+        if (method === "ChangeShare") {
+          return ab(toBinary(ChangeShareResponseSchema, create(ChangeShareResponseSchema, { applied })));
+        }
+        if (method === "PreviewShareInvite") throw new Error("not_found: gone");
+        if (method === "PublishSession") throw new Error("failed_precondition: old machine");
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      useLanguage(["zh-CN"]);
+      assert.equal(await engine.inviteCollaboratorByEmail("m", "s", "a@b.co", "observer"), true);
+      assert.equal(invitedLocale, "zh");
+      useLanguage(["en"]);
+      assert.equal(await engine.changeCollaboratorRole("share-1", "collaborator"), false);
+      applied = true;
+      assert.equal(await engine.changeCollaboratorRole("share-1", "collaborator"), true);
+      const change = fromBinary(
+        ChangeShareRequestSchema,
+        toBinary(ChangeShareRequestSchema, create(ChangeShareRequestSchema, { shareId: "share-1", role: ShareRole.COLLABORATOR })),
+      );
+      assert.equal(change.shareId, "share-1");
+      await assert.rejects(
+        engine.previewShareInviteLink("https://hermesh.io/s#offer=x"),
+        /This link was used by someone else/,
+      );
+      await assert.rejects(
+        engine.publishOrUpdateWebPage("s", true),
+        /Hermesh on that computer is too old/,
+      );
+    } finally {
+      useLanguage([saved]);
+      engine.stop();
+    }
+    const sheets = view("SessionMigrationAndShareSheets");
+    assert.match(sheets, /const applied = await eng\.changeCollaboratorRole\(shareId, nextRole\)/);
+    assert.match(sheets, /L\('%@ will be %@ once the environment is online'/);
+  });
+
+  test("P2-14 HTML preview reads document title, opens external links in the browser and flags lone attachments", () => {
+    assert.equal(pageTabTitle("docs/index.html", ""), "index");
+    assert.equal(pageTabTitle("docs/index.html", "  My   Page\ntitle "), "My Page title");
+    assert.equal(pageTabTitle("docs/index.html", "hermesh-file://files/x"), "index");
+    assert.equal(pageTabTitle("docs/page.htm", "about:blank"), "page");
+    assert.equal(refersToOwnFiles('<script src="demo.js"></script>'), true);
+    assert.equal(refersToOwnFiles("<link rel=stylesheet href='css/site.css'>"), true);
+    assert.equal(refersToOwnFiles('<div style="background:url(img/bg.png)"></div>'), true);
+    assert.equal(
+      refersToOwnFiles('<html><body><a href="https://example.com/">x</a><img src="data:image/png;base64,AA"></body></html>'),
+      false,
+    );
+    assert.equal(refersToOwnFiles('<a href="#top">top</a><a href="mailto:a@b.c">m</a><script src="//cdn.example.com/x.js"></script>'), false);
+
+    const session = view("SessionDetailView");
+    assert.match(session, /onTitleReceive\(\(event: OnTitleReceiveEvent \| undefined\) => \{/);
+    assert.match(session, /sandboxedWebTitle\(event\)/);
+    assert.match(session, /onLoadIntercept\(\(event: OnLoadInterceptEvent \| undefined\) => \{/);
+    assert.match(session, /handleSandboxedWebLoadIntercept\(event\)/);
+    assert.match(session, /AppStore\.instance\.openExternalUrl\(reqUrl\)/);
+    assert.match(session, /L\('Only this file was sent; the files the page refers to aren’t here'\)/);
+    assert.match(session, /this\.hasOrphanResources = refersToOwnFiles\(decoded\)/);
+    assert.match(session, /pageTabTitle\(d\.path, this\.pageTitle\)/);
+    assert.match(session, /pageTabTitle\(this\.resolvedName\(\), this\.pageTitle\)/);
+    assert.match(session, /onPageTitle: \(title: string\) => void = \(\) => \{\}/);
+    assert.match(session, /updateSidePanelPageTitle\(tabId: string, title: string\)/);
+  });
+
+  test("P2-15 archive toast branches, dropSession 0ms preflight and hub capsule drop target", async () => {
+    assert.equal(archiveToastText("Task", false, 0, false), "Unarchived “Task”");
+    assert.equal(archiveToastText("Task", true, 0, false), "Archived “Task”");
+    assert.equal(archiveToastText("Task", true, 0, true), "Archived “Task”; local files kept");
+    assert.equal(archiveToastText("Task", true, 1, false), "Archived “Task” and 1 task");
+    assert.equal(archiveToastText("Task", true, 3, false), "Archived “Task” and 3 tasks");
+    assert.equal(archiveKeptToastText("Task", 0), "Archived “Task”; local files kept");
+    assert.equal(archiveKeptToastText("Task", 1), "Archived “Task” and 1 task; local files kept");
+    assert.equal(archiveKeptToastText("Task", 2), "Archived “Task” and 2 tasks; local files kept");
+    assert.equal(migrationBlockedMessage("project_missing", "Box"), "“Box” doesn’t have this project");
+    assert.equal(migrationBlockedMessage("target_offline", "Box"), "“Box” is offline");
+    assert.equal(migrationBlockedMessage("her_unsupported", "Box"), "Her conversations can’t be moved yet");
+    assert.equal(migrationBlockedMessage("source_archived", "Box"), "Unarchive the session to move it");
+    assert.equal(migrationBlockedMessage("target_disk_low", "Box"), "Not enough free space on “Box”");
+    assert.equal(migrationShortReason("project_missing"), "No project");
+    assert.equal(migrationShortReason("her_unsupported"), "");
+    assert.equal(migrationShortReason("source_archived"), "");
+
+    const ab = (bytes: Uint8Array): ArrayBuffer =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const eng = HermeshEngine.createLive({
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [
+          create(MachineSchema, { machineId: "m1", machineName: "A", online: true, local: true, status: create(MachineStatusSchema, {}) }),
+          create(MachineSchema, { machineId: "m2", machineName: "B", online: true, status: create(MachineStatusSchema, {}) }),
+        ],
+        sessions: [
+          create(SessionSchema, {
+            sessionId: "s1", machineId: "m1", projectId: "p", title: "Task",
+            status: SessionStatus.RUNNING, agent: "claude",
+          }),
+        ],
+      }));
+      const pre = eng.preflightSessionMigration("s1", "m2");
+      assert.equal(pre?.level, "blocked");
+      assert.equal(pre?.reason, "project_missing");
+      assert.equal(eng.preflightSessionMigration("s1", "m1")?.level, "same");
+      assert.equal(eng.preflightSessionMigration("missing", "m2"), null);
+    } finally {
+      eng.stop();
+    }
+
+    const model = read("model/AppModel.ets");
+    assert.match(model, /dropSessionOnMachine\(id: string, targetMachineId: string/);
+    assert.match(model, /eng\.preflightSessionMigration\(id, targetMachineId\)/);
+    assert.match(model, /triggerHaptic\('warning'\);\s*this\.showToast\(migrationBlockedMessage\(pre\.reason, name\)\)/);
+    assert.match(model, /this\.openSheet\(createSheetEntry\('MigrateSession', id, targetMachineId\)\)/);
+    const hub = view("SessionsHubAndNewView");
+    assert.match(hub, /private dropOnMachine\(m: MachineDto\): void/);
+    assert.match(hub, /\.onDrop\(\(\) => \{\s*this\.dropOnMachine\(m\);/);
+    for (const src of [
+      view("SessionDetailView"),
+      view("OverviewAndSessionsView"),
+      hub,
+      view("SessionMigrationAndShareSheets"),
+    ]) {
+      assert.ok(src.includes("archiveToastText("));
+      assert.ok(src.includes("archiveKeptToastText("));
+    }
+    assert.match(view("SessionDetailView"), /applied === 'workspace_kept'/);
+  });
+
+  test("P2-16 Her waits for world.loaded before first-run and gates the way-out buttons", () => {
+    const her = view("HerAndOfficeView");
+    assert.match(her, /build\(\) \{\s*if \(!this\.world\.loaded\) \{\s*Column\(\{ space: 12 \}\) \{\s*LoadingProgress\(\)[\s\S]*?Text\(L\('Reading your machines…'\)\)/);
+    assert.match(her, /\} else if \(!this\.herState\.hasHerMachine \|\| this\.herState\.statusPhase === 'firstRun'\) \{\s*this\.renderFirstRun\(\)/);
+    assert.match(her, /this\.herState\.statusPhase === 'failed' \|\|\s*\(this\.herState\.statusPhase === 'starting' && this\.slowStart\)/);
+    const gateStart = her.indexOf("renderStatusGate()");
+    const gateEnd = her.indexOf("// --- Conversation Stream ---", gateStart);
+    const gate = her.slice(gateStart, gateEnd);
+    assert.match(gate, /Button\(L\('Her’s Settings'\)\)/);
+    assert.match(gate, /Button\(L\('Turn On Her on Another Machine…'\)\)/);
+    assert.ok(gate.indexOf("this.herState.statusPhase === 'failed' ||") < gate.indexOf("Button(L('Her’s Settings'))"));
+  });
+
+  test("P2-17 Her channel placeholders, awaitingConversation hides Progress and Continue On is gated", async () => {
+    const her = view("HerAndOfficeView");
+    const pane = methods(her, ["composerPlaceholder"], {
+      herL: (key: string, ...args: unknown[]) =>
+        args.length > 0 ? key.replace(/%[@d]+/g, String(args[0])) : key,
+    });
+    Object.assign(pane, {
+      herState: { statusPhase: 'ready', botName: 'Her' },
+      world: { sessions: [] },
+      boundSessionCard: () => ({
+        sessionId: "s", isChannelPlace: true, herPlaceKind: "group", herPlaceName: "Team", providerSessionRef: "ref",
+      }),
+    });
+    assert.equal(pane.composerPlaceholder(), "Message “Team”");
+    pane.boundSessionCard = () => ({
+      sessionId: "s", isChannelPlace: true, herPlaceKind: "direct", herPlaceName: "Alice", providerSessionRef: "ref",
+    });
+    assert.equal(pane.composerPlaceholder(), "Message Alice");
+    pane.boundSessionCard = () => ({
+      sessionId: "s", isChannelPlace: false, herPlaceKind: "", herPlaceName: "", providerSessionRef: "ref",
+    });
+    pane.world = {
+      sessions: [{ providerSessionRef: "ref", isChannelPlace: true, herPlaceKind: "group", herPlaceName: "Team" }],
+    };
+    assert.equal(pane.composerPlaceholder(), "Message “Team”");
+    pane.world = { sessions: [] };
+    assert.equal(pane.composerPlaceholder(), "Message Her");
+    pane.herState = { statusPhase: 'noModel', botName: 'Her' };
+    assert.equal(pane.composerPlaceholder(), "I can reply once a model is connected");
+
+    assert.match(her, /placeholder: this\.composerPlaceholder\(\)/);
+    assert.match(her, /if \(!\(this\.sessionId\.length > 0 && this\.herState\.awaitingConversation\)\) \{\s*Stack\(\{ alignContent: Alignment\.TopEnd \}\)/);
+    assert.match(her, /private continueOnMenuKind\(\): string \{[\s\S]*?card\.isChannelPlace[\s\S]*?continueOnMenuState\(card\.sessionId\)\.kind/);
+    assert.match(her, /this\.boundSessionCard\(\)\?\.status !== 'archived' && this\.continueOnMenuKind\(\) !== 'hidden'/);
+
+    const ab = (bytes: Uint8Array): ArrayBuffer =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const eng = HermeshEngine.createLive({
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      const snap = eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [
+          create(MachineSchema, { machineId: "m1", machineName: "A", online: true, local: true, status: create(MachineStatusSchema, {}) }),
+        ],
+        sessions: [
+          create(SessionSchema, {
+            sessionId: "s-place", machineId: "m1", projectId: "p", title: "Team", status: SessionStatus.IDLE,
+            agent: "her", providerSessionRef: "ref-1",
+            herSource: create(HerSourceSchema, { channel: "feishu", placeKind: "group", placeName: "Team" }),
+          }),
+          create(SessionSchema, {
+            sessionId: "s-code", machineId: "m1", projectId: "p", title: "Code", status: SessionStatus.IDLE, agent: "claude",
+          }),
+        ],
+      }));
+      const placeCard = snap.sessions.find((s) => s.sessionId === "s-place");
+      assert.equal(placeCard?.isChannelPlace, true);
+      assert.equal(placeCard?.herPlaceKind, "group");
+      assert.equal(placeCard?.herPlaceName, "Team");
+      assert.equal(eng.continueOnMenuState("s-place").kind, "hidden");
+      assert.equal(eng.continueOnMenuState("s-code").kind, "hidden");
+    } finally {
+      eng.stop();
+    }
+  });
+
+  test("P2-18 capsule retry flip timer, jump chip mark/timer reset and task list groups/timers/unread", () => {
+    const her = view("HerAndOfficeView");
+    const controller = fs.readFileSync(path.join(here, "herController.ts"), "utf8");
+    assert.match(controller, /private retryStatusTimer: ReturnType<typeof setTimeout> \| null = null;/);
+    assert.match(controller, /const wait = retry\.at \+ 10_000 - Date\.now\(\);/);
+    assert.match(controller, /this\.scheduleRetryStatusFlip\(\);\s*this\.emit\(\);/);
+    assert.match(controller, /clearTimeout\(this\.retryStatusTimer\)/);
+    assert.match(controller, /turnStartedAtSec: startedSec,\s*createdAtSec: createdSec,\s*updatedAtSec: updSec/);
+
+    assert.match(her, /@State capsuleJumpTask: HerDelegatedTaskRowDto \| null = null;/);
+    assert.match(her, /private capsuleJumpBannerTimer: number = -1;/);
+    assert.match(her, /private cycleCapsuleTask\(\): void \{[\s\S]*?filter\(\(t: HerDelegatedTaskRowDto\) => t\.status !== 'done'\)/);
+    assert.match(her, /if \(this\.capsuleJumpBannerTimer >= 0\) \{\s*clearTimeout\(this\.capsuleJumpBannerTimer\);\s*\}/);
+    assert.match(her, /this\.capsuleJumpBannerTimer = setTimeout\(\(\) => \{[\s\S]*?this\.capsuleJumpBanner = '';[\s\S]*?this\.capsuleJumpTask = null;/);
+    assert.match(her, /@Builder\s+renderTaskMark\(t: HerDelegatedTaskRowDto, sizeVp: number\)/);
+    assert.match(her, /if \(this\.capsuleJumpTask !== null\) \{\s*this\.renderTaskMark\(this\.capsuleJumpTask, 15\)/);
+    assert.match(her, /idx > 0 && this\.taskGroup\(this\.herState\.capsuleTasks\[idx - 1\]\) !== this\.taskGroup\(t\)/);
+    assert.match(her, /herTimerClock\(\s*Math\.max\(\s*0,\s*this\.nowEpochSec - \(t\.turnStartedAtSec > 0 \? t\.turnStartedAtSec : t\.createdAtSec\)/);
+    assert.match(her, /if \(this\.isTaskUnread\(t\.sessionId\)\)/);
+    assert.match(her, /agoText\(new Date\(t\.updatedAtSec \* 1000\), new Date\(this\.nowEpochSec \* 1000\)\)/);
+    assert.match(her, /let shouldTick = this\.taskListOpen;/);
+  });
+
+  test("P2-19 reading pending merge/short at=10000, Team Work ids/senders, image gallery and 240vp back-to-bottom", async () => {
+    const controller = fs.readFileSync(path.join(here, "herController.ts"), "utf8");
+    assert.match(controller, /private readonly pendingPlaces = new Map</);
+    assert.match(controller, /for \(const \[key, p\] of pendingEntries\) \{[\s\S]*?bot_id: p\.bot[\s\S]*?this\.pendingPlaces\.delete\(key\)/);
+    assert.match(controller, /for \(const p of this\.pendingPlaces\.values\(\)\) \{[\s\S]*?out\[herReadingKey\(p\.path, p\.sha\)\]/);
+    assert.match(controller, /topAgents: item\.work\.agents\.slice\(0, 3\)\.map\(\(a\) => \(\{[\s\S]*?id: a\.id,[\s\S]*?title: codingAgentTitle\(a\.id\),[\s\S]*?sessions: a\.sessions/);
+    assert.match(controller, /topSenders: item\.work\.senders\.slice\(0, 3\)\.map\(\(s\) => \(\{[\s\S]*?id: s\.id,[\s\S]*?title: this\.senderName\(s\.id\),[\s\S]*?sessions: s\.sessions/);
+
+    const ctrl = Object.create(HerController.prototype) as unknown as {
+      worldClients: unknown[];
+      senderName(id: string): string;
+    };
+    ctrl.worldClients = [
+      { clientId: "c1", label: "Laptop", herMachineId: "", spec: { label: "Laptop" } },
+      { clientId: "c2", label: "Her", herMachineId: "m1", spec: {} },
+    ];
+    assert.equal(ctrl.senderName("owner"), L("You"));
+    assert.equal(ctrl.senderName("c1"), "Laptop");
+    assert.equal(ctrl.senderName("c2"), "Her");
+    assert.equal(ctrl.senderName("missing"), L("Disconnected agent"));
+
+    const enc = new TextEncoder();
+    const ab = (bytes: Uint8Array): ArrayBuffer =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const callResult = (result: unknown): ArrayBuffer =>
+      ab(
+        toBinary(
+          HerProtoCallResponseSchema,
+          create(HerProtoCallResponseSchema, {
+            response: create(HerProtoResponseSchema, { result: enc.encode(JSON.stringify(result)) }),
+          }),
+        ),
+      );
+    let setFail = true;
+    let listFail = true;
+    const serverPlaces: Array<{ path: string; sha256: string; at: number }> = [
+      { path: "a.md", sha256: "s1", at: 5000 },
+    ];
+    const herCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const eng = HermeshEngine.createLive({
+      async unary(method: string, reqBytes: Uint8Array): Promise<ArrayBuffer> {
+        if (method.endsWith("HerCall")) {
+          const outer = fromBinary(HerCallRequestSchema, reqBytes);
+          const req = outer.call?.request;
+          const name = req?.method ?? "";
+          const params = req && req.params.length > 0
+            ? (JSON.parse(new TextDecoder().decode(req.params)) as Record<string, unknown>)
+            : {};
+          herCalls.push({ method: name, params });
+          if (name === "reading/set") {
+            if (setFail) throw new Error("offline");
+            const path = String(params.path ?? "");
+            const sha = String(params.sha256 ?? "");
+            const at = Number(params.at ?? 0);
+            const idx = serverPlaces.findIndex((p) => p.path === path && p.sha256 === sha);
+            if (idx >= 0) serverPlaces[idx] = { path, sha256: sha, at };
+            else serverPlaces.push({ path, sha256: sha, at });
+            return callResult({});
+          }
+          if (name === "reading/list") {
+            if (listFail) throw new Error("offline");
+            return callResult({ places: serverPlaces });
+          }
+          return callResult({});
+        }
+        if (method.endsWith("GetStatus")) {
+          return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [{
+          machineId: "m1", machineName: "A", online: true, local: true,
+          her: { enabled: true, running: true, modelReady: true },
+        }],
+      }));
+      await eng.her.leavePlace("bot1", "secret.pdf", "", 7000);
+      const pendingOnly = await eng.her.loadReadingPlaces("bot1");
+      assert.equal(pendingOnly[herReadingKey("secret.pdf", "")], 7000);
+      listFail = false;
+      const merged = await eng.her.loadReadingPlaces("bot1");
+      assert.equal(merged[herReadingKey("a.md", "s1")], 5000);
+      assert.equal(merged[herReadingKey("secret.pdf", "")], 7000);
+      setFail = false;
+      const places = await eng.her.loadReadingPlaces("bot1");
+      assert.equal(places[herReadingKey("a.md", "s1")], 5000);
+      assert.equal(places[herReadingKey("secret.pdf", "")], 7000);
+      assert.equal(herCalls.filter((c) => c.method === "reading/set").length, 4);
+      const before = herCalls.length;
+      await eng.her.loadReadingPlaces("bot1");
+      assert.equal(herCalls.filter((c) => c.method === "reading/set").length, 4);
+      assert.ok(herCalls.length > before);
+    } finally {
+      eng.stop();
+    }
+
+    const her = view("HerAndOfficeView");
+    assert.match(her, /if \(this\.previewViewport > 0 && span <= 0\) return HER_READ_END_TEN_THOUSANDTHS;/);
+    assert.match(her, /if \(span <= 0\) \{\s*at = HER_READ_END_TEN_THOUSANDTHS;/);
+    assert.match(her, /private openHerImages\(images: Array<HerInlineImageDto>, startIndex: number\): void/);
+    assert.match(her, /uri: `data:\$\{img\.mimeType\.length > 0 \? img\.mimeType : 'image\/png'\};base64,\$\{img\.base64Data\}`/);
+    assert.match(her, /this\.openHerImages\(entry\.item\.images, idx\)/);
+    assert.match(her, /ImageLightbox\(\{\s*items: this\.inlineGalleryItems,\s*start: this\.inlineGalleryStart,/);
+    assert.match(her, /if \(this\.farFromEnd\) \{/);
+    assert.match(her, /this\.farFromEnd = this\.scrollAwayVp > 240;/);
+    assert.match(her, /onReachEnd\(\(\) => \{\s*this\.followEnd = true;\s*this\.resetScrollAway\(\);/);
+    // GripHoldManager hooks and alignment remain intact.
+    assert.match(her, /GripHoldManager\.instance\.subscribe\(\(left: boolean\) => \{/);
+    assert.match(her, /Stack\(\{ alignContent: this\.heldLeft \? Alignment\.BottomStart : Alignment\.BottomEnd \}\)/);
+  });
+
+  test("P2-20 abilities channel polling, routine running timer/reload, run navigation and routine_not_found", () => {
+    const pages = view("HerSubPagesView");
+    const controller = fs.readFileSync(path.join(here, "herController.ts"), "utf8");
+    assert.match(pages, /private channelsPollTimer: number = -1;/);
+    assert.match(pages, /aboutToDisappear\(\): void \{\s*this\.settingsAlive = false;\s*if \(this\.channelsPollTimer >= 0\) \{\s*clearInterval\(this\.channelsPollTimer\);/);
+    assert.match(pages, /private syncChannelsPolling\(\): void \{[\s\S]*?this\.channelsPollTimer = setInterval\(\(\) => \{\s*void this\.pollChannelsSummary\(\);\s*\}, 10000\);/);
+    assert.match(pages, /this\.activeTab = id;\s*AppStore\.instance\.setPref\('herTab', id\);\s*this\.syncChannelsPolling\(\);/);
+
+    assert.match(controller, /runningSinceMs: line\.kind === "running" && line\.since \? line\.since\.getTime\(\) : 0/);
+    assert.match(controller, /err instanceof HerRpcCallError && err\.kind === "routine_not_found"/);
+    assert.match(controller, /gone: true/);
+    assert.match(controller, /runningSinceMs,[\s\S]*?gone: false/);
+
+    assert.match(pages, /struct HerRoutineDetailPageView \{[\s\S]*?@Prop @Watch\('onHerStateChanged'\) herState/);
+    assert.match(pages, /private onHerStateChanged\(\): void \{\s*if \(!this\.alive\) return;[\s\S]*?void this\.reloadDetail\(\);/);
+    assert.match(pages, /this\.clockTimer = setInterval\(\(\) => \{[\s\S]*?this\.nowEpochSec = Math\.floor\(Date\.now\(\) \/ 1000\);[\s\S]*?\}, 1000\);/);
+    assert.match(pages, /if \(this\.detail\.running && this\.detail\.runningSinceMs > 0\) \{\s*Row\(\) \{\s*Text\(herL\('Running for'\)\)/);
+    assert.match(pages, /this\.detail !== null && this\.detail\.gone[\s\S]*?herL\('This Scheduled Task Is Gone'\)/);
+
+    assert.match(pages, /private isFromRoutine\(\): boolean \{[\s\S]*?stack\[stack\.length - 2\]\.kind === 'Routine'/);
+    assert.match(pages, /if \(!this\.detail\.routineDeleted && !this\.isFromRoutine\(\)\) \{\s*HermeshSymbol\(/);
+    assert.match(pages, /if \(cur !== null && !cur\.routineDeleted && !this\.isFromRoutine\(\)\) \{\s*AppStore\.instance\.pushRoute\(createRouteEntry\('Routine', cur\.routineId\)\);/);
+    assert.match(pages, /this\.detail !== null && this\.detail\.gone[\s\S]*?herL\('This Run Is Gone'\)[\s\S]*?herL\('Its scheduled task may have been deleted\.'\)/);
+    const actionsStart = pages.indexOf("// Stop (while running), Run Again & Ask Her to Check");
+    const actionsEnd = pages.indexOf("if (this.detail.steps.length > 0)", actionsStart);
+    const actions = pages.slice(actionsStart, actionsEnd);
+    assert.match(actions, /if \(!this\.detail\.routineDeleted && this\.isRoutineRunning\(this\.detail\)\) \{\s*Button\(L\('Stop'\)\)/);
+    assert.match(actions, /if \(this\.detail\.outcome === 'failed'\) \{[\s\S]*?if \(!this\.detail\.routineDeleted && !this\.isRoutineRunning\(this\.detail\)\) \{[\s\S]*?Button\(herL\('Run Again'\)\)[\s\S]*?Button\(herL\('Ask %@ to Check', this\.herState\.botName\)\)/);
+  });
+
+  test("P2-21 Skills offline/gone/footers, Memory preview routing, environment info and Channels load/footers", () => {
+    const pages = view("HerSubPagesView");
+    const her = view("HerAndOfficeView");
+    const controller = fs.readFileSync(path.join(here, "herController.ts"), "utf8");
+
+    // Skills: offline switches/upload, gone detail, section and upload footers.
+    assert.match(pages, /Toggle\(\{ type: ToggleType\.Switch, isOn: s\.enabled \}\)[\s\S]*?\.enabled\(this\.isMachineOnline\(\)\)/);
+    assert.match(pages, /\.enabled\(!this\.uploading && this\.isMachineOnline\(\)\)/);
+    assert.match(pages, /Text\(herL\('Folders in skills\.paths\.'\)\)/);
+    assert.match(pages, /Text\(herL\('Updated with Her\.'\)\)/);
+    assert.match(pages, /A skill is a folder with a SKILL\.md, uploaded as a \.zip or \.skill archive from Files\. Her checks its header, then copies it into ~\/\.her\/skills on %@\./);
+    assert.match(pages, /Her skipped them; the other skills are not affected\. Once they are fixed, the list updates by itself\./);
+    assert.match(pages, /if \(found === null\) \{\s*this\.skillItem = null;\s*this\.detail = null;\s*this\.gone = true;\s*return;/);
+    assert.match(pages, /Text\(herL\('This Skill Is Gone'\)\)[\s\S]*?Text\(herL\('It was removed, here or elsewhere\.'\)\)/);
+    assert.match(pages, /Her uses it only when you name it\./);
+    assert.match(pages, /This skill comes from a folder in skills\.paths\. It can only be turned off here\./);
+
+    // Memory subpage routes by preview kind and catches clear failures.
+    assert.match(pages, /const previewKind = herFilePreviewKind\(p\.name, false\);/);
+    assert.match(pages, /if \(previewKind === 'system' \|\| previewKind === 'office' \|\| previewKind === 'workbook'\) \{[\s\S]*?openLocalFileWithSystemPreview\(localPath, p\.name, ''\)/);
+    assert.match(pages, /if \(previewKind === 'image'\) \{[\s\S]*?pagePreviewImageBase64 = helper\.encodeToStringSync\(raw\)/);
+    assert.match(pages, /this\.pagePreviewCodeMode = previewKind === 'code';/);
+    assert.match(pages, /eng\.her\.clearMemory\(\)\.then\(\(\) => \{[\s\S]*?\}\)\.catch\(\(err: Error\) => \{/);
+
+    // Environment chooser/page carries platform, data hint and grant note.
+    assert.match(controller, /platform: m\.status\?\.platform \?\? "",/);
+    assert.match(controller, /herData: \(m\.status\?\.her\?\.data \?\? m\.her\?\.data\) === true,/);
+    assert.match(pages, /EnvironmentBadgeView\(\{\s*platform: m\.platform,\s*machineName: m\.machineName,/);
+    assert.match(pages, /if \(m\.herData\) \{\s*Text\(L\('Her’s data from before is still here'\)\)/);
+    assert.match(pages, /Text\(L\('Her can use all your computers: start coding agents in any project, read their sessions and answer them\. This doesn’t expire\. Turn Her off to end it\.'\)\)/);
+    assert.match(her, /platform: m\.platform\.length > 0 \? m\.platform : this\.machinePlatformForId\(m\.machineId\)/);
+    assert.match(her, /if \(m\.herData\) \{\s*Text\(L\('Her’s data from before is still here'\)\)/);
+
+    // Channels: do not show Available before initial load; place footers and catches.
+    assert.match(pages, /if \(this\.channelsView !== null\) \{\s*if \(this\.channelsView\.accounts\.length > 0\) \{/);
+    assert.match(pages, /if \(this\.channelsView\.accounts\.length > 0\) \{\s*Text\(herL\('Available'\)\)/);
+    assert.match(pages, /\} else if \(this\.channelError\.length > 0\) \{\s*Text\(this\.channelError\)/);
+    assert.match(pages, /Text\(\s*herL\(\s*'Her ignores everything a blocked person sends in %@\.',/);
+    assert.match(pages, /Text\(channelPlaceClearNote\(this\.place\.isGroup, this\.accountKind\)\)/);
+    assert.match(pages, /setChannelPlacePaused\(this\.accountId, this\.placeId, !isOn\)\.then\(\(\) => \{\s*this\.loadPlace\(\);\s*\}\)\.catch/);
+    assert.match(pages, /setChannelPersonBlocked\(this\.accountId, person\.id, !person\.blocked\)[\s\S]*?\.catch/);
+    assert.match(pages, /clearChannelPlace\(this\.accountId, this\.placeId\)\.then\(\(\) => \{[\s\S]*?\.catch/);
+  });
+
+  test("P2-22 LiveBrowser URL/retry/anchor zoom, ConnectModal inline validation/icons and SearchKey about/draft", () => {
+    const pages = view("HerSubPagesView");
+    assert.match(pages, /name: this\.displayUrl\(\)\.startsWith\('https:\/\/'\) \? 'lock\.fill' : 'globe'/);
+    assert.match(pages, /private startTab\(\): string \| undefined \{[\s\S]*?if \(this\.activeTab\.length > 0\) return this\.activeTab;[\s\S]*?return this\.initialTab\.length > 0 \? this\.initialTab : undefined;/);
+    assert.match(pages, /const started = await eng\.her\.startLiveBrowser\(\s*this\.effectiveSessionId\(\),\s*this\.startTab\(\)/);
+    assert.match(pages, /this\.errorText = '';\s*this\.resetZoom\(\);\s*this\.startStream\(\);/);
+    assert.match(pages, /centerX: this\.zoomAnchorSet \? this\.zoomAnchorX : this\.canvasWidthVp \/ 2,\s*centerY: this\.zoomAnchorSet \? this\.zoomAnchorY : this\.canvasHeightVp \/ 2,/);
+    assert.match(pages, /this\.zoomAnchorX = ev\.pinchCenterX;\s*this\.zoomAnchorY = ev\.pinchCenterY;\s*this\.zoomAnchorSet = true;/);
+    assert.match(pages, /const ax = this\.zoomAnchorSet \? this\.zoomAnchorX : cx;\s*const ay = this\.zoomAnchorSet \? this\.zoomAnchorY : cy;/);
+    assert.match(pages, /private resetZoom\(\): void \{[\s\S]*?this\.zoomScale = 1\.0;[\s\S]*?this\.zoomAnchorSet = false;/);
+
+    assert.match(pages, /private addressProblem\(\): string \{[\s\S]*?herL\('Enter an address that starts with https:\/\/\.'\)[\s\S]*?herL\('Only http and https addresses work\.'\)/);
+    assert.match(pages, /if \(this\.addressProblem\(\)\.length > 0\) \{\s*Text\(this\.addressProblem\(\)\)\s*\.fontSize\(12\)\s*\.fontColor\(this\.palette\.danger\)/);
+    assert.match(pages, /herL\('Connectors that run as a command are added on the Mac\.'\)/);
+    assert.match(pages, /\.enabled\(\s*!this\.busy &&\s*this\.urlInput\.trim\(\)\.length > 0 &&\s*this\.addressProblem\(\)\.length === 0\s*\)/);
+    assert.match(pages, /\} else if \(this\.step === 'intro'\) \{\s*HerConnectorTileView\(\{/);
+    assert.match(pages, /\} else if \(this\.step === 'token'\) \{\s*HerConnectorTileView\(\{/);
+    assert.match(pages, /\} else \{\s*HermeshSymbol\(\{\s*name: 'xmark\.circle\.fill',/);
+
+    assert.match(pages, /case 'exa':\s*return herL\('Works without a key\. With one it uses your own credit, at higher limits\.'\);/);
+    assert.match(pages, /case 'bocha':\s*return herL\('A search service for Chinese content\.'\);/);
+    assert.match(pages, /if \(searchKeySheetAbout\(this\.keyTarget\.id\)\.length > 0\) \{\s*Text\(searchKeySheetAbout\(this\.keyTarget\.id\)\)/);
+    assert.match(pages, /Text\(herL\('Kept in the credential store on %@\.', this\.herState\.machineName\)\)/);
+    const saveStart = pages.indexOf("private async saveAndTestKey()");
+    const saveEnd = pages.indexOf("private async confirmRemoveKey()", saveStart);
+    const save = pages.slice(saveStart, saveEnd);
+    assert.ok(
+      save.indexOf("this.keyDraft = '';") >= 0 &&
+      save.indexOf("this.keyDraft = '';") < save.indexOf("eng.her.setWebSearchKey"),
+    );
+  });
+
+  test("P2-23 Settings environment rows bind the shared machine menu with remote desktop", () => {
+    const account = view("AccountSettingsAndSheetsView");
+    const env = view("EnvironmentsGrantsAccountView");
+    const menu = view("MachineMenu");
+    const start = account.indexOf("  renderEnvironmentRow(m: MachineDto) {");
+    const row = account.slice(start, account.indexOf("// Route 1.2", start));
+    assert.match(row, /\.bindContextMenu\(MachineMenuItems\(m, false, false\), ResponseType\.LongPress\)/);
+    assert.match(account, /import \{ MachineMenuItems \} from '\.\/MachineMenu';/);
+    assert.match(menu, /MenuItem\(\{ content: L\('Remote Desktop'\) \}\)/);
+    assert.match(menu, /Menu\(\) \{\s*if \(m\.online && machineSupportsRemoteDesktop\(m\)\)/);
+    assert.match(env, /export \{ MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop \};/);
+  });
+
+  test("P2-24 project capability gates, isRepo and grantsReaching reach footer", () => {
+    const sheets = view("AccountSettingsAndSheetsView");
+    const env = view("EnvironmentsGrantsAccountView");
+    const index = fs.readFileSync(path.join(here, "index.ts"), "utf8");
+
+    const addProject = index.slice(index.indexOf("  async addProject("), index.indexOf("  async saveProjectConfig("));
+    assert.match(addProject, /namesInAnyScript\(machine\)/);
+    assert.doesNotMatch(addProject, /taken,\s*true\)/);
+
+    assert.doesNotMatch(sheets, /namesInAnyScript \?\? true/);
+    assert.match(sheets, /private anyScriptNames\(\): boolean \{\s*return this\.currentMachine\(\)\?\.namesInAnyScript === true;/);
+    assert.match(sheets, /if \(this\.currentMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Row\(\) \{\s*Row\(\)\s*\.width\('100%'\)\s*\.height\(0\.5\)/);
+    assert.match(sheets, /if \(!\(this\.currentMachine\(\)\?\.abilities\.includes\('project_group_root'\) === true\)\) \{\s*return;\s*\}/);
+    assert.match(sheets, /this\.nestedReposCount >= 2 &&\s*this\.currentMachine\(\)\?\.abilities\.includes\('project_group_root'\) === true/);
+    assert.match(sheets, /private reachAllLabels\(\): Array<string> \{[\s\S]*?grantsReaching\([\s\S]*?if \(reaching\[i\]\.all\) out\.push\(reaching\[i\]\.label\)/);
+    assert.match(sheets, /private reachNamedLabels\(\): Array<string> \{[\s\S]*?grantsReaching\([\s\S]*?if \(!reaching\[i\]\.all\) out\.push\(reaching\[i\]\.label\)/);
+    assert.match(sheets, /L\(\s*'%@ may use every project on this machine, so this one too once it’s added\.',\s*formatReachLabels\(this\.reachAllLabels\(\)\)/);
+    assert.match(sheets, /L\(\s*'%@ may use a project called “%@”, so this folder too once it’s added\.',\s*formatReachLabels\(this\.reachNamedLabels\(\)\),\s*this\.projectIdInput\.trim\(\)/);
+    assert.match(sheets, /'Agents call it “%@”: another project here is called “%@”\.'/);
+
+    assert.doesNotMatch(env, /repoUrl\.length/);
+    assert.match(env, /badge: p\.isRepo \|\| p\.useWorktree \? 'git' : ''/);
+    assert.match(env, /this\.mustProject\(\)\.isRepo \|\| this\.mustProject\(\)\.useWorktree/);
+    assert.match(env, /if \(this\.findMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Row\(\{ space: 8 \}\) \{\s*HermeshSymbol\(\{\s*name: 'square\.stack\.3d\.up'/);
+    assert.match(env, /!this\.mustProject\(\)\.useWorktree &&\s*!this\.mustProject\(\)\.isRepo &&\s*this\.findMachine\(\)\?\.abilities\.includes\('project_group_in_place'\) === true/);
+
+    const base = {
+      clientId: "",
+      grantId: "",
+      label: "",
+      online: false,
+      expiresAtText: "",
+      machinesScope: "",
+      projectsScope: "",
+      agentsScope: "",
+      custodian: "",
+      revoked: false,
+      herMachineId: "",
+      fingerprint: "",
+      lastSeenSec: 0,
+      daysLeft: 0,
+      hasSpec: true,
+      machineIds: ["*"],
+      projectIds: ["*"],
+    };
+    const reaching = grantsReaching(
+      [
+        { ...base, clientId: "her", label: "Her" },
+        { ...base, clientId: "grok", label: "Grok", machineIds: ["m1"], projectIds: ["relay"] },
+        { ...base, clientId: "other", label: "Other", machineIds: ["m2"] },
+        { ...base, clientId: "revoked", label: "Revoked", revoked: true },
+        { ...base, clientId: "pending", label: "Pending", hasSpec: false },
+      ],
+      "m1",
+      "relay",
+    );
+    assert.deepEqual(reaching.map((g) => [g.label, g.all]), [["Her", true], ["Grok", false]]);
+    assert.deepEqual(grantsReaching([{ ...base, label: "Named", projectIds: ["named"] }], "m1", ""), []);
+  });
+
+  test("P2-25 folder browser homeFullPath/Windows paths, screenWay capability, stale provider failure and AvcDecoder stop", () => {
+    const sheets = view("AccountSettingsAndSheetsView");
+    const env = view("EnvironmentsGrantsAccountView");
+    const menu = view("MachineMenu");
+    const index = fs.readFileSync(path.join(here, "index.ts"), "utf8");
+    const dts = fs.readFileSync(path.join(here, "hermesh_sdk.d.ts"), "utf8");
+    const cpp = fs.readFileSync(path.join(appDir, "entry/src/main/cpp/screen_napi.cpp"), "utf8");
+
+    // Shared folder helpers come from core and are re-exported by the Harmony SDK.
+    assert.match(index, /export \{\s*folderCrumbs,\s*folderName,\s*isUnchoosableFolderRoot,\s*joinFolderPath,\s*normalizeBrowserPath,\s*type FolderCrumb,\s*\} from "@hermesh\/core\/machines";/);
+    assert.match(index, /fullPath: res\.fullPath/);
+    assert.match(index, /return cleanParent\.length > 0 \? joinFolderPath\(cleanParent, name\) : name;/);
+    assert.match(dts, /export declare function folderCrumbs\(shown: string, fullPath\?: string, homeFullPath\?: string\): FolderCrumb\[\];/);
+    assert.deepEqual(
+      folderCrumbs("~", "/Users/me").map((c) => [c.label, c.path]),
+      [["/", "/"], ["Users", "/Users"], ["~", "~"]],
+    );
+    assert.deepEqual(
+      folderCrumbs("~/Projects", "/vol3/1000/Projects", "/Users/me").map((c) => c.path),
+      ["/", "/Users", "~", "~/Projects"],
+    );
+    assert.deepEqual(
+      folderCrumbs("~", "C:\\Users\\me").map((c) => [c.label, c.path]),
+      [["C:\\", "C:\\"], ["Users", "C:\\Users"], ["~", "~"]],
+    );
+    assert.equal(normalizeBrowserPath(" D:\\ "), "D:\\");
+    assert.equal(joinFolderPath("D:\\", "code"), "D:\\code");
+    assert.equal(isUnchoosableFolderRoot("C:\\"), true);
+
+    assert.match(sheets, /@State homeFullPath: string = '';/);
+    assert.match(sheets, /if \(listing\.path === '~' && listing\.fullPath\.length > 0\) \{\s*this\.homeFullPath = listing\.fullPath;\s*\}/);
+    assert.match(sheets, /const crumbs = folderCrumbs\(clean, fullPath, homeFullPath\);/);
+    assert.match(sheets, /buildFolderBreadcrumbs\(shown, full, this\.homeFullPath\)/);
+    assert.match(sheets, /private pathPlaceholder\(\): string \{[\s\S]*?startsWith\('windows'\)[\s\S]*?return 'C:\\\\code\\\\my-app';[\s\S]*?return '\/path\/to\/my-app';/);
+    assert.match(sheets, /TextInput\(\{ text: this\.typedPathDraft, placeholder: this\.pathPlaceholder\(\) \}\)/);
+    assert.doesNotMatch(sheets, /placeholder: '~\/code\/my-app'/);
+    assert.match(sheets, /const next: string = normalizeBrowserPath\(this\.typedPathDraft\);/);
+    assert.match(sheets, /if \(parentFolderPath\(this\.browsePath\) !== this\.browsePath\) \{/);
+    assert.match(sheets, /const win = \/\^\(\[A-Za-z\]:\)\[\\\\\/\]\*\(\.\*\)\$\/\.exec\(clean\);/);
+
+    // Screen way maps into MachineDto and counts as a remote desktop capability.
+    assert.match(index, /screenWay: m\.status\?\.screen\?\.way \?\? "",/);
+    assert.match(dts, /screenWay: string;/);
+    assert.match(menu, /return !m\.local && \(m\.screenAvailable \|\| m\.screenWay\.length > 0 \|\| m\.screenOff \|\| m\.screenError\.length > 0\);/);
+    const eng = HermeshEngine.createLive({
+      async unary(): Promise<ArrayBuffer> {
+        return new ArrayBuffer(0);
+      },
+      openStream(): number { return 1; },
+      closeStream(): void {},
+    });
+    try {
+      const snapshot = eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        machines: [create(MachineSchema, {
+          machineId: "m1",
+          machineName: "Box",
+          online: true,
+          status: create(MachineStatusSchema, {
+            screen: create(ScreenStatusSchema, { way: "wlroots" }),
+          }),
+        })],
+      }));
+      assert.equal(snapshot.machines[0].screenWay, "wlroots");
+    } finally {
+      eng.stop();
+    }
+
+    // A failed update no longer leaves its old detail once the tool was updated by hand.
+    assert.match(
+      env,
+      /activeOperationPhase === 'failed' &&\s*this\.mustProvider\(\)\.activeOperationDetail\.length > 0 &&\s*\(hasProviderUpdate\([\s\S]*?\) \|\|\s*this\.mustProvider\(\)\.activeOperationAction !== 'update'\)/,
+    );
+
+    // stop() keeps the first-frame callback so an SPS change before the first frame still reports it.
+    const stop = cpp.slice(cpp.indexOf("void stop()"), cpp.indexOf("};\n\nstatic std::string urlEncode"));
+    assert.ok(stop.length > 0);
+    assert.doesNotMatch(stop, /onFirstFrame\s*=\s*nullptr/);
+    assert.match(stop, /OH_VideoDecoder_Stop\(dec\);\s*OH_VideoDecoder_Destroy\(dec\);/);
   });
 });

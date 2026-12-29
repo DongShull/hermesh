@@ -331,7 +331,7 @@ import {
   type ConnectionEvent,
   type SetupRequest as HerSetupRequest,
 } from "@hermesh/her-client";
-import { currentBcp47Locale } from "./strings.ts";
+import { currentBcp47Locale, mailLocale } from "./strings.ts";
 
 export const SESSION_SERVICE_PREFIX = "/hermesh.session.v1.SessionService/";
 
@@ -1320,7 +1320,7 @@ export class HarmonyClient {
       "InviteShareByEmail",
       InviteShareByEmailRequestSchema,
       InviteShareByEmailResponseSchema,
-      { ...init, locale: init.locale || currentBcp47Locale() },
+      { ...init, locale: init.locale || mailLocale() },
       30000,
     );
   }
@@ -1387,7 +1387,7 @@ export class HarmonyClient {
     );
   }
 
-  addPublishedSessionViewer(publishId: string, email: string, locale: string = currentBcp47Locale()) {
+  addPublishedSessionViewer(publishId: string, email: string, locale: string = mailLocale()) {
     return this.call(
       "AddPublishedSessionViewer",
       AddPublishedSessionViewerRequestSchema,
