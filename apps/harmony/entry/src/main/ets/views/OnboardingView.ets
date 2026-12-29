@@ -670,6 +670,8 @@ export struct OnboardingView {
   @State learnExpanded: boolean = false;
   @State erasedSeenId: string = '';
   @State storyBeat: number = 1;
+  @State storyAreaHeightVp: number = 0;
+  @State joinedAnimExpanded: boolean = false;
   @State notificationsGuided: boolean = false;
   @State copiedTag: string = '';
 
@@ -862,6 +864,15 @@ export struct OnboardingView {
     const consoleUrl: string = this.world.status.consoleUrl.trim();
     if (consoleUrl.startsWith('https://') || consoleUrl.startsWith('http://')) return consoleUrl;
     return OFFICIAL_CENTER_URL;
+  }
+
+  private herStoryCardCount(): number {
+    // Three cards where the height allows; a compact screen shows two (iOS ViewThatFits).
+    return this.storyAreaHeightVp > 0 && this.storyAreaHeightVp < 330 ? 2 : 3;
+  }
+
+  private visibleHerStoryCards(): Array<HerStoryCardSpec> {
+    return HER_STORY_CARDS.slice(0, this.herStoryCardCount());
   }
 
   private storyCardPhase(index: number): string {
@@ -1203,7 +1214,12 @@ export struct OnboardingView {
 
   private transitionToJoined(): void {
     this.notificationsGuided = false;
+    this.joinedAnimExpanded = false;
     this.goStep('joined');
+    triggerHaptic('success');
+    setTimeout(() => {
+      if (this.step === 'joined') this.joinedAnimExpanded = true;
+    }, 20);
     if (this.joinedAdvanceTimerId >= 0) clearTimeout(this.joinedAdvanceTimerId);
     this.joinedAdvanceTimerId = setTimeout(() => {
       this.joinedAdvanceTimerId = -1;
@@ -1418,6 +1434,12 @@ export struct OnboardingView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
         .clip(true)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const h = Number(newArea.height);
+          if (h > 0 && Math.abs(h - this.storyAreaHeightVp) > 1) {
+            this.storyAreaHeightVp = h;
+          }
+        })
 
         if (this.errorMsg.length > 0) {
           Text(this.errorMsg)
@@ -1527,11 +1549,11 @@ export struct OnboardingView {
 
       Column({ space: 6 }) {
         ForEach(
-          HER_STORY_CARDS,
+          this.visibleHerStoryCards(),
           (card: HerStoryCardSpec, idx: number) => {
             this.renderHerStoryCard(card, idx)
           },
-          (card: HerStoryCardSpec, idx: number) => `story-${card.agentId}-${idx}`
+          (card: HerStoryCardSpec, idx: number) => `story-${card.agentId}-${idx}-${this.herStoryCardCount()}`
         )
       }
       .width('100%')
@@ -2485,12 +2507,24 @@ export struct OnboardingView {
           .height(124)
           .borderRadius(62)
           .border({ width: 1.2, color: '#2E34D399' })
+          .scale({
+            x: this.joinedAnimExpanded ? 1.24 : 0.58,
+            y: this.joinedAnimExpanded ? 1.24 : 0.58,
+          })
+          .opacity(this.joinedAnimExpanded ? 0 : 0.9)
+          .animation({ duration: 900, curve: Curve.EaseOut })
 
         Row()
           .width(92)
           .height(92)
           .borderRadius(46)
           .border({ width: 1.5, color: '#5934D399' })
+          .scale({
+            x: this.joinedAnimExpanded ? 1.5 : 0.58,
+            y: this.joinedAnimExpanded ? 1.5 : 0.58,
+          })
+          .opacity(this.joinedAnimExpanded ? 0 : 1)
+          .animation({ duration: 760, curve: Curve.EaseOut })
 
         Row() {
           HermeshSymbol({
@@ -2505,6 +2539,12 @@ export struct OnboardingView {
         .borderRadius(32)
         .backgroundColor(INK_GREEN)
         .justifyContent(FlexAlign.Center)
+        .scale({
+          x: this.joinedAnimExpanded ? 1 : 0.3,
+          y: this.joinedAnimExpanded ? 1 : 0.3,
+        })
+        .opacity(this.joinedAnimExpanded ? 1 : 0)
+        .animation({ duration: 420, curve: Curve.FastOutSlowIn })
       }
       .width(128)
       .height(128)

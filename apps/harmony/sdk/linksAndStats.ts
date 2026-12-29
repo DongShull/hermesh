@@ -1669,11 +1669,8 @@ export function computeAgentLimits(machines: readonly Machine[], nowSec?: number
     const suppressReported = GOOGLE_HARNESS_AGENTS.has(c.agent) && bars.length === 0;
     const showReported = obsSec > 0 && !suppressReported;
     const relativeAgo = showReported ? agoText(new Date(obsSec * 1000), nowDate) : "";
-    let reportedByLine =
+    const reportedByLine =
       showReported && machineName.length > 0 ? L("Reported by %@ · %@", machineName, relativeAgo) : "";
-    if (c.agent === "antigravity" && showReported && nowDate.getTime() - obsSec * 1000 > 60_000) {
-      reportedByLine += "\n" + L("No new quota report. Showing the last known limits.");
-    }
     return {
       agent: c.agent,
       agentTitle: codingAgentTitle(c.agent),

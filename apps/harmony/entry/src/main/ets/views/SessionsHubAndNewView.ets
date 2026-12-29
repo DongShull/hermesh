@@ -11,7 +11,7 @@ import { MachineMenuItems } from './EnvironmentsGrantsAccountView';
 //   4. ImportSessionsSheetView — CLI history browser per machine & agent instance, auto-import toggle,
 //      multi-folder batch checklist, and 800ms polled import job progress bar with Stop support.
 
-import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { curves, KeyboardAvoidMode } from '@kit.ArkUI';
 import {
   AgentLogoView,
   copyTextToClipboard,
@@ -26,11 +26,13 @@ import {
   RunningWaveDotsView,
   RunningTitleView,
   SharedGitDeliveryGlyphView,
+  triggerHaptic,
 } from '../design/Theme';
 import { HerAvatarView } from './HerAndOfficeView';
 import {
   ArchiveCheckResultDto,
   AttachmentRefDto,
+  agoText,
   base64Encode,
   BranchListItemDto,
   codingAgentTitle,
@@ -58,6 +60,10 @@ import {
   PendingAcceptedShareDto,
   ProjectDto,
   resolveNewSessionWorkspace,
+  ROLE_SWIPE_SPACING,
+  roleSwipeDragProgress,
+  roleSwipeHapticDetent,
+  roleSwipeLandsOnHer,
   SCRATCH_PROJECT,
   SessionBranchesDto,
   SessionCardDto,
@@ -1036,6 +1042,7 @@ export struct SessionsHubView {
   @State machineFilter: string = '';
   @State orderedMachineIds: Array<string> = [];
   @State networkOffline: boolean = AppStore.instance.isNetworkOffline();
+  private pillsScrolling: boolean = false;
 
   @State collapsedSections: Array<string> = [];
   private sectionLimits: Record<string, number> = {};
@@ -1135,7 +1142,7 @@ export struct SessionsHubView {
       AppStore.instance.isNetworkOffline() ||
       !AppStore.instance.isWatchedLive() ||
       !this.world.status.relayConnected;
-    const res = this.envOrderStabilizer.update(items, Date.now(), globalDown, false);
+    const res = this.envOrderStabilizer.update(items, Date.now(), globalDown, this.pillsScrolling);
     let changed: boolean = res.orderedIds.length !== this.orderedMachineIds.length;
     if (!changed) {
       for (let i = 0; i < res.orderedIds.length; i++) {
@@ -1262,24 +1269,37 @@ export struct SessionsHubView {
   }
 
   private loadSavedPrefs(): void {
-    const g = AppStore.instance.getPref('sessions.grouping', 'status');
+    this.syncViewPrefsFromStore();
+  }
+
+  private syncViewPrefsFromStore(): void {
+    if (AppStore.instance.isDemo) return;
+    const g = AppStore.instance.getPref('sessions.grouping', this.grouping);
     if (g === 'status' || g === 'date' || g === 'project' || g === 'agent' || g === 'machine') {
       this.grouping = g;
     }
-    const rawSort = AppStore.instance.getPref('sessions.sort', 'default').trim().toLowerCase();
+    const rawSort = AppStore.instance
+      .getPref('sessions.sort', this.effectiveSortKey())
+      .trim()
+      .toLowerCase();
     const hasAscSuffix = rawSort.endsWith('_asc');
+    const hasDescSuffix = rawSort.endsWith('_desc');
     const baseSort = rawSort.replace(/_(asc|desc)$/, '');
     if (baseSort === 'default' || baseSort === 'updated' || baseSort === 'created') {
       this.sort = baseSort;
     }
-    this.newestFirst = hasAscSuffix ? false : AppStore.instance.getBoolPref('sessions.newestFirst', true);
+    if (hasAscSuffix || hasDescSuffix) {
+      this.newestFirst = !hasAscSuffix;
+    } else {
+      this.newestFirst = AppStore.instance.getBoolPref('sessions.newestFirst', this.newestFirst);
+    }
     this.showMetadata = AppStore.instance.getBoolPref('sessions.hubMetadata', true);
-    this.nest = AppStore.instance.getBoolPref('sessions.nest', true);
+    this.nest = AppStore.instance.getBoolPref('sessions.nest', this.nest);
     this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
   }
 
   private syncFromStore(): void {
-    if (!AppStore.instance.isDemo) this.showArchived = AppStore.instance.getBoolPref('sessions.showArchived', false);
+    this.syncViewPrefsFromStore();
     const folds = AppStore.instance.sessionFolds('collapsed');
     for (const id of folds) this.sectionLimits[id] = SECTION_INITIAL_LIMIT;
     this.collapsedSections = folds;
@@ -1599,6 +1619,11 @@ export struct SessionsHubView {
       }
     }
     return null;
+  }
+
+  private machineLastOnlineText(m: MachineDto): string {
+    if (m.lastSeenSec <= 0) return L('Last online %@', L('a long time ago'));
+    return L('Last online %@', agoText(new Date(m.lastSeenSec * 1000), new Date()));
   }
 
   private openNetworkDiagnostics(targetMid: string = ''): void {
@@ -2019,7 +2044,7 @@ export struct SessionsHubView {
                 }
               }
               .height(36)
-              .bindContextMenu(MachineMenuItems(m, true), ResponseType.LongPress)
+              .bindContextMenu(MachineMenuItems(m, true, true), ResponseType.LongPress)
               .padding({ left: 12, right: 13 })
               .borderRadius(18)
               .backgroundColor(
@@ -2051,6 +2076,13 @@ export struct SessionsHubView {
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
+      .onScrollStart(() => {
+        this.pillsScrolling = true;
+      })
+      .onScrollStop(() => {
+        this.pillsScrolling = false;
+        this.refreshEnvironmentOrder();
+      })
       .width('100%')
     }
     .width('100%')
@@ -2076,17 +2108,24 @@ export struct SessionsHubView {
         )
         .justifyContent(FlexAlign.Center)
 
-        Text(
-          !this.selectedOfflineMachine()!.online
-            ? L('Offline')
-            : `${L('Not responding')} · ${L('Retrying')}`
-        )
-          .fontSize(12.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
+        Row({ space: 5 }) {
+          Text(!this.selectedOfflineMachine()!.online ? L('Offline') : L('Not responding'))
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+          Text(
+            !this.selectedOfflineMachine()!.online
+              ? `· ${this.machineLastOnlineText(this.selectedOfflineMachine()!)}`
+              : `· ${L('Retrying')}`
+          )
+            .fontSize(12.5)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
 
         Row({ space: 3 }) {
           Text(L('Diagnostics'))
@@ -2285,7 +2324,7 @@ export struct SessionsHubView {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
         }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
-          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true))
+          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true, false))
       }
       if (sec.canStartScoped) {
         Row() {
@@ -3062,6 +3101,13 @@ export struct NewSessionView {
   @State attachmentPreviews: Array<AttachmentPreviewDto> = [];
   @State pendingUploads: Array<PendingUploadDto> = [];
   @State sending: boolean = false;
+  @State startingActive: boolean = false;
+  @State startingPrompt: string = '';
+  @State startingAttachments: Array<AttachmentRefDto> = [];
+  @State startingRefusal: string = '';
+  @State startingSending: boolean = false;
+  @State startingSlow: boolean = false;
+  @State startingAtSec: number = 0;
   @State showHerConsentModal: boolean = false;
   @State planMode: boolean = false;
 
@@ -3072,6 +3118,12 @@ export struct NewSessionView {
 
   private unsubscribe: (() => void) | null = null;
   private lastTargetSig: string = '';
+  private draftController: TextAreaController = new TextAreaController();
+  private pendingStartParams: StartRichSessionParamsDto | null = null;
+  private startBackupDraft: ComposerDraftDto | null = null;
+  private startBackupPreviews: Array<AttachmentPreviewDto> = [];
+  private startToken: number = 0;
+  private startSlowTimer: number = -1;
   private mayChooseHer: boolean = false;
   private herModeVersion: number = 0;
   private catalogReqSeq: number = 0;
@@ -3080,6 +3132,7 @@ export struct NewSessionView {
   private savedAgentProjectId: string = '';
   private dragStartProgress: number = 0;
   private isRoleDragging: boolean = false;
+  private roleDragLastHapticIsHer: boolean = false;
   private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
 
   aboutToAppear(): void {
@@ -3101,6 +3154,10 @@ export struct NewSessionView {
 
   aboutToDisappear(): void {
     AppStore.instance.composingHer = false;
+    if (this.startSlowTimer >= 0) {
+      clearTimeout(this.startSlowTimer);
+      this.startSlowTimer = -1;
+    }
     try {
       this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
     } catch {
@@ -3611,13 +3668,14 @@ export struct NewSessionView {
     return allowed.length > 0 ? allowed[0] : 'auto';
   }
 
-  private switchRole(nextIsHer: boolean, automatic: boolean = false): void {
+  private switchRole(nextIsHer: boolean, automatic: boolean = false, haptic: boolean = true): void {
     this.mayChooseHer = false;
     if (nextIsHer && !this.hasHer()) return;
     if (this.roleIsHer === nextIsHer) {
       this.roleProgress = nextIsHer ? 1 : 0;
       return;
     }
+    if (haptic) triggerHaptic('selection');
     this.preferredAgent = '';
     if (nextIsHer) {
       this.savedAgentMachineId = this.machineId;
@@ -3641,22 +3699,35 @@ export struct NewSessionView {
     if (!this.hasHer()) return;
     this.isRoleDragging = true;
     this.dragStartProgress = this.roleIsHer ? 1 : 0;
+    this.roleDragLastHapticIsHer = this.roleIsHer;
+    this.roleProgress = this.dragStartProgress;
   }
 
   private onRolePanUpdate(offsetX: number): void {
     if (!this.hasHer() || !this.isRoleDragging) return;
-    // Swiping left (negative offsetX) moves toward Her (1); swiping right moves toward Agent (0)
-    const raw = this.dragStartProgress - offsetX / 110.0;
-    this.roleProgress = Math.min(1, Math.max(0, raw));
+    // Swiping left (negative offsetX) moves toward Her (1); swiping right moves toward Agent (0).
+    // Rubber-banded so overscroll past either end eases instead of hard-clamping.
+    const next = roleSwipeDragProgress(this.dragStartProgress, offsetX);
+    this.roleProgress = next;
+    const detentIsHer = roleSwipeHapticDetent(next, this.roleDragLastHapticIsHer);
+    if (detentIsHer !== this.roleDragLastHapticIsHer) {
+      this.roleDragLastHapticIsHer = detentIsHer;
+      triggerHaptic('selection');
+    }
   }
 
-  private onRolePanEnd(offsetX: number, velocityX: number): void {
+  private onRolePanEnd(offsetX: number, velocityX: number, completed: boolean = true): void {
     if (!this.hasHer() || !this.isRoleDragging) return;
     this.isRoleDragging = false;
-    const projected = this.roleProgress - velocityX / 900.0;
-    const nextIsHer = Math.abs(offsetX) > 22 ? projected >= 0.5 : this.roleProgress >= 0.5;
+    const nextIsHer = completed
+      ? roleSwipeLandsOnHer(this.dragStartProgress, offsetX, velocityX)
+      : this.roleIsHer;
     if (nextIsHer !== this.roleIsHer) {
-      this.switchRole(nextIsHer);
+      if (this.roleDragLastHapticIsHer !== nextIsHer) {
+        this.roleDragLastHapticIsHer = nextIsHer;
+        triggerHaptic('selection');
+      }
+      this.switchRole(nextIsHer, false, false);
     } else {
       this.roleProgress = this.roleIsHer ? 1 : 0;
     }
@@ -4301,6 +4372,30 @@ export struct NewSessionView {
     return this.draftText.trim().length > 0 || this.attachments.length > 0;
   }
 
+  private newComposerEditMenu(): EditMenuOptions {
+    const clearId = TextMenuItemId.of('new_composer_clear');
+    return {
+      onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
+        if (this.draftText.length === 0) return items;
+        const clearItem: TextMenuItem = { id: clearId, content: L('Clear') };
+        return [clearItem, ...items];
+      },
+      onMenuItemClick: (item: TextMenuItem, _range: TextRange): boolean => {
+        if (!item.id.equals(clearId)) return false;
+        try {
+          if (this.draftText.length > 0) {
+            this.draftController.deleteText({ start: 0, end: this.draftText.length });
+          }
+        } catch {
+          // Fall back to clearing the bound draft below
+        }
+        this.draftText = '';
+        this.persistNewDraft();
+        return true;
+      },
+    };
+  }
+
   private herConsentBodyText(): string {
     const slug = this.modelSlug.trim();
     const slashIdx = slug.indexOf('/');
@@ -4316,6 +4411,155 @@ export struct NewSessionView {
     return L(
       'Data: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.'
     );
+  }
+
+  private buildStartParams(promptText: string, sentAttachments: Array<AttachmentRefDto>): StartRichSessionParamsDto {
+    if (this.roleIsHer) {
+      const herParams: StartRichSessionParamsDto = {
+        machineId: this.machineId,
+        projectId: SCRATCH_PROJECT,
+        providerId: 'her',
+        modelSlug: this.modelSlug,
+        reasoningOptionId: this.reasoningOptionId,
+        reasoningEffort: this.reasoningEffort,
+        runtimeMode: this.runtimeMode,
+        interactionMode: 'code',
+        useWorktree: false,
+        baseRef: '',
+        branch: '',
+        memberProjectIds: [],
+        prompt: promptText,
+        attachments: sentAttachments,
+      };
+      return herParams;
+    }
+    const cat = this.catalog;
+    const canWt = cat !== null && cat.canUseWorktree && this.projectId !== SCRATCH_PROJECT;
+    const effectiveWt =
+      cat !== null && cat.isProjectGroup && !cat.canGroupInPlace ? true : canWt ? this.useWorktree : false;
+    const resolvedWs = canWt
+      ? resolveNewSessionWorkspace({
+          worktree: effectiveWt,
+          base: this.baseRef,
+          pendingCheckoutBranch: this.pendingCheckoutBranch,
+          fromRemote: this.fromRemote,
+          branches: this.liveBranches,
+          switchLocked: this.isInPlaceSwitchLocked(),
+          isGroup: cat?.isProjectGroup === true,
+          fallbackDefaultBranch: cat?.defaultBranch ?? '',
+        })
+      : null;
+    const params: StartRichSessionParamsDto = {
+      machineId: this.machineId,
+      projectId: this.projectId.length > 0 ? this.projectId : SCRATCH_PROJECT,
+      providerId: this.providerId,
+      modelSlug: this.modelSlug,
+      reasoningOptionId: this.reasoningOptionId,
+      reasoningEffort: this.reasoningEffort,
+      runtimeMode: this.runtimeMode,
+      interactionMode: this.planMode ? 'plan' : 'code',
+      useWorktree: effectiveWt,
+      baseRef: resolvedWs !== null ? resolvedWs.baseRef : '',
+      branch: resolvedWs !== null ? resolvedWs.branch : '',
+      fromRemote: resolvedWs !== null ? resolvedWs.fromRemote : false,
+      memberProjectIds: cat !== null && cat.isProjectGroup && cat.canGroupSubset ? this.selectedGroupMembers : [],
+      prompt: promptText,
+      attachments: sentAttachments,
+    };
+    return params;
+  }
+
+  private clearStartSlowTimer(): void {
+    if (this.startSlowTimer >= 0) {
+      clearTimeout(this.startSlowTimer);
+      this.startSlowTimer = -1;
+    }
+  }
+
+  private beginOptimisticStart(): void {
+    this.clearStartSlowTimer();
+    const token = ++this.startToken;
+    this.sending = true;
+    this.startingSending = true;
+    this.startingSlow = false;
+    this.startingRefusal = '';
+    this.startSlowTimer = setTimeout(() => {
+      this.startSlowTimer = -1;
+      if (token === this.startToken && this.startingSending && this.startingRefusal.length === 0) {
+        this.startingSlow = true;
+      }
+    }, 400);
+    this.performOptimisticStart(token);
+  }
+
+  private async performOptimisticStart(token: number): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    const params = this.pendingStartParams;
+    if (eng === null || params === null || token !== this.startToken) return;
+    try {
+      const created = await eng.startRichSession(params);
+      if (token !== this.startToken) return;
+      this.clearStartSlowTimer();
+      AppStore.instance.clearComposerDraft('new.backup');
+      this.saveRememberedChoice();
+      this.startingActive = false;
+      this.startingPrompt = '';
+      this.startingAttachments = [];
+      this.startingRefusal = '';
+      this.startingSending = false;
+      this.startingSlow = false;
+      this.pendingStartParams = null;
+      this.startBackupDraft = null;
+      this.startBackupPreviews = [];
+      this.sending = false;
+      AppStore.instance.openSessionById(created.sessionId, created.machineId, true);
+    } catch (err) {
+      if (token !== this.startToken) return;
+      this.clearStartSlowTimer();
+      this.startingSending = false;
+      this.startingSlow = false;
+      this.sending = false;
+      this.startingRefusal = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private retryOptimisticStart(): void {
+    if (this.startingSending || this.pendingStartParams === null) return;
+    this.startingAtSec = Math.floor(Date.now() / 1000);
+    this.beginOptimisticStart();
+  }
+
+  private editOptimisticStart(): void {
+    this.startToken++;
+    this.clearStartSlowTimer();
+    this.startingActive = false;
+    this.startingSending = false;
+    this.startingSlow = false;
+    this.sending = false;
+    this.startingPrompt = '';
+    this.startingAttachments = [];
+    this.startingRefusal = '';
+    this.pendingStartParams = null;
+    const backup = this.startBackupDraft;
+    if (backup !== null) {
+      this.draftText = backup.text;
+      this.planMode = backup.planMode === true;
+      this.attachments = backup.attachments;
+      this.attachmentPreviews = this.startBackupPreviews;
+      AppStore.instance.saveComposerDraft('new', backup);
+      AppStore.instance.clearComposerDraft('new.backup');
+    }
+    this.startBackupDraft = null;
+    this.composerFocused = true;
+  }
+
+  private firstPromptLine(): string {
+    const lines = this.startingPrompt.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const clean = lines[i].trim();
+      if (clean.length > 0) return clean;
+    }
+    return L('New Session');
   }
 
   private async handleSend(): Promise<void> {
@@ -4343,6 +4587,7 @@ export struct NewSessionView {
       quotes: [],
       attachments: sentAttachments,
     };
+    const params = this.buildStartParams(promptText, sentAttachments);
 
     // Atomic handoff step 1: persist backup draft & clear 'new'
     AppStore.instance.saveComposerDraft('new.backup', backupDraft);
@@ -4350,84 +4595,14 @@ export struct NewSessionView {
     this.draftText = '';
     this.attachments = [];
     this.attachmentPreviews = [];
-    this.sending = true;
-
-    try {
-      if (this.roleIsHer) {
-        const herParams: StartRichSessionParamsDto = {
-          machineId: this.machineId,
-          projectId: SCRATCH_PROJECT,
-          providerId: 'her',
-          modelSlug: this.modelSlug,
-          reasoningOptionId: this.reasoningOptionId,
-          reasoningEffort: this.reasoningEffort,
-          runtimeMode: this.runtimeMode,
-          interactionMode: 'code',
-          useWorktree: false,
-          baseRef: '',
-          branch: '',
-          memberProjectIds: [],
-          prompt: promptText,
-          attachments: sentAttachments,
-        };
-        const createdHer = await eng.startRichSession(herParams);
-        AppStore.instance.clearComposerDraft('new.backup');
-        this.saveRememberedChoice();
-        AppStore.instance.openSessionById(createdHer.sessionId, createdHer.machineId, true);
-        return;
-      }
-
-      const cat = this.catalog;
-      const canWt = cat !== null && cat.canUseWorktree && this.projectId !== SCRATCH_PROJECT;
-      const effectiveWt =
-        cat !== null && cat.isProjectGroup && !cat.canGroupInPlace ? true : canWt ? this.useWorktree : false;
-      const resolvedWs = canWt
-        ? resolveNewSessionWorkspace({
-            worktree: effectiveWt,
-            base: this.baseRef,
-            pendingCheckoutBranch: this.pendingCheckoutBranch,
-            fromRemote: this.fromRemote,
-            branches: this.liveBranches,
-            switchLocked: this.isInPlaceSwitchLocked(),
-            isGroup: cat?.isProjectGroup === true,
-            fallbackDefaultBranch: cat?.defaultBranch ?? '',
-          })
-        : null;
-
-      const params: StartRichSessionParamsDto = {
-        machineId: this.machineId,
-        projectId: this.projectId.length > 0 ? this.projectId : SCRATCH_PROJECT,
-        providerId: this.providerId,
-        modelSlug: this.modelSlug,
-        reasoningOptionId: this.reasoningOptionId,
-        reasoningEffort: this.reasoningEffort,
-        runtimeMode: this.runtimeMode,
-        interactionMode: this.planMode ? 'plan' : 'code',
-        useWorktree: effectiveWt,
-        baseRef: resolvedWs !== null ? resolvedWs.baseRef : '',
-        branch: resolvedWs !== null ? resolvedWs.branch : '',
-        fromRemote: resolvedWs !== null ? resolvedWs.fromRemote : false,
-        memberProjectIds: cat !== null && cat.isProjectGroup && cat.canGroupSubset ? this.selectedGroupMembers : [],
-        prompt: promptText,
-        attachments: sentAttachments,
-      };
-
-      const created = await eng.startRichSession(params);
-      AppStore.instance.clearComposerDraft('new.backup');
-      this.saveRememberedChoice();
-      AppStore.instance.openSessionById(created.sessionId, created.machineId, true);
-    } catch (err) {
-      // Restore draft on failure
-      this.draftText = backupDraft.text;
-      this.attachments = backupDraft.attachments;
-      this.attachmentPreviews = sentPreviews;
-      AppStore.instance.saveComposerDraft('new', backupDraft);
-      AppStore.instance.clearComposerDraft('new.backup');
-      const msg = err instanceof Error ? err.message : String(err);
-      AppStore.instance.showProblem(msg);
-    } finally {
-      this.sending = false;
-    }
+    this.pendingStartParams = params;
+    this.startBackupDraft = backupDraft;
+    this.startBackupPreviews = sentPreviews;
+    this.startingActive = true;
+    this.startingPrompt = promptText;
+    this.startingAttachments = sentAttachments;
+    this.startingAtSec = Math.floor(Date.now() / 1000);
+    this.beginOptimisticStart();
   }
 
   private shouldShowDrawerButton(): boolean {
@@ -4538,6 +4713,9 @@ export struct NewSessionView {
   }
 
   build() {
+    if (this.startingActive) {
+      this.renderStartingPage()
+    } else {
     Stack({ alignContent: Alignment.Top }) {
       // Soft ambient NewSessionAurora orbs behind top bar & hero prompt
       NewSessionAuroraView({
@@ -4583,10 +4761,10 @@ export struct NewSessionView {
               this.onRolePanUpdate(event.offsetX);
             })
             .onActionEnd((event: GestureEvent) => {
-              this.onRolePanEnd(event.offsetX, event.velocityX);
+              this.onRolePanEnd(event.offsetX, event.velocityX, true);
             })
             .onActionCancel(() => {
-              this.onRolePanEnd(0, 0);
+              this.onRolePanEnd(0, 0, false);
             })
         )
 
@@ -4624,6 +4802,167 @@ export struct NewSessionView {
       if (this.showHerConsentModal) {
         this.renderHerAiConsentModal()
       }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+    }
+  }
+
+  @Builder
+  renderStartingPage() {
+    Column({ space: 0 }) {
+      Row({ space: 10 }) {
+        if (this.shouldShowDrawerButton()) {
+          Row() {
+            HermeshSymbol({
+              name: 'sidebar.left',
+              sizeVp: 18,
+              color: this.palette.ink,
+              strokeWidth: 1.85,
+            })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.palette.surface)
+          .border({ width: 0.5, color: this.palette.border })
+          .justifyContent(FlexAlign.Center)
+          .accessibilityText(L('Menu'))
+          .onClick(() => {
+            AppStore.instance.setDrawerOpen(true);
+          })
+        } else {
+          Row().width(36).height(36)
+        }
+        Text(this.firstPromptLine())
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+        Row().width(36).height(36)
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+
+      Scroll() {
+        Column({ space: 13 }) {
+          if (this.startingAtSec > 0) {
+            Text(agoText(new Date(this.startingAtSec * 1000), new Date()))
+              .fontSize(11.5)
+              .fontColor(this.palette.inkTertiary)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+          }
+          Column({ space: 8 }) {
+            if (this.startingAttachments.length > 0) {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(
+                  this.startingAttachments,
+                  (att: AttachmentRefDto, idx: number) => {
+                    Row({ space: 5 }) {
+                      HermeshSymbol({
+                        name: 'doc',
+                        sizeVp: 12,
+                        color: this.palette.bubbleText,
+                        strokeWidth: 1.8,
+                      })
+                      Text(att.name)
+                        .fontSize(11.5)
+                        .fontColor(this.palette.bubbleText)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .constraintSize({ maxWidth: 140 })
+                    }
+                    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                    .borderRadius(8)
+                    .backgroundColor('rgba(255,255,255,0.16)')
+                    .margin({ right: 6, bottom: 4 })
+                  },
+                  (att: AttachmentRefDto, idx: number) => `st-att-${idx}-${att.blobSha256}`
+                )
+              }
+            }
+            if (this.startingPrompt.length > 0) {
+              Text(this.startingPrompt)
+                .fontSize(15)
+                .lineHeight(22)
+                .fontColor(this.palette.bubbleText)
+                .opacity(this.startingRefusal.length > 0 ? 1.0 : 0.58)
+                .width('100%')
+            }
+          }
+          .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+          .backgroundColor(this.palette.bubble)
+          .borderRadius(18)
+          .alignItems(HorizontalAlign.Start)
+          .constraintSize({ maxWidth: '86%' })
+
+          if (this.startingRefusal.length > 0) {
+            Column({ space: 8 }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'exclamationmark.triangle',
+                  sizeVp: 13,
+                  color: this.palette.danger,
+                  strokeWidth: 1.9,
+                })
+                Text(this.startingRefusal)
+                  .fontSize(12.5)
+                  .fontColor(this.palette.danger)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+
+              Row({ space: 10 }) {
+                Text(L('Try Again'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+                  .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+                  .backgroundColor(this.palette.brandAccentSoft)
+                  .borderRadius(16)
+                  .onClick(() => {
+                    this.retryOptimisticStart();
+                  })
+                Text(L('Edit'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.inkSecondary)
+                  .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .borderRadius(16)
+                  .onClick(() => {
+                    this.editOptimisticStart();
+                  })
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+            .backgroundColor(this.palette.surface)
+            .borderRadius(14)
+            .border({ width: 0.5, color: this.palette.border })
+            .alignItems(HorizontalAlign.Start)
+          } else if (this.startingSlow) {
+            Text(L('Sending…'))
+              .fontSize(12.5)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+          }
+        }
+        .width('100%')
+        .padding({ left: 20, right: 20, top: 13, bottom: 21 })
+        .alignItems(HorizontalAlign.End)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Bottom)
     }
     .width('100%')
     .height('100%')
@@ -4870,9 +5209,12 @@ export struct NewSessionView {
             y: 0.48 + 0.52 * (1 - Math.min(1, Math.max(0, this.roleProgress))),
           })
           .opacity(0.50 + 0.50 * (1 - Math.min(1, Math.max(0, this.roleProgress))))
-          .translate({ x: -72 * Math.min(1, Math.max(0, this.roleProgress)), y: 0 })
+          .translate({ x: -ROLE_SWIPE_SPACING * this.roleProgress, y: 0 })
           .zIndex(this.roleProgress < 0.5 ? 2 : 1)
-          .animation({ duration: this.isRoleDragging ? 0 : 220, curve: Curve.EaseOut })
+          .animation({
+            duration: this.isRoleDragging ? 0 : 420,
+            curve: this.isRoleDragging ? Curve.Linear : curves.springMotion(0.42, 0.82),
+          })
           .onClick(() => {
             this.switchRole(false);
           })
@@ -4888,9 +5230,12 @@ export struct NewSessionView {
             y: 0.48 + 0.52 * Math.min(1, Math.max(0, this.roleProgress)),
           })
           .opacity(0.50 + 0.50 * Math.min(1, Math.max(0, this.roleProgress)))
-          .translate({ x: 72 * (1 - Math.min(1, Math.max(0, this.roleProgress))), y: 0 })
+          .translate({ x: ROLE_SWIPE_SPACING * (1 - this.roleProgress), y: 0 })
           .zIndex(this.roleProgress >= 0.5 ? 2 : 1)
-          .animation({ duration: this.isRoleDragging ? 0 : 220, curve: Curve.EaseOut })
+          .animation({
+            duration: this.isRoleDragging ? 0 : 420,
+            curve: this.isRoleDragging ? Curve.Linear : curves.springMotion(0.42, 0.82),
+          })
           .onClick(() => {
             this.switchRole(true);
           })
@@ -5694,7 +6039,9 @@ export struct NewSessionView {
       TextArea({
         text: this.draftText,
         placeholder: this.composerPlaceholder(),
+        controller: this.draftController,
       })
+        .editMenuOptions(this.newComposerEditMenu())
         .width('100%')
         .constraintSize({
           minHeight: this.isComposerOpen() ? 64 : 36,

@@ -820,7 +820,7 @@ function matchesStatusFilter(
       return s.status === SessionStatus.ARCHIVED;
     case "done":
     case "idle":
-      return !needsAttention(s) && !isActive(s) && (includeArchived || s.status !== SessionStatus.ARCHIVED);
+      return s.status === SessionStatus.IDLE && !isFailed(s);
     default:
       return includeArchived || s.status !== SessionStatus.ARCHIVED;
   }

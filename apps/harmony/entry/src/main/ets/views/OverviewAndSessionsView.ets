@@ -6,6 +6,7 @@ import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage } from './Ses
 import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
 import { notificationManager } from '@kit.NotificationKit';
 import {
+  ActivityBarView,
   AgentLogoView,
   EnvironmentBadgeView,
   HermeshMarkView,
@@ -710,6 +711,15 @@ export struct DrawerSidebarView {
     ) {
       this.grouping = latestGroup;
     }
+    const latestSort: string = s.getPref('sessions.sort', this.effectiveSortPrefValue());
+    const hasSortDirection: boolean =
+      latestSort.trim().toLowerCase().endsWith('_asc') ||
+      latestSort.trim().toLowerCase().endsWith('_desc');
+    this.parseSavedSort(latestSort);
+    if (!hasSortDirection) {
+      this.newestFirst = s.getBoolPref('sessions.newestFirst', this.newestFirst);
+    }
+    this.nestSubtasks = s.getBoolPref('sessions.nest', this.nestSubtasks);
   }
 
   private setGroupingMode(mode: string): void {
@@ -722,12 +732,14 @@ export struct DrawerSidebarView {
   private setSortBaseMode(mode: string): void {
     this.sortBase = mode;
     AppStore.instance.setPref('sessions.sort', this.effectiveSortPrefValue());
+    AppStore.instance.setBoolPref('sessions.newestFirst', this.newestFirst);
     this.refreshDrawerData();
   }
 
   private setSortNewestFirst(newest: boolean): void {
     this.newestFirst = newest;
     AppStore.instance.setPref('sessions.sort', this.effectiveSortPrefValue());
+    AppStore.instance.setBoolPref('sessions.newestFirst', this.newestFirst);
     this.refreshDrawerData();
   }
 
@@ -1843,7 +1855,7 @@ export struct DrawerSidebarView {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
         }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
-          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true))
+          .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true, false))
       }
       if (sec.canStartScoped) {
           Row() {
@@ -2562,17 +2574,33 @@ export struct CompactRailView {
     }
   }
 
+  private railUrgencyRank(s: SessionCardDto): number {
+    if (s.status === 'failed') return 1;
+    if (s.status === 'waiting' || s.needsAttention) return 0;
+    if (s.status === 'running') return 2;
+    return 3;
+  }
+
+  private railSessionStatusSubtitle(s: SessionCardDto): string {
+    if (s.status === 'waiting') return sessionsL('Waiting for you');
+    if (s.status === 'failed') return L('Failed');
+    if (s.status === 'running') return sessionsL('Running');
+    if (s.status === 'paused') return sessionsL('Queue paused');
+    if (s.status === 'idle') return sessionsL('Idle');
+    if (s.status === 'archived') return sessionsL('Archived');
+    return '';
+  }
+
   private activeAgentGroups(): Array<ActiveAgentRailGroup> {
     const mapKeys: Array<string> = [];
     const byAgent: Map<string, Array<SessionCardDto>> = new Map<string, Array<SessionCardDto>>();
     for (let i: number = 0; i < this.world.sessions.length; i++) {
       const s: SessionCardDto = this.world.sessions[i];
       if (s.status === 'archived') continue;
-      if (s.isHer) continue;
       const activeOrAttn: boolean =
         s.status === 'running' || s.status === 'waiting' || s.status === 'failed' || s.needsAttention;
       if (!activeOrAttn) continue;
-      const ag: string = s.agent;
+      const ag: string = s.isHer ? 'her' : s.agent;
       let bucket: Array<SessionCardDto> | undefined = byAgent.get(ag);
       if (bucket === undefined) {
         bucket = [];
@@ -2585,20 +2613,27 @@ export struct CompactRailView {
     const groups: Array<ActiveAgentRailGroup> = [];
     for (let i: number = 0; i < mapKeys.length; i++) {
       const ag: string = mapKeys[i];
-      const list: Array<SessionCardDto> = byAgent.get(ag) ?? [];
+      const list: Array<SessionCardDto> = (byAgent.get(ag) ?? []).slice().sort(
+        (a: SessionCardDto, b: SessionCardDto) => {
+          const rankDiff: number = this.railUrgencyRank(a) - this.railUrgencyRank(b);
+          if (rankDiff !== 0) return rankDiff;
+          return b.updatedAtSec - a.updatedAtSec;
+        }
+      );
       let hasWaiting: boolean = false;
       let hasFailed: boolean = false;
       let hasRunning: boolean = false;
       let isSelected: boolean = false;
       for (let j: number = 0; j < list.length; j++) {
-        if (list[j].status === 'waiting' || list[j].needsAttention) hasWaiting = true;
-        if (list[j].status === 'failed') hasFailed = true;
-        if (list[j].status === 'running') hasRunning = true;
+        const rank: number = this.railUrgencyRank(list[j]);
+        if (rank === 0) hasWaiting = true;
+        else if (rank === 1) hasFailed = true;
+        else if (rank === 2) hasRunning = true;
         if (list[j].sessionId === this.selectedSessionId) isSelected = true;
       }
       const g: ActiveAgentRailGroup = {
         agent: ag,
-        title: codingAgentTitle(ag),
+        title: ag === 'her' ? 'Her' : codingAgentTitle(ag),
         monogram: monogramForAgent(ag),
         hasWaiting: hasWaiting,
         hasFailed: hasFailed,
@@ -2610,9 +2645,10 @@ export struct CompactRailView {
     }
 
     groups.sort((a: ActiveAgentRailGroup, b: ActiveAgentRailGroup) => {
-      const rankA: number = a.hasWaiting ? 0 : a.hasFailed ? 1 : 2;
-      const rankB: number = b.hasWaiting ? 0 : b.hasFailed ? 1 : 2;
-      return rankA - rankB;
+      const rankA: number = this.railUrgencyRank(a.sessions[0]);
+      const rankB: number = this.railUrgencyRank(b.sessions[0]);
+      if (rankA !== rankB) return rankA - rankB;
+      return b.sessions[0].updatedAtSec - a.sessions[0].updatedAtSec;
     });
     return groups;
   }
@@ -2918,19 +2954,11 @@ export struct CompactRailView {
 
       Stack({ alignContent: Alignment.TopEnd }) {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
-            AgentLogoView({
-              agentId: g.agent,
-              sizeVp: 24,
-              isDark: this.palette.isDark,
-            })
-          }
-          .width(27)
-          .height(27)
-          .borderRadius(8)
-          .border({
-            width: this.isAgentGroupOrbiting(g) ? 1.5 : 0,
-            color: this.isAgentGroupOrbiting(g) ? this.palette.brandAccent : 'transparent',
+          AgentLogoView({
+            agentId: g.agent,
+            sizeVp: 24,
+            isDark: this.palette.isDark,
+            running: this.isAgentGroupOrbiting(g),
           })
         }
         .width(48)
@@ -3014,12 +3042,21 @@ export struct CompactRailView {
                       ? this.palette.danger
                       : this.palette.brandAccent
                 )
-              Text(s.title)
-                .fontSize(13.5)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
+              Column({ space: 1 }) {
+                Text(s.title)
+                  .fontSize(13.5)
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (this.railSessionStatusSubtitle(s).length > 0) {
+                  Text(this.railSessionStatusSubtitle(s))
+                    .fontSize(11)
+                    .fontColor(this.palette.inkSecondary)
+                    .maxLines(1)
+                }
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
@@ -3030,7 +3067,8 @@ export struct CompactRailView {
               AppStore.instance.openSession(s);
             })
           },
-          (s: SessionCardDto) => `rail-pick-${s.sessionId}-${s.status}`
+          (s: SessionCardDto) =>
+            `rail-pick-${s.sessionId}-${s.status}-${s.title}-${s.updatedAtSec}-${this.palette.isDark}`
         )
       }
       .width(224)
@@ -3144,7 +3182,6 @@ export struct OverviewPane {
   @State finishedTeam: SessionCardDto[] = [];
   @State cometClockSec: number = 0;
   @State nowEpochSec: number = Math.floor(Date.now() / 1000);
-  @State sweepPercent: number = 31;
 
   private linkCanvasSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private linkCanvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.linkCanvasSettings);
@@ -3195,6 +3232,7 @@ export struct OverviewPane {
     this.clampDeckAndPickedNode();
     this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
     this.drawLinkMapCanvas();
+    this.ensureCometTimer();
   }
 
   onPaletteChanged(): void {
@@ -3234,6 +3272,7 @@ export struct OverviewPane {
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
     this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
+    this.ensureCometTimer();
   }
 
   private cachedLinkMapAtWork: boolean = false;
@@ -3261,26 +3300,29 @@ export struct OverviewPane {
     );
   }
 
-  private startLiveTimers(): void {
-    if (this.cometIntervalId < 0) {
-      this.cometIntervalId = setInterval(() => {
-        if (!this.isLiveAwake()) return;
-        const hasRunning: boolean = this.hasRunningSessionsNow();
-        if (this.cachedLinkMapAtWork || hasRunning) {
-          this.cometClockSec += 0.04;
-          if (hasRunning) {
-            // Smooth ease-in-out sweep from -38% to +100% every 1.7s matching iOS ActivityBar
-            const rawPhase: number = (this.cometClockSec % 1.7) / 1.7;
-            const eased: number = 0.5 - 0.5 * Math.cos(Math.PI * rawPhase);
-            this.sweepPercent = Math.round(-38 + eased * 138);
-          }
-          if (this.cachedLinkMapAtWork) {
-            this.drawLinkMapCanvas();
-          }
-        }
-      }, 40);
+  private stopCometTimer(): void {
+    if (this.cometIntervalId >= 0) {
+      clearInterval(this.cometIntervalId);
+      this.cometIntervalId = -1;
     }
+  }
 
+  private ensureCometTimer(): void {
+    if (this.cometIntervalId >= 0) return;
+    if (!this.isLiveAwake() || !this.cachedLinkMapAtWork) return;
+    // Comet dots on the canvas still need frames, but only while the map actually has work to draw.
+    this.cometIntervalId = setInterval(() => {
+      if (!this.isLiveAwake() || !this.cachedLinkMapAtWork) {
+        this.stopCometTimer();
+        return;
+      }
+      this.cometClockSec += 0.04;
+      this.drawLinkMapCanvas();
+    }, 40);
+  }
+
+  private startLiveTimers(): void {
+    this.ensureCometTimer();
     if (this.clockIntervalId < 0) {
       this.clockIntervalId = setInterval(() => {
         if (this.isLiveAwake() && this.hasRunningSessionsNow()) {
@@ -4593,21 +4635,13 @@ export struct OverviewPane {
 
       Blank()
 
-      // Smooth sweeping bottom activity bar
-      Row() {
-        Row()
-          .width('38%')
-          .height(3)
-          .borderRadius(1.5)
-          .backgroundColor(this.liveMapStrokeHex())
-          .margin({ left: `${this.sweepPercent}%` })
-      }
-      .width('100%')
-      .height(3)
-      .borderRadius(1.5)
-      .backgroundColor(this.palette.surfaceElevated)
-      .clip(true)
-      .margin({ top: 12 })
+      // Smooth sweeping bottom activity bar (declarative animation, no JS timer/state churn)
+      ActivityBarView({
+        paused: !this.isLiveAwake(),
+        trackColor: this.palette.surfaceElevated,
+        fillColor: this.liveMapStrokeHex(),
+      })
+        .margin({ top: 12 })
     }
     .width('100%')
     .constraintSize({ minHeight: alone ? 112 : 146 })
@@ -4869,7 +4903,7 @@ export struct OverviewPane {
   @Builder
   nodeMachineMenu(id: string) {
     ForEach(this.world.machines.filter((m: MachineDto) => m.machineId === id), (m: MachineDto) => {
-      MachineMenuItems(m, true)
+      MachineMenuItems(m, true, false)
     })
   }
 
@@ -5115,9 +5149,8 @@ export struct UsageLimitsSheetView {
   @State loadingUsage: boolean = false;
   @State usageFailed: boolean = false;
   @State soloPartId: string = '';
-  @State openedOtherCard: string = '';
-  @State pickedSessionsBucketIdx: number = -1;
-  @State pickedTokensBucketIdx: number = -1;
+  @State otherOpened: boolean = false;
+  @State pickedBucketIdx: number = -1;
   @State heatmapWidthVp: number = 320;
   @State hourAxisWidthVp: number = 300;
   @State chartWidthVp: number = 300;
@@ -5267,9 +5300,8 @@ export struct UsageLimitsSheetView {
     }
     this.usageGroup = grp;
     this.soloPartId = '';
-    this.openedOtherCard = '';
-    this.pickedSessionsBucketIdx = -1;
-    this.pickedTokensBucketIdx = -1;
+    this.otherOpened = false;
+    this.pickedBucketIdx = -1;
     this.reloadUsageData();
   }
 
@@ -5279,8 +5311,7 @@ export struct UsageLimitsSheetView {
       AppStore.instance.setPref('workPeriod', rng);
     }
     this.rangeMenuOpen = false;
-    this.pickedSessionsBucketIdx = -1;
-    this.pickedTokensBucketIdx = -1;
+    this.pickedBucketIdx = -1;
     this.reloadUsageData();
   }
 
@@ -5350,8 +5381,7 @@ export struct UsageLimitsSheetView {
     } else if (chipId === 'client') {
       this.filterClient = '';
     }
-    this.pickedSessionsBucketIdx = -1;
-    this.pickedTokensBucketIdx = -1;
+    this.pickedBucketIdx = -1;
     this.reloadUsageData();
   }
 
@@ -5359,18 +5389,13 @@ export struct UsageLimitsSheetView {
     this.soloPartId = this.soloPartId === partId ? '' : partId;
   }
 
-  private otherCardKey(isTokensCard: boolean): string {
-    return isTokensCard ? 'tokens' : 'sessions';
-  }
-
-  private toggleOtherParts(isTokensCard: boolean): void {
-    const key: string = this.otherCardKey(isTokensCard);
-    this.openedOtherCard = this.openedOtherCard === key ? '' : key;
+  private toggleOtherParts(): void {
+    this.otherOpened = !this.otherOpened;
   }
 
   private foldedPartsFor(isTokensCard: boolean): UsagePartDto[] {
     const measure = this.measureForCard(isTokensCard);
-    return this.openedOtherCard === this.otherCardKey(isTokensCard) ? measure.allParts : measure.parts;
+    return this.otherOpened ? measure.allParts : measure.parts;
   }
 
   private bucketIndexForChartX(x: number, measure: UsageMeasureDto): number {
@@ -5384,11 +5409,7 @@ export struct UsageLimitsSheetView {
 
   private setPickedBucketForCard(isTokensCard: boolean, idx: number): void {
     if (idx < 0) return;
-    if (isTokensCard) {
-      this.pickedTokensBucketIdx = idx;
-    } else {
-      this.pickedSessionsBucketIdx = idx;
-    }
+    this.pickedBucketIdx = idx;
   }
 
   private partHexColor(part: UsagePartDto): string {
@@ -5734,23 +5755,15 @@ export struct UsageLimitsSheetView {
   }
 
   private pickedBucketForCard(isTokensCard: boolean): number {
-    return isTokensCard ? this.pickedTokensBucketIdx : this.pickedSessionsBucketIdx;
+    return this.pickedBucketIdx;
   }
 
   private togglePickedBucketForCard(isTokensCard: boolean, idx: number): void {
-    if (isTokensCard) {
-      this.pickedTokensBucketIdx = this.pickedTokensBucketIdx === idx ? -1 : idx;
-    } else {
-      this.pickedSessionsBucketIdx = this.pickedSessionsBucketIdx === idx ? -1 : idx;
-    }
+    this.pickedBucketIdx = this.pickedBucketIdx === idx ? -1 : idx;
   }
 
   private dismissPickedBucketForCard(isTokensCard: boolean): void {
-    if (isTokensCard) {
-      this.pickedTokensBucketIdx = -1;
-    } else {
-      this.pickedSessionsBucketIdx = -1;
-    }
+    this.pickedBucketIdx = -1;
   }
 
   @Builder
@@ -6232,15 +6245,9 @@ export struct UsageLimitsSheetView {
           .fontColor(this.palette.inkSecondary)
           .padding({ left: 4, right: 4 })
       } else if (this.loadingUsage) {
-        Row() {
-          LoadingProgress()
-            .width(28)
-            .height(28)
-            .color(this.palette.inkSecondary)
-        }
-        .width('100%')
-        .padding(32)
-        .justifyContent(FlexAlign.Center)
+        this.renderMeasureSkeleton(false)
+        this.renderMeasureSkeleton(true)
+        this.renderWeeksSkeleton()
       }
     }
     .width('100%')
@@ -6516,7 +6523,7 @@ export struct UsageLimitsSheetView {
                   .opacity(this.soloPartId.length > 0 && this.soloPartId !== pt.id ? 0.4 : 1.0)
                   .onClick(() => {
                     if (pt.isOther) {
-                      this.toggleOtherParts(isTokensCard);
+                      this.toggleOtherParts();
                     } else {
                       this.toggleSoloPart(pt.id);
                     }
@@ -6526,14 +6533,14 @@ export struct UsageLimitsSheetView {
                 .width('100%')
               },
               (pt: UsagePartDto) =>
-                `leg-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${pt.tokens}-${pt.sessions}-${this.soloPartId}-${this.openedOtherCard}`
+                `leg-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${pt.tokens}-${pt.sessions}-${this.soloPartId}-${this.otherOpened}`
             )
-            if (this.measureForCard(isTokensCard).foldedCount > 0 && this.openedOtherCard === this.otherCardKey(isTokensCard)) {
+            if (this.measureForCard(isTokensCard).foldedCount > 0 && this.otherOpened) {
               Row({ space: 4 }) {
                 Text(L('Show Less')).fontSize(13.5).fontColor(this.palette.brandAccent)
                 HermeshSymbol({ name: 'chevron.up', sizeVp: 11, color: this.palette.brandAccent })
               }.width('100%').height(34).justifyContent(FlexAlign.Center)
-                .onClick(() => this.toggleOtherParts(isTokensCard))
+                .onClick(() => this.toggleOtherParts())
             }
           }
           .width('100%')
@@ -6844,6 +6851,132 @@ export struct UsageLimitsSheetView {
           .onAreaChange((_oldArea: Area, newArea: Area) => {
             this.handleHeatmapAreaChange(newArea);
           })
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(26)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  renderMeasureSkeleton(isTokensCard: boolean) {
+    Column({ space: 8 }) {
+      Row() {
+        Text(isTokensCard ? 'Token' : L('Sessions'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.inkSecondary)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: 4, right: 4 })
+
+      Column({ space: 14 }) {
+        Row({ space: 8 }) {
+          Row()
+            .width(120)
+            .height(40)
+            .borderRadius(8)
+            .backgroundColor(this.palette.surfaceElevated)
+          Row()
+            .width(64)
+            .height(14)
+            .borderRadius(5)
+            .backgroundColor(this.palette.surfaceElevated)
+            .margin({ bottom: 8 })
+        }
+        .alignItems(VerticalAlign.Bottom)
+
+        Row({ space: 8 }) {
+          Row().width(140).height(20).borderRadius(6)
+            .backgroundColor(this.palette.surfaceElevated)
+        }
+        .width('100%')
+
+        Row({ space: this.usageRange === 'month' ? 2 : this.usageRange === 'week' ? 8 : 3 }) {
+          ForEach(
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            (i: number) => {
+              Column() {
+                Blank()
+                Row()
+                  .width('100%')
+                  .height(12 + ((i * 17) % 48))
+                  .borderRadius(this.usageRange === 'week' ? 5 : 3)
+                  .backgroundColor(this.palette.surfaceElevated)
+              }
+              .layoutWeight(1)
+              .height(72)
+            },
+            (i: number) => `skel-bar-${isTokensCard ? 'tok' : 'ses'}-${i}`
+          )
+        }
+        .width('100%')
+        .height(72)
+
+        Row({ space: 8 }) {
+          ForEach(
+            [0, 1, 2],
+            (i: number) => {
+              Column({ space: 4 }) {
+                Row().width(48).height(10).borderRadius(4)
+                  .backgroundColor(this.palette.surfaceElevated)
+                Row().width(64).height(14).borderRadius(4)
+                  .backgroundColor(this.palette.surfaceElevated)
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+            },
+            (i: number) => `skel-fact-${isTokensCard ? 'tok' : 'ses'}-${i}`
+          )
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 18, right: 18, top: 16, bottom: 14 })
+      .backgroundColor(this.palette.surface)
+      .borderRadius(26)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+  }
+
+  @Builder
+  renderWeeksSkeleton() {
+    Column({ space: 8 }) {
+      Row() {
+        Text(L('Last 18 Weeks'))
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.inkSecondary)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: 4, right: 4 })
+
+      Column({ space: 3 }) {
+        ForEach(
+          [0, 1, 2, 3, 4, 5, 6],
+          (row: number) => {
+            Row({ space: 3 }) {
+              ForEach(
+                [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+                (col: number) => {
+                  Row()
+                    .layoutWeight(1)
+                    .aspectRatio(1)
+                    .borderRadius(2.5)
+                    .backgroundColor(this.palette.surfaceElevated)
+                },
+                (col: number) => `skel-cell-${row}-${col}`
+              )
+            }
+            .width('100%')
+          },
+          (row: number) => `skel-row-${row}`
+        )
       }
       .width('100%')
       .padding(14)

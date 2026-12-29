@@ -662,6 +662,207 @@ struct UnifiedDiffFileCard {
 }
 
 @Component
+struct ShellCommandText {
+  @Prop @Watch('onCommandChanged') command: string = '';
+  @Prop @Watch('onCommandChanged') isDark: boolean = false;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop fontSizeVp: number = 11.5;
+  @State highlighted: HighlightedCode = { lines: [] };
+  private version: number = 0;
+
+  aboutToAppear(): void {
+    this.onCommandChanged();
+  }
+
+  onCommandChanged(): void {
+    const version = ++this.version;
+    if (this.command.length === 0) {
+      this.highlighted = { lines: [] };
+      return;
+    }
+    const lang = 'bash';
+    this.highlighted = RenderBridgeManager.instance.getCachedHighlight(lang, this.command, this.isDark);
+    RenderBridgeManager.instance
+      .requestShikiHighlight(lang, this.command, this.isDark, (hl: HighlightedCode) => {
+        if (version === this.version) {
+          this.highlighted = hl;
+        }
+      })
+      .catch(() => {});
+  }
+
+  build() {
+    Text() {
+      ForEach(
+        this.highlighted.lines,
+        (line: HighlightToken[], index: number) => {
+          if (index > 0) {
+            Span(' ')
+          }
+          ForEach(
+            line,
+            (tok: HighlightToken) => {
+              Span(tok.text)
+                .fontColor(tok.color)
+                .fontWeight(((tok.style ?? 0) & 2) !== 0 ? FontWeight.Bold : FontWeight.Regular)
+                .fontStyle(((tok.style ?? 0) & 1) !== 0 ? FontStyle.Italic : FontStyle.Normal)
+            },
+            (_tok: HighlightToken, i: number) => `${index}-${i}-${this.version}`
+          )
+        },
+        (_line: HighlightToken[], i: number) => `${i}-${this.version}`
+      )
+    }
+    .fontFamily('monospace')
+    .fontSize(this.fontSizeVp)
+    .fontColor(this.palette.inkSecondary)
+    .opacity(0.92)
+    .maxLines(1)
+    .textOverflow({ overflow: TextOverflow.Ellipsis })
+    .flexShrink(1)
+  }
+}
+
+@Component
+struct ExpandedToolsCard {
+  @Prop @Watch('onRunningChanged') running: boolean = false;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @BuilderParam content: () => void = this.defaultContent;
+
+  private scroller: Scroller = new Scroller();
+  @State follow: boolean = true;
+  @State contentHeight: number = 0;
+  @State viewportHeight: number = 0;
+  @State atEnd: boolean = true;
+  private initialScrolled: boolean = false;
+  private scrollTimer: number = -1;
+
+  @Builder
+  defaultContent() {
+    Column() {}
+  }
+
+  aboutToDisappear(): void {
+    if (this.scrollTimer >= 0) {
+      clearTimeout(this.scrollTimer);
+      this.scrollTimer = -1;
+    }
+  }
+
+  onRunningChanged(): void {
+    if (this.running && this.follow) {
+      this.scrollToBottom();
+    }
+  }
+
+  private scrollToBottom(): void {
+    if (this.scrollTimer >= 0) clearTimeout(this.scrollTimer);
+    this.scrollTimer = setTimeout(() => {
+      this.scrollTimer = -1;
+      try {
+        this.scroller.scrollEdge(Edge.Bottom);
+        this.atEnd = true;
+      } catch {
+        // Scroller may not be attached yet
+      }
+    }, 0);
+  }
+
+  private moreBelow(): boolean {
+    return this.contentHeight > this.viewportHeight + 1 && !this.atEnd;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Scroll(this.scroller) {
+        Column() {
+          this.content()
+        }
+        .width('100%')
+        .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+          const h = Number(next.height);
+          if (h > 0 && Math.abs(h - this.contentHeight) > 0.5) {
+            this.contentHeight = h;
+            if (!this.initialScrolled) {
+              this.initialScrolled = true;
+              this.scrollToBottom();
+            } else if (this.running && this.follow) {
+              this.scrollToBottom();
+            }
+          }
+        })
+      }
+      .width('100%')
+      .constraintSize({ maxHeight: 260 })
+      .fadingEdge(true)
+      .align(Alignment.Top)
+      .onAreaChange((_old: Area, next: Area) => {
+        const vh = Number(next.height);
+        if (vh > 0 && Math.abs(vh - this.viewportHeight) > 0.5) {
+          this.viewportHeight = vh;
+        }
+      })
+      .onScroll((_x: number, _y: number) => {
+        const atEnd = this.scroller.isAtEnd();
+        if (this.atEnd !== atEnd) this.atEnd = atEnd;
+        if (this.running && atEnd) {
+          this.follow = true;
+        }
+      })
+      .onWillScroll((_x: number, y: number, _state: ScrollState, source: ScrollSource) => {
+        if (
+          y < 0 &&
+          source !== ScrollSource.SCROLLER &&
+          source !== ScrollSource.SCROLLER_ANIMATION &&
+          source !== ScrollSource.EDGE_EFFECT
+        ) {
+          // The owner scrolled up from the newest step: stay where they left it and offer the arrow back.
+          this.follow = false;
+        }
+      })
+      .onReachEnd(() => {
+        this.atEnd = true;
+        this.follow = true;
+      })
+      .onScrollEdge((side: Edge) => {
+        if (side === Edge.Bottom) {
+          this.atEnd = true;
+          this.follow = true;
+        } else if (side === Edge.Top) {
+          this.atEnd = this.contentHeight <= this.viewportHeight + 1;
+        }
+      })
+
+      if (this.running && !this.follow && this.moreBelow()) {
+        Row() {
+          HermeshSymbol({
+            name: 'arrow.down',
+            sizeVp: 14,
+            color: this.palette.ink,
+            strokeWidth: 2.2,
+          })
+        }
+        .width(30)
+        .height(30)
+        .borderRadius(15)
+        .backgroundColor(this.palette.surface)
+        .border({ width: 0.5, color: this.palette.border })
+        .shadow({ radius: 8, color: '#24000000', offsetX: 0, offsetY: 2 })
+        .justifyContent(FlexAlign.Center)
+        .margin({ right: 8, bottom: 8 })
+        .accessibilityText(L('Back to the Bottom'))
+        .onClick(() => {
+          this.follow = true;
+          this.scrollToBottom();
+        })
+      }
+    }
+    .width('100%')
+    .margin({ left: 3, top: 1 })
+  }
+}
+
+@Component
 export struct SessionDetailView {
   @Prop machineId: string = '';
   @Prop @Watch('onSessionPropChanged') sessionId: string = '';
@@ -714,6 +915,7 @@ export struct SessionDetailView {
 
   // Persistent composer draft state & image thumbnails
   @State composerText: string = '';
+  private composerAreaController: TextAreaController = new TextAreaController();
   @State planMode: boolean = false;
   @State runtimeMode: string = 'auto';
   @State draftQuotes: Array<MessageQuoteDto> = [];
@@ -2106,16 +2308,38 @@ export struct SessionDetailView {
   }
 
   private isLongUserPrompt(text: string): boolean {
-    if (text.length > 360) {
-      return true;
-    }
-    let lines = 1;
-    for (let i = 0; i < text.length; i++) {
-      if (text.charCodeAt(i) === 10) {
+    // Estimate wrapped lines in half-width units (CJK and emoji count double), mirroring the bubble's
+    // 6-line clamp on narrow screens without hard-coding a raw character count.
+    const maxLines: number = 6;
+    const lineUnits: number = 34;
+    let lines: number = 1;
+    let used: number = 0;
+    const chars: Array<string> = Array.from(text);
+    for (let i = 0; i < chars.length; i++) {
+      const cp: number = chars[i].codePointAt(0) ?? 0;
+      if (cp === 10) {
         lines += 1;
-        if (lines > 6) {
-          return true;
-        }
+        if (lines > maxLines) return true;
+        used = 0;
+        continue;
+      }
+      const wide: boolean =
+        (cp >= 0x1100 && cp <= 0x115f) ||
+        (cp >= 0x2e80 && cp <= 0xa4cf) ||
+        (cp >= 0xac00 && cp <= 0xd7a3) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xfe30 && cp <= 0xfe4f) ||
+        (cp >= 0xff00 && cp <= 0xff60) ||
+        (cp >= 0xffe0 && cp <= 0xffe6) ||
+        (cp >= 0x1f300 && cp <= 0x1faff) ||
+        (cp >= 0x20000 && cp <= 0x3fffd);
+      const units: number = wide ? 2 : 1;
+      if (used + units > lineUnits) {
+        lines += 1;
+        if (lines > maxLines) return true;
+        used = units;
+      } else {
+        used += units;
       }
     }
     return false;
@@ -2600,6 +2824,30 @@ export struct SessionDetailView {
     .textOverflow({ overflow: TextOverflow.Ellipsis })
     .copyOption(CopyOptions.LocalDevice)
     .editMenuOptions(this.userSelectionMenu(entry.item))
+  }
+
+  private composerEditMenu(): EditMenuOptions {
+    const clearId = TextMenuItemId.of('session_composer_clear');
+    return {
+      onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
+        if (this.composerText.length === 0) return items;
+        const clearItem: TextMenuItem = { id: clearId, content: L('Clear') };
+        return [clearItem, ...items];
+      },
+      onMenuItemClick: (item: TextMenuItem, _range: TextRange): boolean => {
+        if (!item.id.equals(clearId)) return false;
+        try {
+          if (this.composerText.length > 0) {
+            this.composerAreaController.deleteText({ start: 0, end: this.composerText.length });
+          }
+        } catch {
+          // Fall back to clearing the bound composer text below
+        }
+        this.composerText = '';
+        this.persistDraftToStore();
+        return true;
+      },
+    };
   }
 
   private userSelectionMenu(step: RichTranscriptStepDto): EditMenuOptions {
@@ -5536,6 +5784,21 @@ export struct SessionDetailView {
           },
           (v: SessionViewerPresenceDto, idx: number) => `pres-${v.ownerId}-${v.online}-${v.avatarUrl}-${idx}`
         )
+        if (this.detail.presence.length > 2) {
+          Stack({ alignContent: Alignment.Center }) {
+            Text(`+${this.detail.presence.length - 2}`)
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontFeature('"tnum" 1')
+              .fontColor(this.palette.inkSecondary)
+          }
+          .width(24)
+          .height(24)
+          .borderRadius(12)
+          .backgroundColor(this.palette.surfaceElevated)
+          .border({ width: 1.5, color: this.palette.surface })
+          .zIndex(7)
+        }
       }
       .height(40)
       .padding({ left: 8, right: 8 })
@@ -6492,7 +6755,12 @@ export struct SessionDetailView {
 
         // Expanded individual ToolCallDetailDto rows indented with a clean 1.5vp left hairline
         if (this.isStepExpanded(entry.item.id)) {
-          this.expandedTools(entry, new Scroller())
+          ExpandedToolsCard({
+            running: entry.item.runningToolCount > 0,
+            palette: this.palette,
+          }) {
+            this.renderExpandedToolRows(entry)
+          }
         }
       }
       .width('100%')
@@ -6501,30 +6769,20 @@ export struct SessionDetailView {
   }
 
   @Builder
-  expandedTools(entry: RepeatItem<RichTranscriptStepDto>, scroller: Scroller) {
-    Scroll(scroller) {
-      Column({ space: 2 }) {
-        ForEach(
-          entry.item.toolCalls,
-          (tc: ToolCallDetailDto, tIdx: number) => {
-            this.renderSingleToolRow(tc, true)
-          },
-          (tc: ToolCallDetailDto, tIdx: number) =>
-            `tc-${entry.item.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
-        )
-      }
-      .width('100%')
-      .onSizeChange(() => {
-        if (entry.item.runningToolCount > 0) scroller.scrollEdge(Edge.Bottom);
-      })
-      .padding({ left: 11, top: 1, bottom: 1 })
-      .border({ width: { left: 1.5 }, color: this.palette.border })
+  renderExpandedToolRows(entry: RepeatItem<RichTranscriptStepDto>) {
+    Column({ space: 2 }) {
+      ForEach(
+        entry.item.toolCalls,
+        (tc: ToolCallDetailDto, tIdx: number) => {
+          this.renderSingleToolRow(tc, true)
+        },
+        (tc: ToolCallDetailDto, tIdx: number) =>
+          `tc-${entry.item.id}-${tc.callId}-${tc.running}-${tc.output.length}-${this.isToolExpanded(tc.callId)}-${this.isToolBodyLoading(tc)}-${this.toolFullInputMap[tc.callId]?.length ?? 0}-${this.toolFullOutputMap[tc.callId]?.length ?? 0}-${tIdx}`
+      )
     }
-    .fadingEdge(true)
-    .align(Alignment.Top)
-    .constraintSize({ maxHeight: 260 })
     .width('100%')
-    .margin({ left: 3, top: 1 })
+    .padding({ left: 11, top: 1, bottom: 1 })
+    .border({ width: { left: 1.5 }, color: this.palette.border })
   }
 
   @Builder
@@ -6538,14 +6796,23 @@ export struct SessionDetailView {
           .opacity(tc.running && !tc.isError ? (this.liveNowSec % 2 === 0 ? 1.0 : 0.65) : 1.0)
           .animation({ duration: 600, curve: Curve.EaseInOut })
         if (tc.toolObject.length > 0) {
-          Text(tc.toolObject)
-            .fontFamily(tc.toolKind === 'shell' ? 'monospace' : 'sans-serif')
-            .fontSize(inGroupList ? 11.5 : 12)
-            .fontColor(this.palette.inkSecondary)
-            .opacity(tc.toolKind === 'shell' ? 0.92 : 0.85)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .flexShrink(1)
+          if (tc.toolKind === 'shell') {
+            ShellCommandText({
+              command: tc.toolObject,
+              isDark: this.palette.isDark,
+              palette: this.palette,
+              fontSizeVp: inGroupList ? 11.5 : 12,
+            })
+          } else {
+            Text(tc.toolObject)
+              .fontFamily('sans-serif')
+              .fontSize(inGroupList ? 11.5 : 12)
+              .fontColor(this.palette.inkSecondary)
+              .opacity(0.85)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+          }
         }
         if (this.isToolExpandable(tc)) {
           HermeshSymbol({
@@ -9973,7 +10240,9 @@ export struct SessionDetailView {
                   ? L('Say more; it goes to the next turn')
                   : L('Say more to steer this turn')
                 : L('Keep going'),
+              controller: this.composerAreaController,
             })
+              .editMenuOptions(this.composerEditMenu())
               .width('100%')
               .constraintSize({ minHeight: 36, maxHeight: 168 })
               .fontFamily(this.isDirectShellDraft() ? 'monospace' : 'sans-serif')

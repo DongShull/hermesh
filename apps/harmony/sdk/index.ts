@@ -6624,6 +6624,19 @@ export {
 
 export { privacyPolicyUrl } from "./strings.ts";
 
+export {
+  ROLE_SWIPE_SPACING,
+  ROLE_SWIPE_OVERSCROLL_LIMIT,
+  ROLE_SWIPE_VELOCITY_HORIZON,
+  ROLE_SWIPE_HAPTIC_DEADBAND,
+  roleSwipeRubberBand,
+  roleSwipeRawProgress,
+  roleSwipeDragProgress,
+  roleSwipeLandsOnHer,
+  roleSwipeInitialSpringVelocity,
+  roleSwipeHapticDetent,
+} from "./roleSwipe.ts";
+
 export function validEnvironmentName(name: string): boolean {
   return name.length > 0 && !name.includes("/") && new TextEncoder().encode(name).length <= 64;
 }

@@ -4186,3 +4186,14 @@ export declare function privacyPolicyUrl(): string;
 export declare function validEnvironmentName(name: string): boolean;
 export declare function clampMenuWidth(width: number, screen: number, panel: boolean): number;
 export declare function sidebarFits(screen: number, menu: number, panel: boolean): boolean;
+
+export declare const ROLE_SWIPE_SPACING: number;
+export declare const ROLE_SWIPE_OVERSCROLL_LIMIT: number;
+export declare const ROLE_SWIPE_VELOCITY_HORIZON: number;
+export declare const ROLE_SWIPE_HAPTIC_DEADBAND: number;
+export declare function roleSwipeRubberBand(raw: number, limit?: number): number;
+export declare function roleSwipeRawProgress(start: number, translationX: number, spacing?: number): number;
+export declare function roleSwipeDragProgress(start: number, translationX: number, spacing?: number): number;
+export declare function roleSwipeLandsOnHer(start: number, translationX: number, velocityX: number, spacing?: number): boolean;
+export declare function roleSwipeInitialSpringVelocity(current: number, target: number, velocityX: number, spacing?: number): number;
+export declare function roleSwipeHapticDetent(progress: number, currentIsHer: boolean): boolean;

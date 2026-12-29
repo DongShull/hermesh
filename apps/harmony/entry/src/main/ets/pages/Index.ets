@@ -275,6 +275,16 @@ struct Index {
     return this.routeStack[this.routeStack.length - 1];
   }
 
+  // Beside the page on a wide screen: right swipe on the rail expands the menu, left swipe on the menu shrinks it.
+  private setSidebarRailAnimated(rail: boolean): void {
+    AppStore.instance.dismissKeyboard();
+    animateTo({ duration: 280, curve: Curve.FastOutSlowIn }, () => {
+      AppStore.instance.setMenuRail(rail);
+      this.sidebarExpanded = AppStore.instance.isSidebarExpanded();
+      this.menuWidth = AppStore.instance.menuWidth;
+    });
+  }
+
   private topAccountRoute(): AppRouteEntry | null {
     if (this.accountRouteStack.length === 0) return null;
     return this.accountRouteStack[this.accountRouteStack.length - 1];
@@ -484,7 +494,10 @@ struct Index {
   @Builder
   renderBootLoading() {
     Stack({ alignContent: Alignment.Center }) {
-      MovingMarkView({ sizeVp: 72, isDark: true })
+      // With nothing cached yet the first frame is plain ink, so nothing flashes before onboarding.
+      if (this.world.loaded) {
+        MovingMarkView({ sizeVp: 72, isDark: true })
+      }
     }
       .width('100%')
       .height('100%')
@@ -551,6 +564,24 @@ struct Index {
               .width(this.sidebarExpanded ? this.menuWidth : 74)
               .height('100%')
               .border({ width: { right: 0.5 }, color: paletteForMode(this.darkMode).border })
+              .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+              .gesture(
+                PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 16 })
+                  .tag('sidebar-rail-swipe')
+                  .onActionEnd((event: GestureEvent) => {
+                    if (
+                      this.sidebarExpanded &&
+                      (event.offsetX < -40 || event.velocityX < -350)
+                    ) {
+                      this.setSidebarRailAnimated(true);
+                    } else if (
+                      !this.sidebarExpanded &&
+                      (event.offsetX > 40 || event.velocityX > 350)
+                    ) {
+                      this.setSidebarRailAnimated(false);
+                    }
+                  })
+              )
 
               Column() {
                 this.renderMainNavigationContent()

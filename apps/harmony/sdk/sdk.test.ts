@@ -212,6 +212,13 @@ import {
   buildNotificationWantParams,
   chooseLanguage,
   clampMenuWidth, sidebarFits, validEnvironmentName, privacyPolicyUrl,
+  ROLE_SWIPE_SPACING,
+  roleSwipeRubberBand,
+  roleSwipeRawProgress,
+  roleSwipeDragProgress,
+  roleSwipeLandsOnHer,
+  roleSwipeInitialSpringVelocity,
+  roleSwipeHapticDetent,
   cleanClientDisplayLabel,
   computeActivityAlerts,
   computeAgentLimits,
@@ -1647,7 +1654,8 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
         windows: [{ minutes: 10080, resetsAt: { seconds: BigInt(nowSec + 7200) } }] },
     }));
     const quota = computeAgentLimits(limitMachines, nowSec).find((c) => c.agent === "antigravity")!;
-    assert.match(quota.reportedByLine, /last known limits/);
+    assert.doesNotMatch(quota.reportedByLine, /last known limits/);
+    assert.match(quota.reportedByLine, /Mac mini/);
     assert.match(quota.bars[0].resetLabel, /^Resets /);
     assert.doesNotMatch(quota.bars[0].resetLabel, / · /);
     const later = computeAgentLimits(limitMachines, nowSec + 3600).find((c) => c.agent === "antigravity")!;
@@ -4744,7 +4752,7 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
 
   test("12. machine menus, session actions, deletion consequences and archive choices are shared", () => {
     for (const page of [hub, drawer]) {
-      assert.match(page, /MachineMenuItems\(m, true\)/);
+      assert.match(page, /MachineMenuItems\(m, true/);
       assert.match(page, /SessionActions\(\{/);
       assert.match(page, /sessionDeleteMessage\(/);
     }
@@ -7326,9 +7334,15 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
     assert.match(session, /linearGradient[^]*?this.palette.bubble : this.palette.surfaceElevated, 1\][^]*?hitTestBehavior\(HitTestMode.None\)/);
   });
 
-  test("expanded tool scroll follows running output only and observer Changes remains independent", () => {
-    assert.match(session, /expandedTools\(entry, new Scroller\(\)\)/);
-    assert.match(session, /onSizeChange\(\(\) => \{\s*if \(entry.item.runningToolCount > 0\) scroller.scrollEdge\(Edge.Bottom\);[^]*?\.fadingEdge\(true\)/);
+  test("expanded tool scroll keeps its own Scroller, follows only while running and offers back-to-bottom", () => {
+    assert.match(session, /struct ExpandedToolsCard\b[^]*?private scroller: Scroller = new Scroller\(\);/);
+    assert.match(session, /ExpandedToolsCard\(\{\s*running: entry\.item\.runningToolCount > 0,/);
+    assert.doesNotMatch(session, /expandedTools\(entry, new Scroller\(\)\)/);
+    assert.match(session, /if \(\s*y < 0 &&[^]*?this\.follow = false;/);
+    assert.match(session, /this\.running && !this\.follow && this\.moreBelow\(\)/);
+    assert.match(session, /name: 'arrow\.down'[^]*?L\('Back to the Bottom'\)/);
+    assert.match(session, /struct ShellCommandText\b/);
+    assert.match(session, /tc\.toolKind === 'shell'[^]*?ShellCommandText\(\{[^]*?command: tc\.toolObject/);
     assert.match(session, /if \(this.isObserverOnly\(\)\) \{\s*Button[^]*?name: 'plusminus'[^]*?accessibilityText\(L\('Changes'\)\)[^]*?openSessionChangesSheet\(0\)/);
   });
 
@@ -7426,8 +7440,11 @@ describe("Harmony shell, validation and locale boundaries", () => {
     assert.match(drawer, /if \(AppStore.instance.sidebarFits\(\)\)/);
   });
 
-  test("Starting centers the 72vp MovingMark", () => {
-    assert.match(shell, /renderBootLoading\(\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\) \{\s*MovingMarkView\(\{ sizeVp: 72/);
+  test("Starting shows MovingMark only once a world is cached, plain ink before", () => {
+    assert.match(
+      shell,
+      /renderBootLoading\(\) \{\s*Stack\(\{ alignContent: Alignment\.Center \}\) \{\s*\/\/[^\n]*\n\s*if \(this\.world\.loaded\) \{\s*MovingMarkView\(\{ sizeVp: 72/,
+    );
   });
 
   test("drawer end and manual retry share the guarded earlier-task loader", () => {
@@ -8747,5 +8764,192 @@ describe("P1 final infrastructure parity (P1-40/41/42)", () => {
       { method: "MaintainProvider", timeoutMs: 180000 },
       { method: "SetWake", timeoutMs: 30000 },
     ]);
+  });
+});
+
+describe("Harmony P2 polish and boundary parity", () => {
+  const read = (rel: string): string => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const view = (name: string): string => read("views/" + name + ".ets");
+
+  test("P2-1 usage cards share picked bar and Other state, skeleton placeholders and no Antigravity age stale note", () => {
+    const overview = view("OverviewAndSessionsView");
+    assert.match(overview, /@State otherOpened: boolean = false;/);
+    assert.match(overview, /@State pickedBucketIdx: number = -1;/);
+    assert.doesNotMatch(overview, /pickedSessionsBucketIdx|pickedTokensBucketIdx|openedOtherCard/);
+    assert.match(overview, /renderMeasureSkeleton\(false\)/);
+    assert.match(overview, /renderWeeksSkeleton\(\)/);
+    const stats = fs.readFileSync(path.join(here, "linksAndStats.ts"), "utf8");
+    assert.doesNotMatch(stats, /No new quota report\. Showing the last known limits\./);
+  });
+
+  test("P2-2 wide rail/sidebar swipes and animated transitions, with 600vp foldable rail documented", () => {
+    const shell = read("pages/Index.ets");
+    assert.match(shell, /tag\('sidebar-rail-swipe'\)/);
+    assert.match(shell, /animateTo\(\{ duration: 280, curve: Curve\.FastOutSlowIn \},[^]*?\.setMenuRail\(rail\)/);
+    assert.match(shell, /event\.offsetX < -40 \|\| event\.velocityX < -350/);
+    assert.match(shell, /event\.offsetX > 40 \|\| event\.velocityX > 350/);
+    assert.match(shell, /Compact Rail \(600\.\.721vp\)/);
+  });
+
+  test("P2-3 compact rail uses AgentLogoView(running:), includes Her active sessions and sorts popup urgency", () => {
+    const overview = view("OverviewAndSessionsView");
+    assert.match(overview, /AgentLogoView\(\{[^]*?running: this\.isAgentGroupOrbiting\(g\),[^]*?\}\)/);
+    assert.doesNotMatch(overview, /if \(s\.isHer\) continue;/);
+    assert.match(overview, /railUrgencyRank\(a\) - this\.railUrgencyRank\(b\)/);
+    assert.match(overview, /railSessionStatusSubtitle\(s\)/);
+    const theme = read("design/Theme.ets");
+    assert.match(theme, /createConicGradient/);
+    assert.match(theme, /duration: 1650, iterations: -1/);
+  });
+
+  test("P2-4 SessionsHub last online banner, diagnostics menu item and scroll interaction lock", () => {
+    const hub = view("SessionsHubAndNewView");
+    assert.match(hub, /machineLastOnlineText/);
+    assert.match(hub, /L\('Last online %@', agoText/);
+    assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
+    assert.match(hub, /onScrollStart\(\(\) => \{\s*this\.pillsScrolling = true;/);
+    assert.match(hub, /envOrderStabilizer\.update\(items, Date\.now\(\), globalDown, this\.pillsScrolling\)/);
+    const env = view("EnvironmentsGrantsAccountView");
+    assert.match(env, /if \(diagnostics\) \{[^]*?L\('Connection Diagnostics'\)/);
+  });
+
+  test("P2-5 Drawer and SessionsHub sync every list view preference field from the store", () => {
+    const overview = view("OverviewAndSessionsView");
+    const hub = view("SessionsHubAndNewView");
+    for (const src of [overview, hub]) {
+      assert.ok(src.includes("sessions.sort"));
+      assert.ok(src.includes("sessions.newestFirst"));
+      assert.ok(src.includes("sessions.nest"));
+      assert.ok(src.includes("sessions.showArchived"));
+      assert.ok(src.includes("sessions.grouping"));
+    }
+    assert.match(hub, /private syncViewPrefsFromStore\(\): void \{[^]*?sessions\.sort[^]*?sessions\.newestFirst[^]*?sessions\.nest[^]*?sessions\.showArchived/);
+    assert.match(overview, /private syncStoreState\(\): void \{[^]*?sessions\.sort[^]*?sessions\.newestFirst[^]*?sessions\.nest/);
+  });
+
+  test("P2-6 search Done is strictly idle and not failed, excluding archived even when included", async () => {
+    const ab = (bytes: Uint8Array): ArrayBuffer =>
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const eng = HermeshEngine.createLive({
+      async unary(method: string): Promise<ArrayBuffer> {
+        if (method.endsWith("GetStatus")) {
+          return ab(toBinary(GetStatusResponseSchema, create(GetStatusResponseSchema, {})));
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      eng.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        status: create(GetStatusResponseSchema, { initialized: true, relayConnected: true }),
+        machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true, status: create(MachineStatusSchema, {}) })],
+        sessions: [
+          create(SessionSchema, { sessionId: "idle", machineId: "m1", projectId: "p", title: "Done Match", status: SessionStatus.IDLE }),
+          create(SessionSchema, { sessionId: "arch-idle", machineId: "m1", projectId: "p", title: "Done Match", status: SessionStatus.ARCHIVED }),
+          create(SessionSchema, {
+            sessionId: "arch-failed", machineId: "m1", projectId: "p", title: "Done Match", status: SessionStatus.ARCHIVED,
+            progress: create(SessionProgressSchema, { lastFailure: create(FailureSchema, { kind: FailureKind.AGENT_CRASHED, message: "boom" }) }),
+          }),
+        ],
+      }));
+      const hits = await eng.searchAllSessions("Done Match", "done", "", "", "", true, true);
+      assert.deepEqual(hits.map((h) => h.sessionId), ["idle"]);
+      const archivedHits = await eng.searchAllSessions("Done Match", "archived", "", "", "", true, true);
+      assert.deepEqual(archivedHits.map((h) => h.sessionId).sort(), ["arch-failed", "arch-idle"]);
+    } finally {
+      eng.stop();
+    }
+  });
+
+  test("P2-7 RoleSwipe math rubber-bands past 0/1, projects velocity and emits midpoint detent haptics", () => {
+    assert.equal(ROLE_SWIPE_SPACING, 88);
+    assert.equal(roleSwipeRubberBand(0.4), 0.4);
+    assert.equal(roleSwipeRubberBand(0), 0);
+    assert.equal(roleSwipeRubberBand(1), 1);
+    const over = roleSwipeRubberBand(5);
+    assert.ok(over > 1 && over < 1.28);
+    const under = roleSwipeRubberBand(-5);
+    assert.ok(under < 0 && under > -0.28);
+    assert.equal(roleSwipeRawProgress(0.5, -44), 1);
+    assert.equal(roleSwipeRawProgress(0.5, 44), 0);
+    assert.ok(roleSwipeDragProgress(1, -500) > 1 && roleSwipeDragProgress(1, -500) < 1.28);
+    assert.equal(roleSwipeLandsOnHer(0, -44, 0), true);
+    assert.equal(roleSwipeLandsOnHer(0, -30, -900), true);
+    assert.equal(roleSwipeLandsOnHer(1, 50, 0), false);
+    assert.equal(roleSwipeInitialSpringVelocity(0.5, 0.5, 400), 0);
+    assert.ok(roleSwipeInitialSpringVelocity(0.2, 1, 0) <= 6);
+    assert.ok(roleSwipeInitialSpringVelocity(0.2, 1, 100000) >= -4);
+    assert.equal(roleSwipeHapticDetent(0.5, false), false);
+    assert.equal(roleSwipeHapticDetent(0.52, false), true);
+    assert.equal(roleSwipeHapticDetent(0.52, true), true);
+    assert.equal(roleSwipeHapticDetent(0.48, true), false);
+    const hub = view("SessionsHubAndNewView");
+    assert.match(hub, /roleSwipeDragProgress\(this\.dragStartProgress, offsetX\)/);
+    assert.match(hub, /triggerHaptic\('selection'\)/);
+    assert.match(hub, /curves\.springMotion\(0\.42, 0\.82\)/);
+    assert.match(read("design/Haptic.ets"), /'selection'/);
+  });
+
+  test("P2-8 plain first frame, joined success haptic/rings and HerStory 2/3 cards by height", () => {
+    const shell = read("pages/Index.ets");
+    assert.match(shell, /if \(this\.world\.loaded\) \{\s*MovingMarkView/);
+    const onboarding = view("OnboardingView");
+    assert.match(onboarding, /triggerHaptic\('success'\);/);
+    assert.match(onboarding, /joinedAnimExpanded/);
+    assert.match(onboarding, /herStoryCardCount\(\)/);
+    assert.match(onboarding, /this\.storyAreaHeightVp < 330 \? 2 : 3/);
+    assert.match(onboarding, /this\.visibleHerStoryCards\(\)/);
+  });
+
+  test("P2-9 NeedsUpdateView centers and matches JSON-RPC -32601/method not found; ActivityBar is declarative", () => {
+    const src = view("NeedsUpdateView");
+    const fn = src.slice(src.indexOf("export function needsUpdate"), src.indexOf("@Component"));
+    const needs = runInNewContext(stripTypeScriptTypes(fn.replace("export ", "") + "\nneedsUpdate"));
+    assert.equal(needs([], "", "-32601"), true);
+    assert.equal(needs([], "", "Error: -32601 Method not found"), true);
+    assert.equal(needs([], "", "method not found"), true);
+    assert.equal(needs([], "", "permission_denied"), false);
+    assert.match(src, /\.height\('100%'\)[^]*?\.justifyContent\(FlexAlign\.Center\)/);
+    const overview = view("OverviewAndSessionsView");
+    assert.doesNotMatch(overview, /sweepPercent/);
+    assert.match(overview, /ActivityBarView\(\{[^]*?paused: !this\.isLiveAwake\(\)/);
+    assert.match(read("design/Theme.ets"), /struct ActivityBarView[^]*?iterations: -1/);
+    assert.match(overview, /if \(!this\.isLiveAwake\(\) \|\| !this\.cachedLinkMapAtWork\) \{\s*this\.stopCometTimer\(\);[^]*?this\.cometClockSec \+= 0\.04;/);
+  });
+
+  test("P2-10 collapsible prompt estimates CJK double width and quote jump expands folded bubble", () => {
+    const session = view("SessionDetailView");
+    const page = methods(session, ["isLongUserPrompt", "scrollToQuotedItem", "isStepExpanded", "toggleStepExpanded"], { setTimeout() {} });
+    page.noteInteraction = () => {};
+    page.transcriptHeaderCount = () => 0;
+    page.expandedStepIds = [];
+    assert.equal(page.isLongUserPrompt("短中文"), false);
+    assert.equal(page.isLongUserPrompt("中".repeat(120)), true);
+    assert.equal(page.isLongUserPrompt("a".repeat(120)), false);
+    assert.equal(page.isLongUserPrompt("行\n".repeat(7) + "x"), true);
+    page.detail = { steps: [{ kind: "user", id: "step", itemId: "item", text: "中".repeat(120) }] };
+    page.scrollToQuotedItem("item");
+    page.scrollToQuotedItem("item");
+    assert.deepEqual([...page.expandedStepIds], ["up-step"]);
+  });
+
+  test("P2-12 optimistic startup retry/edit, presence +N overflow and undo-style Clear menu", () => {
+    const hub = view("SessionsHubAndNewView");
+    assert.match(hub, /renderStartingPage\(\)/);
+    assert.match(hub, /retryOptimisticStart\(\)/);
+    assert.match(hub, /editOptimisticStart\(\)/);
+    assert.match(hub, /L\('Try Again'\)/);
+    assert.match(hub, /L\('Edit'\)/);
+    assert.match(hub, /L\('Sending…'\)/);
+    const session = view("SessionDetailView");
+    assert.match(session, /this\.detail\.presence\.length > 2/);
+    assert.match(session, /Text\(`\+\$\{this\.detail\.presence\.length - 2\}`\)/);
+    assert.match(session, /private composerEditMenu\(\): EditMenuOptions/);
+    assert.match(session, /TextMenuItemId\.of\('session_composer_clear'\)/);
+    assert.match(session, /editMenuOptions\(this\.composerEditMenu\(\)\)/);
+    assert.match(hub, /editMenuOptions\(this\.newComposerEditMenu\(\)\)/);
+    assert.match(hub, /TextMenuItemId\.of\('new_composer_clear'\)/);
   });
 });

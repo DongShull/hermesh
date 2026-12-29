@@ -678,9 +678,14 @@ export struct HerSmallCatView {
 export struct AgentLogoView {
   @Prop agentId: string = '';
   @Prop sizeVp: number = 24;
-  @Prop isDark: boolean = false;
-  @Prop running: boolean = false;
+  @Prop @Watch('onOrbitStyleChanged') isDark: boolean = false;
+  @Prop @Watch('onOrbitStyleChanged') running: boolean = false;
   @Prop elevatedShadow: boolean = false;
+  @State private orbitAngle: number = 0;
+  private orbitSettings: RenderingContextSettings = new RenderingContextSettings(true);
+  private orbitCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.orbitSettings);
+  private orbitReady: boolean = false;
+  private orbitStarted: boolean = false;
 
   private radiusVp(): number {
     return Math.max(4, Math.round(this.sizeVp * 0.26));
@@ -694,7 +699,66 @@ export struct AgentLogoView {
     return rawfileIconForAgent(this.agentId);
   }
 
-  build() {
+  private onOrbitStyleChanged(): void {
+    if (!this.running) {
+      this.orbitStarted = false;
+      return;
+    }
+    if (this.orbitReady) this.drawOrbitRing();
+    this.startOrbit();
+  }
+
+  private startOrbit(): void {
+    if (!this.running || this.orbitStarted) return;
+    this.orbitStarted = true;
+    this.orbitAngle = 0;
+    this.getUIContext().animateTo(
+      { duration: 1650, iterations: -1, curve: Curve.Linear },
+      () => {
+        this.orbitAngle = 360;
+      }
+    );
+  }
+
+  private drawOrbitRing(): void {
+    const canvasSize: number = this.sizeVp + 4;
+    const lineWidth: number = 1.35;
+    const outset: number = 1.25;
+    const center: number = canvasSize / 2;
+    const ringSize: number = this.sizeVp + outset * 2;
+    const ringRadius: number = Math.max(1, this.radiusVp() + outset);
+    const ctx = this.orbitCtx;
+    ctx.clearRect(0, 0, canvasSize, canvasSize);
+    const x: number = (canvasSize - ringSize) / 2;
+    const y: number = (canvasSize - ringSize) / 2;
+    // Track ring under the moving light.
+    ctx.beginPath();
+    ctx.roundRect(x, y, ringSize, ringSize, ringRadius);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = this.isDark ? 'rgba(245,245,247,0.07)' : 'rgba(17,17,19,0.05)';
+    ctx.stroke();
+    // A brand-blue light orbits the logo (AgentLogo running ring).
+    const accent: number[] = this.isDark ? [74, 102, 255] : [61, 91, 255];
+    const crest: number[] = this.isDark ? [184, 199, 255] : [3, 133, 199];
+    const rgba = (rgb: number[], alpha: number): string =>
+      `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
+    const grad = ctx.createConicGradient(-Math.PI / 2, center, center);
+    grad.addColorStop(0, rgba(accent, 0));
+    grad.addColorStop(0.12, rgba(accent, 0.18));
+    grad.addColorStop(0.27, rgba(accent, 0.65));
+    grad.addColorStop(0.34, rgba(crest, 1));
+    grad.addColorStop(0.36, rgba(accent, 1));
+    grad.addColorStop(0.38, rgba(accent, 0));
+    grad.addColorStop(1, rgba(accent, 0));
+    ctx.beginPath();
+    ctx.roundRect(x, y, ringSize, ringSize, ringRadius);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = grad;
+    ctx.stroke();
+  }
+
+  @Builder
+  renderLogoBody() {
     if (this.isHer()) {
       Stack({ alignContent: Alignment.Center }) {
         HerSmallCatView({
@@ -715,10 +779,6 @@ export struct AgentLogoView {
       .height(this.sizeVp)
       .borderRadius(this.radiusVp())
       .clip(true)
-      .border({
-        width: this.running ? 1.5 : 0,
-        color: this.running ? (this.isDark ? '#8FA2FF' : '#3D5BFF') : 'transparent',
-      })
       .shadow(
         this.elevatedShadow
           ? { radius: 8, color: this.isDark ? '#40000000' : '#18000000', offsetX: 0, offsetY: 3 }
@@ -738,8 +798,8 @@ export struct AgentLogoView {
       .borderRadius(this.radiusVp())
       .clip(true)
       .border({
-        width: this.running ? 1.5 : 0.5,
-        color: this.running ? (this.isDark ? '#8FA2FF' : '#3D5BFF') : (this.isDark ? '#26FFFFFF' : '#14000000'),
+        width: 0.5,
+        color: this.isDark ? '#26FFFFFF' : '#14000000',
       })
       .shadow(
         this.elevatedShadow
@@ -747,6 +807,27 @@ export struct AgentLogoView {
           : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
       )
     }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.renderLogoBody()
+      if (this.running) {
+        Canvas(this.orbitCtx)
+          .width(this.sizeVp + 4)
+          .height(this.sizeVp + 4)
+          .hitTestBehavior(HitTestMode.None)
+          .rotate({ angle: this.orbitAngle })
+          .onReady(() => {
+            this.orbitReady = true;
+            this.drawOrbitRing();
+            this.startOrbit();
+          })
+      }
+    }
+    .width(this.sizeVp)
+    .height(this.sizeVp)
+    .clip(false)
   }
 }
 
@@ -1605,6 +1686,79 @@ export struct RunningTitleView {
 }
 
 // --- RunningWaveDotsView: Continuous 1.2s 120-degree Sine-Wave 3-Dot Indicator ---
+
+// --- ActivityBarView: declarative sweeping activity bar (Overview running tile, 1.7s loop) ---
+
+@Component
+export struct ActivityBarView {
+  @Prop @Watch('onPausedChanged') paused: boolean = false;
+  @Prop trackColor: string = '#F4F4F7';
+  @Prop fillColor: string = '#5F6B85';
+  @State runX: string = '50%';
+  private started: boolean = false;
+  private startTimer: number = -1;
+
+  aboutToAppear(): void {
+    this.onPausedChanged();
+  }
+
+  aboutToDisappear(): void {
+    if (this.startTimer >= 0) {
+      clearTimeout(this.startTimer);
+      this.startTimer = -1;
+    }
+    this.started = false;
+  }
+
+  private onPausedChanged(): void {
+    if (this.paused) {
+      this.started = false;
+      if (this.startTimer >= 0) {
+        clearTimeout(this.startTimer);
+        this.startTimer = -1;
+      }
+      this.runX = '50%';
+      return;
+    }
+    this.startLoop();
+  }
+
+  private startLoop(): void {
+    if (this.started) return;
+    this.started = true;
+    if (this.startTimer >= 0) clearTimeout(this.startTimer);
+    this.runX = '-38%';
+    this.startTimer = setTimeout(() => {
+      this.startTimer = -1;
+      if (this.paused) {
+        this.started = false;
+        return;
+      }
+      this.getUIContext().animateTo(
+        { duration: 1700, iterations: -1, curve: Curve.EaseInOut },
+        () => {
+          this.runX = '100%';
+        }
+      );
+    }, 16);
+  }
+
+  build() {
+    Row() {
+      Row()
+        .width('38%')
+        .height(3)
+        .borderRadius(1.5)
+        .backgroundColor(this.fillColor)
+        .margin({ left: this.runX })
+    }
+    .width('100%')
+    .height(3)
+    .borderRadius(1.5)
+    .backgroundColor(this.trackColor)
+    .clip(true)
+  }
+}
 
 @Component
 export struct RunningWaveDotsView {

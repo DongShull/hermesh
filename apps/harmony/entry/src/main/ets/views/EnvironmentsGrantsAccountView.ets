@@ -647,7 +647,7 @@ struct EnvRouteHeaderBar {
 // --- 1. Environments List (`Machines` / `Environments`) ---
 
 @Builder
-export function MachineMenuItems(m: MachineDto, settings: boolean) {
+export function MachineMenuItems(m: MachineDto, settings: boolean, diagnostics: boolean) {
   Menu() {
     if (m.online && machineSupportsRemoteDesktop(m)) {
       MenuItem({ content: L('Remote Desktop') })
@@ -662,6 +662,12 @@ export function MachineMenuItems(m: MachineDto, settings: boolean) {
         .onClick(() => {
           AppStore.instance.drawerOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
+        })
+    }
+    if (diagnostics) {
+      MenuItem({ content: L('Connection Diagnostics') })
+        .onClick(() => {
+          AppStore.instance.pushMainRoute(createRouteEntry('NetworkDiagnostics', m.machineId, m.machineId));
         })
     }
   }
@@ -806,7 +812,7 @@ struct MachinesListView {
                     .onClick(() => {
                       AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
                     })
-                    .bindContextMenu(MachineMenuItems(m, false), ResponseType.LongPress)
+                    .bindContextMenu(MachineMenuItems(m, false, false), ResponseType.LongPress)
                   }
                 },
                 (m: MachineDto) =>
