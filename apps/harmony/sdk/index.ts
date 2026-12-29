@@ -94,7 +94,14 @@ export {
 export { sideCommand } from "@hermesh/core/sideChat";
 import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
 export { hasProviderUpdate } from "@hermesh/core/machines";
-import { isProjectGroup, memberProjectId as coreMemberProjectId, namesInAnyScript } from "@hermesh/core/groups";
+import {
+  groupBranches,
+  isProjectGroup,
+  listedProjects,
+  memberProjectId as coreMemberProjectId,
+  namesInAnyScript,
+} from "@hermesh/core/groups";
+export { listedProjects };
 import { addedTo, asksOf, canPublish, newerTurns } from "@hermesh/core/published";
 import {
   HER_AGENT,
@@ -191,7 +198,13 @@ import {
   type HerProgressAgentDetailDto,
   type HerProgressPostDto,
   type HerProviderRowDto,
+  browserAllSitesEdits,
+  browserExtensionEdits,
+  browserSiteEdits,
+  browserSiteKey,
+  extractHerReturnedInput,
   type HerReplyQuoteDto,
+  type HerReturnedInputDto,
   type HerRoutineDetailDto,
   type HerRoutineEventDto,
   type HerRoutineGroupDto,
@@ -441,11 +454,19 @@ import {
   toggleInteractionMode,
   unreachableMachines,
   withKnownState,
+  buildSidePanelTab,
+  closeSidePanelTab,
+  combineQueuedRunsPayload,
+  formatSingleProjectBranches,
+  openSidePanelTab,
+  resolveNewSessionWorkspace,
   withReasoning,
   type AttachmentRefDto,
   type BackgroundTaskDto,
+  type BranchListItemDto,
   type ChangedFileEntry,
   type ChangedRepoGroup,
+  type CombinedQueuePayloadDto,
   type ComposerBranchDto,
   type ComposerCatalogDto,
   type ComposerModelDto,
@@ -456,6 +477,7 @@ import {
   type DeliverableItemDto,
   type FailedWorkspaceSwitchDto,
   type GrantScopeEditorDto,
+  type GroupBranchDto,
   type GroupedDirDiffDto,
   type MarkSeenTriggerDto,
   type MessageProposalDto,
@@ -466,6 +488,7 @@ import {
   type PublishedViewerDto,
   type QueuedRunDto,
   type ResolvedFileMetaDto,
+  type ResolvedWorkspaceDto,
   type RichCheckpointDto,
   type RichPendingRequestDto,
   type RichQuestionOptionDto,
@@ -474,9 +497,12 @@ import {
   type RichSessionFailureBannerDto,
   type RichTranscriptStepDto,
   type SecretInputDetailDto,
+  type SessionBranchesDto,
   type SessionEmailInviteDto,
   type SessionListOptionsDto,
   type SessionPublishInfoDto,
+  type SidePanelTabDto,
+  type SidePanelTabKind,
   type SessionReadState,
   type SessionReadTrackerOptions,
   type SessionSearchFilterDto,
@@ -782,6 +808,7 @@ export interface ProjectDto {
   isGroup: boolean;
   memberIds: string[];
   useWorktree: boolean;
+  unlisted: boolean;
 }
 
 export interface ClientGrantDto {
@@ -1087,6 +1114,7 @@ export interface StartRichSessionParamsDto {
   useWorktree?: boolean;
   baseRef?: string;
   branch?: string;
+  fromRemote?: boolean;
   memberProjectIds?: string[];
   title?: string;
   prompt: string;
@@ -1765,6 +1793,7 @@ function mapProject(p: Project): ProjectDto {
     isGroup: isProjectGroup(p),
     memberIds: p.members.map((m) => m.projectId),
     useWorktree: projectWorktree(p),
+    unlisted: p.unlisted === true,
   };
 }
 
@@ -3744,6 +3773,67 @@ export class HermeshEngine {
     };
   }
 
+  async loadProjectBranches(machineId: string, projectId: string): Promise<SessionBranchesDto | null> {
+    const p = this.worldState.projects.find(
+      (x) => x.machineId === machineId && x.projectId === projectId && x.repo && x.path.length > 0,
+    );
+    if (!p) return null;
+    try {
+      const res = await this.browseMachineFolders(machineId, p.path, false);
+      if (!res.isRepo) return null;
+      return {
+        current: res.branch,
+        defaultBranch: res.defaultBranch,
+        all: [...res.branches],
+        inWorktrees: [...res.worktreeBranches],
+        dirty: res.dirty,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async loadGroupBranches(
+    machineId: string,
+    projectId: string,
+    memberIds: string[],
+  ): Promise<GroupBranchDto[]> {
+    const group = this.worldState.projects.find(
+      (x) => x.machineId === machineId && x.projectId === projectId,
+    );
+    const ids =
+      memberIds.length > 0
+        ? memberIds
+        : (group?.members ?? []).filter((m) => !m.offByDefault).map((m) => m.projectId);
+    const got: Array<{ projectId: string; branches: string[] }> = [];
+    for (const id of ids) {
+      const mp = this.worldState.projects.find(
+        (x) => x.machineId === machineId && x.projectId === id,
+      );
+      if (!mp || !mp.path) {
+        got.push({ projectId: id, branches: [] });
+        continue;
+      }
+      try {
+        const res = await this.browseMachineFolders(machineId, mp.path, false);
+        if (!res.isRepo) {
+          got.push({ projectId: id, branches: [] });
+          continue;
+        }
+        got.push({
+          projectId: id,
+          branches: [res.branch, res.defaultBranch, ...res.branches].filter((b) => b.length > 0),
+        });
+      } catch {
+        got.push({ projectId: id, branches: [] });
+      }
+    }
+    return groupBranches(got).map((b) => ({
+      name: b.name,
+      memberProjectIds: b.has,
+    }));
+  }
+
   async startRichSession(params: StartRichSessionParamsDto): Promise<SessionCardDto> {
     const options: Record<string, ReturnType<typeof create<typeof OptionValueSchema>>> = {};
     if (params.reasoningEffort && params.reasoningEffort.trim().length > 0) {
@@ -3760,12 +3850,15 @@ export class HermeshEngine {
     const hasWorkspaceCfg =
       params.useWorktree !== undefined ||
       Boolean(params.baseRef) ||
-      Boolean(params.branch);
+      Boolean(params.branch) ||
+      params.fromRemote === true;
+    const isInPlace = params.useWorktree === false;
     const workspace = hasWorkspaceCfg
       ? create(WorkspaceStrategySchema, {
-          mode: params.useWorktree === false ? Workspace.IN_PLACE : Workspace.WORKTREE,
-          baseRef: params.baseRef ?? "",
-          branch: params.branch ?? "",
+          mode: isInPlace ? Workspace.IN_PLACE : Workspace.WORKTREE,
+          baseRef: isInPlace ? "" : (params.baseRef ?? ""),
+          branch: isInPlace ? (params.branch ?? "") : "",
+          fromRemote: isInPlace ? false : params.fromRemote === true,
         })
       : undefined;
     const attachments = (params.attachments ?? []).map((a) =>
@@ -4383,6 +4476,7 @@ export class HermeshEngine {
     runId?: string,
     beforeRunId?: string,
     text?: string,
+    attachments?: AttachmentRefDto[],
   ): Promise<void> {
     let op = QueueOperation.UNSPECIFIED;
     switch (operation.trim().toLowerCase()) {
@@ -4408,6 +4502,14 @@ export class HermeshEngine {
         op = QueueOperation.UNSPECIFIED;
         break;
     }
+    const protoAtts = (attachments ?? []).map((a) =>
+      create(AttachmentRefSchema, {
+        blobSha256: a.blobSha256,
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: BigInt(Math.max(0, Math.trunc(a.sizeBytes))),
+      }),
+    );
     await this.client.manageQueue({
       machineId,
       sessionId,
@@ -4415,6 +4517,7 @@ export class HermeshEngine {
       runId: runId ?? "",
       beforeRunId: beforeRunId ?? "",
       text: text ?? "",
+      attachments: protoAtts,
     });
   }
 
@@ -5654,13 +5757,13 @@ export class HermeshEngine {
       machineIds: [...(c.spec?.machineIds ?? [])],
       projectIds: [...(c.spec?.projectIds ?? [])],
       agents: [...(c.spec?.agents ?? [])],
-      scope: projectGrantScope(c, this.worldState.projects),
+      scope: projectGrantScope(c, listedProjects(this.worldState.projects)),
     };
   }
 
   getGrantScopeEditor(grantId: string): GrantScopeEditorDto {
     const c = this.worldState.clients.find((x) => x.grantId === grantId || x.clientId === grantId);
-    return c ? projectGrantScope(c, this.worldState.projects) : defaultGrantScope();
+    return c ? projectGrantScope(c, listedProjects(this.worldState.projects)) : defaultGrantScope();
   }
 
   async saveGrantScope(grantId: string, choice: GrantScopeEditorDto): Promise<void> {
@@ -6224,6 +6327,14 @@ export {
   type UnreachableBannerDto,
   type SessionListOptionsDto,
   type SessionSearchFilterDto,
+  buildSidePanelTab,
+  closeSidePanelTab,
+  combineQueuedRunsPayload,
+  formatSingleProjectBranches,
+  openSidePanelTab,
+  resolveNewSessionWorkspace,
+  type SidePanelTabDto,
+  type SidePanelTabKind,
   type SessionTreeRowDto,
   type SessionSectionDto,
   type MarkSeenTriggerDto,
@@ -6234,6 +6345,11 @@ export {
   type ComposerProviderDto,
   type ComposerProjectMemberDto,
   type ComposerBranchDto,
+  type SessionBranchesDto,
+  type GroupBranchDto,
+  type BranchListItemDto,
+  type ResolvedWorkspaceDto,
+  type CombinedQueuePayloadDto,
   type ComposerProjectGroupSummaryDto,
   type ComposerCatalogDto,
   type MessageQuoteDto,
@@ -6296,7 +6412,13 @@ export {
   type HerMachineOptionDto,
   type HerSkillSegmentDto,
   type HerInlineImageDto,
+  browserAllSitesEdits,
+  browserExtensionEdits,
+  browserSiteEdits,
+  browserSiteKey,
+  extractHerReturnedInput,
   type HerReplyQuoteDto,
+  type HerReturnedInputDto,
   type HerAttachmentFileDto,
   type HerSecureCardFieldDto,
   type HerSecureCardDto,

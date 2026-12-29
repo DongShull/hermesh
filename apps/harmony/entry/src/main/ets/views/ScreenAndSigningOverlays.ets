@@ -2933,7 +2933,7 @@ export struct PairingApprovalSheetView {
     AppStore.instance.setSheetBackHandler(this.backHandler);
     void AppStore.instance.retainPrivacyScreen('pairing');
     const def = defaultGrantScope();
-    const allProj = this.world.projects.length === 0;
+    const allProj = this.listedProjectsCount() === 0;
     this.scopeChoice = cloneGrantScope(def, allProj, def.projectKeys, true, def.agents, 30);
     this.ensurePairingLoaded();
   }
@@ -3256,10 +3256,18 @@ export struct PairingApprovalSheetView {
     return out;
   }
 
+  private listedProjectsCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.world.projects.length; i++) {
+      if (!this.world.projects[i].unlisted) n += 1;
+    }
+    return n;
+  }
+
   private projectsForMachine(machineId: string): Array<ProjectDto> {
     const out: Array<ProjectDto> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === machineId) {
+      if (this.world.projects[i].machineId === machineId && !this.world.projects[i].unlisted) {
         out.push(this.world.projects[i]);
       }
     }
@@ -3419,11 +3427,12 @@ export struct PairingApprovalSheetView {
         break;
       }
     }
-    if (this.world.projects.length > 0) {
+    const firstListed = this.world.projects.find((p: ProjectDto) => !p.unlisted);
+    if (firstListed !== undefined) {
       return L(
         'Use Hermesh to have %@ say hello to me in the %@ project.',
         agentName,
-        this.world.projects[0].projectId
+        firstListed.projectId
       );
     }
     return L('Use Hermesh to have %@ say hello to me.', agentName);
@@ -4136,7 +4145,7 @@ export struct PairingApprovalSheetView {
           .borderRadius(16)
 
           if (!this.scopeChoice.allProjects) {
-            if (this.world.projects.length === 0) {
+            if (this.listedProjectsCount() === 0) {
               Text(L('No projects yet. Add one on a machine’s page.'))
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)

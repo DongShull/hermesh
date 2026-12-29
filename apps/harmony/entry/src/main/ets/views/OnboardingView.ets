@@ -2939,9 +2939,16 @@ export struct PostSetupGuideView {
     return (step.startsWith('agents:') && step.length > 7) || (step.startsWith('try:') && step.length > 4);
   }
 
+  private firstListedProject(): ProjectDto | null {
+    for (let i: number = 0; i < this.world.projects.length; i++) {
+      if (!this.world.projects[i].unlisted) return this.world.projects[i];
+    }
+    return null;
+  }
+
   private computeInitialGuideStep(): string {
     if (this.world.machines.length === 0) return 'computer';
-    if (this.world.projects.length === 0) return `agents:${this.world.machines[0].machineId}`;
+    if (this.firstListedProject() === null) return `agents:${this.world.machines[0].machineId}`;
     for (let i: number = 0; i < this.world.clients.length; i++) {
       if (!this.world.clients[i].revoked) return `try:${this.world.clients[i].clientId}`;
     }
@@ -3276,8 +3283,9 @@ export struct PostSetupGuideView {
       }
       if (readyAgent !== L('a coding agent')) break;
     }
-    if (this.world.projects.length > 0) {
-      return L('Use Hermesh to have %@ say hello to me in the %@ project.', readyAgent, this.world.projects[0].projectId);
+    const firstProj = this.firstListedProject();
+    if (firstProj !== null) {
+      return L('Use Hermesh to have %@ say hello to me in the %@ project.', readyAgent, firstProj.projectId);
     }
     return L('Use Hermesh to have %@ say hello to me.', readyAgent);
   }
@@ -4249,7 +4257,7 @@ export struct PostSetupGuideView {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
-      if (this.world.projects.length === 0 && this.primaryMachineId().length > 0) {
+      if (this.firstListedProject() === null && this.primaryMachineId().length > 0) {
         Row({ space: 12 }) {
           Row() {
             HermeshSymbol({

@@ -951,7 +951,9 @@ struct MachineDetailRouteView {
   private projectsCount(): number {
     let count: number = 0;
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === this.machineId) count += 1;
+      if (this.world.projects[i].machineId === this.machineId && !this.world.projects[i].unlisted) {
+        count += 1;
+      }
     }
     return count;
   }
@@ -7000,7 +7002,7 @@ struct ProjectsRouteView {
   private machineProjects(): Array<ProjectDto> {
     const out: Array<ProjectDto> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === this.machineId) {
+      if (this.world.projects[i].machineId === this.machineId && !this.world.projects[i].unlisted) {
         out.push(this.world.projects[i]);
       }
     }
@@ -7009,10 +7011,10 @@ struct ProjectsRouteView {
   }
 
   private containingGroup(projectId: string): ProjectDto | null {
-    const list: Array<ProjectDto> = this.machineProjects();
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].isGroup && list[i].memberIds.includes(projectId)) {
-        return list[i];
+    for (let i = 0; i < this.world.projects.length; i++) {
+      const g = this.world.projects[i];
+      if (g.machineId === this.machineId && g.isGroup && g.memberIds.includes(projectId)) {
+        return g;
       }
     }
     return null;
@@ -7039,17 +7041,6 @@ struct ProjectsRouteView {
         .onClick(() => {
           const p: ProjectDto | null = this.findProjectById(projectId);
           if (p === null) return;
-          const g: ProjectDto | null = !p.isGroup ? this.containingGroup(p.projectId) : null;
-          if (g !== null) {
-            AppStore.instance.showToast(
-              L(
-                '“%@” is in project group “%@”: take it out of the group first.',
-                p.projectId,
-                g.projectId
-              )
-            );
-            return;
-          }
           this.confirmRemoveProject = p;
         })
     }
@@ -7270,7 +7261,9 @@ struct ProjectsRouteView {
         Text(
           this.confirmRemoveProject!.isGroup
             ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
-            : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
+            : this.containingGroup(this.confirmRemoveProject!.projectId) !== null
+              ? L('The directory itself isn’t deleted.')
+              : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
         )
           .fontSize(13)
           .fontColor(this.palette.inkSecondary)
@@ -7452,8 +7445,24 @@ struct ProjectDetailRouteView {
     this.saveGroupConfig(g, g.memberIds, next);
   }
 
+  private defaultMemberCount(g: ProjectDto): number {
+    const activeDefaults: Array<string> =
+      this.defaultMemberIds.length > 0 ? this.defaultMemberIds : g.memberIds;
+    let count = 0;
+    for (let i = 0; i < g.memberIds.length; i++) {
+      if (activeDefaults.includes(g.memberIds[i])) count += 1;
+    }
+    return count;
+  }
+
+  private canRemoveMemberFromGroup(g: ProjectDto, memberId: string): boolean {
+    if (g.memberIds.length <= 1) return false;
+    const isOn = this.isMemberOnByDefault(g, memberId);
+    return !isOn || this.defaultMemberCount(g) > 1;
+  }
+
   private removeMemberFromGroup(g: ProjectDto, memberId: string): void {
-    if (g.memberIds.length <= 2) return;
+    if (!this.canRemoveMemberFromGroup(g, memberId)) return;
     const nextMembers: Array<string> = [];
     const nextDefaults: Array<string> = [];
     const activeDefaults: Array<string> =
@@ -7682,21 +7691,14 @@ struct ProjectDetailRouteView {
             .onClick(() => {
               const p: ProjectDto | null = this.findProject();
               if (p === null) return;
-              const g: ProjectDto | null = this.containingGroup(p.projectId);
-              if (g !== null) {
-                AppStore.instance.showToast(
-                  L(
-                    '“%@” is in project group “%@”: take it out of the group first.',
-                    p.projectId,
-                    g.projectId
-                  )
-                );
-                return;
-              }
               this.showConfirmRemove = true;
             })
 
-          Text(L('The directory itself isn’t deleted; agents can no longer start sessions there.'))
+          Text(
+            this.containingGroup(this.mustProject().projectId) !== null
+              ? L('The directory itself isn’t deleted.')
+              : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
+          )
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
             .padding({ left: 4, right: 4 })
@@ -7849,7 +7851,7 @@ struct ProjectDetailRouteView {
                     .layoutWeight(1)
                     .alignItems(HorizontalAlign.Start)
 
-                    if (this.mustProject().memberIds.length > 2) {
+                    if (this.canRemoveMemberFromGroup(this.mustProject(), memberId)) {
                       Text(L('Take Out'))
                         .fontSize(12.5)
                         .fontWeight(FontWeight.Medium)
@@ -7883,7 +7885,7 @@ struct ProjectDetailRouteView {
                 }
               },
               (memberId: string) =>
-                `gm-${memberId}-${this.isMemberOnByDefault(this.mustProject(), memberId)}-${this.mustProject().memberIds.length}-${this.palette.isDark}`
+                `gm-${memberId}-${this.isMemberOnByDefault(this.mustProject(), memberId)}-${this.mustProject().memberIds.length}-${this.defaultMemberCount(this.mustProject())}-${this.palette.isDark}`
             )
 
             Row()
@@ -7930,7 +7932,7 @@ struct ProjectDetailRouteView {
           .clip(true)
           .border({ width: 0.5, color: this.palette.borderSubtle })
 
-          Text(L('Changes apply to sessions started from now on. A group keeps at least two repositories.'))
+          Text(L('Changes apply to sessions started from now on. A group keeps at least one repository.'))
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
             .padding({ left: 4, right: 4 })
@@ -8085,7 +8087,9 @@ struct ProjectDetailRouteView {
         Text(
           this.mustProject().isGroup
             ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
-            : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
+            : this.containingGroup(this.mustProject().projectId) !== null
+              ? L('The directory itself isn’t deleted.')
+              : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
         )
           .fontSize(13)
           .fontColor(this.palette.inkSecondary)

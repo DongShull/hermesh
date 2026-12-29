@@ -26,7 +26,10 @@ import {
   AttachmentRefDto,
   BackgroundTaskDto,
   base64Decode,
+  buildSidePanelTab,
+  closeSidePanelTab,
   codingAgentTitle,
+  combineQueuedRunsPayload,
   ComposerCatalogDto,
   ComposerModelDto,
   ComposerProviderDto,
@@ -82,6 +85,8 @@ import {
   sideCommand,
   sideAnswerQuote,
   SideChatInfoDto,
+  SidePanelTabDto,
+  openSidePanelTab,
   StreamHandle,
   stripTerminalEscapes,
   TodoStepView,
@@ -110,6 +115,16 @@ interface NumberedCodeLine {
   text: string;
   highlighted: boolean;
   tokens: Array<HighlightToken>;
+}
+
+interface SideTreeRow {
+  path: string;
+  name: string;
+  isDir: boolean;
+  sizeBytes: number;
+  depth: number;
+  expanded: boolean;
+  loading: boolean;
 }
 
 interface RuntimeModeSpec {
@@ -778,16 +793,19 @@ export struct SessionDetailView {
   @State sideInfo: SideChatInfoDto | null = null;
   @State shareGoneName: string = '';
   @State showingSide: boolean = false;
+  @State sideQuoteVersion: number = 0;
   @State sideWide: boolean = false;
   @State sidePanelMax: boolean = false;
   @State sidePanelNewMenuOpen: boolean = false;
+  @State sidePanelDrawerOpen: boolean = false;
   @State @Watch('syncPanelBeside') sidePanelOpen: boolean = false;
-  @State sidePanelTabs: Array<string> = ['side', 'changes', 'files'];
-  @State sidePanelActiveTab: string = 'side';
-  @State sideFilesDir: string = '';
-  @State sideFilesEntries: Array<FileEntryDto> = [];
-  @State sideFilesLoading: boolean = false;
+  @State sidePanelTabs: Array<SidePanelTabDto> = [];
+  @State sidePanelActiveTab: string = '';
   @State sideFilesError: string = '';
+  @State sideTreeExpanded: Array<string> = [];
+  @State sideTreeLoading: Array<string> = [];
+  @State sideTreeVersion: number = 0;
+  private sideTreeCache: Map<string, Array<FileEntryDto>> = new Map<string, Array<FileEntryDto>>();
   @State followEnd: boolean = true;
   private followTimer: number = -1;
   private firstVisibleStepId: string = '';
@@ -915,10 +933,14 @@ export struct SessionDetailView {
     this.sidePanelOpen = false;
     this.sidePanelMax = false;
     this.sidePanelNewMenuOpen = false;
-    this.sideFilesDir = '';
-    this.sideFilesEntries = [];
+    this.sidePanelDrawerOpen = false;
+    this.sidePanelTabs = [];
+    this.sidePanelActiveTab = '';
+    this.sideTreeCache.clear();
+    this.sideTreeExpanded = [];
+    this.sideTreeLoading = [];
+    this.sideTreeVersion = 0;
     this.sideFilesError = '';
-    this.sidePanelActiveTab = 'side';
     this.shareGoneName = '';
     this.wasSharedWithMe = false;
     this.sharedByWas = '';
@@ -985,7 +1007,7 @@ export struct SessionDetailView {
     if (!this.sideInfo) {
       this.showingSide = false;
       if (this.sidePanelOpen && this.sidePanelActiveTab === 'side') {
-        this.sidePanelActiveTab = 'changes';
+        this.closeSidePanelTab('side');
       }
     }
   }
@@ -1000,82 +1022,212 @@ export struct SessionDetailView {
     }
     this.showingSide = true;
     if (this.sideWide) {
-      this.ensureSidePanelTab('side');
-      this.sidePanelOpen = true;
-      this.sidePanelActiveTab = 'side';
+      this.openSideTab(buildSidePanelTab({ kind: 'side' }));
     }
     return true;
   }
 
-  private ensureSidePanelTab(tabId: string): void {
-    if (!this.sidePanelTabs.includes(tabId)) {
-      this.sidePanelTabs = this.sidePanelTabs.concat([tabId]);
+  private openSideTab(tab: SidePanelTabDto): void {
+    const res = openSidePanelTab(this.sidePanelTabs, tab);
+    this.sidePanelTabs = res.tabs;
+    this.sidePanelActiveTab = res.activeTabId;
+    this.sidePanelOpen = true;
+    this.sidePanelDrawerOpen = false;
+    if (tab.kind === 'files' && !this.sideTreeCache.has('') && !this.sideTreeLoading.includes('')) {
+      void this.loadSideTreeDir('');
+    }
+    if (tab.kind === 'side') {
+      this.syncSideInfo();
     }
   }
 
-  private sidePanelTabTitle(tabId: string): string {
-    if (tabId === 'side') return L('Side Chat');
-    if (tabId === 'changes') return L('Changes');
+  private activeSideTab(): SidePanelTabDto | null {
+    for (let i = 0; i < this.sidePanelTabs.length; i++) {
+      if (this.sidePanelTabs[i].id === this.sidePanelActiveTab) {
+        return this.sidePanelTabs[i];
+      }
+    }
+    return this.sidePanelTabs.length > 0 ? this.sidePanelTabs[0] : null;
+  }
+
+  private sidePanelTabTitle(tab: SidePanelTabDto): string {
+    if (tab.kind === 'side') return L('Side Chat');
+    if (tab.kind === 'changes') return L('Changes');
+    if (tab.kind === 'files') return L('Project Files');
+    if (tab.title.length > 0) return tab.title;
+    if (tab.attachment !== undefined && tab.attachment.name.length > 0) return fileBaseNameOf(tab.attachment.name);
+    if (tab.path.length > 0) return fileBaseNameOf(tab.path);
     return L('Project Files');
   }
 
-  private sidePanelTabIcon(tabId: string): string {
-    if (tabId === 'side') return 'bubble.left';
-    if (tabId === 'changes') return 'plusminus';
-    return 'folder';
-  }
-
-  private openWideSidePanel(tabId: string): void {
-    this.ensureSidePanelTab(tabId);
-    this.sidePanelOpen = true;
-    this.sidePanelActiveTab = tabId;
-    if (tabId === 'files' && this.sideFilesEntries.length === 0 && !this.sideFilesLoading) {
-      this.loadSideFiles(this.sideFilesDir);
-    }
-    if (tabId === 'side') {
-      this.syncSideInfo();
+  private openWideSidePanel(kind: string, turnOrdinal: number = 0): void {
+    if (kind === 'side') {
+      this.openSideTab(buildSidePanelTab({ kind: 'side' }));
+    } else if (kind === 'changes') {
+      this.openSideTab(buildSidePanelTab({ kind: 'changes', turnOrdinal }));
+    } else {
+      this.openSideTab(buildSidePanelTab({ kind: 'files' }));
     }
   }
 
   private selectSidePanelTab(tabId: string): void {
     this.sidePanelActiveTab = tabId;
-    if (tabId === 'files' && this.sideFilesEntries.length === 0 && !this.sideFilesLoading) {
-      this.loadSideFiles(this.sideFilesDir);
-    } else if (tabId === 'side') {
+    this.sidePanelDrawerOpen = false;
+    const tab = this.activeSideTab();
+    if (tab !== null && tab.kind === 'files' && !this.sideTreeCache.has('') && !this.sideTreeLoading.includes('')) {
+      void this.loadSideTreeDir('');
+    } else if (tab !== null && tab.kind === 'side') {
       this.syncSideInfo();
     }
   }
 
   private closeSidePanelTab(tabId: string): void {
-    this.sidePanelTabs = this.sidePanelTabs.filter((id: string) => id !== tabId);
-    if (this.sidePanelTabs.length === 0) {
+    const res = closeSidePanelTab(this.sidePanelTabs, this.sidePanelActiveTab, tabId);
+    this.sidePanelTabs = res.tabs;
+    this.sidePanelActiveTab = res.activeTabId;
+    if (!res.panelOpen) {
       this.sidePanelOpen = false;
       this.showingSide = false;
       this.sidePanelMax = false;
-      return;
-    }
-    if (this.sidePanelActiveTab === tabId) {
-      this.sidePanelActiveTab = this.sidePanelTabs[this.sidePanelTabs.length - 1];
+      this.sidePanelDrawerOpen = false;
+    } else if (tabId === 'side') {
+      this.showingSide = false;
     }
   }
 
-  private async loadSideFiles(dir: string): Promise<void> {
+  private async loadSideTreeDir(dir: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
-    this.sideFilesDir = dir;
-    this.sideFilesLoading = true;
-    this.sideFilesError = '';
+    if (eng === null || this.sideTreeLoading.includes(dir)) return;
+    this.sideTreeLoading = this.sideTreeLoading.concat([dir]);
+    if (dir === '') this.sideFilesError = '';
     try {
-      this.sideFilesEntries = await eng.listWorkspaceFiles(
+      const entries = await eng.listWorkspaceFiles(
         this.effectiveMachineId(),
         this.sessionId,
         dir
       );
+      entries.sort((a: FileEntryDto, b: FileEntryDto) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      this.sideTreeCache.set(dir, entries);
+      this.sideTreeVersion += 1;
     } catch (err) {
-      this.sideFilesEntries = [];
-      this.sideFilesError = err instanceof Error ? err.message : String(err);
+      if (dir === '') {
+        this.sideFilesError = err instanceof Error ? err.message : String(err);
+      } else {
+        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      this.sideFilesLoading = false;
+      this.sideTreeLoading = this.sideTreeLoading.filter((d: string) => d !== dir);
+      this.sideTreeVersion += 1;
+    }
+  }
+
+  private toggleSideTreeDir(dir: string): void {
+    if (this.sideTreeExpanded.includes(dir)) {
+      this.sideTreeExpanded = this.sideTreeExpanded.filter((d: string) => d !== dir);
+      this.sideTreeVersion += 1;
+    } else {
+      this.sideTreeExpanded = this.sideTreeExpanded.concat([dir]);
+      this.sideTreeVersion += 1;
+      if (!this.sideTreeCache.has(dir)) {
+        void this.loadSideTreeDir(dir);
+      }
+    }
+  }
+
+  private revealPathInSideTree(path: string): void {
+    const parts = path.split('/').filter((s: string) => s.length > 0);
+    if (!this.sideTreeCache.has('')) {
+      void this.loadSideTreeDir('');
+    }
+    let acc = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      acc = acc.length > 0 ? `${acc}/${parts[i]}` : parts[i];
+      if (!this.sideTreeExpanded.includes(acc)) {
+        this.sideTreeExpanded = this.sideTreeExpanded.concat([acc]);
+      }
+      if (!this.sideTreeCache.has(acc)) {
+        void this.loadSideTreeDir(acc);
+      }
+    }
+    this.sideTreeVersion += 1;
+  }
+
+  private buildSideTreeRows(): Array<SideTreeRow> {
+    const out: Array<SideTreeRow> = [];
+    const walk = (dir: string, depth: number): void => {
+      const entries = this.sideTreeCache.get(dir);
+      if (entries === undefined) return;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const expanded = e.isDir && this.sideTreeExpanded.includes(e.path);
+        const loading = e.isDir && this.sideTreeLoading.includes(e.path);
+        out.push({
+          path: e.path,
+          name: e.name,
+          isDir: e.isDir,
+          sizeBytes: e.sizeBytes,
+          depth,
+          expanded,
+          loading,
+        });
+        if (expanded) {
+          walk(e.path, depth + 1);
+        }
+      }
+    };
+    walk('', 0);
+    return out;
+  }
+
+  private buildRouteForSideTab(tab: SidePanelTabDto): AppRouteEntry {
+    if (tab.kind === 'attachment' && tab.attachment !== undefined) {
+      const r = createRouteEntry('SessionAttachment', tab.attachment.blobSha256, this.effectiveMachineId());
+      r.sessionId = this.sessionId;
+      r.attachmentBlobSha256 = tab.attachment.blobSha256;
+      r.attachmentName = tab.attachment.name;
+      r.attachmentMimeType = tab.attachment.mimeType;
+      r.attachmentSizeBytes = tab.attachment.sizeBytes;
+      return r;
+    }
+    const r = createRouteEntry('SessionFile', tab.path, this.effectiveMachineId());
+    r.sessionId = this.sessionId;
+    r.turnId = tab.turnId;
+    r.path = tab.path;
+    r.line = tab.line;
+    r.endLine = tab.endLine;
+    return r;
+  }
+
+  private consumeAbsorbedSideRoute(): void {
+    if (this.sessionId.length === 0) return;
+    const absorbed = AppStore.instance.consumePendingSidePanelRoute(this.sessionId);
+    if (absorbed === null) return;
+    if (absorbed.kind === 'SessionFile') {
+      this.openSideTab(
+        buildSidePanelTab({
+          kind: 'file',
+          path: absorbed.path.length > 0 ? absorbed.path : absorbed.id,
+          turnId: absorbed.turnId,
+          line: absorbed.line,
+          endLine: absorbed.endLine,
+        })
+      );
+    } else if (absorbed.kind === 'SessionAttachment') {
+      const att: AttachmentRefDto = {
+        blobSha256: absorbed.attachmentBlobSha256.length > 0 ? absorbed.attachmentBlobSha256 : absorbed.id,
+        name: absorbed.attachmentName,
+        mimeType: absorbed.attachmentMimeType,
+        sizeBytes: absorbed.attachmentSizeBytes,
+      };
+      this.openSideTab(buildSidePanelTab({ kind: 'attachment', attachment: att }));
+    } else if (absorbed.kind === 'SessionFolder') {
+      if (absorbed.path.length > 0) {
+        this.revealPathInSideTree(`${absorbed.path}/_`);
+      }
+      this.openSideTab(buildSidePanelTab({ kind: 'files' }));
     }
   }
 
@@ -1252,6 +1404,7 @@ export struct SessionDetailView {
 
   private syncFromAppStore(): void {
     this.syncSideInfo();
+    this.consumeAbsorbedSideRoute();
     this.updateConnectionTimers();
     if (this.wasSharedWithMe && this.sessionId.length > 0 && !this.isStillSharedWithMe(this.sessionId)) {
       this.markSharedGone();
@@ -1835,7 +1988,7 @@ export struct SessionDetailView {
     this.failureDetailsExpanded = false;
     this.noteInteraction();
     if (this.sideWide) {
-      this.openWideSidePanel('changes');
+      this.openWideSidePanel('changes', turn);
       return;
     }
     const s = createSheetEntry('SessionChanges', this.sessionId, this.effectiveMachineId());
@@ -1886,8 +2039,9 @@ export struct SessionDetailView {
     this.moreMenuOpen = false;
     this.noteInteraction();
     if (this.sideWide) {
-      this.sideFilesDir = dir;
-      this.sideFilesEntries = [];
+      if (dir.length > 0) {
+        this.revealPathInSideTree(`${dir}/_`);
+      }
       this.openWideSidePanel('files');
       return;
     }
@@ -1899,6 +2053,18 @@ export struct SessionDetailView {
 
   private pushFileRoute(path: string, turnRunId: string, line: number = 0, endLine: number = 0): void {
     this.noteInteraction();
+    if (this.sideWide) {
+      this.openSideTab(
+        buildSidePanelTab({
+          kind: 'file',
+          path,
+          turnId: turnRunId,
+          line,
+          endLine: endLine > 0 ? endLine : line,
+        })
+      );
+      return;
+    }
     const r = createRouteEntry('SessionFile', path, this.effectiveMachineId());
     r.sessionId = this.sessionId;
     r.turnId = turnRunId;
@@ -1910,6 +2076,10 @@ export struct SessionDetailView {
 
   private pushAttachmentRoute(att: AttachmentRefDto): void {
     this.noteInteraction();
+    if (this.sideWide) {
+      this.openSideTab(buildSidePanelTab({ kind: 'attachment', attachment: att }));
+      return;
+    }
     const r = createRouteEntry('SessionAttachment', att.blobSha256, this.effectiveMachineId());
     r.sessionId = this.sessionId;
     r.attachmentBlobSha256 = att.blobSha256;
@@ -2345,7 +2515,7 @@ export struct SessionDetailView {
   }
 
   private askAside(step: RichTranscriptStepDto, text: string): void {
-    if (this.showingSide || this.sideInfo?.archived || !this.openSide()) return;
+    if (this.sideInfo?.archived || !this.openSide()) return;
     const key = this.sessionId + ':side';
     const draft = AppStore.instance.getComposerDraft(key);
     const quote: MessageQuoteDto = {
@@ -2353,6 +2523,7 @@ export struct SessionDetailView {
     };
     draft.quotes = [...draft.quotes, quote];
     AppStore.instance.saveComposerDraft(key, draft);
+    this.sideQuoteVersion += 1;
   }
 
   private handleQuoteSelection(step: RichTranscriptStepDto, selectedText: string, annotate: boolean, own: boolean): void {
@@ -2730,12 +2901,26 @@ export struct SessionDetailView {
     }
   }
 
-  private async runQueueOp(operation: string, runId: string = '', beforeRunId: string = '', text: string = ''): Promise<void> {
+  private async runQueueOp(
+    operation: string,
+    runId: string = '',
+    beforeRunId: string = '',
+    text: string = '',
+    attachments?: Array<AttachmentRefDto>
+  ): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.queueBusy) return;
     this.queueBusy = true;
     try {
-      await eng.manageSessionQueue(this.effectiveMachineId(), this.sessionId, operation, runId, beforeRunId, text);
+      await eng.manageSessionQueue(
+        this.effectiveMachineId(),
+        this.sessionId,
+        operation,
+        runId,
+        beforeRunId,
+        text,
+        attachments
+      );
       if (operation === 'EDIT') {
         this.editingQueueRunId = '';
         this.editingQueueText = '';
@@ -2747,21 +2932,36 @@ export struct SessionDetailView {
     }
   }
 
+  private allQueuedRunsOwnedByOwner(runs: Array<QueuedRunDto>): boolean {
+    for (let i = 0; i < runs.length; i++) {
+      if (runs[i].sender.length > 0) return false;
+    }
+    return true;
+  }
+
   private async withdrawQueuedRunWithUndo(qr: QueuedRunDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.queueBusy) return;
     const savedText = qr.text;
+    const savedAtts = qr.attachments.slice();
     const sid = this.sessionId;
     const mid = this.effectiveMachineId();
-    const rMode = this.runtimeMode;
-    const iMode = this.planMode ? 'plan' : 'code';
+    const rMode = qr.runtimeMode.length > 0 ? qr.runtimeMode : this.runtimeMode;
+    const iMode = qr.interactionMode.length > 0 ? qr.interactionMode : (this.planMode ? 'plan' : 'code');
+    const savedModel =
+      qr.providerId.length > 0
+        ? { instanceId: qr.providerId, model: qr.model }
+        : this.providerId.length > 0
+          ? { instanceId: this.providerId, model: this.modelSlug }
+          : undefined;
     this.queueBusy = true;
     try {
       await eng.manageSessionQueue(mid, sid, 'CANCEL', qr.runId);
       AppStore.instance.showToast(L('Withdrawn'), () => {
         const e = AppStore.instance.getEngine();
-        if (e !== null && savedText.trim().length > 0) {
-          e.sendRichMessage(mid, sid, savedText, [], [], iMode, rMode).catch(() => hilog.warn(0, 'Hermesh', 'Restore queued message failed'));
+        if (e !== null && (savedText.trim().length > 0 || savedAtts.length > 0)) {
+          e.sendRichMessage(mid, sid, savedText, savedAtts, [], iMode, rMode, savedModel, 'queue')
+            .catch(() => hilog.warn(0, 'Hermesh', 'Restore queued message failed'));
         }
       });
     } catch (err) {
@@ -2774,18 +2974,11 @@ export struct SessionDetailView {
   private async mergeAllQueuedRuns(runs: Array<QueuedRunDto>): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.queueBusy || runs.length < 2) return;
-    const parts: Array<string> = [];
-    for (let i = 0; i < runs.length; i++) {
-      const clean = runs[i].text.trim();
-      if (clean.length > 0) {
-        parts.push(clean);
-      }
-    }
-    const mergedText = parts.join('\n');
+    const merged = combineQueuedRunsPayload(runs);
     const mid = this.effectiveMachineId();
     this.queueBusy = true;
     try {
-      await eng.manageSessionQueue(mid, this.sessionId, 'EDIT', runs[0].runId, '', mergedText);
+      await eng.manageSessionQueue(mid, this.sessionId, 'EDIT', runs[0].runId, '', merged.text, merged.attachments);
       for (let i = 1; i < runs.length; i++) {
         await eng.manageSessionQueue(mid, this.sessionId, 'CANCEL', runs[i].runId);
       }
@@ -2801,13 +2994,7 @@ export struct SessionDetailView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.queueBusy || runs.length === 0) return;
     const mid = this.effectiveMachineId();
-    let allOwner = true;
-    for (let i = 0; i < runs.length; i++) {
-      if (runs[i].sender.length > 0) {
-        allOwner = false;
-        break;
-      }
-    }
+    const allOwner = this.allQueuedRunsOwnedByOwner(runs);
     this.queueBusy = true;
     try {
       if (!allOwner) {
@@ -2817,14 +3004,8 @@ export struct SessionDetailView {
         return;
       }
       if (runs.length > 1) {
-        const parts: Array<string> = [];
-        for (let i = 0; i < runs.length; i++) {
-          const clean = runs[i].text.trim();
-          if (clean.length > 0) {
-            parts.push(clean);
-          }
-        }
-        await eng.manageSessionQueue(mid, this.sessionId, 'EDIT', runs[0].runId, '', parts.join('\n'));
+        const merged = combineQueuedRunsPayload(runs);
+        await eng.manageSessionQueue(mid, this.sessionId, 'EDIT', runs[0].runId, '', merged.text, merged.attachments);
         for (let i = 1; i < runs.length; i++) {
           await eng.manageSessionQueue(mid, this.sessionId, 'CANCEL', runs[i].runId);
         }
@@ -3428,7 +3609,7 @@ export struct SessionDetailView {
           this.draftQuotes = [];
           this.persistDraftToStore();
         }
-        this.showingSide = true;
+        this.openSide();
       } catch (err) {
         AppStore.instance.showToast(err instanceof Error ? err.message : L('Something went wrong'));
       } finally {
@@ -4270,7 +4451,6 @@ export struct SessionDetailView {
                     Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
                     this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
                       this.sidePanelNewMenuOpen = false;
-                      this.sideFilesEntries = [];
                       this.openWideSidePanel('files');
                     })
                   }
@@ -4318,19 +4498,42 @@ export struct SessionDetailView {
         Row({ space: 6 }) {
           ForEach(
             this.sidePanelTabs,
-            (tabId: string) => {
+            (tab: SidePanelTabDto) => {
               Row({ space: 5 }) {
-                HermeshSymbol({
-                  name: this.sidePanelTabIcon(tabId),
-                  sizeVp: 14,
-                  color: this.sidePanelActiveTab === tabId ? this.palette.brandAccent : this.palette.inkSecondary,
-                })
-                Text(this.sidePanelTabTitle(tabId))
+                if (tab.kind === 'side') {
+                  HermeshSymbol({
+                    name: 'bubble.left',
+                    sizeVp: 14,
+                    color: this.sidePanelActiveTab === tab.id ? this.palette.brandAccent : this.palette.inkSecondary,
+                  })
+                } else if (tab.kind === 'changes') {
+                  HermeshSymbol({
+                    name: 'plusminus',
+                    sizeVp: 14,
+                    color: this.sidePanelActiveTab === tab.id ? this.palette.brandAccent : this.palette.inkSecondary,
+                  })
+                } else if (tab.kind === 'files') {
+                  HermeshSymbol({
+                    name: 'folder',
+                    sizeVp: 14,
+                    color: this.sidePanelActiveTab === tab.id ? this.palette.brandAccent : this.palette.inkSecondary,
+                  })
+                } else {
+                  SessionFileIconView({
+                    name: tab.kind === 'attachment' ? (tab.attachment?.name ?? tab.path) : tab.path,
+                    isDir: false,
+                    sizeVp: 15,
+                    isDark: this.palette.isDark,
+                  })
+                }
+                Text(this.sidePanelTabTitle(tab))
                   .fontSize(13)
-                  .fontWeight(this.sidePanelActiveTab === tabId ? FontWeight.Medium : FontWeight.Regular)
-                  .fontColor(this.sidePanelActiveTab === tabId ? this.palette.ink : this.palette.inkSecondary)
+                  .fontWeight(this.sidePanelActiveTab === tab.id ? FontWeight.Medium : FontWeight.Regular)
+                  .fontColor(this.sidePanelActiveTab === tab.id ? this.palette.ink : this.palette.inkSecondary)
                   .maxLines(1)
-                if (this.sidePanelActiveTab === tabId) {
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: 140 })
+                if (this.sidePanelActiveTab === tab.id) {
                   Row() {
                     HermeshSymbol({
                       name: 'xmark',
@@ -4345,25 +4548,25 @@ export struct SessionDetailView {
                   .justifyContent(FlexAlign.Center)
                   .accessibilityText(L('Close'))
                   .onClick(() => {
-                    this.closeSidePanelTab(tabId);
+                    this.closeSidePanelTab(tab.id);
                   })
                 }
               }
               .height(34)
-              .padding({ left: 11, right: this.sidePanelActiveTab === tabId ? 4 : 11 })
+              .padding({ left: 11, right: this.sidePanelActiveTab === tab.id ? 4 : 11 })
               .backgroundColor(
-                this.sidePanelActiveTab === tabId ? this.palette.surface : this.palette.surfaceElevated
+                this.sidePanelActiveTab === tab.id ? this.palette.surface : this.palette.surfaceElevated
               )
               .borderRadius(17)
               .border({
                 width: 0.5,
-                color: this.sidePanelActiveTab === tabId ? this.palette.brandAccent : this.palette.border,
+                color: this.sidePanelActiveTab === tab.id ? this.palette.brandAccent : this.palette.border,
               })
               .onClick(() => {
-                this.selectSidePanelTab(tabId);
+                this.selectSidePanelTab(tab.id);
               })
             },
-            (tabId: string) => `side-tab-${tabId}-${this.sidePanelActiveTab}`
+            (tab: SidePanelTabDto) => `side-tab-${tab.id}-${this.sidePanelActiveTab}-${this.palette.isDark}`
           )
         }
       }
@@ -4444,7 +4647,9 @@ export struct SessionDetailView {
 
   @Builder
   renderWideSidePanelBody() {
-    if (this.sidePanelActiveTab === 'side') {
+    if (this.activeSideTab() === null) {
+      Column().width('100%').height('100%')
+    } else if (this.activeSideTab()!.kind === 'side') {
       if (this.sideInfo !== null) {
         this.sidePanel()
       } else {
@@ -4468,28 +4673,108 @@ export struct SessionDetailView {
         .padding(24)
         .justifyContent(FlexAlign.Center)
       }
-    } else if (this.sidePanelActiveTab === 'changes') {
+    } else if (this.activeSideTab()!.kind === 'changes') {
       SessionChangesSheetView({
         sessionId: this.sessionId,
         machineId: this.effectiveMachineId(),
-        turnOrdinal: 0,
+        turnOrdinal: this.activeSideTab()!.turnOrdinal,
         palette: this.palette,
+        embedded: true,
+        onOpenFile: (path: string, turnId: string) => {
+          this.openSideTab(buildSidePanelTab({ kind: 'file', path, turnId }));
+        },
+      })
+    } else if (this.activeSideTab()!.kind === 'file') {
+      Stack({ alignContent: Alignment.Bottom }) {
+        SessionFileRouteView({
+          route: this.buildRouteForSideTab(this.activeSideTab()!),
+          palette: this.palette,
+          embedded: true,
+          showFolderDrawerBar: !(this.detail?.shareInfo.isSharedWithMe ?? false),
+          onOpenFolderDrawer: () => {
+            this.revealPathInSideTree(this.activeSideTab()!.path);
+            this.sidePanelDrawerOpen = true;
+          },
+        })
+        if (this.sidePanelDrawerOpen) {
+          Stack({ alignContent: Alignment.Bottom }) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#38000000')
+              .onClick(() => {
+                this.sidePanelDrawerOpen = false;
+              })
+            Column() {
+              Row({ space: 8 }) {
+                Text(L('Project Files'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                Row() {
+                  HermeshSymbol({
+                    name: 'chevron.down',
+                    sizeVp: 14,
+                    color: this.palette.inkSecondary,
+                  })
+                }
+                .width(28)
+                .height(28)
+                .borderRadius(14)
+                .justifyContent(FlexAlign.Center)
+                .backgroundColor(this.palette.surfaceElevated)
+                .onClick(() => {
+                  this.sidePanelDrawerOpen = false;
+                })
+              }
+              .width('100%')
+              .padding({ left: 14, right: 12, top: 10, bottom: 8 })
+              .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
+
+              this.renderSideFilesPanel(true)
+            }
+            .width('100%')
+            .height('64%')
+            .backgroundColor(this.palette.bg)
+            .borderRadius({ topLeft: 20, topRight: 20 })
+            .clip(true)
+            .shadow({ radius: 18, color: '#33000000', offsetX: 0, offsetY: -4 })
+          }
+          .width('100%')
+          .height('100%')
+        }
+      }
+      .width('100%')
+      .height('100%')
+    } else if (this.activeSideTab()!.kind === 'attachment') {
+      SessionAttachmentRouteView({
+        route: this.buildRouteForSideTab(this.activeSideTab()!),
+        palette: this.palette,
+        embedded: true,
       })
     } else {
-      this.renderSideFilesPanel()
+      this.renderSideFilesPanel(false)
     }
   }
 
   @Builder
-  renderSideFilesPanel() {
+  renderSideFilesPanel(inDrawer: boolean = false) {
     Column({ space: 0 }) {
-      Row({ space: 8 }) {
-        if (this.sideFilesDir.length > 0) {
+      if (!inDrawer) {
+        Row({ space: 8 }) {
+          Text(this.detail?.session?.projectId ? this.detail.session.projectId : L('Project Files'))
+            .fontFamily('monospace')
+            .fontSize(12.5)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
           Row() {
             HermeshSymbol({
-              name: 'chevron.left',
-              sizeVp: 14,
-              color: this.palette.ink,
+              name: 'arrow.clockwise',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
               strokeWidth: 2.0,
             })
           }
@@ -4499,39 +4784,17 @@ export struct SessionDetailView {
           .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
-            const idx: number = this.sideFilesDir.lastIndexOf('/');
-            this.loadSideFiles(idx > 0 ? this.sideFilesDir.slice(0, idx) : '');
+            this.sideTreeCache.clear();
+            this.sideTreeExpanded = [];
+            void this.loadSideTreeDir('');
           })
         }
-        Text(this.sideFilesDir.length > 0 ? fileBaseNameOf(this.sideFilesDir) : L('Project Files'))
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        Row() {
-          HermeshSymbol({
-            name: 'arrow.clockwise',
-            sizeVp: 13,
-            color: this.palette.inkSecondary,
-            strokeWidth: 2.0,
-          })
-        }
-        .width(28)
-        .height(28)
-        .borderRadius(14)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.palette.surfaceElevated)
-        .onClick(() => {
-          this.loadSideFiles(this.sideFilesDir);
-        })
+        .width('100%')
+        .padding({ left: 14, right: 12, top: 8, bottom: 8 })
+        .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
       }
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
 
-      if (this.sideFilesLoading) {
+      if (this.sideTreeLoading.includes('') && !this.sideTreeCache.has('')) {
         Column({ space: 8 }) {
           LoadingProgress()
             .width(24)
@@ -4551,8 +4814,8 @@ export struct SessionDetailView {
           .padding(20)
           .width('100%')
           .textAlign(TextAlign.Center)
-      } else if (this.sideFilesEntries.length === 0) {
-        Text(L('No projects yet'))
+      } else if (this.buildSideTreeRows().length === 0) {
+        Text(L('No files yet'))
           .fontSize(13)
           .fontColor(this.palette.inkSecondary)
           .padding(20)
@@ -4561,39 +4824,54 @@ export struct SessionDetailView {
       } else {
         List({ space: 0 }) {
           ForEach(
-            this.sideFilesEntries,
-            (entry: FileEntryDto) => {
+            this.buildSideTreeRows(),
+            (row: SideTreeRow) => {
               ListItem() {
-                Row({ space: 10 }) {
-                  HermeshSymbol({
-                    name: entry.isDir ? 'folder' : 'doc',
+                Row({ space: 8 }) {
+                  if (row.isDir) {
+                    HermeshSymbol({
+                      name: row.expanded ? 'chevron.down' : 'chevron.right',
+                      sizeVp: 10.5,
+                      color: this.palette.inkTertiary,
+                      strokeWidth: 2.0,
+                    })
+                  } else {
+                    Row().width(10.5)
+                  }
+                  SessionFileIconView({
+                    name: row.name,
+                    isDir: row.isDir,
                     sizeVp: 16,
-                    color: entry.isDir ? this.palette.brandAccent : this.palette.inkSecondary,
+                    isDark: this.palette.isDark,
                   })
-                  Text(entry.name)
-                    .fontSize(14)
+                  Text(row.name)
+                    .fontSize(13.5)
                     .fontColor(this.palette.ink)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
-                  if (!entry.isDir) {
-                    Text(formatByteCount(entry.sizeBytes))
-                      .fontSize(11.5)
+                  if (row.loading) {
+                    LoadingProgress().width(14).height(14).color(this.palette.inkTertiary)
+                  } else if (!row.isDir) {
+                    Text(formatByteCount(row.sizeBytes))
+                      .fontSize(11)
                       .fontColor(this.palette.inkTertiary)
                   }
                 }
                 .width('100%')
-                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .padding({ left: 12 + row.depth * 16, right: 14, top: 9, bottom: 9 })
                 .onClick(() => {
-                  if (entry.isDir) {
-                    this.loadSideFiles(entry.path);
+                  if (row.isDir) {
+                    this.toggleSideTreeDir(row.path);
                   } else {
-                    this.pushFileRoute(entry.path, '', 0, 0);
+                    this.sidePanelDrawerOpen = false;
+                    this.openSideTab(buildSidePanelTab({ kind: 'file', path: row.path }));
                   }
                 })
               }
             },
-            (entry: FileEntryDto) => `side-file-${entry.path}-${entry.isDir ? 'd' : 'f'}`
+            (row: SideTreeRow) =>
+              `side-tree-${this.sideTreeVersion}-${row.path}-${row.expanded ? 'e' : 'c'}-${row.loading ? 'l' : 'i'}`
           )
         }
         .width('100%')
@@ -4601,7 +4879,7 @@ export struct SessionDetailView {
       }
     }
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
     .backgroundColor(this.palette.bg)
   }
 
@@ -4609,6 +4887,7 @@ export struct SessionDetailView {
   sidePanel() {
     SideChatPanel({
       parentId: this.sessionId, machineId: this.effectiveMachineId(), info: this.sideInfo!,
+      quoteVersion: this.sideQuoteVersion,
       palette: this.palette, mainStatus: this.detail?.session?.status ?? '',
       bring: (step: RichTranscriptStepDto, text: string) => { this.bringToMain(step, text); },
       openFile: (path: string, line: number, end: number) => {
@@ -7513,13 +7792,13 @@ export struct SessionDetailView {
                       .fontSize(12.5)
                       .fontWeight(FontWeight.Bold)
                       .fontColor(
-                        this.editingQueueText.trim().length > 0
+                        this.editingQueueText.trim().length > 0 || qr.attachments.length > 0
                           ? this.palette.brandAccent
                           : this.palette.inkTertiary
                       )
                       .onClick(() => {
-                        if (this.editingQueueText.trim().length > 0) {
-                          this.runQueueOp('EDIT', qr.runId, '', this.editingQueueText.trim());
+                        if (this.editingQueueText.trim().length > 0 || qr.attachments.length > 0) {
+                          this.runQueueOp('EDIT', qr.runId, '', this.editingQueueText.trim(), qr.attachments);
                         }
                       })
                   }
@@ -7651,16 +7930,18 @@ export struct SessionDetailView {
               .fontSize(11.5)
               .fontColor(this.palette.inkTertiary)
 
-            Text('·')
-              .fontSize(11.5)
-              .fontColor(this.palette.inkTertiary)
+            if (this.allQueuedRunsOwnedByOwner(this.detail.queuedRuns)) {
+              Text('·')
+                .fontSize(11.5)
+                .fontColor(this.palette.inkTertiary)
 
-            Text(L('Merge into one'))
-              .fontSize(11.5)
-              .fontColor(this.palette.inkSecondary)
-              .onClick(() => {
-                this.handleMergeAllQueuedRuns();
-              })
+              Text(L('Merge into one'))
+                .fontSize(11.5)
+                .fontColor(this.palette.inkSecondary)
+                .onClick(() => {
+                  this.handleMergeAllQueuedRuns();
+                })
+            }
 
             Text('·')
               .fontSize(11.5)
@@ -11673,8 +11954,11 @@ export struct SessionDetailView {
 
 @Component
 export struct SessionFileRouteView {
-  @Prop route: AppRouteEntry = createRouteEntry('SessionFile');
+  @Prop @Watch('onRouteChanged') route: AppRouteEntry = createRouteEntry('SessionFile');
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop embedded: boolean = false;
+  @Prop showFolderDrawerBar: boolean = false;
+  onOpenFolderDrawer: () => void = () => {};
 
   @State fileDetail: SessionFileDetailDto | null = null;
   @State activeTurnId: string = '';
@@ -11702,15 +11986,30 @@ export struct SessionFileRouteView {
     return false;
   };
 
+  private lastLoadedRouteKey: string = '';
+
   aboutToAppear(): void {
-    this.prevBackHandler = AppStore.instance.sessionBackHandler;
-    AppStore.instance.sessionBackHandler = this.fileBackHandler;
+    if (!this.embedded) {
+      this.prevBackHandler = AppStore.instance.sessionBackHandler;
+      AppStore.instance.sessionBackHandler = this.fileBackHandler;
+    }
     this.activeTurnId = this.route.turnId;
+    this.lastLoadedRouteKey = `${this.resolvedSessionId()}:${this.resolvedPath()}:${this.activeTurnId}`;
+    this.loadFile(this.activeTurnId);
+  }
+
+  private onRouteChanged(): void {
+    const key = `${this.resolvedSessionId()}:${this.resolvedPath()}:${this.route.turnId}`;
+    if (key === this.lastLoadedRouteKey) return;
+    this.lastLoadedRouteKey = key;
+    this.activeTurnId = this.route.turnId;
+    this.showRawSource = false;
+    this.moreMenuOpen = false;
     this.loadFile(this.activeTurnId);
   }
 
   aboutToDisappear(): void {
-    if (AppStore.instance.sessionBackHandler === this.fileBackHandler) {
+    if (!this.embedded && AppStore.instance.sessionBackHandler === this.fileBackHandler) {
       AppStore.instance.sessionBackHandler = this.prevBackHandler;
     }
   }
@@ -11973,23 +12272,25 @@ export struct SessionFileRouteView {
       Column() {
         // Clean Top Navigation Bar (Back + File Icon + Stem/Ext Title + Dir + Preview/Source Toggle + More Menu)
         Row({ space: 10 }) {
-          Row() {
-            HermeshSymbol({
-              name: 'chevron.left',
-              sizeVp: 18,
-              color: this.palette.ink,
-              strokeWidth: 2.1,
+          if (!this.embedded) {
+            Row() {
+              HermeshSymbol({
+                name: 'chevron.left',
+                sizeVp: 18,
+                color: this.palette.ink,
+                strokeWidth: 2.1,
+              })
+            }
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .onClick(() => {
+              AppStore.instance.popRoute();
             })
           }
-          .width(40)
-          .height(40)
-          .borderRadius(20)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(this.palette.surface)
-          .border({ width: 0.5, color: this.palette.border })
-          .onClick(() => {
-            AppStore.instance.popRoute();
-          })
 
           Row({ space: 8 }) {
             SessionFileIconView({
@@ -12128,6 +12429,35 @@ export struct SessionFileRouteView {
           this.renderFileContentBody()
           this.renderVersionBar()
         }
+        if (this.embedded && this.showFolderDrawerBar) {
+          Row({ space: 8 }) {
+            HermeshSymbol({
+              name: 'folder',
+              sizeVp: 14,
+              color: this.palette.inkSecondary,
+            })
+            Text(fileDirOf(this.resolvedPath()).length > 0 ? fileDirOf(this.resolvedPath()) : L('Project Files'))
+              .fontFamily('monospace')
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            HermeshSymbol({
+              name: 'chevron.up',
+              sizeVp: 12,
+              color: this.palette.inkTertiary,
+            })
+          }
+          .width('100%')
+          .height(40)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor(this.palette.surface)
+          .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
+          .onClick(() => {
+            this.onOpenFolderDrawer();
+          })
+        }
       }
       .width('100%')
       .height('100%')
@@ -12228,6 +12558,11 @@ export struct SessionFileRouteView {
     }
     .width('100%')
     .height('100%')
+    .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+      if (!this.embedded && Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780) {
+        AppStore.instance.absorbSidePanelRoute(this.route);
+      }
+    })
   }
 
   @Builder
@@ -13202,6 +13537,11 @@ export struct SessionFolderRouteView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.bg)
+    .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+      if (Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780) {
+        AppStore.instance.absorbSidePanelRoute(this.route);
+      }
+    })
   }
 }
 
@@ -13211,8 +13551,9 @@ export struct SessionFolderRouteView {
 
 @Component
 export struct SessionAttachmentRouteView {
-  @Prop route: AppRouteEntry = createRouteEntry('SessionAttachment');
+  @Prop @Watch('onRouteChanged') route: AppRouteEntry = createRouteEntry('SessionAttachment');
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop embedded: boolean = false;
 
   @State loading: boolean = true;
   @State errorText: string = '';
@@ -13226,7 +13567,18 @@ export struct SessionAttachmentRouteView {
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
   private pinchStartScale: number = 1.0;
 
+  private lastLoadedAttKey: string = '';
+
   aboutToAppear(): void {
+    this.lastLoadedAttKey = `${this.resolvedSessionId()}:${this.resolvedBlobSha()}`;
+    this.loadAttachment();
+  }
+
+  private onRouteChanged(): void {
+    const key = `${this.resolvedSessionId()}:${this.resolvedBlobSha()}`;
+    if (key === this.lastLoadedAttKey) return;
+    this.lastLoadedAttKey = key;
+    this.showRawSource = false;
     this.loadAttachment();
   }
 
@@ -13359,23 +13711,25 @@ export struct SessionAttachmentRouteView {
     Column() {
       // Top Bar
       Row({ space: 10 }) {
-        Row() {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 18,
-            color: this.palette.ink,
-            strokeWidth: 2.1,
+        if (!this.embedded) {
+          Row() {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 18,
+              color: this.palette.ink,
+              strokeWidth: 2.1,
+            })
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette.surface)
+          .border({ width: 0.5, color: this.palette.border })
+          .onClick(() => {
+            AppStore.instance.popRoute();
           })
         }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.palette.surface)
-        .border({ width: 0.5, color: this.palette.border })
-        .onClick(() => {
-          AppStore.instance.popRoute();
-        })
 
         Row({ space: 8 }) {
           SessionFileIconView({
@@ -13760,5 +14114,10 @@ export struct SessionAttachmentRouteView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.bg)
+    .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+      if (!this.embedded && Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780) {
+        AppStore.instance.absorbSidePanelRoute(this.route);
+      }
+    })
   }
 }

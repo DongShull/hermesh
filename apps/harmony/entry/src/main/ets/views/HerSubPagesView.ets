@@ -28,6 +28,9 @@ import {
   SessionFileIconView,
 } from '../design/Theme';
 import {
+  browserAllSitesEdits,
+  browserExtensionEdits,
+  browserSiteEdits,
   createEmptyWorldSnapshot,
   currentBcp47Locale,
   formatDateOnly,
@@ -3871,6 +3874,7 @@ struct HerFilesPageView {
   @State versionPreviewMarkdown: string = '';
   @State versionPreviewImageB64: string = '';
   @State versionBytes: Uint8Array | null = null;
+  private filesReqSeq: number = 0;
 
   aboutToAppear(): void {
     this.reloadFiles();
@@ -3891,6 +3895,7 @@ struct HerFilesPageView {
   private async reloadFiles(beforeSeq?: number): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const seq = ++this.filesReqSeq;
     if (beforeSeq === undefined) {
       this.loading = true;
     }
@@ -3901,15 +3906,19 @@ struct HerFilesPageView {
         this.sourceKey.length > 0 ? this.sourceKey : undefined,
         beforeSeq
       );
+      if (seq !== this.filesReqSeq) return;
       this.viewData = res;
       this.errorText = '';
       if (res.latestSeq > res.seenSeq) {
         eng.her.markDeliverablesSeen(res.latestSeq).catch(() => {});
       }
     } catch (err) {
+      if (seq !== this.filesReqSeq) return;
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
-      this.loading = false;
+      if (seq === this.filesReqSeq) {
+        this.loading = false;
+      }
     }
   }
 
@@ -3936,10 +3945,6 @@ struct HerFilesPageView {
 
   private async openDeliverableModal(item: HerDeliverableItemDto, verIdx: number): Promise<void> {
     const previewKind = herFilePreviewKind(item.name, item.kind === 'image');
-    if (previewKind === 'office' || previewKind === 'workbook') {
-      this.openOfficeOrWorkbookForDeliverable(item, verIdx);
-      return;
-    }
     this.selectedFile = item;
     this.selectedVersionIdx = verIdx;
     this.versionPreviewMarkdown = L('Loading preview…');
@@ -3979,11 +3984,11 @@ struct HerFilesPageView {
         this.versionPreviewMarkdown = '';
         return;
       }
-      if (previewKind === 'system') {
+      if (previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook') {
         const opened = await AppStore.instance.openLocalFileWithSystemPreview(localPath, item.name, '');
         this.versionPreviewMarkdown = opened
           ? `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`
-          : L('Can’t Open This File');
+          : `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`;
         return;
       }
       if (bytes.byteLength <= 512 * 1024) {
@@ -11113,9 +11118,10 @@ struct HerChannelAddPageView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.madeAccountId.length === 0) return;
     try {
-      const detail = await eng.her.loadChannelAccount(this.madeAccountId);
-      this.madeAccount = detail.account;
-      if (detail.account !== null && detail.account.problem.length === 0 && detail.account.state === 'connected') {
+      const channels = await eng.her.loadChannels();
+      const acc = channels.accounts.find((a: HerChannelAccountDto) => a.id === this.madeAccountId) ?? null;
+      this.madeAccount = acc;
+      if (acc !== null && acc.problem.length === 0 && acc.state === 'connected') {
         if (this.pollTimer >= 0) {
           clearInterval(this.pollTimer);
           this.pollTimer = -1;
@@ -11180,8 +11186,9 @@ struct HerChannelAddPageView {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     try {
-      const acc = await eng.her.loadChannelAccount(accountId);
-      if (acc.account !== null && acc.account.claimed) {
+      const channels = await eng.her.loadChannels();
+      const acc = channels.accounts.find((a: HerChannelAccountDto) => a.id === accountId) ?? null;
+      if (acc !== null && acc.claimed) {
         this.manualClaimed = true;
         if (this.pollTimer >= 0) {
           clearInterval(this.pollTimer);
@@ -11875,14 +11882,16 @@ struct HerChannelAccountPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State detail: HerChannelAccountDetailDto | null = null;
+  @State claimCode: string = '';
   @State loaded: boolean = false;
   @State confirmRemove: boolean = false;
+  private claimCodeRequested: boolean = false;
   private pollTimer: number = -1;
 
   aboutToAppear(): void {
     this.loadAcc();
     this.pollTimer = setInterval(() => {
-      this.loadAcc();
+      this.pollAcc();
     }, 2000);
   }
 
@@ -11893,12 +11902,53 @@ struct HerChannelAccountPageView {
     }
   }
 
+  private async ensureClaimCodeOnce(): Promise<void> {
+    if (this.claimCodeRequested || this.accountId.length === 0) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.claimCodeRequested = true;
+    const code = await eng.her.fetchChannelClaimCode(this.accountId);
+    if (code.length > 0) {
+      this.claimCode = code;
+    }
+  }
+
   private async loadAcc(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.accountId.length === 0) return;
     try {
-      this.detail = await eng.her.loadChannelAccount(this.accountId);
+      const res = await eng.her.loadChannelAccount(this.accountId);
+      this.detail = res;
       this.loaded = true;
+      if (res.account !== null && !res.account.claimed) {
+        void this.ensureClaimCodeOnce();
+      }
+    } catch {
+      // Poll best-effort; keep loading until a read succeeds.
+    }
+  }
+
+  private async pollAcc(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.accountId.length === 0) return;
+    if (this.detail?.account?.claimed === true) {
+      await this.loadAcc();
+      return;
+    }
+    try {
+      const channels = await eng.her.loadChannels();
+      const acc = channels.accounts.find((a: HerChannelAccountDto) => a.id === this.accountId) ?? null;
+      this.loaded = true;
+      if (acc === null) {
+        this.detail = { account: null, claimCode: '', places: [] };
+        return;
+      }
+      if (acc.claimed) {
+        await this.loadAcc();
+      } else {
+        this.detail = { account: acc, claimCode: this.claimCode, places: [] };
+        void this.ensureClaimCodeOnce();
+      }
     } catch {
       // Poll best-effort; keep loading until a read succeeds.
     }
@@ -12021,9 +12071,9 @@ struct HerChannelAccountPageView {
             .alignItems(HorizontalAlign.Start)
           }
 
-          if (!this.detail.account.claimed && this.detail.claimCode.length > 0) {
+          if (!this.detail.account.claimed && (this.claimCode.length > 0 || this.detail.claimCode.length > 0)) {
             Column({ space: 8 }) {
-              Text(`pair ${this.detail.claimCode}`)
+              Text(`pair ${this.claimCode.length > 0 ? this.claimCode : this.detail.claimCode}`)
                 .fontSize(18)
                 .fontFamily('monospace')
                 .fontWeight(FontWeight.Bold)
@@ -12032,7 +12082,7 @@ struct HerChannelAccountPageView {
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(10)
                 .onClick(() => {
-                  const code: string = this.detail?.claimCode ?? '';
+                  const code: string = this.claimCode.length > 0 ? this.claimCode : (this.detail?.claimCode ?? '');
                   copyTextToClipboard(`pair ${code}`);
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -13110,10 +13160,13 @@ struct HerLiveBrowserView {
     return !this.connecting && this.errorText.length === 0 && this.hasFrame();
   }
 
+  private pendingInput: Promise<void> = Promise.resolve();
+
   private async startStream(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const attempt = ++this.attempt;
+    this.pendingInput = Promise.resolve();
     this.clearFrameTimer();
     this.finished = false;
     this.stopped = false;
@@ -13149,8 +13202,14 @@ struct HerLiveBrowserView {
   private async finishLiveBrowser(): Promise<void> {
     if (!this.controlsInteractive()) return;
     const eng = AppStore.instance.getEngine();
+    const myAttempt = this.attempt;
     this.connecting = true;
     this.clearFrameTimer();
+    await this.pendingInput;
+    if (!this.alive || myAttempt !== this.attempt || this.errorText.length > 0) {
+      this.connecting = false;
+      return;
+    }
     if (eng !== null) {
       const ok = await eng.her.stopLiveBrowser(
         this.effectiveSessionId(),
@@ -13214,12 +13273,23 @@ struct HerLiveBrowserView {
   private sendInputPayload(payload: Record<string, Object | string | number | boolean | null>): void {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.controlsInteractive()) return;
+    const myAttempt = this.attempt;
     const evt: HerLiveBrowserInputDto = {
       sessionId: this.effectiveSessionId(),
       tab: this.activeTab.length > 0 ? this.activeTab : undefined,
       payload: payload,
     };
-    eng.her.sendLiveBrowserInput(evt).catch(() => {});
+    const prev = this.pendingInput;
+    this.pendingInput = prev.then(async () => {
+      if (!this.alive || myAttempt !== this.attempt || this.finished) return;
+      try {
+        await eng.her.sendLiveBrowserInput(evt);
+      } catch {
+        if (this.alive && myAttempt === this.attempt && !this.finished) {
+          this.errorText = herL('Connection lost');
+        }
+      }
+    });
   }
 
   private sendClickAt(pt: MappedPagePoint): void {
@@ -13655,6 +13725,17 @@ struct HerBrowserPageView {
     }
   }
 
+  private async applyBrowserEdits(edits: Array<HerBrowserConfigEditDto>): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || edits.length === 0) return;
+    try {
+      await eng.her.updateBrowserConfig(edits);
+      await this.loadBrowser();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   private addSiteException(): void {
     const origin = normalizeSiteOrigin(this.newSiteInput);
     if (origin.length === 0) {
@@ -13662,7 +13743,7 @@ struct HerBrowserPageView {
       return;
     }
     this.newSiteInput = '';
-    this.applyBrowserEdit(`browser.sites.${origin}`, this.newSiteLevel);
+    void this.applyBrowserEdits(browserSiteEdits(origin, this.newSiteLevel));
   }
 
   build() {
@@ -13787,7 +13868,8 @@ struct HerBrowserPageView {
                   .fontColor(this.palette.accentText)
                   .borderRadius(10)
                   .onClick(() => {
-                    this.applyBrowserEdit('browser.extension', true);
+                    const legacy = this.settings?.legacyBackend === true;
+                    void this.applyBrowserEdits(browserExtensionEdits(true, legacy));
                   })
               } else if (this.settings.yoursState === 'on' || this.settings.yoursState === 'lost') {
                 Button(herL('Stop Using'))
@@ -13798,7 +13880,8 @@ struct HerBrowserPageView {
                   .fontColor(this.palette.danger)
                   .borderRadius(10)
                   .onClick(() => {
-                    this.applyBrowserEdit('browser.extension', false);
+                    const legacy = this.settings?.legacyBackend === true;
+                    void this.applyBrowserEdits(browserExtensionEdits(false, legacy));
                   })
               }
             }
@@ -13904,13 +13987,13 @@ struct HerBrowserPageView {
                               : ex.level === 'ask'
                                 ? 'deny'
                                 : 'act';
-                        this.applyBrowserEdit(`browser.sites.${ex.origin}`, next);
+                        void this.applyBrowserEdits(browserSiteEdits(ex.origin, next));
                       })
                     Text(L('Remove'))
                       .fontSize(12)
                       .fontColor(this.palette.danger)
                       .onClick(() => {
-                        this.applyBrowserEdit(`browser.sites.${ex.origin}`, null);
+                        void this.applyBrowserEdits(browserSiteEdits(ex.origin, null));
                       })
                   }
                   .width('100%')
@@ -14004,7 +14087,7 @@ struct HerBrowserPageView {
     .onClick(() => {
       const cur = this.settings;
       if (cur !== null && cur.allSitesLevel !== lv) {
-        this.applyBrowserEdit('browser.sites.*', lv);
+        void this.applyBrowserEdits(browserAllSitesEdits(lv));
       }
     })
   }

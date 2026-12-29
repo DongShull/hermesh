@@ -2683,6 +2683,8 @@ export struct SessionChangesSheetView {
   @Prop machineId: string = '';
   @Prop turnOrdinal: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop embedded: boolean = false;
+  onOpenFile: (path: string, turnId: string) => void = () => {};
 
   @State turnScoped: boolean = false;
   @State resolvedTurnOrdinal: number = 0;
@@ -2710,10 +2712,13 @@ export struct SessionChangesSheetView {
 
   aboutToDisappear(): void {
     this.unmounted = true;
-    AppStore.instance.sheetBackHandler = null;
+    if (!this.embedded) {
+      AppStore.instance.sheetBackHandler = null;
+    }
   }
 
   private updateSheetBackHandler(): void {
+    if (this.embedded) return;
     if (this.selectedFilePath.length > 0) {
       AppStore.instance.sheetBackHandler = (): boolean => {
         if (this.selectedFilePath.length > 0) {
@@ -3010,6 +3015,10 @@ export struct SessionChangesSheetView {
   }
 
   private openFileAndCloseSheet(path: string): void {
+    if (this.embedded) {
+      this.onOpenFile(path, this.effectiveTurnRunArg());
+      return;
+    }
     const mid = resolveMachineForSession(this.machineId, this.sessionId);
     const r = createRouteEntry('SessionFile', path, mid);
     r.sessionId = this.sessionId;
@@ -3022,17 +3031,19 @@ export struct SessionChangesSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
+      if (!this.embedded) {
+        // Standardized sheet drag grabber
+        Row() {
+          Row()
+            .width(36)
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor(this.palette.border)
+        }
+        .width('100%')
+        .padding({ top: 8, bottom: 2 })
+        .justifyContent(FlexAlign.Center)
       }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
 
       if (this.selectedFilePath.length > 0) {
         this.renderSingleFileDiffLevel()
@@ -3047,43 +3058,45 @@ export struct SessionChangesSheetView {
 
   @Builder
   renderChangesListLevel() {
-    // Level 1 Mathematically Centered 48vp Sheet Header
-    Stack({ alignContent: Alignment.Center }) {
-      Text(L('Changes'))
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: '68%' })
+    if (!this.embedded) {
+      // Level 1 Mathematically Centered 48vp Sheet Header
+      Stack({ alignContent: Alignment.Center }) {
+        Text(L('Changes'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '68%' })
 
-      Row() {
         Row() {
-          HermeshSymbol({
-            name: 'xmark',
-            sizeVp: 14,
-            color: this.palette.inkSecondary,
+          Row() {
+            HermeshSymbol({
+              name: 'xmark',
+              sizeVp: 14,
+              color: this.palette.inkSecondary,
+            })
+          }
+          .width(30)
+          .height(30)
+          .borderRadius(15)
+          .backgroundColor(this.palette.surfaceElevated)
+          .justifyContent(FlexAlign.Center)
+          .accessibilityText(L('Close'))
+          .onClick(() => {
+            AppStore.instance.closeSheet();
           })
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(15)
-        .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
-        .accessibilityText(L('Close'))
-        .onClick(() => {
-          AppStore.instance.closeSheet();
-        })
 
-        Blank()
+          Blank()
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
-      .alignItems(VerticalAlign.Center)
+      .height(48)
+      .padding({ left: 16, right: 16 })
+      .border({ width: { bottom: 0.5 }, color: this.palette.border })
     }
-    .width('100%')
-    .height(48)
-    .padding({ left: 16, right: 16 })
-    .border({ width: { bottom: 0.5 }, color: this.palette.border })
 
     // Neutral concentric Segmented Control (left) + inline +add −del monospace stats (right) + filter bar
     Column({ space: 10 }) {

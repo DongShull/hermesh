@@ -960,7 +960,7 @@ export struct HerAvatarView {
 
 @Component
 struct HerSecureCardView {
-  @Prop card: HerSecureCardDto = {
+  @Prop @Watch('onCardChanged') card: HerSecureCardDto = {
     cardId: '',
     kind: 'connect',
     askedByOwner: true,
@@ -993,10 +993,40 @@ struct HerSecureCardView {
   @State fieldValues: Record<string, string> = {};
   @State revealedIds: Array<string> = [];
   @State submitting: boolean = false;
+  private autoSignInLaunchedCardId: string = '';
+
+  aboutToAppear(): void {
+    this.handleCardPhaseTransition();
+  }
+
+  onCardChanged(): void {
+    if (this.card.phase !== 'form') {
+      this.wipeSecrets();
+    }
+    this.handleCardPhaseTransition();
+  }
+
+  private handleCardPhaseTransition(): void {
+    const eng = AppStore.instance.getEngine();
+    if (this.card.kind === 'connect' && this.card.connectorName.length > 0) {
+      if (
+        this.card.phase === 'signIn' &&
+        this.convOnline &&
+        this.autoSignInLaunchedCardId !== this.card.cardId
+      ) {
+        this.autoSignInLaunchedCardId = this.card.cardId;
+        void this.reopenConnectSignIn();
+      } else if (this.card.phase === 'ended' && eng !== null) {
+        eng.her.cancelProviderOAuth(`mcp:${this.card.connectorName}`);
+      }
+    }
+  }
 
   onConvOnlineChanged(): void {
     if (!this.convOnline) {
       this.wipeSecrets();
+    } else {
+      this.handleCardPhaseTransition();
     }
   }
 
@@ -1045,8 +1075,12 @@ struct HerSecureCardView {
     }
   }
 
+  private isFormBusy(): boolean {
+    return this.submitting || this.card.phase === 'busy';
+  }
+
   private canSubmitForm(): boolean {
-    if (this.submitting || !this.convOnline) return false;
+    if (this.isFormBusy() || !this.convOnline) return false;
     for (let i = 0; i < this.card.fields.length; i++) {
       const f = this.card.fields[i];
       const v = this.fieldValue(f.id);
@@ -1074,7 +1108,10 @@ struct HerSecureCardView {
   private async submitDecision(decision: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.submitting) return;
-    if (!this.convOnline && decision !== 'decline') return;
+    if (decision !== 'decline' && (this.card.phase === 'busy' || !this.convOnline)) return;
+    if (decision === 'decline' && this.card.kind === 'connect' && this.card.connectorName.length > 0) {
+      eng.her.cancelProviderOAuth(`mcp:${this.card.connectorName}`);
+    }
     const snapshot: Record<string, string> = {};
     for (let i = 0; i < this.card.fields.length; i++) {
       const f = this.card.fields[i];
@@ -1087,9 +1124,6 @@ struct HerSecureCardView {
     try {
       await eng.her.answerSecureCard(this.card.cardId, decision, snapshot);
       triggerHaptic('success');
-      if (decision === 'approve' && this.card.kind === 'connect' && this.card.fields.length === 0 && !this.card.isCommand) {
-        await eng.her.startProviderOAuth(`mcp:${this.card.connectorName}`, new PaneConsoleLoopbackFetcher());
-      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1363,7 +1397,7 @@ struct HerSecureCardView {
                     .placeholderColor(this.palette.inkTertiary)
                     .backgroundColor('transparent')
                     .padding({ left: 0, right: 0 })
-                    .enabled(!this.submitting && this.convOnline)
+                    .enabled(!this.isFormBusy() && this.convOnline)
                     .onChange((v: string) => {
                       this.setFieldValue(f.id, v);
                     })
@@ -1380,10 +1414,10 @@ struct HerSecureCardView {
                     .height(28)
                     .borderRadius(8)
                     .justifyContent(FlexAlign.Center)
-                    .enabled(!this.submitting && this.convOnline)
-                    .opacity(this.convOnline ? 1.0 : 0.45)
+                    .enabled(!this.isFormBusy() && this.convOnline)
+                    .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : 0.45)
                     .onClick(() => {
-                      if (!this.convOnline || this.submitting) return;
+                      if (!this.convOnline || this.isFormBusy()) return;
                       this.toggleRevealed(f.id);
                     })
                   }
@@ -1422,8 +1456,8 @@ struct HerSecureCardView {
                 .layoutWeight(1)
                 .height(40)
                 .fontSize(13)
-                .enabled(this.convOnline && !this.submitting)
-                .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                .enabled(this.convOnline && !this.isFormBusy())
+                .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : 0.45)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1439,7 +1473,7 @@ struct HerSecureCardView {
                     color: '#FFFFFF',
                   })
                 }
-                Text(this.submitting ? L('Connecting…') : this.card.primaryButtonLabel)
+                Text(this.isFormBusy() ? L('Connecting…') : this.card.primaryButtonLabel)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
                   .fontColor('#FFFFFF')
@@ -2608,6 +2642,20 @@ export struct HerPane {
     if (this.herState.busyAgentIds.length < 2) this.listingAgents = false;
     this.refreshReadingPlaces(false);
     this.consumePendingReveal();
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      const returned = eng.her.consumeReturnedInput();
+      if (returned !== null) {
+        if (returned.quotes.length > 0 && this.stagedQuotes.length === 0) {
+          this.stagedQuotes = returned.quotes.slice();
+        }
+        if (returned.texts.length > 0) {
+          const mergedParts = returned.texts.concat(this.composerText.length > 0 ? [this.composerText] : []);
+          this.composerText = mergedParts.filter((s: string) => s.length > 0).join('\n\n');
+        }
+        this.persistCurrentHerDraft(this.activeDraftKey);
+      }
+    }
     const rows = this.herState.rows;
     const last = rows.length > 0 ? rows[rows.length - 1] : null;
     const sig = `${rows.length}|${last !== null ? last.key : ''}|${last !== null ? last.text.length : 0}|${this.herState.busyText}`;
@@ -3588,14 +3636,6 @@ export struct HerPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     const previewKind = herFilePreviewKind(file.name, file.isImage);
-    if (previewKind === 'office') {
-      this.openLiveOfficeSheet(file);
-      return;
-    }
-    if (previewKind === 'workbook') {
-      this.openLiveWorkbookSheet(file);
-      return;
-    }
     const generation = ++this.previewGeneration;
     this.previewPlace = 0;
     this.previewHeight = 0;
@@ -3657,12 +3697,12 @@ export struct HerPane {
         this.previewMarkdown = '';
         return;
       }
-      if (previewKind === 'system') {
-        // PDF, archives and other binary files open in Preview Kit / the system viewer, never as UTF-8 text.
+      if (previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook') {
+        // PDF, Office snapshots, archives and other binary files open in Preview Kit / the system viewer, never as UTF-8 text.
         const opened = await AppStore.instance.openLocalFileWithSystemPreview(localPath, file.name, '');
         this.previewMarkdown = opened
           ? `**${file.name}** (${formatByteCount(bytes.byteLength)})`
-          : L('Can’t Open This File');
+          : `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
         return;
       }
       if (bytes.byteLength <= 512 * 1024) {
@@ -5046,18 +5086,37 @@ export struct HerPane {
         this.renderAttachmentRow(row)
       } else if (row.kind === 'question') {
         this.renderQuestionRow(row)
-      } else if (row.kind === 'card' && row.secureCard !== null) {
+      } else if (row.kind === 'card') {
         Column({ space: 6 }) {
           if (row.text.length > 0) {
             this.renderBotMarkdownRow(row)
           }
-          HerSecureCardView({
-            card: row.secureCard,
-            machineName: this.herState.machineName,
-            convOnline: this.isHerConvOnline(),
-            backgroundEpoch: this.backgroundEpoch,
-            palette: this.palette,
-          })
+          if (row.secureCard !== null) {
+            HerSecureCardView({
+              card: row.secureCard,
+              machineName: this.herState.machineName,
+              convOnline: this.isHerConvOnline(),
+              backgroundEpoch: this.backgroundEpoch,
+              palette: this.palette,
+            })
+          } else {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'lock.fill',
+                sizeVp: 14,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('Update Hermesh to answer this request'))
+                .fontSize(13)
+                .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .backgroundColor(this.palette.surface)
+            .borderRadius(14)
+            .border({ width: 0.5, color: this.palette.border })
+          }
         }
         .width('100%')
         .padding({ right: 20 })
@@ -5563,13 +5622,7 @@ export struct HerPane {
                 .width('100%')
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .onClick(() => {
-                  if (file.isLiveWorkbook) {
-                    this.openLiveWorkbookSheet(file);
-                  } else if (file.isLiveOfficeDoc) {
-                    this.openLiveOfficeSheet(file);
-                  } else {
-                    this.downloadAndPreviewFile(file);
-                  }
+                  this.downloadAndPreviewFile(file);
                 })
 
                 if (file.isLiveOfficeDoc) {

@@ -1250,7 +1250,11 @@ export struct HerOfficeSheetView {
 
   @Builder
   renderActionToolbar() {
-    if (this.currentPixelMap !== null && !this.editing && !this.working) {
+    if (
+      (this.currentPixelMap !== null || (this.hasPendingUpdate && this.openedStateJson.length > 0)) &&
+      !this.editing &&
+      !this.working
+    ) {
       Scroll() {
         Row({ space: 8 }) {
           if (this.hasPendingUpdate || this.docDirty) {
@@ -1319,47 +1323,51 @@ export struct HerOfficeSheetView {
               this.handleExportOfflineCopy();
             })
           } else {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'checklist',
-                sizeVp: 13.5,
-                color: this.palette.ink,
+            if (this.openedStateJson.length > 0 && this.currentPixelMap !== null) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'checklist',
+                  sizeVp: 13.5,
+                  color: this.palette.ink,
+                })
+                Text(L('Review'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .height(32)
+              .padding({ left: 11, right: 12 })
+              .alignItems(VerticalAlign.Center)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(10)
+              .border({ width: 0.5, color: this.palette.border })
+              .onClick(() => {
+                this.handleOpenReview();
               })
-              Text(L('Review'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
             }
-            .height(32)
-            .padding({ left: 11, right: 12 })
-            .alignItems(VerticalAlign.Center)
-            .backgroundColor(this.palette.surface)
-            .borderRadius(10)
-            .border({ width: 0.5, color: this.palette.border })
-            .onClick(() => {
-              this.handleOpenReview();
-            })
 
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'arrowshape.turn.up.left',
-                sizeVp: 13.5,
-                color: this.palette.brandAccent,
+            if (this.currentPixelMap !== null) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'arrowshape.turn.up.left',
+                  sizeVp: 13.5,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Quote in chat'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .height(32)
+              .padding({ left: 11, right: 12 })
+              .alignItems(VerticalAlign.Center)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(10)
+              .border({ width: 0.5, color: this.palette.border })
+              .onClick(() => {
+                this.handleQuoteInChat();
               })
-              Text(L('Quote in chat'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
             }
-            .height(32)
-            .padding({ left: 11, right: 12 })
-            .alignItems(VerticalAlign.Center)
-            .backgroundColor(this.palette.surface)
-            .borderRadius(10)
-            .border({ width: 0.5, color: this.palette.border })
-            .onClick(() => {
-              this.handleQuoteInChat();
-            })
           }
 
           if (this.openedStateJson.length > 0) {

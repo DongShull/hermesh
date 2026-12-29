@@ -44,6 +44,7 @@ import {
   HerOpenRequestSchema,
   MachineSchema,
   MaintainProviderRequestSchema,
+  SetHerCommandConnectorResponseSchema,
   SetProjectGroupRequestSchema,
   PairingDetailsSchema,
   ProjectRefSchema,
@@ -78,6 +79,8 @@ import {
   InteractionMode,
   InterruptSessionRequestSchema,
   InterruptSessionResponseSchema,
+  ManageQueueRequestSchema,
+  ManageQueueResponseSchema,
   MemberWorktreeSchema,
   MessageProposalSchema,
   MessageQuoteSchema,
@@ -121,7 +124,14 @@ import {
   type ForkSessionRequest,
   type RespondRuntimeRequestRequest,
 } from "@hermesh/proto/session";
-import { AgentLimitsSchema, AgentModelSchema, AgentStatusSchema, HerStatusSchema, MachineStatusSchema } from "@hermesh/proto/machine";
+import {
+  AgentLimitsSchema,
+  AgentModelSchema,
+  AgentStatusSchema,
+  HerStatusSchema,
+  ListFoldersResponseSchema,
+  MachineStatusSchema,
+} from "@hermesh/proto/machine";
 import { ErasedSchema } from "@hermesh/proto/local";
 import { CallResponseSchema as HerProtoCallResponseSchema, OpenEventSchema, ResponseSchema as HerProtoResponseSchema } from "@hermesh/proto/her";
 import { fromBinary } from "@bufbuild/protobuf";
@@ -149,7 +159,19 @@ import {
   herChannelAccountLine,
   herChannelPlaceLine,
   herChannelStateText,
+  browserAllSitesEdits,
+  browserExtensionEdits,
   browserInstallProgressText,
+  browserSiteEdits,
+  browserSiteKey,
+  buildSidePanelTab,
+  closeSidePanelTab,
+  combineQueuedRunsPayload,
+  extractHerReturnedInput,
+  formatSingleProjectBranches,
+  listedProjects,
+  openSidePanelTab,
+  resolveNewSessionWorkspace,
   isHeadlessLinuxBrowser,
   liveBrowserFrameMatches,
   screenLinkTransition,
@@ -5176,13 +5198,12 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
 
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
     assert.match(her, /herFilePreviewKind\(file\.name, file\.isImage\)/);
-    assert.match(her, /previewKind === 'system'/);
+    assert.match(her, /previewKind === 'system' \|\| previewKind === 'office' \|\| previewKind === 'workbook'/);
     assert.match(her, /openLocalFileWithSystemPreview\(localPath, file\.name/);
     assert.doesNotMatch(her, /officePreview\(bytes, enc\.encodeInto\('{"kind":"inspect"}'\)\)/);
-    assert.match(her, /if \(file\.isLiveWorkbook\) \{\s*this\.openLiveWorkbookSheet\(file\);/);
+    assert.match(her, /herL\('Open current workbook'\)[\s\S]*?this\.openLiveWorkbookSheet\(file\);/);
     const sub = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
-    assert.match(sub, /if \(previewKind === 'office' \|\| previewKind === 'workbook'\)/);
-    assert.match(sub, /previewKind === 'system'/);
+    assert.match(sub, /previewKind === 'system' \|\| previewKind === 'office' \|\| previewKind === 'workbook'/);
     assert.match(sub, /openLocalFileWithSystemPreview\(localPath, item\.name/);
     assert.doesNotMatch(sub, /officePreview\(bytes, enc\.encodeInto\('{"kind":"inspect"}'\)\)/);
     const appModel = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
@@ -6769,7 +6790,7 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
     ]) assert.ok(subpages.includes(token), token);
     const controller = read("../../../../sdk/herController.ts");
     assert.ok(controller.includes("cancelProviderOAuth(kind: string)"));
-    assert.ok(controller.includes("this.canceledOAuthKinds.has(\"chatgpt\")"));
+    assert.ok(controller.includes("this.canceledOAuthKinds.has(kind)"));
   });
 });
 
@@ -7327,5 +7348,593 @@ describe("Harmony shell, validation and locale boundaries", () => {
     assert.equal(view.showRelayedNearbyHint(), true);
     view.relayHintDismissed = true;
     assert.equal(view.showRelayedNearbyHint(), false);
+  });
+});
+
+describe("P0 iOS parity batch (P0-1 through P0-15)", () => {
+  const readEts = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel + ".ets"), "utf8");
+  const readCpp = (rel: string) => fs.readFileSync(path.join(etsRootDir, "../cpp/" + rel), "utf8");
+
+  test("P0-1: unlisted project group members filtered from lists/pickers/grants and min-1-repo editing enabled", async () => {
+    const watch = create(WatchResponseSchema, {
+      machines: [create(MachineSchema, { machineId: "m1", machineName: "Mac", online: true })],
+      projects: [
+        create(ProjectSchema, { machineId: "m1", projectId: "listed-app", path: "/w/app", repo: true, unlisted: false }),
+        create(ProjectSchema, { machineId: "m1", projectId: "hidden-lib", path: "/w/lib", repo: true, unlisted: true }),
+        create(ProjectSchema, {
+          machineId: "m1",
+          projectId: "mono-group",
+          path: "/w",
+          repo: false,
+          unlisted: false,
+          members: [
+            create(ProjectGroupMemberSchema, { projectId: "listed-app", offByDefault: false }),
+            create(ProjectGroupMemberSchema, { projectId: "hidden-lib", offByDefault: true }),
+          ],
+        }),
+      ],
+      clients: [
+        create(ClientSchema, {
+          clientId: "c1",
+          grantId: "g1",
+          label: "Bot",
+          spec: create(GrantSpecSchema, { machineIds: ["m1"], projectIds: ["*"] }),
+        }),
+      ],
+    });
+    const eng = new HermeshEngine({
+      async unary() { return new ArrayBuffer(0); },
+      openStream(_m, _b, onFrame) {
+        const bytes = toBinary(WatchResponseSchema, watch);
+        onFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+        return 1;
+      },
+      closeStream() {},
+    });
+    eng.startWatching(() => {}, () => {});
+    try {
+      const snap = eng.snapshot();
+      assert.equal(snap.projects.find((p) => p.projectId === "hidden-lib")?.unlisted, true);
+      assert.equal(snap.projects.find((p) => p.projectId === "listed-app")?.unlisted, false);
+      assert.deepEqual(
+        listedProjects(snap.projects).map((p) => p.projectId),
+        ["listed-app", "mono-group"],
+      );
+      const scope = eng.getGrantScopeEditor("g1");
+      assert.deepEqual(
+        scope.projectKeys,
+        ["m1/listed-app", "m1/mono-group"],
+        "grant scope excludes unlisted project-group member",
+      );
+      const cat = await eng.getComposerCatalog("m1", "hidden-lib", false);
+      assert.notEqual(cat.projectId, "hidden-lib", "unlisted project is not picked as standalone session target");
+      assert.equal(cat.projectId, SCRATCH_PROJECT);
+    } finally {
+      eng.stop();
+    }
+
+    const envView = readEts("views/EnvironmentsGrantsAccountView");
+    const acctView = readEts("views/AccountSettingsAndSheetsView");
+    const hubView = readEts("views/SessionsHubAndNewView");
+    const overlayView = readEts("views/ScreenAndSigningOverlays");
+    const onboardView = readEts("views/OnboardingView");
+    assert.ok(!envView.includes("take it out of the group first."), "removed obsolete blocking group-member toast");
+    assert.ok(envView.includes("A group keeps at least one repository."));
+    assert.ok(envView.includes("The directory itself isn’t deleted."));
+    assert.ok(envView.includes("canRemoveMemberFromGroup"));
+    assert.ok(acctView.includes("unlistedMatchForChosenPath"));
+    assert.ok(hubView.includes("!p.unlisted"));
+    assert.ok(overlayView.includes("listedProjectsCount"));
+    assert.ok(onboardView.includes("firstListedProject"));
+  });
+
+  test("P0-2: real git branches via ListFolders, fromRemote written to proto, dirty/inWorktrees protection", async () => {
+    const calls: Array<{ method: string; bytes: Uint8Array }> = [];
+    const watch = create(WatchResponseSchema, {
+      machines: [create(MachineSchema, { machineId: "m1", machineName: "Mac", online: true })],
+      projects: [
+        create(ProjectSchema, { machineId: "m1", projectId: "api", path: "/w/api", repo: true, defaultBaseRef: "main" }),
+        create(ProjectSchema, { machineId: "m1", projectId: "web", path: "/w/web", repo: true, defaultBaseRef: "main", unlisted: true }),
+        create(ProjectSchema, {
+          machineId: "m1",
+          projectId: "stack",
+          path: "/w",
+          members: [
+            create(ProjectGroupMemberSchema, { projectId: "api", offByDefault: false }),
+            create(ProjectGroupMemberSchema, { projectId: "web", offByDefault: false }),
+          ],
+        }),
+      ],
+    });
+    const eng = new HermeshEngine({
+      async unary(method, reqBytes) {
+        const u8 = new Uint8Array(reqBytes);
+        calls.push({ method, bytes: u8 });
+        if (method === "ListMachineFolders") {
+          const b = toBinary(
+            ListFoldersResponseSchema,
+            create(ListFoldersResponseSchema, {
+              path: "/w/api",
+              fullPath: "/w/api",
+              repo: true,
+              branch: "feat/live",
+              defaultBranch: "main",
+              branches: ["main", "feat/live", "release", "hermesh/s_123"],
+              worktreeBranches: ["release"],
+              dirty: true,
+            }),
+          );
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        if (method.endsWith("StartSession")) {
+          const b = toBinary(
+            StartSessionResponseSchema,
+            create(StartSessionResponseSchema, {
+              session: create(SessionSchema, { sessionId: "s_new", machineId: "m1", projectId: "api" }),
+            }),
+          );
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream(_m, _b, onFrame) {
+        const bytes = toBinary(WatchResponseSchema, watch);
+        onFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+        return 1;
+      },
+      closeStream() {},
+    });
+    eng.startWatching(() => {}, () => {});
+    try {
+      const br = await eng.loadProjectBranches("m1", "api");
+      assert.ok(br !== null);
+      assert.equal(br.current, "feat/live");
+      assert.equal(br.defaultBranch, "main");
+      assert.equal(br.dirty, true);
+      assert.deepEqual(br.inWorktrees, ["release"]);
+
+      const formatted = formatSingleProjectBranches(br, "");
+      assert.deepEqual(
+        formatted.map((x) => x.name),
+        ["feat/live", "main", "release"],
+        "current first, default second, hermesh/ excluded",
+      );
+      assert.equal(formatted[0].isCurrent, true);
+      assert.equal(formatted[1].isDefault, true);
+      assert.equal(formatted[2].inWorktree, true);
+
+      const gbr = await eng.loadGroupBranches("m1", "stack", ["api", "web"]);
+      assert.ok(gbr.some((b) => b.name === "feat/live" && b.memberProjectIds.length === 2));
+
+      const wtWs = resolveNewSessionWorkspace({
+        worktree: true,
+        base: "main",
+        pendingCheckoutBranch: "release",
+        fromRemote: true,
+        branches: br,
+        switchLocked: true,
+      });
+      assert.deepEqual(wtWs, { mode: "worktree", baseRef: "main", branch: "", fromRemote: true });
+
+      const lockedInPlace = resolveNewSessionWorkspace({
+        worktree: false,
+        base: "main",
+        pendingCheckoutBranch: "release",
+        fromRemote: true,
+        branches: br,
+        switchLocked: false,
+      });
+      assert.equal(lockedInPlace.branch, "", "inWorktrees branch blocked for in-place checkout");
+
+      await eng.startRichSession({
+        machineId: "m1",
+        projectId: "api",
+        providerId: "claude",
+        modelSlug: "sonnet",
+        useWorktree: true,
+        baseRef: "main",
+        fromRemote: true,
+        prompt: "hi",
+      });
+      const startCall = calls.find((c) => c.method.endsWith("StartSession"))!;
+      const decodedStart = fromBinary(StartSessionRequestSchema, startCall.bytes);
+      assert.equal(decodedStart.workspace?.baseRef, "main", "raw branch name without origin/ prefix");
+      assert.equal(decodedStart.workspace?.fromRemote, true, "fromRemote written into WorkspaceStrategy proto");
+    } finally {
+      eng.stop();
+    }
+  });
+
+  test("P0-3: queue operations preserve attachments, deduplicate on merge/steer, and requeue with intent=queue", async () => {
+    const a1 = { blobSha256: "sha1", name: "a.png", mimeType: "image/png", sizeBytes: 100 };
+    const a2 = { blobSha256: "sha2", name: "b.pdf", mimeType: "application/pdf", sizeBytes: 200 };
+    const combined = combineQueuedRunsPayload([
+      { text: " first ", attachments: [a1] },
+      { text: "", attachments: [a1, a2] },
+      { text: "second", attachments: [] },
+    ]);
+    assert.equal(combined.text, "first\nsecond");
+    assert.deepEqual(combined.attachments.map((a) => a.blobSha256), ["sha1", "sha2"]);
+
+    const sentManage: ReturnType<typeof fromBinary<typeof ManageQueueRequestSchema>>[] = [];
+    const sentDispatch: ReturnType<typeof fromBinary<typeof DispatchMessageRequestSchema>>[] = [];
+    const eng = new HermeshEngine({
+      async unary(method, reqBytes) {
+        const u8 = new Uint8Array(reqBytes);
+        if (method.endsWith("ManageQueue")) {
+          sentManage.push(fromBinary(ManageQueueRequestSchema, u8));
+          const b = toBinary(ManageQueueResponseSchema, create(ManageQueueResponseSchema, {}));
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        if (method.endsWith("DispatchMessage")) {
+          sentDispatch.push(fromBinary(DispatchMessageRequestSchema, u8));
+          const b = toBinary(DispatchMessageResponseSchema, create(DispatchMessageResponseSchema, {}));
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+
+    await eng.manageSessionQueue("m1", "s1", "EDIT", "r1", "", combined.text, combined.attachments);
+    assert.equal(sentManage.length, 1);
+    assert.deepEqual(sentManage[0].attachments.map((a) => a.blobSha256), ["sha1", "sha2"]);
+
+    await eng.sendRichMessage("m1", "s1", "", [a2], [], "code", "auto", undefined, "queue");
+    assert.equal(sentDispatch.length, 1);
+    assert.equal(sentDispatch[0].intent, DispatchIntent.QUEUE);
+    assert.deepEqual(sentDispatch[0].attachments.map((a) => a.blobSha256), ["sha2"]);
+
+    const detail = readEts("views/SessionDetailView");
+    assert.ok(detail.includes("combineQueuedRunsPayload(runs)"));
+    assert.ok(detail.includes("allQueuedRunsOwnedByOwner(this.detail.queuedRuns)"));
+    assert.ok(detail.includes("savedText.trim().length > 0 || savedAtts.length > 0"));
+    assert.ok(detail.includes("this.editingQueueText.trim().length > 0 || qr.attachments.length > 0"));
+    assert.ok(detail.includes("savedModel, 'queue'"));
+  });
+
+  test("P0-4: dynamic multi-tab SessionSidePanel, collapsible tree, embedded Changes, and narrow-to-wide absorption", () => {
+    let state = openSidePanelTab([], buildSidePanelTab({ kind: "file", path: "src/app.ts", line: 12, endLine: 18 }));
+    state = openSidePanelTab(state.tabs, buildSidePanelTab({ kind: "file", path: "docs/index.html" }));
+    state = openSidePanelTab(
+      state.tabs,
+      buildSidePanelTab({
+        kind: "attachment",
+        attachment: { blobSha256: "abc", name: "spec.pdf", mimeType: "application/pdf", sizeBytes: 512 },
+      }),
+    );
+    assert.equal(state.tabs.length, 3);
+    assert.equal(state.activeTabId, "att:abc");
+
+    // Re-opening existing file deduplicates and updates line metadata.
+    state = openSidePanelTab(state.tabs, buildSidePanelTab({ kind: "file", path: "src/app.ts", line: 42, endLine: 45 }));
+    assert.equal(state.tabs.length, 3);
+    assert.equal(state.activeTabId, "file:src/app.ts");
+    assert.equal(state.tabs[0].line, 42);
+
+    const closed = closeSidePanelTab(state.tabs, state.activeTabId, "file:src/app.ts");
+    assert.equal(closed.tabs.length, 2);
+    assert.equal(closed.panelOpen, true);
+    assert.equal(closed.activeTabId, "file:docs/index.html");
+
+    const detail = readEts("views/SessionDetailView");
+    const changes = readEts("views/SessionMigrationAndShareSheets");
+    const appModel = readEts("model/AppModel");
+    assert.ok(detail.includes("sidePanelTabs: Array<SidePanelTabDto>"));
+    assert.ok(detail.includes("renderSideFilesPanel(inDrawer: boolean = false)"));
+    assert.ok(!detail.includes("Text(L('No projects yet'))"), "side files panel no longer displays 'No projects yet'");
+    assert.ok(detail.includes("Text(L('No files yet'))"));
+    assert.ok(detail.includes("absorbSidePanelRoute(this.route)"));
+    assert.ok(appModel.includes("consumePendingSidePanelRoute"));
+    assert.ok(changes.includes("@Prop embedded: boolean = false"));
+    assert.ok(changes.includes("if (!this.embedded)"));
+    assert.ok(changes.includes("if (this.embedded) return;"));
+  });
+
+  test("P0-5: /btw & /side open wide side panel via openSide() and askAside syncs quotes reactively", () => {
+    const detail = readEts("views/SessionDetailView");
+    const side = readEts("views/SideChatPanel");
+    assert.match(detail, /if \(this\.composerText\.trim\(\) === text\) \{[\s\S]*?this\.openSide\(\);/);
+    assert.match(detail, /private askAside\([\s\S]*?if \(this\.sideInfo\?\.archived \|\| !this\.openSide\(\)\) return;[\s\S]*?this\.sideQuoteVersion \+= 1;/);
+    assert.ok(side.includes("@Prop @Watch('onQuoteSync') quoteVersion: number = 0"));
+    assert.ok(side.includes("requestFocus('side-input')"));
+  });
+
+  test("P0-6: HerFilesPageView Load More merges previous pages instead of wiping newer files", async () => {
+    const { HarmonyClient } = await import("./localApi.ts");
+    const makeListRes = (seq: number, name: string, nextCursor?: number) => ({
+      files: [
+        {
+          path: `/${name}`,
+          name,
+          kind: "document",
+          versions: [{ seq, call_id: `c${seq}`, session_id: "s1", sent_at: "2026-12-29T10:00:00Z", size: 12 }],
+        },
+      ],
+      seen: 0,
+      ...(nextCursor !== undefined ? { next: nextCursor } : {}),
+    });
+    const encodeHerResp = (obj: unknown) => {
+      const b = toBinary(
+        HerProtoCallResponseSchema,
+        create(HerProtoCallResponseSchema, {
+          response: create(HerProtoResponseSchema, {
+            result: new TextEncoder().encode(JSON.stringify(obj)),
+          }),
+        }),
+      );
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    };
+
+    const client = new HarmonyClient({
+      async unary(_method, reqBytes) {
+        const req = fromBinary(HerCallRequestSchema, reqBytes);
+        const methodName = req.call?.request?.method ?? "";
+        const params = req.call?.request?.params?.length
+          ? (JSON.parse(new TextDecoder().decode(req.call.request.params)) as Record<string, unknown>)
+          : {};
+        if (methodName === "deliveries/list") {
+          const payload = params.before === 10
+            ? makeListRes(5, "older.md")
+            : makeListRes(20, "newer.md", 10);
+          return encodeHerResp(payload);
+        }
+        return encodeHerResp({});
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    const controller = new HerController(client);
+    (controller as unknown as {
+      selectedMachineId: string;
+      machines: unknown[];
+      botsList: unknown[];
+    }).selectedMachineId = "m1";
+    (controller as unknown as { machines: unknown[] }).machines = [
+      create(MachineSchema, { machineId: "m1", machineName: "Mac", online: true }),
+    ];
+    (controller as unknown as { botsList: unknown[] }).botsList = [{ id: "b1", name: "Her", default: true }];
+
+    const page1 = await controller.loadDeliverables("", "all");
+    assert.deepEqual(
+      page1.groups.flatMap((g) => g.files.map((f) => f.name)),
+      ["newer.md"],
+    );
+    assert.equal(page1.nextCursor, 10);
+
+    const page2 = await controller.loadDeliverables("", "all", undefined, 10);
+    assert.deepEqual(
+      page2.groups.flatMap((g) => g.files.map((f) => f.name)),
+      ["newer.md", "older.md"],
+      "Load More preserves previously loaded newer files",
+    );
+    assert.ok(readEts("views/HerSubPagesView").includes("const seq = ++this.filesReqSeq;"));
+  });
+
+  test("P0-7: Her deliverables and chat attachments open snapshots/versions instead of hijacking into live editors", () => {
+    const subPages = readEts("views/HerSubPagesView");
+    const herView = readEts("views/HerAndOfficeView");
+    const openModalIdx = subPages.indexOf("private async openDeliverableModal(");
+    const openModalSlice = subPages.slice(openModalIdx, openModalIdx + 1800);
+    assert.ok(!openModalSlice.includes("this.openOfficeOrWorkbookForDeliverable(item, verIdx);"));
+    assert.ok(openModalSlice.includes("previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook'"));
+
+    const dlIdx = herView.indexOf("private async downloadAndPreviewFile(");
+    const dlSlice = herView.slice(dlIdx, dlIdx + 700);
+    assert.ok(!dlSlice.includes("this.openLiveOfficeSheet(file);"));
+    assert.ok(!dlSlice.includes("this.openLiveWorkbookSheet(file);"));
+    assert.ok(herView.includes("previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook'"));
+    assert.ok(herView.includes("herL('View current document')"));
+    assert.ok(herView.includes("herL('Open current workbook')"));
+  });
+
+  test("P0-8: task_failed and task_interrupted extract returned_input text and reply quotes into composer", () => {
+    const replyBlock =
+      '<resource uri="her-reply:c1">\nReplying to this earlier message of yours, quoted in part:\n> the hotel\n</resource>';
+    const failedEv = {
+      type: "task_failed" as const,
+      seq: 42,
+      ts: 1,
+      task_id: "t1",
+      error: { kind: "network", message: "offline", retryable: true },
+      usage: { per_model: {} },
+      returned_input: [
+        { ts: 1, content: [{ type: "text" as const, text: "is it far?" }, { type: "text" as const, text: replyBlock }] },
+        { ts: 2, content: [{ type: "text" as const, text: "second queued msg" }] },
+      ],
+    };
+    const ret = extractHerReturnedInput(failedEv);
+    assert.ok(ret !== null);
+    assert.equal(ret.seq, 42);
+    assert.deepEqual(ret.texts, ["is it far?", "second queued msg"]);
+    assert.equal(ret.quotes.length, 1);
+    assert.equal(ret.quotes[0].ref, "c1");
+    assert.equal(ret.quotes[0].text, "the hotel");
+    assert.equal(ret.quotes[0].partial, true);
+
+    assert.equal(
+      extractHerReturnedInput({
+        type: "task_completed",
+        seq: 43,
+        ts: 2,
+        task_id: "t1",
+        usage: { per_model: {} },
+      } as never),
+      null,
+    );
+    assert.ok(readEts("views/HerAndOfficeView").includes("eng.her.consumeReturnedInput()"));
+  });
+
+  test("P0-9: HerOfficeSheetView keeps Sync/Export visible on offline draft render failure and gates Review on openedStateJson", () => {
+    const officeView = readEts("views/HerOfficeAndWorkbookView");
+    assert.match(
+      officeView,
+      /this\.currentPixelMap !== null \|\| \(this\.hasPendingUpdate && this\.openedStateJson\.length > 0\)/,
+    );
+    assert.match(
+      officeView,
+      /if \(this\.openedStateJson\.length > 0 && this\.currentPixelMap !== null\) \{[\s\S]*?Text\(L\('Review'\)\)/,
+    );
+  });
+
+  test("P0-10: SetHerCommandConnector binds adminCommand expectation, MCP OAuth cancels cleanly, busy locks form, unknown card prompts update", async () => {
+    let seenExpected: unknown = null;
+    const { HarmonyClient } = await import("./localApi.ts");
+    const client = new HarmonyClient({
+      async unary(method) {
+        if (method === "SetHerCommandConnector") {
+          seenExpected = client.expectedSigning;
+          const b = toBinary(SetHerCommandConnectorResponseSchema, create(SetHerCommandConnectorResponseSchema, {}));
+          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    await client.setHerCommandConnector({ machineId: "m1" });
+    assert.deepEqual(seenExpected, { types: ["hermesh.identity.v1.AdminCommand"] });
+
+    // MCP OAuth cancellation sends mcp/login_cancel and records cancellation for the poll loop.
+    const canceledMethods: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const cancelClient = new HarmonyClient({
+      async unary(_method, reqBytes) {
+        const req = fromBinary(HerCallRequestSchema, reqBytes);
+        const methodName = req.call?.request?.method ?? "";
+        const params = req.call?.request?.params?.length
+          ? (JSON.parse(new TextDecoder().decode(req.call.request.params)) as Record<string, unknown>)
+          : {};
+        canceledMethods.push({ method: methodName, params });
+        const b = toBinary(
+          HerProtoCallResponseSchema,
+          create(HerProtoCallResponseSchema, {
+            response: create(HerProtoResponseSchema, { result: new TextEncoder().encode("{}") }),
+          }),
+        );
+        return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    const hc = new HerController(cancelClient);
+    (hc as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    hc.cancelProviderOAuth("mcp:github");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(canceledMethods.some((c) => c.method === "mcp/login_cancel" && c.params.name === "github"), true);
+
+    const herView = readEts("views/HerAndOfficeView");
+    assert.ok(herView.includes("@Prop @Watch('onCardChanged') card: HerSecureCardDto"));
+    assert.ok(herView.includes("this.card.phase === 'busy'"));
+    assert.ok(herView.includes("Update Hermesh to answer this request"));
+  });
+
+  test("P0-11: HerBrowser quotes browser.sites keys, writes null for ask, and clears legacyBackend", () => {
+    assert.equal(browserSiteKey("https://example.com:8443"), 'browser.sites."https://example.com:8443"');
+    assert.equal(browserSiteKey("*"), 'browser.sites."*"');
+    assert.deepEqual(browserAllSitesEdits("ask"), [{ keyPath: 'browser.sites."*"', value: null }]);
+    assert.deepEqual(browserAllSitesEdits("navigate"), [{ keyPath: 'browser.sites."*"', value: "navigate" }]);
+    assert.deepEqual(browserSiteEdits("https://a.com", "act"), [{ keyPath: 'browser.sites."https://a.com"', value: "act" }]);
+    assert.deepEqual(browserSiteEdits("https://a.com", null), [{ keyPath: 'browser.sites."https://a.com"', value: null }]);
+    assert.deepEqual(browserExtensionEdits(true, true), [
+      { keyPath: "browser.extension", value: true },
+      { keyPath: "browser.backend", value: null },
+    ]);
+    assert.deepEqual(browserExtensionEdits(false, false), [{ keyPath: "browser.extension", value: false }]);
+
+    const subPages = readEts("views/HerSubPagesView");
+    assert.ok(!subPages.includes("`browser.sites.${"));
+    assert.ok(!subPages.includes("'browser.sites.*'"));
+    assert.ok(subPages.includes("browserExtensionEdits("));
+    assert.ok(subPages.includes("browserAllSitesEdits("));
+    assert.ok(subPages.includes("browserSiteEdits("));
+  });
+
+  test("P0-12: HerChannels skips places & claim_code during unclaimed polling and fetches claim_code via dedicated method", async () => {
+    const { HarmonyClient } = await import("./localApi.ts");
+    const called: string[] = [];
+    const encodeHerResp = (obj: unknown) => {
+      const b = toBinary(
+        HerProtoCallResponseSchema,
+        create(HerProtoCallResponseSchema, {
+          response: create(HerProtoResponseSchema, {
+            result: new TextEncoder().encode(JSON.stringify(obj)),
+          }),
+        }),
+      );
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    };
+    const chClient = new HarmonyClient({
+      async unary(_method, reqBytes) {
+        const req = fromBinary(HerCallRequestSchema, reqBytes);
+        const methodName = req.call?.request?.method ?? "";
+        called.push(methodName);
+        if (methodName === "channels/list") {
+          return encodeHerResp({
+            accounts: [
+              { id: "acc-unclaimed", kind: "feishu", name: "Bot", claimed: false, status: { state: "connected" } },
+              { id: "acc-claimed", kind: "feishu", name: "Bot2", claimed: true, status: { state: "connected" } },
+            ],
+          });
+        }
+        if (methodName === "channels/claim_code") {
+          return encodeHerResp({ code: "123456" });
+        }
+        return encodeHerResp({ places: [] });
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    const hc = new HerController(chClient);
+    (hc as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+
+    const unclaimed = await hc.loadChannelAccount("acc-unclaimed");
+    assert.equal(unclaimed.account?.claimed, false);
+    assert.deepEqual(called, ["channels/list"], "unclaimed account must not request channels/places or channels/claim_code");
+
+    const code = await hc.fetchChannelClaimCode("acc-unclaimed");
+    assert.equal(code, "123456");
+
+    called.length = 0;
+    const claimed = await hc.loadChannelAccount("acc-claimed");
+    assert.equal(claimed.account?.claimed, true);
+    assert.deepEqual(called, ["channels/list", "channels/places"]);
+
+    const subPages = readEts("views/HerSubPagesView");
+    assert.ok(subPages.includes("ensureClaimCodeOnce"));
+    assert.ok(subPages.includes("fetchChannelClaimCode"));
+  });
+
+  test("P0-13: HerLiveBrowserView serializes input, surfaces Connection lost, and flushes pendingInput before Done", () => {
+    const subPages = readEts("views/HerSubPagesView");
+    assert.ok(subPages.includes("private pendingInput: Promise<void> = Promise.resolve();"));
+    assert.ok(subPages.includes("await this.pendingInput;"));
+    assert.match(subPages, /await eng\.her\.sendLiveBrowserInput\(evt\);[\s\S]*?this\.errorText = herL\('Connection lost'\)/);
+  });
+
+  test("P0-14: screen_napi.cpp separates externalClosed from loop exit, uses non-blocking write queue, and passes C++ test", () => {
+    const cpp = readCpp("screen_napi.cpp");
+    assert.ok(cpp.includes('#include "screen_transport.h"'));
+    assert.ok(cpp.includes("decideScreenExitStatus(s->externalClosed.load(), fallbackSent, failReason)"));
+    assert.ok(cpp.includes("ScreenWriterThread"));
+    assert.ok(cpp.includes("writeQueue.enqueue("));
+
+    const testSrc = path.join(etsRootDir, "../../../../tests/screen_transport_test.cpp");
+    const bin = path.join(os.tmpdir(), `screen_transport_test_${process.pid}`);
+    try {
+      execFileSync("c++", ["-std=c++17", "-pthread", testSrc, "-o", bin], { stdio: "pipe" });
+      execFileSync(bin, [], { stdio: "pipe" });
+    } finally {
+      fs.rmSync(bin, { force: true });
+    }
+  });
+
+  test("P0-15: AppModel.onMemoryLevel does not silently clear signingQueue", () => {
+    const appModel = readEts("model/AppModel");
+    const idx = appModel.indexOf("onMemoryLevel(level: number): void");
+    assert.ok(idx > 0);
+    const body = appModel.slice(idx, appModel.indexOf("\n  }", idx) + 4);
+    assert.ok(!body.includes("this.signingQueue = []"), "onMemoryLevel must not clear signingQueue without rejecting");
+    assert.ok(body.includes("trimRenderMemory()"));
   });
 });

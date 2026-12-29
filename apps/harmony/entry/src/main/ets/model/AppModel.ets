@@ -402,6 +402,7 @@ export class AppStore {
   menuRail: boolean = false;
   menuWidth: number = 322;
   panelBeside: boolean = false;
+  pendingSidePanelRoute: AppRouteEntry | null = null;
 
   // Post-setup Guide & Top Sync status bar
   guideState: string = 'done'; // 'on' | 'later' | 'done'
@@ -618,6 +619,27 @@ export class AppStore {
     if (this.panelBeside === open) return;
     this.panelBeside = open;
     this.notify();
+  }
+
+  absorbSidePanelRoute(route: AppRouteEntry): void {
+    this.pendingSidePanelRoute = route;
+    const sid = route.sessionId;
+    this.routeStack = this.routeStack.filter((r: AppRouteEntry) =>
+      !(
+        r.sessionId === sid &&
+        (r.kind === 'SessionFile' || r.kind === 'SessionFolder' || r.kind === 'SessionAttachment')
+      )
+    );
+    this.notify();
+  }
+
+  consumePendingSidePanelRoute(sessionId: string): AppRouteEntry | null {
+    if (this.pendingSidePanelRoute !== null && this.pendingSidePanelRoute.sessionId === sessionId) {
+      const r = this.pendingSidePanelRoute;
+      this.pendingSidePanelRoute = null;
+      return r;
+    }
+    return null;
   }
 
   isSidebarExpanded(): boolean {
@@ -2950,7 +2972,7 @@ export class AppStore {
       trimRenderMemory();
     }
     if (level >= 2) {
-      this.signingQueue = [];
+      // Never drop signingQueue without rejecting pending WatchSigningRequests batches.
       this.dismissedPairingCodes.clear();
       this.knownHerSessionIds.clear();
     }

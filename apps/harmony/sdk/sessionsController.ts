@@ -63,6 +63,7 @@ import {
   groupDefaultMembers,
   groupsWith,
   isProjectGroup,
+  listedProjects,
   machineCan,
 } from "@hermesh/core/groups";
 import { modelTitle } from "@hermesh/core/machines";
@@ -686,7 +687,7 @@ export function projectSessionSections(
     const limit = isSectionExpanded ? sec.sessions.length : SECTION_INITIAL_LIMIT;
     const slice = sliceSectionSessions(sec.sessions, sec.grouping, limit, selectedSessionId, allTrees);
     const target = sectionNewTarget(sec, {
-      projects: world.projects,
+      projects: listedProjects(world.projects),
       machines: world.machines,
     });
 
@@ -1166,6 +1167,218 @@ export interface ComposerBranchDto {
   memberProjectIds: string[];
 }
 
+export interface SessionBranchesDto {
+  current: string;
+  defaultBranch: string;
+  all: string[];
+  inWorktrees: string[];
+  dirty: boolean;
+}
+
+export interface GroupBranchDto {
+  name: string;
+  memberProjectIds: string[];
+}
+
+export interface BranchListItemDto {
+  name: string;
+  isCurrent: boolean;
+  isDefault: boolean;
+  inWorktree: boolean;
+}
+
+export interface ResolvedWorkspaceDto {
+  mode: "worktree" | "in_place";
+  baseRef: string;
+  branch: string;
+  fromRemote: boolean;
+}
+
+export interface CombinedQueuePayloadDto {
+  text: string;
+  attachments: AttachmentRefDto[];
+}
+
+export function formatSingleProjectBranches(
+  branches: SessionBranchesDto,
+  query: string = "",
+): BranchListItemDto[] {
+  const q = query.trim().toLowerCase();
+  const order = (n: string) => (n === branches.current ? 0 : n === branches.defaultBranch ? 1 : 2);
+  const seen = new Set<string>();
+  const raw = [branches.current, branches.defaultBranch, ...branches.all];
+  const filtered: string[] = [];
+  for (const name of raw) {
+    if (!name || name.startsWith("hermesh/") || seen.has(name)) continue;
+    seen.add(name);
+    if (q.length > 0 && !name.toLowerCase().includes(q)) continue;
+    filtered.push(name);
+  }
+  filtered.sort((a, b) => {
+    const oa = order(a);
+    const ob = order(b);
+    return oa !== ob ? oa - ob : a.localeCompare(b);
+  });
+  const wtSet = new Set(branches.inWorktrees);
+  return filtered.map((name) => ({
+    name,
+    isCurrent: name === branches.current,
+    isDefault: name === branches.defaultBranch,
+    inWorktree: wtSet.has(name),
+  }));
+}
+
+export function resolveNewSessionWorkspace(params: {
+  worktree: boolean;
+  base: string;
+  pendingCheckoutBranch: string;
+  fromRemote: boolean;
+  branches: SessionBranchesDto | null;
+  switchLocked: boolean;
+  isGroup?: boolean;
+  fallbackDefaultBranch?: string;
+}): ResolvedWorkspaceDto {
+  if (params.worktree) {
+    const defaultRef = params.isGroup
+      ? ""
+      : params.branches?.defaultBranch || params.fallbackDefaultBranch || "";
+    const baseRef = params.base.length > 0 ? params.base : defaultRef;
+    return {
+      mode: "worktree",
+      baseRef,
+      branch: "",
+      fromRemote: params.fromRemote === true,
+    };
+  }
+  const current = params.branches?.current ?? "";
+  const inWt = params.branches?.inWorktrees ?? [];
+  const canSwitch =
+    !params.switchLocked &&
+    params.pendingCheckoutBranch.length > 0 &&
+    params.pendingCheckoutBranch !== current &&
+    !inWt.includes(params.pendingCheckoutBranch);
+  return {
+    mode: "in_place",
+    baseRef: "",
+    branch: canSwitch ? params.pendingCheckoutBranch : "",
+    fromRemote: false,
+  };
+}
+
+export type SidePanelTabKind = "side" | "changes" | "files" | "file" | "attachment";
+
+export interface SidePanelTabDto {
+  id: string;
+  kind: SidePanelTabKind;
+  path: string;
+  turnId: string;
+  line: number;
+  endLine: number;
+  turnOrdinal: number;
+  attachment?: AttachmentRefDto;
+  title: string;
+}
+
+export function buildSidePanelTab(params: {
+  kind: SidePanelTabKind;
+  path?: string;
+  turnId?: string;
+  line?: number;
+  endLine?: number;
+  turnOrdinal?: number;
+  attachment?: AttachmentRefDto;
+  title?: string;
+}): SidePanelTabDto {
+  const path = params.path ?? "";
+  const att = params.attachment;
+  let id: string = params.kind;
+  if (params.kind === "file") {
+    id = `file:${path}`;
+  } else if (params.kind === "attachment") {
+    id = `att:${att?.blobSha256 ?? path}`;
+  }
+  const baseName = (p: string): string => {
+    const clean = p.replace(/\/+$/, "");
+    const idx = clean.lastIndexOf("/");
+    return idx >= 0 ? clean.slice(idx + 1) : clean;
+  };
+  const title =
+    params.title ??
+    (params.kind === "file"
+      ? baseName(path)
+      : params.kind === "attachment"
+        ? baseName(att?.name ?? path)
+        : "");
+  return {
+    id,
+    kind: params.kind,
+    path,
+    turnId: params.turnId ?? "",
+    line: params.line ?? 0,
+    endLine: params.endLine ?? 0,
+    turnOrdinal: params.turnOrdinal ?? 0,
+    ...(att ? { attachment: att } : {}),
+    title,
+  };
+}
+
+export function openSidePanelTab(
+  tabs: readonly SidePanelTabDto[],
+  nextTab: SidePanelTabDto,
+): { tabs: SidePanelTabDto[]; activeTabId: string } {
+  const idx = tabs.findIndex((t) => t.id === nextTab.id);
+  if (idx >= 0) {
+    const updated = tabs.slice();
+    updated[idx] = { ...tabs[idx], ...nextTab };
+    return { tabs: updated, activeTabId: nextTab.id };
+  }
+  return { tabs: [...tabs, nextTab], activeTabId: nextTab.id };
+}
+
+export function closeSidePanelTab(
+  tabs: readonly SidePanelTabDto[],
+  activeTabId: string,
+  closingId: string,
+): { tabs: SidePanelTabDto[]; activeTabId: string; panelOpen: boolean } {
+  const idx = tabs.findIndex((t) => t.id === closingId);
+  if (idx < 0) {
+    return { tabs: tabs.slice(), activeTabId, panelOpen: tabs.length > 0 };
+  }
+  const next = tabs.filter((t) => t.id !== closingId);
+  if (next.length === 0) {
+    return { tabs: [], activeTabId: "", panelOpen: false };
+  }
+  if (activeTabId === closingId) {
+    const fallbackIdx = Math.min(idx, next.length - 1);
+    return { tabs: next, activeTabId: next[fallbackIdx].id, panelOpen: true };
+  }
+  return { tabs: next, activeTabId, panelOpen: true };
+}
+
+export function combineQueuedRunsPayload(
+  runs: ReadonlyArray<Pick<QueuedRunDto, "text" | "attachments">>,
+): CombinedQueuePayloadDto {
+  const parts: string[] = [];
+  for (const r of runs) {
+    const clean = r.text.trim();
+    if (clean.length > 0) parts.push(clean);
+  }
+  const seen = new Set<string>();
+  const attachments: AttachmentRefDto[] = [];
+  for (const r of runs) {
+    for (const att of r.attachments) {
+      if (att.blobSha256 && !seen.has(att.blobSha256)) {
+        seen.add(att.blobSha256);
+        attachments.push(att);
+      }
+    }
+  }
+  return {
+    text: parts.join("\n"),
+    attachments,
+  };
+}
+
 export interface ComposerProjectGroupSummaryDto {
   projectId: string;
   description: string;
@@ -1281,7 +1494,7 @@ export function projectComposerCatalog(
   const resolvedMachineId = machine?.machineId ?? machineId;
   const resolvedProjectId = roleIsHer
     ? ""
-    : projectOnMachine(world.projects, resolvedMachineId, projectId);
+    : projectOnMachine(listedProjects(world.projects), resolvedMachineId, projectId);
   const project = world.projects.find(
     (p) => p.machineId === resolvedMachineId && p.projectId === resolvedProjectId,
   );
@@ -1749,7 +1962,10 @@ export interface QueuedRunDto {
   sender: string;
   attachmentsCount: number;
   quotesCount: number;
+  providerId: string;
   model: string;
+  runtimeMode: string;
+  interactionMode: string;
   createdAtSec: number;
 }
 
@@ -2129,6 +2345,22 @@ function mapBackgroundTask(bt: BackgroundTask): BackgroundTaskDto {
   };
 }
 
+function mapQueuedRunRuntimeMode(mode: RuntimeMode): string {
+  switch (mode) {
+    case RuntimeMode.SUPERVISED:
+      return "supervised";
+    case RuntimeMode.AUTO_EDITS:
+      return "auto_edits";
+    case RuntimeMode.AUTO:
+      return "auto";
+    case RuntimeMode.FULL_ACCESS:
+      return "full_access";
+    case RuntimeMode.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
 function mapQueuedRun(proj: SessionProjection, run: Run): QueuedRunDto {
   return {
     runId: run.runId,
@@ -2142,7 +2374,10 @@ function mapQueuedRun(proj: SessionProjection, run: Run): QueuedRunDto {
     sender: queuedRunSender(proj, run) ?? "",
     attachmentsCount: run.attachments.length,
     quotesCount: run.quotes.length,
+    providerId: run.modelSelection?.instanceId ?? "",
     model: run.modelSelection?.model ?? "",
+    runtimeMode: mapQueuedRunRuntimeMode(run.runtimeMode),
+    interactionMode: mapProposalInteractionMode(run.interactionMode),
     createdAtSec: Number(run.createdAt?.seconds ?? 0n),
   };
 }

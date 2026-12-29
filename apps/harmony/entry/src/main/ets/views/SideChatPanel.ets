@@ -12,6 +12,7 @@ export struct SideChatPanel {
   @Prop parentId: string = '';
   @Prop machineId: string = '';
   @Prop @Watch('syncParent') info: SideChatInfoDto;
+  @Prop @Watch('onQuoteSync') quoteVersion: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Prop mainStatus: string = '';
   close: () => void = () => {};
@@ -103,6 +104,17 @@ export struct SideChatPanel {
       this.expandedStepIds = this.expandedStepIds.filter((id: string) => id !== stepId);
     } else {
       this.expandedStepIds = [...this.expandedStepIds, stepId];
+    }
+  }
+
+  private onQuoteSync(): void {
+    if (!this.alive || this.parentId.length === 0) return;
+    const saved = AppStore.instance.getComposerDraft(this.parentId + ':side');
+    this.quotes = saved.quotes.slice();
+    try {
+      this.getUIContext().getFocusController().requestFocus('side-input');
+    } catch {
+      // Focus controller may be unavailable during transitions
     }
   }
 

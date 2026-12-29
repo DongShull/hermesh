@@ -6,6 +6,7 @@
 //     and automatic standard-mode fallback.
 #include "napi_common.h"
 #include "screen_parts.h"
+#include "screen_transport.h"
 #include <native_buffer/native_buffer.h>
 #include <poll.h>
 #include <ace/xcomponent/native_interface_xcomponent.h>
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <pthread.h>
 #include <sstream>
@@ -359,8 +361,10 @@ struct ScreenSessionHandle {
     std::chrono::steady_clock::time_point lastKfReq{};
 
     int fd = -1;
-    std::mutex writeMu;
+    std::mutex fdMu;
+    std::atomic<bool> externalClosed{false};
     std::atomic<bool> closed{false};
+    ScreenWriteQueue writeQueue;
     napi_threadsafe_function statusTsfn = nullptr;
     napi_threadsafe_function eventTsfn = nullptr;
 
@@ -383,31 +387,28 @@ struct ScreenSessionHandle {
     }
 
     void sendFrame(uint8_t kind, const uint8_t *payload, size_t len) {
-        if (closed.load()) return;
-        uint32_t total = static_cast<uint32_t>(len + 1);
-        std::vector<uint8_t> frame(5 + len);
-        frame[0] = static_cast<uint8_t>((total >> 24) & 0xFF);
-        frame[1] = static_cast<uint8_t>((total >> 16) & 0xFF);
-        frame[2] = static_cast<uint8_t>((total >> 8) & 0xFF);
-        frame[3] = static_cast<uint8_t>(total & 0xFF);
-        frame[4] = kind;
-        if (len > 0 && payload) {
-            memcpy(frame.data() + 5, payload, len);
-        }
-        std::lock_guard<std::mutex> lk(writeMu);
-        if (fd >= 0 && !closed.load()) {
-            size_t off = 0;
-            while (off < frame.size()) {
-                ssize_t w = ::send(fd, frame.data() + off, frame.size() - off, MSG_NOSIGNAL);
-                if (w <= 0) break;
-                off += static_cast<size_t>(w);
-            }
-        }
+        if (closed.load() || externalClosed.load()) return;
+        writeQueue.enqueue(kind, payload, len);
     }
 
-    void closeSocket() {
+    bool writeRawAll(int sock, const uint8_t *data, size_t len) {
+        size_t off = 0;
+        while (off < len) {
+            if (closed.load() || externalClosed.load()) return false;
+            ssize_t w = ::send(sock, data + off, len - off, MSG_NOSIGNAL);
+            if (w <= 0) return false;
+            off += static_cast<size_t>(w);
+        }
+        return true;
+    }
+
+    void closeSocket(bool fromExternal = false) {
+        if (fromExternal) {
+            externalClosed.store(true);
+        }
         closed.store(true);
-        std::lock_guard<std::mutex> lk(writeMu);
+        writeQueue.close();
+        std::lock_guard<std::mutex> lk(fdMu);
         if (fd >= 0) {
             ::shutdown(fd, SHUT_RDWR);
             ::close(fd);
@@ -482,26 +483,47 @@ static int dialVerifiedScreenSocket(const std::string &name, std::string &errOut
 
 static std::mutex g_sessMu;
 static std::atomic<int> g_nextSessId{1};
-static std::unordered_map<int, ScreenSessionHandle *> g_sessions;
+static std::unordered_map<int, std::shared_ptr<ScreenSessionHandle>> g_sessions;
+
+struct ScreenWriterArgs {
+    std::shared_ptr<ScreenSessionHandle> session;
+    int sock;
+};
+
+static void *ScreenWriterThread(void *arg) {
+    std::unique_ptr<ScreenWriterArgs> wa(static_cast<ScreenWriterArgs *>(arg));
+    std::vector<uint8_t> frame;
+    while (wa->session->writeQueue.pop(frame)) {
+        if (!wa->session->writeRawAll(wa->sock, frame.data(), frame.size())) {
+            break;
+        }
+    }
+    return nullptr;
+}
 
 static void *ScreenWorkerThread(void *arg) {
-    auto *s = static_cast<ScreenSessionHandle *>(arg);
+    std::unique_ptr<std::shared_ptr<ScreenSessionHandle>> holder(
+        static_cast<std::shared_ptr<ScreenSessionHandle> *>(arg));
+    std::shared_ptr<ScreenSessionHandle> s = *holder;
     std::string dialErr;
     int sock = dialVerifiedScreenSocket(s->socketName, dialErr);
     if (sock < 0) {
-        if (!s->closed.load()) {
-            s->emitStatus(std::string("{\"phase\":\"failed\",\"error\":\"") + dialErr + "\"}");
+        std::string exitJson = decideScreenExitStatus(s->externalClosed.load(), false, dialErr);
+        if (!exitJson.empty()) {
+            s->emitStatus(exitJson);
         }
+        s->closeSocket(false);
         napi_release_threadsafe_function(s->statusTsfn, napi_tsfn_release);
         napi_release_threadsafe_function(s->eventTsfn, napi_tsfn_release);
-        std::lock_guard<std::mutex> lk(g_sessMu);
-        g_sessions.erase(s->id);
-        delete s;
+        {
+            std::lock_guard<std::mutex> lk(g_sessMu);
+            g_sessions.erase(s->id);
+        }
         return nullptr;
     }
     {
-        std::lock_guard<std::mutex> lk(s->writeMu);
-        if (s->closed.load()) {
+        std::lock_guard<std::mutex> lk(s->fdMu);
+        if (s->closed.load() || s->externalClosed.load()) {
             ::close(sock);
             sock = -1;
         } else {
@@ -515,15 +537,27 @@ static void *ScreenWorkerThread(void *arg) {
                       "&flow=" + (s->flow ? "1" : "0") +
                       " HTTP/1.1\r\nHost: hermesh\r\nAuthorization: Bearer " + s->token +
                       "\r\nConnection: Upgrade\r\nUpgrade: hermesh-screen\r\n\r\n";
+    bool writerStarted = false;
+    pthread_t writerTid{};
     if (sock >= 0) {
-        std::lock_guard<std::mutex> lk(s->writeMu);
-        (void)::send(sock, req.data(), req.size(), MSG_NOSIGNAL);
+        if (!s->writeRawAll(sock, reinterpret_cast<const uint8_t *>(req.data()), req.size())) {
+            s->closeSocket(false);
+        } else {
+            auto *wa = new ScreenWriterArgs{s, sock};
+            if (pthread_create(&writerTid, nullptr, ScreenWriterThread, wa) == 0) {
+                writerStarted = true;
+            } else {
+                delete wa;
+            }
+        }
     }
 
     std::vector<uint8_t> buf;
     buf.reserve(512 * 1024);
     uint8_t chunk[65536];
     bool upgraded = false;
+    bool loopStop = false;
+    bool fallbackSent = false;
     std::string failReason;
     AvcDecoder decoder;
     decoder.onFirstFrame = [s]() {
@@ -533,7 +567,7 @@ static void *ScreenWorkerThread(void *arg) {
     };
     bool decoderStarted = false;
 
-    while (!s->closed.load()) {
+    while (!loopStop && !s->closed.load() && !s->externalClosed.load()) {
         ssize_t n = ::recv(sock, chunk, sizeof(chunk), 0);
         if (n <= 0) break;
         buf.insert(buf.end(), chunk, chunk + n);
@@ -544,7 +578,7 @@ static void *ScreenWorkerThread(void *arg) {
                     std::string head(reinterpret_cast<const char *>(buf.data()), i);
                     if (head.rfind("HTTP/1.1 101", 0) != 0) {
                         failReason = "The Hermesh core refused the session";
-                        s->closed.store(true);
+                        loopStop = true;
                         break;
                     }
                     buf.erase(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(i + 4));
@@ -563,7 +597,8 @@ static void *ScreenWorkerThread(void *arg) {
                                 (static_cast<uint32_t>(buf[pos + 2]) << 8) |
                                 static_cast<uint32_t>(buf[pos + 3]);
                 if (mlen < 1 || mlen > 32 * 1024 * 1024) {
-                    s->closed.store(true);
+                    failReason = "Protocol error";
+                    loopStop = true;
                     break;
                 }
                 if (buf.size() - pos < 4 + mlen) break;
@@ -576,7 +611,8 @@ static void *ScreenWorkerThread(void *arg) {
                         // Unsupported decoder layout, lost reference or surface failure.
                         // Reconnect without flow rather than showing an incomplete page.
                         s->emitStatus(R"({"phase":"fallback"})");
-                        s->closed.store(true);
+                        fallbackSent = true;
+                        loopStop = true;
                         break;
                     }
                     // Keep the compressed video on the worker. Only tile timestamps
@@ -644,17 +680,20 @@ static void *ScreenWorkerThread(void *arg) {
     }
 
     decoder.stop();
-    if (!s->closed.load() && !failReason.empty()) {
-        s->emitStatus(std::string("{\"phase\":\"failed\",\"error\":\"") + failReason + "\"}");
+    std::string exitJson = decideScreenExitStatus(s->externalClosed.load(), fallbackSent, failReason);
+    if (!exitJson.empty()) {
+        s->emitStatus(exitJson);
     }
-    s->closeSocket();
+    s->closeSocket(false);
+    if (writerStarted) {
+        pthread_join(writerTid, nullptr);
+    }
     napi_release_threadsafe_function(s->statusTsfn, napi_tsfn_release);
     napi_release_threadsafe_function(s->eventTsfn, napi_tsfn_release);
     {
         std::lock_guard<std::mutex> lk(g_sessMu);
         g_sessions.erase(s->id);
     }
-    delete s;
     return nullptr;
 }
 
@@ -663,7 +702,7 @@ static napi_value ScreenOpen(napi_env env, napi_callback_info info) {
     napi_value argv[8];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
 
-    auto *s = new ScreenSessionHandle();
+    auto s = std::make_shared<ScreenSessionHandle>();
     s->id = g_nextSessId.fetch_add(1);
     s->socketName = NapiGetString(env, argv[0]);
     s->token = NapiGetString(env, argv[1]);
@@ -674,19 +713,24 @@ static napi_value ScreenOpen(napi_env env, napi_callback_info info) {
 
     napi_value n1 = NapiMakeString(env, "HermeshScreenStatus");
     napi_value n2 = NapiMakeString(env, "HermeshScreenEvent");
-    napi_create_threadsafe_function(env, argv[6], nullptr, n1, 64, 1, s, nullptr, s, StatusJsCb, &s->statusTsfn);
-    napi_create_threadsafe_function(env, argv[7], nullptr, n2, 64, 1, s, nullptr, s, EventJsCb, &s->eventTsfn);
+    napi_create_threadsafe_function(env, argv[6], nullptr, n1, 64, 1, s.get(), nullptr, s.get(), StatusJsCb, &s->statusTsfn);
+    napi_create_threadsafe_function(env, argv[7], nullptr, n2, 64, 1, s.get(), nullptr, s.get(), EventJsCb, &s->eventTsfn);
 
     {
         std::lock_guard<std::mutex> lk(g_sessMu);
         g_sessions[s->id] = s;
     }
 
+    auto *workerArg = new std::shared_ptr<ScreenSessionHandle>(s);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_t tid;
-    pthread_create(&tid, &attr, ScreenWorkerThread, s);
+    if (pthread_create(&tid, &attr, ScreenWorkerThread, workerArg) != 0) {
+        delete workerArg;
+        std::lock_guard<std::mutex> lk(g_sessMu);
+        g_sessions.erase(s->id);
+    }
     pthread_attr_destroy(&attr);
 
     napi_value out = nullptr;
@@ -704,10 +748,16 @@ static napi_value ScreenSendInput(napi_env env, napi_callback_info info) {
     napi_get_value_int32(env, argv[1], &kind);
     auto bytes = NapiGetBytes(env, argv[2]);
 
-    std::lock_guard<std::mutex> lk(g_sessMu);
-    auto it = g_sessions.find(id);
-    if (it != g_sessions.end()) {
-        it->second->sendFrame(static_cast<uint8_t>(kind & 0xFF), bytes.empty() ? nullptr : bytes.data(), bytes.size());
+    std::shared_ptr<ScreenSessionHandle> sess;
+    {
+        std::lock_guard<std::mutex> lk(g_sessMu);
+        auto it = g_sessions.find(id);
+        if (it != g_sessions.end()) {
+            sess = it->second;
+        }
+    }
+    if (sess) {
+        sess->sendFrame(static_cast<uint8_t>(kind & 0xFF), bytes.empty() ? nullptr : bytes.data(), bytes.size());
     }
     napi_value undef;
     napi_get_undefined(env, &undef);
@@ -721,10 +771,16 @@ static napi_value ScreenRequestKeyframe(napi_env env, napi_callback_info info) {
     int32_t id = 0;
     napi_get_value_int32(env, argv[0], &id);
 
-    std::lock_guard<std::mutex> lk(g_sessMu);
-    auto it = g_sessions.find(id);
-    if (it != g_sessions.end()) {
-        it->second->sendFrame(0x6B, nullptr, 0);
+    std::shared_ptr<ScreenSessionHandle> sess;
+    {
+        std::lock_guard<std::mutex> lk(g_sessMu);
+        auto it = g_sessions.find(id);
+        if (it != g_sessions.end()) {
+            sess = it->second;
+        }
+    }
+    if (sess) {
+        sess->sendFrame(0x6B, nullptr, 0);
     }
     napi_value undef;
     napi_get_undefined(env, &undef);
@@ -738,10 +794,16 @@ static napi_value ScreenClose(napi_env env, napi_callback_info info) {
     int32_t id = 0;
     napi_get_value_int32(env, argv[0], &id);
 
-    std::lock_guard<std::mutex> lk(g_sessMu);
-    auto it = g_sessions.find(id);
-    if (it != g_sessions.end()) {
-        it->second->closeSocket();
+    std::shared_ptr<ScreenSessionHandle> sess;
+    {
+        std::lock_guard<std::mutex> lk(g_sessMu);
+        auto it = g_sessions.find(id);
+        if (it != g_sessions.end()) {
+            sess = it->second;
+        }
+    }
+    if (sess) {
+        sess->closeSocket(true);
     }
     napi_value undef;
     napi_get_undefined(env, &undef);

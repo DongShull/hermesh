@@ -122,7 +122,10 @@ export interface ProjectDto {
   isGroup: boolean;
   memberIds: string[];
   useWorktree: boolean;
+  unlisted: boolean;
 }
+
+export declare function listedProjects<T extends { unlisted?: boolean }>(projects: T[]): T[];
 
 export interface ClientGrantDto {
   clientId: string;
@@ -1110,6 +1113,109 @@ export interface ComposerBranchDto {
   memberProjectIds: string[];
 }
 
+export interface SessionBranchesDto {
+  current: string;
+  defaultBranch: string;
+  all: string[];
+  inWorktrees: string[];
+  dirty: boolean;
+}
+
+export interface GroupBranchDto {
+  name: string;
+  memberProjectIds: string[];
+}
+
+export interface BranchListItemDto {
+  name: string;
+  isCurrent: boolean;
+  isDefault: boolean;
+  inWorktree: boolean;
+}
+
+export interface ResolvedWorkspaceDto {
+  mode: string;
+  baseRef: string;
+  branch: string;
+  fromRemote: boolean;
+}
+
+export interface CombinedQueuePayloadDto {
+  text: string;
+  attachments: AttachmentRefDto[];
+}
+
+export interface ResolveNewSessionWorkspaceParamsDto {
+  worktree: boolean;
+  base: string;
+  pendingCheckoutBranch: string;
+  fromRemote: boolean;
+  branches: SessionBranchesDto | null;
+  switchLocked: boolean;
+  isGroup?: boolean;
+  fallbackDefaultBranch?: string;
+}
+
+export declare function formatSingleProjectBranches(
+  branches: SessionBranchesDto,
+  query?: string
+): BranchListItemDto[];
+
+export declare function resolveNewSessionWorkspace(
+  params: ResolveNewSessionWorkspaceParamsDto
+): ResolvedWorkspaceDto;
+
+export interface SidePanelTabDto {
+  id: string;
+  kind: string;
+  path: string;
+  turnId: string;
+  line: number;
+  endLine: number;
+  turnOrdinal: number;
+  attachment?: AttachmentRefDto;
+  title: string;
+}
+
+export interface BuildSidePanelTabParamsDto {
+  kind: string;
+  path?: string;
+  turnId?: string;
+  line?: number;
+  endLine?: number;
+  turnOrdinal?: number;
+  attachment?: AttachmentRefDto;
+  title?: string;
+}
+
+export interface SidePanelTabsStateDto {
+  tabs: SidePanelTabDto[];
+  activeTabId: string;
+}
+
+export interface SidePanelCloseStateDto {
+  tabs: SidePanelTabDto[];
+  activeTabId: string;
+  panelOpen: boolean;
+}
+
+export declare function buildSidePanelTab(params: BuildSidePanelTabParamsDto): SidePanelTabDto;
+
+export declare function openSidePanelTab(
+  tabs: SidePanelTabDto[],
+  nextTab: SidePanelTabDto
+): SidePanelTabsStateDto;
+
+export declare function closeSidePanelTab(
+  tabs: SidePanelTabDto[],
+  activeTabId: string,
+  closingId: string
+): SidePanelCloseStateDto;
+
+export declare function combineQueuedRunsPayload(
+  runs: QueuedRunDto[]
+): CombinedQueuePayloadDto;
+
 export interface ComposerProjectGroupSummaryDto {
   projectId: string;
   description: string;
@@ -1184,6 +1290,7 @@ export interface StartRichSessionParamsDto {
   useWorktree?: boolean;
   baseRef?: string;
   branch?: string;
+  fromRemote?: boolean;
   memberProjectIds?: string[];
   title?: string;
   prompt: string;
@@ -1356,7 +1463,10 @@ export interface QueuedRunDto {
   sender: string;
   attachmentsCount: number;
   quotesCount: number;
+  providerId: string;
   model: string;
+  runtimeMode: string;
+  interactionMode: string;
   createdAtSec: number;
 }
 
@@ -2082,6 +2192,19 @@ export interface HerReplyQuoteDto {
   note: string;
   mark: boolean;
 }
+
+export interface HerReturnedInputDto {
+  seq: number;
+  texts: string[];
+  quotes: HerReplyQuoteDto[];
+}
+
+export declare function browserSiteKey(origin: string): string;
+export declare function browserAllSitesEdits(level: string): HerBrowserConfigEditDto[];
+export declare function browserSiteEdits(origin: string, level: string | null): HerBrowserConfigEditDto[];
+export declare function browserExtensionEdits(on: boolean, legacyBackend: boolean): HerBrowserConfigEditDto[];
+
+export declare function extractHerReturnedInput(event: Object): HerReturnedInputDto | null;
 
 export interface HerAttachmentFileDto {
   path: string;
@@ -2996,6 +3119,7 @@ export declare class HerController {
     sourceKey?: string,
     beforeSeq?: number
   ): Promise<HerDeliverablesViewDto>;
+  consumeReturnedInput(): HerReturnedInputDto | null;
   markDeliverablesSeen(seq: number): Promise<void>;
   loadModelsAndProviders(query?: string): Promise<HerModelsSettingsDto>;
   loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto>;
@@ -3024,6 +3148,7 @@ export declare class HerController {
   submitChannelRegistrationCode(id: string, code: string): Promise<void>;
   cancelChannelRegistration(id: string): Promise<void>;
   connectChannelManual(kind: string, params: HerChannelManualConnectParamsDto): Promise<HerChannelConnectedDto>;
+  fetchChannelClaimCode(accountId: string): Promise<string>;
   loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto>;
   removeChannelAccount(accountId: string): Promise<void>;
   setChannelPlacePaused(accountId: string, place: string, paused: boolean): Promise<void>;
@@ -3269,6 +3394,8 @@ export declare class HermeshEngine {
     mimeType: string,
     data: Uint8Array
   ): Promise<AttachmentRefDto>;
+  loadProjectBranches(machineId: string, projectId: string): Promise<SessionBranchesDto | null>;
+  loadGroupBranches(machineId: string, projectId: string, memberIds: string[]): Promise<GroupBranchDto[]>;
   startRichSession(params: StartRichSessionParamsDto): Promise<SessionCardDto>;
   cachedHerPrompt(machineId: string, sessionId: string): Promise<string>;
   loadRichSessionDetail(
@@ -3325,7 +3452,8 @@ export declare class HermeshEngine {
     operation: string,
     runId?: string,
     beforeRunId?: string,
-    text?: string
+    text?: string,
+    attachments?: AttachmentRefDto[]
   ): Promise<void>;
   stopSessionBackgroundTask(machineId: string, sessionId: string, taskId?: string): Promise<void>;
   answerMultiStepQuestions(

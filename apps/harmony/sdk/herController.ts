@@ -72,6 +72,7 @@ import {
   onlyDeliveries,
   pendingApproval,
   progressGroups,
+  replyOf,
   routineDot,
   routineErrorHint,
   routineGroups,
@@ -142,6 +143,49 @@ export interface HerReplyQuoteDto {
   partial: boolean;
   note: string;
   mark: boolean;
+}
+
+export interface HerReturnedInputDto {
+  seq: number;
+  texts: string[];
+  quotes: HerReplyQuoteDto[];
+}
+
+export function extractHerReturnedInput(event: Event): HerReturnedInputDto | null {
+  if (event.type !== "task_failed" && event.type !== "task_interrupted") {
+    return null;
+  }
+  const returned = event.returned_input ?? [];
+  if (returned.length === 0) return null;
+  const texts: string[] = [];
+  const quotes: HerReplyQuoteDto[] = [];
+  for (const msg of returned) {
+    const lineParts: string[] = [];
+    for (const block of msg.content ?? []) {
+      if (block.type !== "text") continue;
+      const rep = replyOf(block.text);
+      if (rep) {
+        quotes.push({
+          ref: rep.ref,
+          own: rep.own,
+          text: rep.text,
+          partial: rep.partial,
+          note: rep.note ?? "",
+          mark: rep.mark === true,
+        });
+      } else if (block.text.length > 0) {
+        lineParts.push(block.text);
+      }
+    }
+    const joined = lineParts.join("\n");
+    if (joined.length > 0) texts.push(joined);
+  }
+  if (texts.length === 0 && quotes.length === 0) return null;
+  return {
+    seq: event.seq ?? 0,
+    texts,
+    quotes,
+  };
 }
 
 export interface HerAttachmentFileDto {
@@ -1653,6 +1697,36 @@ export function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto
 
 // --- HerController ---
 
+export function browserSiteKey(origin: string): string {
+  return `browser.sites.${JSON.stringify(origin)}`;
+}
+
+export function browserAllSitesEdits(
+  level: string,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  return [{ keyPath: browserSiteKey("*"), value: level === "ask" ? null : level }];
+}
+
+export function browserSiteEdits(
+  origin: string,
+  level: string | null,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  return [{ keyPath: browserSiteKey(origin), value: level }];
+}
+
+export function browserExtensionEdits(
+  on: boolean,
+  legacyBackend: boolean,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  const edits: Array<{ keyPath: string; value: boolean | string | null }> = [
+    { keyPath: "browser.extension", value: on },
+  ];
+  if (legacyBackend) {
+    edits.push({ keyPath: "browser.backend", value: null });
+  }
+  return edits;
+}
+
 export class HerController {
   readonly client: HarmonyClient;
 
@@ -1672,6 +1746,9 @@ export class HerController {
   private keptBot: BotSummary | null = null;
   private keptView: SessionView | null = null;
   private keptDeliveries: DeliveriesListResult | null = null;
+  private deliverablesPages: DeliveriesListResult[] = [];
+  private deliverablesQueryKey = "";
+  private pendingReturnedInput: HerReturnedInputDto | null = null;
   private waitingList: HerWaiting[] = [];
   private sendingList: OutgoingMessageDraft[] = [];
   private answeredCards = new Map<string, { state: string; note: string }>();
@@ -2418,7 +2495,23 @@ export class HerController {
         return;
       }
       if (!this.liveView || p.session_id !== this.openedSessionId) return;
+      const fresh = (p.event.seq ?? 0) > (this.liveView.lastSeq ?? Number.MAX_SAFE_INTEGER);
+      const returned = fresh ? extractHerReturnedInput(p.event) : null;
       this.liveView = applyEvent(this.liveView, p.event);
+      if (returned) {
+        if (this.pendingReturnedInput) {
+          this.pendingReturnedInput = {
+            seq: returned.seq,
+            texts: [...this.pendingReturnedInput.texts, ...returned.texts],
+            quotes:
+              this.pendingReturnedInput.quotes.length > 0
+                ? this.pendingReturnedInput.quotes
+                : returned.quotes,
+          };
+        } else {
+          this.pendingReturnedInput = returned;
+        }
+      }
       this.settleSendingQueue(false);
       this.emit();
     });
@@ -3799,13 +3892,23 @@ export class HerController {
     return this.startProviderOAuth(`mcp:${name}`, consoleFetcher);
   }
 
-  /** Cancels an in-flight provider OAuth sign-in (ChatGPT loopback sign-in). */
+  /** Cancels an in-flight provider OAuth sign-in (ChatGPT or MCP connector loopback sign-in). */
   cancelProviderOAuth(kind: string): void {
     if (kind === "chatgpt") {
       this.canceledOAuthKinds.add("chatgpt");
       const loginId = this.activeChatGptLoginId;
       if (loginId.length > 0) {
         void this.callHer("", "chatgpt/cancel", { login_id: loginId }).catch(() => {
+          // Best-effort cancellation; the polling loop still stops when the flow notices the flag.
+        });
+      }
+      return;
+    }
+    if (kind.startsWith("mcp:")) {
+      this.canceledOAuthKinds.add(kind);
+      const name = kind.slice(4);
+      if (name.length > 0) {
+        void this.callHer("", "mcp/login_cancel", { name }).catch(() => {
           // Best-effort cancellation; the polling loop still stops when the flow notices the flag.
         });
       }
@@ -3817,8 +3920,8 @@ export class HerController {
     consoleFetcher?: HerConsoleLoopbackFetcher,
     server?: JsonRecord | null,
   ): Promise<HerOAuthResultDto> {
+    this.canceledOAuthKinds.delete(kind);
     if (kind === "chatgpt") {
-      this.canceledOAuthKinds.delete("chatgpt");
       this.activeChatGptLoginId = "";
     }
     if (kind === "opencode") {
@@ -3899,7 +4002,7 @@ export class HerController {
     let caught: JsonRecord | null = null;
     let cancelled = false;
     for (let attempt = 0; attempt < 180; attempt++) {
-      if (isChatGpt && this.canceledOAuthKinds.has("chatgpt")) {
+      if (this.canceledOAuthKinds.has(kind)) {
         cancelled = true;
         break;
       }
@@ -3918,14 +4021,18 @@ export class HerController {
 
     if (cancelled) {
       try {
-        if (isChatGpt) await this.callHer("", "chatgpt/cancel", { login_id: loginId });
+        if (isChatGpt) {
+          await this.callHer("", "chatgpt/cancel", { login_id: loginId });
+        } else if (connectorName) {
+          await this.callHer("", "mcp/login_cancel", { name: connectorName });
+        }
       } catch {
         // Ignore cancellation cleanup failure
       }
       if (isChatGpt) {
         this.activeChatGptLoginId = "";
-        this.canceledOAuthKinds.delete("chatgpt");
       }
+      this.canceledOAuthKinds.delete(kind);
       return {
         state: "cancelled",
         account: "",
@@ -4566,7 +4673,26 @@ export class HerController {
       ]);
 
       const fetched = onlyDeliveries(rawList as DeliveriesListResult, mediaParam);
-      page = previousPages && previousPages.length > 0 ? joinDeliveries([...previousPages, fetched]) : fetched;
+      const qKey = `${bot.id}|${trimmedQuery}|${filterKind}|${sourceKey ?? ""}`;
+      if (beforeSeq !== undefined) {
+        if (previousPages && previousPages.length > 0) {
+          const pages = [...previousPages, fetched];
+          this.deliverablesQueryKey = qKey;
+          this.deliverablesPages = pages;
+          page = joinDeliveries(pages);
+        } else if (this.deliverablesQueryKey === qKey && this.deliverablesPages.length > 0) {
+          this.deliverablesPages = [...this.deliverablesPages, fetched];
+          page = joinDeliveries(this.deliverablesPages);
+        } else {
+          this.deliverablesQueryKey = qKey;
+          this.deliverablesPages = [fetched];
+          page = fetched;
+        }
+      } else {
+        this.deliverablesQueryKey = qKey;
+        this.deliverablesPages = [fetched];
+        page = fetched;
+      }
 
       const srcRec = asRecord(rawSources);
       if (srcRec) {
@@ -4678,6 +4804,12 @@ export class HerController {
       sessionSources: groupedSources.sessions.map(mapSourceOpt),
       silentRoutinesCount,
     };
+  }
+
+  consumeReturnedInput(): HerReturnedInputDto | null {
+    const ret = this.pendingReturnedInput;
+    this.pendingReturnedInput = null;
+    return ret;
   }
 
   async markDeliverablesSeen(seq: number): Promise<void> {
@@ -5455,21 +5587,22 @@ export class HerController {
     };
   }
 
-  async loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto> {
-    const [channelsView, placesRaw] = await Promise.all([
-      this.loadChannels(),
-      this.callEnvOrAlone("channels/places", { account_id: accountId }),
-    ]);
-    const account = channelsView.accounts.find((a) => a.id === accountId) ?? null;
-    let claimCode = "";
-    if (account && !account.claimed) {
-      try {
-        const claimRaw = asRecord(await this.callEnvOrAlone("channels/claim_code", { account_id: accountId }));
-        claimCode = asString(claimRaw?.code);
-      } catch {
-        claimCode = "";
-      }
+  async fetchChannelClaimCode(accountId: string): Promise<string> {
+    try {
+      const claimRaw = asRecord(await this.callEnvOrAlone("channels/claim_code", { account_id: accountId }));
+      return asString(claimRaw?.code);
+    } catch {
+      return "";
     }
+  }
+
+  async loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto> {
+    const channelsView = await this.loadChannels();
+    const account = channelsView.accounts.find((a) => a.id === accountId) ?? null;
+    if (!account || !account.claimed) {
+      return { account, claimCode: "", places: [] };
+    }
+    const placesRaw = await this.callEnvOrAlone("channels/places", { account_id: accountId });
 
     const places: HerChannelPlaceDto[] = asArray(asRecord(placesRaw)?.places).flatMap((p) => {
       const pr = asRecord(p);
@@ -5510,7 +5643,7 @@ export class HerController {
       ];
     });
 
-    return { account, claimCode, places };
+    return { account, claimCode: "", places };
   }
 
   async removeChannelAccount(accountId: string): Promise<void> {

@@ -30,6 +30,7 @@ import {
   ArchiveCheckResultDto,
   AttachmentRefDto,
   base64Encode,
+  BranchListItemDto,
   codingAgentTitle,
   ComposerBranchDto,
   ComposerCatalogDto,
@@ -42,6 +43,8 @@ import {
   EnvironmentOrderItemDto,
   EnvironmentOrderStabilizer,
   environmentSortTierRank,
+  formatSingleProjectBranches,
+  GroupBranchDto,
   ImportableFolderDto,
   ImportableSessionItemDto,
   ImportableSessionsViewDto,
@@ -51,7 +54,9 @@ import {
   MachineDto,
   PendingAcceptedShareDto,
   ProjectDto,
+  resolveNewSessionWorkspace,
   SCRATCH_PROJECT,
+  SessionBranchesDto,
   SessionCardDto,
   SessionListOptionsDto,
   SessionSearchHitDto,
@@ -2953,8 +2958,11 @@ export struct NewSessionView {
 
   @State useWorktree: boolean = true;
   @State baseRef: string = '';
+  @State pendingCheckoutBranch: string = '';
   @State fromRemote: boolean = false;
   @State selectedGroupMembers: Array<string> = [];
+  @State liveBranches: SessionBranchesDto | null = null;
+  @State liveGroupBranches: Array<GroupBranchDto> | null = null;
 
   @State draftText: string = '';
   @State composerFocused: boolean = false;
@@ -2973,6 +2981,7 @@ export struct NewSessionView {
   private unsubscribe: (() => void) | null = null;
   private lastTargetSig: string = '';
   private catalogReqSeq: number = 0;
+  private branchReqSeq: number = 0;
   private savedAgentMachineId: string = '';
   private savedAgentProjectId: string = '';
   private dragStartProgress: number = 0;
@@ -3185,13 +3194,13 @@ export struct NewSessionView {
     if (askedProjectId.length > 0) {
       for (let i = 0; i < this.world.projects.length; i++) {
         const p = this.world.projects[i];
-        if (p.machineId === targetMid && p.projectId === askedProjectId) {
+        if (!p.unlisted && p.machineId === targetMid && p.projectId === askedProjectId) {
           return askedProjectId;
         }
       }
     }
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === targetMid) {
+      if (!this.world.projects[i].unlisted && this.world.projects[i].machineId === targetMid) {
         return this.world.projects[i].projectId;
       }
     }
@@ -3259,6 +3268,7 @@ export struct NewSessionView {
         this.projectId = cat.projectId;
       }
       this.reconcileChoicesWithCatalog(cat);
+      void this.loadLiveBranches(cat);
     } catch (err) {
       if (seq === this.catalogReqSeq) {
         AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
@@ -3373,15 +3383,17 @@ export struct NewSessionView {
       } else {
         this.useWorktree = cat.defaultUseWorktree;
       }
-      if (remembered !== null && remembered.baseRef.length > 0 && this.hasBranchInCatalog(cat, remembered.baseRef)) {
+      if (remembered !== null && remembered.baseRef.length > 0) {
         this.baseRef = remembered.baseRef;
       } else {
         this.baseRef = cat.isProjectGroup ? '' : cat.defaultBranch;
       }
+      this.pendingCheckoutBranch = '';
       this.fromRemote = remembered !== null ? remembered.fromRemote : false;
     } else {
       this.useWorktree = false;
       this.baseRef = '';
+      this.pendingCheckoutBranch = '';
       this.fromRemote = false;
     }
 
@@ -3548,6 +3560,54 @@ export struct NewSessionView {
     this.saveRememberedChoice();
   }
 
+  private async loadLiveBranches(cat: ComposerCatalogDto): Promise<void> {
+    const seq = ++this.branchReqSeq;
+    this.liveBranches = null;
+    this.liveGroupBranches = null;
+    if (this.roleIsHer || !cat.machineOnline || cat.projectId.length === 0 || cat.projectId === SCRATCH_PROJECT) {
+      return;
+    }
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const targetMid = cat.machineId;
+    const targetPid = cat.projectId;
+    if (cat.isProjectGroup) {
+      const taken = this.selectedGroupMembers.length > 0
+        ? this.selectedGroupMembers.slice()
+        : cat.defaultGroupMembers.slice();
+      const gBranches = await eng.loadGroupBranches(targetMid, targetPid, taken);
+      if (seq !== this.branchReqSeq || this.machineId !== targetMid || this.projectId !== targetPid) {
+        return;
+      }
+      this.liveGroupBranches = gBranches;
+      if (this.baseRef.length > 0 && !gBranches.some((b: GroupBranchDto) => b.name === this.baseRef)) {
+        this.baseRef = '';
+      }
+      return;
+    }
+    if (!cat.canUseWorktree) return;
+    const res = await eng.loadProjectBranches(targetMid, targetPid);
+    if (seq !== this.branchReqSeq || this.machineId !== targetMid || this.projectId !== targetPid || res === null) {
+      return;
+    }
+    this.liveBranches = res;
+    const known = new Set<string>(
+      [res.current, res.defaultBranch].concat(res.all).filter((b: string) => b.length > 0)
+    );
+    const switchLocked = res.dirty || cat.busyInPlaceSessionId.length > 0;
+    if (this.baseRef.length > 0 && !known.has(this.baseRef)) {
+      this.baseRef = '';
+    }
+    if (
+      this.pendingCheckoutBranch.length > 0 &&
+      (!known.has(this.pendingCheckoutBranch) ||
+        ((switchLocked || res.inWorktrees.includes(this.pendingCheckoutBranch)) &&
+          this.pendingCheckoutBranch !== res.current))
+    ) {
+      this.pendingCheckoutBranch = '';
+    }
+  }
+
   private toggleGroupMember(memberProjectId: string): void {
     if (this.selectedGroupMembers.includes(memberProjectId)) {
       if (this.selectedGroupMembers.length <= 1) {
@@ -3556,6 +3616,9 @@ export struct NewSessionView {
       this.selectedGroupMembers = removeStringFromList(this.selectedGroupMembers, memberProjectId);
     } else {
       this.selectedGroupMembers = addUniqueString(this.selectedGroupMembers, memberProjectId);
+    }
+    if (this.catalog !== null && this.catalog.isProjectGroup) {
+      void this.loadLiveBranches(this.catalog);
     }
   }
 
@@ -3626,7 +3689,7 @@ export struct NewSessionView {
   private projectsOnCurrentMachine(): Array<ProjectDto> {
     const out: Array<ProjectDto> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === this.machineId) {
+      if (this.world.projects[i].machineId === this.machineId && !this.world.projects[i].unlisted) {
         out.push(this.world.projects[i]);
       }
     }
@@ -3775,21 +3838,86 @@ export struct NewSessionView {
     return out;
   }
 
-  private filteredBranches(): Array<ComposerBranchDto> {
+  private filteredSingleBranches(): Array<BranchListItemDto> {
+    if (this.liveBranches !== null) {
+      return formatSingleProjectBranches(this.liveBranches, this.branchQuery);
+    }
     const cat = this.catalog;
     if (cat === null) return [];
+    const fallback: SessionBranchesDto = {
+      current: '',
+      defaultBranch: cat.defaultBranch,
+      all: cat.branches.map((b: ComposerBranchDto) => b.name),
+      inWorktrees: [],
+      dirty: false,
+    };
+    return formatSingleProjectBranches(fallback, this.branchQuery);
+  }
+
+  private filteredGroupBranches(): Array<GroupBranchDto> {
     const q = this.branchQuery.trim().toLowerCase();
-    const out: Array<ComposerBranchDto> = [];
-    for (let i = 0; i < cat.branches.length; i++) {
-      const br = cat.branches[i];
-      if (br.name.length === 0 || br.name.startsWith('hermesh/')) {
-        continue;
-      }
+    const source: Array<GroupBranchDto> =
+      this.liveGroupBranches !== null
+        ? this.liveGroupBranches
+        : (this.catalog?.branches ?? []).map((b: ComposerBranchDto): GroupBranchDto => ({
+            name: b.name,
+            memberProjectIds: b.memberProjectIds,
+          }));
+    const out: Array<GroupBranchDto> = [];
+    for (let i = 0; i < source.length; i++) {
+      const br = source[i];
+      if (br.name.length === 0 || br.name.startsWith('hermesh/')) continue;
       if (q.length === 0 || br.name.toLowerCase().includes(q)) {
         out.push(br);
       }
     }
     return out;
+  }
+
+  private isInPlaceSwitchLocked(): boolean {
+    if (this.isWorktreeBranchMode()) return false;
+    if (this.busyInPlaceBannerText().length > 0) return true;
+    return this.liveBranches !== null && this.liveBranches.dirty;
+  }
+
+  private hasOtherSingleBranches(): boolean {
+    const cur = this.liveBranches?.current ?? '';
+    if (cur.length === 0) return false;
+    const all = this.liveBranches?.all ?? [];
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].length > 0 && !all[i].startsWith('hermesh/') && all[i] !== cur) {
+        return true;
+      }
+    }
+    const shown = this.filteredSingleBranches();
+    for (let i = 0; i < shown.length; i++) {
+      if (shown[i].name !== cur) return true;
+    }
+    return false;
+  }
+
+  private inPlaceBranchBannerText(): string {
+    if (this.isWorktreeBranchMode()) return '';
+    const hasOthers = this.hasOtherSingleBranches();
+    const busy = this.busyInPlaceBannerText();
+    if (busy.length > 0 && hasOthers) return busy;
+    if (this.liveBranches !== null && this.liveBranches.dirty && hasOthers) {
+      return L('This folder has uncommitted changes; commit or stash them before switching branches, or use a separate worktree.');
+    }
+    const chosen = this.effectiveBranchDisplayName();
+    const cur = this.liveBranches?.current ?? '';
+    if (cur.length > 0 && chosen.length > 0 && chosen !== cur) {
+      return L('The project folder switches to this branch before the session starts; it can’t while there are uncommitted changes.');
+    }
+    return '';
+  }
+
+  private formatBranchTags(br: BranchListItemDto): string {
+    const tags: Array<string> = [];
+    if (br.isCurrent) tags.push(L('Current'));
+    if (br.isDefault) tags.push(L('Default'));
+    if (br.inWorktree) tags.push(L('Worktree'));
+    return tags.join(' · ');
   }
 
   private currentModelShortTitle(): string {
@@ -3833,10 +3961,26 @@ export struct NewSessionView {
   }
 
   private effectiveBranchDisplayName(): string {
-    if (this.baseRef.length > 0) {
-      return this.baseRef;
-    }
     const cat = this.catalog;
+    if (this.isWorktreeBranchMode()) {
+      if (this.baseRef.length > 0) return this.baseRef;
+      if (cat !== null && !cat.isProjectGroup) {
+        if (this.liveBranches !== null) {
+          if (this.liveBranches.defaultBranch.length > 0) return this.liveBranches.defaultBranch;
+          if (this.liveBranches.current.length > 0) return this.liveBranches.current;
+        }
+        if (cat.defaultBranch.length > 0) return cat.defaultBranch;
+        if (cat.branches.length > 0) return cat.branches[0].name;
+      }
+      return '';
+    }
+    const locked = this.isInPlaceSwitchLocked();
+    if (!locked && this.pendingCheckoutBranch.length > 0) {
+      return this.pendingCheckoutBranch;
+    }
+    if (this.liveBranches !== null && this.liveBranches.current.length > 0) {
+      return this.liveBranches.current;
+    }
     if (cat !== null && !cat.isProjectGroup) {
       if (cat.defaultBranch.length > 0) return cat.defaultBranch;
       if (cat.branches.length > 0) return cat.branches[0].name;
@@ -4067,14 +4211,18 @@ export struct NewSessionView {
       const canWt = cat !== null && cat.canUseWorktree && this.projectId !== SCRATCH_PROJECT;
       const effectiveWt =
         cat !== null && cat.isProjectGroup && !cat.canGroupInPlace ? true : canWt ? this.useWorktree : false;
-      let effectiveBaseRef = '';
-      let effectiveBranch = '';
-      if (canWt && effectiveWt && this.baseRef.length > 0) {
-        effectiveBaseRef =
-          this.fromRemote && !this.baseRef.startsWith('origin/') ? `origin/${this.baseRef}` : this.baseRef;
-      } else if (canWt && !effectiveWt && this.baseRef.length > 0) {
-        effectiveBranch = this.baseRef;
-      }
+      const resolvedWs = canWt
+        ? resolveNewSessionWorkspace({
+            worktree: effectiveWt,
+            base: this.baseRef,
+            pendingCheckoutBranch: this.pendingCheckoutBranch,
+            fromRemote: this.fromRemote,
+            branches: this.liveBranches,
+            switchLocked: this.isInPlaceSwitchLocked(),
+            isGroup: cat?.isProjectGroup === true,
+            fallbackDefaultBranch: cat?.defaultBranch ?? '',
+          })
+        : null;
 
       const params: StartRichSessionParamsDto = {
         machineId: this.machineId,
@@ -4086,8 +4234,9 @@ export struct NewSessionView {
         runtimeMode: this.runtimeMode,
         interactionMode: this.planMode ? 'plan' : 'code',
         useWorktree: effectiveWt,
-        baseRef: effectiveBaseRef,
-        branch: effectiveBranch,
+        baseRef: resolvedWs !== null ? resolvedWs.baseRef : '',
+        branch: resolvedWs !== null ? resolvedWs.branch : '',
+        fromRemote: resolvedWs !== null ? resolvedWs.fromRemote : false,
         memberProjectIds: cat !== null && cat.isProjectGroup ? this.selectedGroupMembers : [],
         prompt: promptText,
         attachments: sentAttachments,
@@ -4173,6 +4322,9 @@ export struct NewSessionView {
   }
 
   private hasBranchPill(): boolean {
+    if (this.catalog !== null && this.catalog.isProjectGroup && !this.isWorktreeBranchMode()) {
+      return false;
+    }
     return this.isWorktreeBranchMode() || this.effectiveBranchDisplayName().length > 0;
   }
 
@@ -6334,7 +6486,7 @@ export struct NewSessionView {
         .width('100%')
         .padding({ left: 4, right: 2 })
 
-        if (this.useWorktree) {
+        if (this.isWorktreeBranchMode()) {
           Row({ space: 10 }) {
             Column({ space: 2 }) {
               Text(L('Start from remote'))
@@ -6360,14 +6512,14 @@ export struct NewSessionView {
           .borderRadius(16)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.borderSubtle })
-        } else if (this.busyInPlaceBannerText().length > 0) {
+        } else if (this.inPlaceBranchBannerText().length > 0) {
           Row({ space: 8 }) {
             HermeshSymbol({
               name: 'exclamationmark.circle.fill',
               sizeVp: 15,
               color: this.palette.warning,
             })
-            Text(this.busyInPlaceBannerText())
+            Text(this.inPlaceBranchBannerText())
               .fontSize(12)
               .fontColor(this.palette.warning)
               .layoutWeight(1)
@@ -6377,6 +6529,14 @@ export struct NewSessionView {
           .backgroundColor(this.palette.warningSoft)
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.warning })
+        }
+
+        if (this.isWorktreeBranchMode() && this.catalog !== null && this.catalog.isProjectGroup) {
+          Text(L('A repository without the branch starts from its own default base branch.'))
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 4, right: 4 })
+            .width('100%')
         }
 
         // Branch search bar
@@ -6423,7 +6583,7 @@ export struct NewSessionView {
 
         Scroll() {
           Column({ space: 0 }) {
-            if (this.useWorktree && this.catalog !== null && this.catalog.isProjectGroup) {
+            if (this.catalog !== null && this.catalog.isProjectGroup) {
               Row({ space: 10 }) {
                 HermeshSymbol({
                   name: 'git.branch',
@@ -6461,16 +6621,81 @@ export struct NewSessionView {
                 this.activePicker = '';
               })
 
-              if (this.filteredBranches().length > 0) {
+              if (this.filteredGroupBranches().length > 0) {
                 Row()
                   .width('100%')
                   .height(0.5)
                   .backgroundColor(this.palette.separator)
                   .margin({ left: 38 })
               }
-            }
 
-            if (this.filteredBranches().length === 0) {
+              if (this.filteredGroupBranches().length === 0 && this.branchQuery.trim().length > 0) {
+                Text(L('No matching branches'))
+                  .fontSize(13.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .padding(14)
+                  .width('100%')
+              } else {
+                ForEach(
+                  this.filteredGroupBranches(),
+                  (br: GroupBranchDto, idx: number) => {
+                    if (idx > 0) {
+                      Row()
+                        .width('100%')
+                        .height(0.5)
+                        .backgroundColor(this.palette.separator)
+                        .margin({ left: 38 })
+                    }
+                    Row({ space: 10 }) {
+                      HermeshSymbol({
+                        name: 'git.branch',
+                        sizeVp: 14,
+                        color: this.palette.inkSecondary,
+                        strokeWidth: 1.85,
+                      })
+                      Column({ space: 2 }) {
+                        Text(br.name)
+                          .fontFamily('monospace')
+                          .fontSize(14)
+                          .fontColor(this.palette.ink)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        if (
+                          this.selectedGroupMembers.length > 0 &&
+                          br.memberProjectIds.length < this.selectedGroupMembers.length
+                        ) {
+                          Text(L('Only in %@', br.memberProjectIds.join(', ')))
+                            .fontSize(11.5)
+                            .fontColor(this.palette.inkSecondary)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        }
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
+
+                      if (this.baseRef === br.name) {
+                        HermeshSymbol({
+                          name: 'checkmark',
+                          sizeVp: 14.5,
+                          color: this.palette.brandAccent,
+                          strokeWidth: 2.2,
+                        })
+                      }
+                    }
+                    .width('100%')
+                    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                    .onClick(() => {
+                      this.baseRef = br.name;
+                      this.saveRememberedChoice();
+                      this.activePicker = '';
+                    })
+                  },
+                  (br: GroupBranchDto, idx: number) =>
+                    `gbr-${idx}-${br.name}-${br.memberProjectIds.join(',')}-${this.baseRef}`
+                )
+              }
+            } else if (this.filteredSingleBranches().length === 0) {
               Text(L('No matching branches'))
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
@@ -6478,8 +6703,8 @@ export struct NewSessionView {
                 .width('100%')
             } else {
               ForEach(
-                this.filteredBranches(),
-                (br: ComposerBranchDto, idx: number) => {
+                this.filteredSingleBranches(),
+                (br: BranchListItemDto, idx: number) => {
                   if (idx > 0) {
                     Row()
                       .width('100%')
@@ -6494,22 +6719,27 @@ export struct NewSessionView {
                       color: this.palette.inkSecondary,
                       strokeWidth: 1.85,
                     })
-                    Text(br.name)
-                      .fontFamily('monospace')
-                      .fontSize(14)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
-                    if (br.isDefault) {
-                      Text(L('Default'))
-                        .fontSize(11.5)
-                        .fontColor(this.palette.inkTertiary)
+                    Column({ space: 2 }) {
+                      Text(br.name)
+                        .fontFamily('monospace')
+                        .fontSize(14)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (!this.isWorktreeBranchMode() && br.inWorktree && !br.isCurrent) {
+                        Text(L('Checked out in another worktree'))
+                          .fontSize(11.5)
+                          .fontColor(this.palette.inkSecondary)
+                      } else if (this.formatBranchTags(br).length > 0) {
+                        Text(this.formatBranchTags(br))
+                          .fontSize(11.5)
+                          .fontColor(this.palette.inkSecondary)
+                      }
                     }
-                    if (
-                      this.effectiveBranchDisplayName() === br.name &&
-                      (this.catalog === null || !this.catalog.isProjectGroup || this.baseRef.length > 0)
-                    ) {
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    if (this.effectiveBranchDisplayName() === br.name) {
                       HermeshSymbol({
                         name: 'checkmark',
                         sizeVp: 14.5,
@@ -6520,18 +6750,30 @@ export struct NewSessionView {
                   }
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-                  .opacity(!this.useWorktree && this.busyInPlaceBannerText().length > 0 && !br.isDefault ? 0.45 : 1.0)
+                  .opacity(
+                    !this.isWorktreeBranchMode() &&
+                      !br.isCurrent &&
+                      (this.isInPlaceSwitchLocked() || br.inWorktree)
+                      ? 0.45
+                      : 1.0
+                  )
                   .onClick(() => {
-                    if (!this.useWorktree && this.busyInPlaceBannerText().length > 0 && !br.isDefault) {
-                      return;
+                    const blocked =
+                      !this.isWorktreeBranchMode() &&
+                      !br.isCurrent &&
+                      (this.isInPlaceSwitchLocked() || br.inWorktree);
+                    if (blocked) return;
+                    if (this.isWorktreeBranchMode()) {
+                      this.baseRef = br.name;
+                      this.saveRememberedChoice();
+                    } else {
+                      this.pendingCheckoutBranch = br.name;
                     }
-                    this.baseRef = br.name;
-                    this.saveRememberedChoice();
                     this.activePicker = '';
                   })
                 },
-                (br: ComposerBranchDto, idx: number) =>
-                  `br-${idx}-${br.name}-${this.baseRef}-${this.effectiveBranchDisplayName()}`
+                (br: BranchListItemDto, idx: number) =>
+                  `br-${idx}-${br.name}-${br.isCurrent}-${br.isDefault}-${br.inWorktree}-${this.baseRef}-${this.pendingCheckoutBranch}-${this.isInPlaceSwitchLocked()}`
               )
             }
           }
@@ -7052,6 +7294,7 @@ export struct SessionSearchSheetView {
   private projectChoices(): Array<string> {
     let out: Array<string> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
+      if (this.world.projects[i].unlisted) continue;
       const pid = this.world.projects[i].projectId;
       if (pid.length > 0) {
         out = addUniqueString(out, pid);

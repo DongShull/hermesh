@@ -1441,6 +1441,7 @@ export class HarmonyClient {
       SetHerCommandConnectorResponseSchema,
       init,
       SIGNED_RPC_TIMEOUT_MS,
+      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
     );
   }
 

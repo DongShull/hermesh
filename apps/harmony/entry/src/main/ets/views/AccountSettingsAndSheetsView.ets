@@ -6524,7 +6524,7 @@ struct AddProjectSheetPane {
       let already = false;
       for (let j = 0; j < this.world.projects.length; j++) {
         const p = this.world.projects[j];
-        if (p.machineId === this.selectedMachineId && p.path === r.path) {
+        if (!p.unlisted && p.machineId === this.selectedMachineId && p.path === r.path) {
           already = true;
           break;
         }
@@ -6544,7 +6544,25 @@ struct AddProjectSheetPane {
     if (full.length === 0) return null;
     for (let i = 0; i < this.world.projects.length; i++) {
       const p = this.world.projects[i];
-      if (p.machineId === this.selectedMachineId && p.path === full) {
+      if (!p.unlisted && p.machineId === this.selectedMachineId && p.path === full) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private unlistedMatchForChosenPath(): ProjectDto | null {
+    const full =
+      this.chosenListing !== null && this.chosenListing.fullPath.length > 0
+        ? this.chosenListing.fullPath
+        : '';
+    for (let i = 0; i < this.world.projects.length; i++) {
+      const p = this.world.projects[i];
+      if (
+        p.machineId === this.selectedMachineId &&
+        p.unlisted &&
+        ((full.length > 0 && p.path === full) || (this.chosenPath.length > 0 && p.path === this.chosenPath))
+      ) {
         return p;
       }
     }
@@ -6639,7 +6657,18 @@ struct AddProjectSheetPane {
     this.browserOpen = false;
     this.nestedReposCount = 0;
     this.defaultBranch = '';
-    const derived = projectIdFromFolder(folderDisplayName(clean), this.takenProjectIdsOnMachine(), true);
+    const existingMatch = this.existingProjectForChosenPath();
+    const unlistedMatch = this.unlistedMatchForChosenPath();
+    const derived =
+      existingMatch !== null
+        ? existingMatch.projectId
+        : unlistedMatch !== null
+          ? unlistedMatch.projectId
+          : projectIdFromFolder(
+              folderDisplayName(clean),
+              this.takenProjectIdsOnMachine(),
+              this.currentMachine()?.namesInAnyScript ?? true
+            );
     this.projectIdInput = derived;
     this.projectIdEdited = false;
 
@@ -6661,6 +6690,15 @@ struct AddProjectSheetPane {
   }
 
   private async applyChosenListing(listing: MachineFolderListDto): Promise<void> {
+    if (!this.projectIdEdited) {
+      const existingMatch = this.existingProjectForChosenPath();
+      const unlistedMatch = this.unlistedMatchForChosenPath();
+      if (existingMatch !== null) {
+        this.projectIdInput = existingMatch.projectId;
+      } else if (unlistedMatch !== null) {
+        this.projectIdInput = unlistedMatch.projectId;
+      }
+    }
     this.useWorktree = listing.isRepo;
     if (!listing.isRepo) {
       const eng = AppStore.instance.getEngine();
@@ -8690,7 +8728,7 @@ struct GrantScopeSheetPane {
     const order: Array<string> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
       const p = this.world.projects[i];
-      if (sectionsMap[p.machineId] === undefined) {
+      if (p.unlisted) continue;
         let mName: string = p.machineId;
         let mPlatform: string = '';
         let mOnline: boolean = false;
