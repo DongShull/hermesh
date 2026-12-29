@@ -100,8 +100,12 @@ function createDefaultHerMainState(): HerMainStateDto {
     hasHerMachine: false,
     statusPhase: 'firstRun',
     statusDetail: '',
+    convUp: false,
+    reconnecting: false,
+    convError: '',
     botId: '',
     botName: 'Her',
+    botSessionId: '',
     muted: false,
     capsuleText: 'Her',
     capsuleKind: 'quiet',
@@ -118,6 +122,7 @@ function createDefaultHerMainState(): HerMainStateDto {
     currentThinking: '',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    deliveriesLatest: 0,
     botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
@@ -273,6 +278,7 @@ interface PendingSendPayload {
   options: HerSendMessageOptionsDto;
   fromComposer: boolean;
   retryId: string;
+  quickQuestion: boolean;
 }
 
 interface KeyframeStop {
@@ -2359,7 +2365,6 @@ export struct HerPane {
   @State previewToolbarHidden: boolean = false;
   @State previewPlacePercent: number = 0;
   @State expandedMessages: string[] = [];
-  @State longMessages: string[] = [];
   @State channelBackgroundOpen: string[] = [];
   @State private agentIndex: number = 0;
   @State private listingAgents: boolean = false;
@@ -2368,9 +2373,11 @@ export struct HerPane {
   private startTimer: number = -1;
   @State nowEpochSec: number = Math.floor(Date.now() / 1000);
   @State answeringDelegatedKey: string = '';
+  @State quickAnsweringKey: string = '';
   @State previewSheetOpen: boolean = false;
   @State previewTitle: string = '';
   @State previewMarkdown: string = '';
+  @State previewCodeText: string = '';
   @State previewImageBase64: string = '';
   @State previewImageMime: string = 'image/png';
   @State previewLocalBytes: Uint8Array | null = null;
@@ -2553,7 +2560,6 @@ export struct HerPane {
     this.initialChatYOffset = 0;
     herScrollAnchors.delete(this.activeDraftKey);
     this.expandedMessages = [];
-    this.longMessages = [];
     this.previewGeneration++;
     this.previewSheetOpen = false;
     this.previewToolbarHidden = false;
@@ -2777,6 +2783,7 @@ export struct HerPane {
       options: {},
       fromComposer: false,
       retryId: rowKey,
+      quickQuestion: false,
     });
   }
 
@@ -3233,7 +3240,7 @@ export struct HerPane {
     const q: HerReplyQuoteDto = {
       ref: refKey,
       own: own,
-      text: clean.length > 320 ? `${clean.slice(0, 320)}…` : clean,
+      text: clean.length > 2000 ? `${clean.slice(0, 2000)}…` : clean,
       partial: partial,
       note: '',
       mark: mark,
@@ -3349,7 +3356,7 @@ export struct HerPane {
 
   private async pickAndStagePhotos(): Promise<void> {
     this.attachPopoverOpen = false;
-    const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickPhotosFromLibrary(6);
+    const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickPhotosFromLibrary(10);
     if (picked.length === 0) return;
     const helper = new util.Base64Helper();
     const next = this.stagedPhotos.slice();
@@ -3420,6 +3427,7 @@ export struct HerPane {
       options: opts,
       fromComposer: true,
       retryId: '',
+      quickQuestion: false,
     };
   }
 
@@ -3499,6 +3507,8 @@ export struct HerPane {
     try {
       if (payload.retryId.length > 0) {
         await eng.her.retrySending(payload.retryId);
+      } else if (payload.quickQuestion) {
+        await eng.her.answerQuickQuestion(payload.text);
       } else {
         await eng.her.sendMessage(payload.text, payload.options);
       }
@@ -3509,6 +3519,10 @@ export struct HerPane {
       }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (payload.quickQuestion) {
+        this.quickAnsweringKey = '';
+      }
     }
   }
 
@@ -3660,11 +3674,11 @@ export struct HerPane {
     }
     this.previewTitle = file.name;
     this.previewMarkdown = L('Loading preview…');
+    this.previewCodeText = '';
     this.previewImageBase64 = '';
     this.previewLocalBytes = null;
     this.previewSheetOpen = true;
     try {
-      const targetPath = file.snapshotPath.length > 0 ? file.snapshotPath : file.path;
       if (AppStore.instance.isDemo) {
         this.previewMarkdown = `# ${file.name}\n\n\`${file.path}\`\n\n${formatByteCount(file.sizeBytes)}`;
         return;
@@ -3672,7 +3686,8 @@ export struct HerPane {
       const localPath = await eng.downloadHerDeliverableToDir(
         this.herState.machineId,
         this.herState.botId,
-        targetPath,
+        file.path,
+        file.snapshotPath.length > 0 ? file.snapshotPath : '',
         AppStore.instance.tempDir,
         file.sha256,
         AppStore.instance.getHerFileCacheDir(),
@@ -3707,17 +3722,20 @@ export struct HerPane {
           : `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
         return;
       }
-      if (bytes.byteLength <= 512 * 1024) {
+      if (bytes.byteLength <= 1024 * 1024) {
         const dec = new util.TextDecoder('utf-8');
         const text = dec.decodeToString(bytes);
         if (previewKind === 'markdown') {
           this.previewMarkdown = text;
+          this.previewCodeText = '';
         } else {
-          const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : '';
-          this.previewMarkdown = '```' + ext + '\n' + text + '\n```';
+          // Code and safe text: line-numbered monospace, not a Markdown fence that breaks on ``` inside.
+          this.previewCodeText = text;
+          this.previewMarkdown = '';
         }
       } else {
         this.previewMarkdown = `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
+        this.previewCodeText = '';
       }
     } catch (err) {
       if (generation !== this.previewGeneration) return;
@@ -3809,8 +3827,48 @@ export struct HerPane {
     this.previewImageMime = img.mimeType.length > 0 ? img.mimeType : 'image/png';
     this.previewImageBase64 = img.base64Data;
     this.previewMarkdown = '';
+    this.previewCodeText = '';
     this.previewLocalBytes = null;
     this.previewSheetOpen = true;
+  }
+
+  @Builder
+  renderPreviewCodeLines() {
+    Column() {
+      ForEach(
+        this.previewCodeText.split('\n'),
+        (line: string, idx: number) => {
+          Row({ space: 0 }) {
+            Text(`${idx + 1}`)
+              .width(44)
+              .padding({ right: 8, top: 1, bottom: 1 })
+              .textAlign(TextAlign.End)
+              .fontFamily('monospace')
+              .fontSize(12)
+              .lineHeight(19)
+              .fontColor(this.palette.inkTertiary)
+            Column()
+              .width(0.5)
+              .alignSelf(ItemAlign.Stretch)
+              .backgroundColor(this.palette.borderSubtle)
+            Text(line.length > 0 ? line : ' ')
+              .padding({ left: 10, right: 14, top: 1, bottom: 1 })
+              .fontFamily('monospace')
+              .fontSize(12.5)
+              .lineHeight(19)
+              .fontColor(this.palette.ink)
+              .copyOption(CopyOptions.LocalDevice)
+              .layoutWeight(1)
+          }
+          .constraintSize({ minWidth: '100%' })
+          .alignItems(VerticalAlign.Top)
+        },
+        (line: string, idx: number) => `pcl-${idx}`
+      )
+    }
+    .width('100%')
+    .padding({ top: 8, bottom: 8 })
+    .backgroundColor(this.palette.surfaceCode)
   }
 
   private async savePreviewImageToPhotos(): Promise<void> {
@@ -4862,8 +4920,51 @@ export struct HerPane {
   }
 
   @Builder
+  renderConnectionBubble() {
+    Row({ space: 8 }) {
+      MovingMarkView({
+        sizeVp: 15,
+        motion: 'wait',
+        isDark: this.palette.isDark,
+      })
+      Text(
+        this.herState.reconnecting
+          ? L('Can’t reach Hermesh · Retrying')
+          : L('Connecting to %@…', this.herState.machineName)
+      )
+        .fontSize(14)
+        .fontColor(this.palette.inkSecondary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      HermeshSymbol({
+        name: 'chevron.right',
+        sizeVp: 12,
+        color: this.palette.inkTertiary,
+      })
+    }
+    .width('100%')
+    .height(40)
+    .padding({ left: 15, right: 13 })
+    .backgroundColor(this.palette.surface)
+    .borderRadius(20)
+    .border({ width: 0.5, color: this.palette.border })
+    .margin({ bottom: 10 })
+    .onClick(() => {
+      AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
+    })
+    .accessibilityText(L('Connection Diagnostics'))
+  }
+
+  @Builder
   renderConversationFooter() {
       Column() {
+        // Inline connection bubble: once there is history, a dropped/reconnecting conversation link still
+        // shows here (reconnect status + diagnostics entry) instead of hiding behind the full status gate.
+        if (this.herState.rows.length > 0 && !this.herState.convUp && this.herState.statusPhase !== 'offline') {
+          this.renderConnectionBubble()
+        }
+
         // Conversational No-Model Onboarding
         if (this.herState.onboardingNeeded && this.herState.statusPhase === 'noModel') {
           Column() {
@@ -5305,27 +5406,21 @@ export struct HerPane {
             }
             .fontSize(15)
             .lineHeight(21)
-            .maxLines(this.longMessages.includes(entry.item.key) && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
+            .maxLines(entry.item.text.length > 3000 && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .copyOption(CopyOptions.LocalDevice)
-            .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-              if (Number(size.height) > 127 && !this.longMessages.includes(entry.item.key)) this.longMessages = this.longMessages.concat([entry.item.key]);
-            })
           } else if (entry.item.text.length > 0) {
             Text(entry.item.text)
               .fontSize(15)
               .lineHeight(21)
-              .maxLines(this.longMessages.includes(entry.item.key) && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
+              .maxLines(entry.item.text.length > 3000 && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .copyOption(CopyOptions.LocalDevice)
-              .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-                if (Number(size.height) > 127 && !this.longMessages.includes(entry.item.key)) this.longMessages = this.longMessages.concat([entry.item.key]);
-              })
               .fontColor(this.palette.bubbleText)
           }
-          if (this.longMessages.includes(entry.item.key)) {
+          if (entry.item.text.length > 3000) {
             Row({ space: 4 }) {
-              Text(this.expandedMessages.includes(entry.item.key) ? L('Collapse') : L('Expand'))
+              Text(this.expandedMessages.includes(entry.item.key) ? L('Collapse') : L('Show All'))
                 .fontColor('rgba(255,255,255,0.9)')
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
@@ -5681,11 +5776,21 @@ export struct HerPane {
           }
         })
         .gesture(
-          LongPressGesture().onAction(() => {
-            if (entry.item.text.trim().length > 0) {
-              this.activeActionRowKey = entry.item.key;
-            }
-          })
+          GestureGroup(
+            GestureMode.Exclusive,
+            LongPressGesture().onAction(() => {
+              if (entry.item.text.trim().length > 0) {
+                this.activeActionRowKey = entry.item.key;
+              }
+            }),
+            PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+              .onActionStart(() => { if (entry.item.text.trim().length > 0) triggerHaptic('armed'); })
+              .onActionEnd((ev: GestureEvent) => {
+                if (ev.offsetX < -30 && entry.item.text.trim().length > 0) {
+                  this.stageQuoteFromRow(entry.item.key, false, entry.item.text, '', false);
+                }
+              })
+          )
         )
 
         if (entry.item.questionOpen && entry.item.questionOptions.length > 0) {
@@ -5710,11 +5815,10 @@ export struct HerPane {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                .enabled(this.quickAnsweringKey.length === 0 && this.herState.convUp)
+                .opacity(this.quickAnsweringKey.length === 0 && this.herState.convUp ? 1.0 : 0.4)
                 .onClick(() => {
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.answerQuickQuestion(opt);
-                  }
+                  this.requestQuickQuestion(entry.item.key, opt);
                 })
               }
               .width('100%')
@@ -5746,6 +5850,20 @@ export struct HerPane {
     } finally {
       this.answeringDelegatedKey = '';
     }
+  }
+
+  private requestQuickQuestion(rowKey: string, opt: string): void {
+    if (this.quickAnsweringKey.length > 0 || !this.herState.convUp) return;
+    this.quickAnsweringKey = rowKey;
+    const payload: PendingSendPayload = {
+      text: opt,
+      options: { localPaths: [], pictures: [], quotes: [] },
+      fromComposer: false,
+      retryId: '',
+      quickQuestion: true,
+    };
+    // Route through the first-use AI sharing consent; a declined disclosure keeps the answer un-sent.
+    this.startSendWithConsent(payload);
   }
 
   @Builder
@@ -6365,7 +6483,33 @@ export struct HerPane {
 
   @Builder
   renderComposer() {
-    Column() {
+    Column({ space: 6 }) {
+      // Top banner above the composer while Her is (re)starting/failed but history is already shown.
+      if (
+        this.herState.rows.length > 0 &&
+        (this.herState.statusPhase === 'starting' || this.herState.statusPhase === 'failed')
+      ) {
+        Row({ space: 8 }) {
+          HermeshSymbol({
+            name: 'clock',
+            sizeVp: 13,
+            color: this.palette.inkSecondary,
+          })
+          Text(
+            this.herState.statusPhase === 'starting'
+              ? L('Her is starting on %@…', this.herState.machineName)
+              : L('Her couldn’t start on %@', this.herState.machineName)
+          )
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      }
+
       Column({ space: 6 }) {
         // Staged Quote / Mark Banner inside unified composer card
         if (this.stagedQuotes.length > 0) {
@@ -6718,6 +6862,24 @@ export struct HerPane {
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
           this.openConnectorsQuickSheet();
+        })
+
+        Row({ space: 12 }) {
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 17,
+            color: this.palette.ink,
+          })
+          Text(herL('Add a Custom Connector…'))
+            .fontSize(15)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .onClick(() => {
+          this.attachPopoverOpen = false;
+          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
         })
       }
       .width(200)
@@ -7460,6 +7622,28 @@ export struct HerPane {
           this.connectorsSheetOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
         })
+
+        Row({ space: 8 }) {
+          Text(herL('Add a Custom Connector…'))
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+            .layoutWeight(1)
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 14,
+            color: this.palette.inkTertiary,
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+        .backgroundColor(this.palette.surface)
+        .borderRadius(16)
+        .border({ width: 0.5, color: this.palette.border })
+        .onClick(() => {
+          this.connectorsSheetOpen = false;
+          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
+        })
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
@@ -7636,6 +7820,7 @@ export struct HerPane {
         .onClick(() => {
           this.aiConsentDialogOpen = false;
           this.pendingConsentPayload = null;
+          this.quickAnsweringKey = '';
         })
 
       Column({ space: 14 }) {
@@ -7660,6 +7845,7 @@ export struct HerPane {
             .onClick(() => {
               this.aiConsentDialogOpen = false;
               this.pendingConsentPayload = null;
+              this.quickAnsweringKey = '';
             })
 
           Button(L('Allow AI Sharing'))
@@ -7883,6 +8069,8 @@ export struct HerPane {
               Image(`data:${this.previewImageMime};base64,${this.previewImageBase64}`)
                 .width('100%')
                 .objectFit(ImageFit.Contain)
+            } else if (this.previewCodeText.length > 0) {
+              this.renderPreviewCodeLines()
             } else {
               MarkdownView({
                 markdown: this.previewMarkdown,

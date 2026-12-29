@@ -3235,7 +3235,7 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
     assert.ok(her.includes(".id('her-put-away-close')"));
     assert.ok(her.includes("previewToolbarHidden"));
     assert.ok(her.includes("HER_READ_END_TEN_THOUSANDTHS"));
-    assert.match(her, /maxLines\(this\.longMessages\.includes\(entry\.item\.key\)/);
+    assert.match(her, /maxLines\(entry\.item\.text\.length > 3000 && !this\.expandedMessages\.includes\(entry\.item\.key\)/);
 
     // Batch 1: onlyInUse first-time confirmation dialog & notification retraction
     const account = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
@@ -5241,6 +5241,10 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
     assert.equal(herFilePreviewKind("Dockerfile"), "code");
     assert.equal(herFilePreviewKind("chart.png"), "image");
     assert.equal(herFilePreviewKind("photo.dat", true), "image");
+    // HTML/CSV/TSV go to the system Preview Kit (Quick Look), never rendered as code text.
+    assert.equal(herFilePreviewKind("report.html"), "system");
+    assert.equal(herFilePreviewKind("sheet.csv"), "system");
+    assert.equal(herFilePreviewKind("table.tsv"), "system");
 
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
     assert.match(her, /herFilePreviewKind\(file\.name, file\.isImage\)/);
@@ -5291,7 +5295,7 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
         try { fs.copyFileSync(src, dst); return true; } catch { return false; }
       },
     };
-    const first = await engine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", dlDir, sha, cacheDir, host);
+    const first = await engine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", "", dlDir, sha, cacheDir, host);
     assert.equal(first, cachedPath);
     assert.equal(fs.readFileSync(first, "utf8"), "pdf-bytes");
     assert.equal(downloads, 1);
@@ -5302,9 +5306,49 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
       return null;
     });
     const offlineEngine = HermeshEngine.createLive(offlineTransport);
-    const second = await offlineEngine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", dlDir, sha, cacheDir, host);
+    const second = await offlineEngine.downloadHerDeliverableToDir("m1", "b1", "deliverables/report.pdf", "", dlDir, sha, cacheDir, host);
     assert.equal(second, cachedPath);
     assert.equal(fs.readFileSync(second, "utf8"), "pdf-bytes");
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  test("18d. deliverable download keys the cache by baseName(path) and falls back to path when the snapshot is gone", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "her-snap-test-"));
+    const dlDir = path.join(tmp, "tmp");
+    const cacheDir = path.join(tmp, "cache");
+    fs.mkdirSync(dlDir, { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const sha = "c".repeat(64);
+
+    const requested: string[] = [];
+    const transport = fakeHerTransport(
+      () => ({}),
+      (method, reqBytes) => {
+        if (!method.endsWith("HerDownload")) return null;
+        const req = fromBinary(HerDownloadRequestSchema, reqBytes);
+        requested.push(req.path);
+        if (req.path.startsWith("snapshots/")) throw new Error("snapshot gone");
+        const name = req.path.split("/").pop() ?? "file";
+        const localPath = path.join(req.localDir, name);
+        fs.writeFileSync(localPath, "final-bytes");
+        return toArrayBuffer(toBinary(HerDownloadResponseSchema, create(HerDownloadResponseSchema, { localPath })));
+      },
+    );
+    const engine = HermeshEngine.createLive(transport);
+    const host = {
+      fileExists: (p: string) => fs.existsSync(p),
+      makeDirectory: (p: string) => { fs.mkdirSync(p, { recursive: true }); },
+      copyFile: (src: string, dst: string) => {
+        try { fs.copyFileSync(src, dst); return true; } catch { return false; }
+      },
+    };
+    // snapshotPath fails → falls back to path; the disk cache is still named by baseName(path).
+    const localPath = await engine.downloadHerDeliverableToDir(
+      "m1", "b1", "deliverables/report.pdf", "snapshots/old-report.pdf", dlDir, sha, cacheDir, host,
+    );
+    assert.deepEqual(requested, ["snapshots/old-report.pdf", "deliverables/report.pdf"]);
+    assert.equal(localPath, path.join(cacheDir, "Her Files", "m1", sha, "report.pdf"));
+    assert.equal(fs.readFileSync(localPath, "utf8"), "final-bytes");
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -7777,7 +7821,7 @@ describe("P0 iOS parity batch (P0-1 through P0-15)", () => {
     const subPages = readEts("views/HerSubPagesView");
     const herView = readEts("views/HerAndOfficeView");
     const openModalIdx = subPages.indexOf("private async openDeliverableModal(");
-    const openModalSlice = subPages.slice(openModalIdx, openModalIdx + 1800);
+    const openModalSlice = subPages.slice(openModalIdx, openModalIdx + 2400);
     assert.ok(!openModalSlice.includes("this.openOfficeOrWorkbookForDeliverable(item, verIdx);"));
     assert.ok(openModalSlice.includes("previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook'"));
 

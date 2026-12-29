@@ -47,9 +47,9 @@ const OFFICE_EXTENSIONS = new Set(["docx", "pptx"]);
 const WORKBOOK_EXTENSIONS = new Set(["xlsx", "xlsm"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
 const TEXT_EXTENSIONS = new Set([
-  "txt", "text", "log", "csv", "tsv", "json", "jsonc", "json5", "yaml", "yml", "toml",
-  "ini", "cfg", "conf", "env", "prop", "properties", "xml", "xsl", "svg", "html", "htm",
-  "xhtml", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts",
+  "txt", "text", "log", "json", "jsonc", "json5", "yaml", "yml", "toml",
+  "ini", "cfg", "conf", "env", "prop", "properties", "xml", "xsl", "svg",
+  "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts",
   "tsx", "py", "pyi", "rb", "php", "go", "rs", "java", "kt", "kts", "swift", "c", "h",
   "cc", "cpp", "cxx", "hpp", "hh", "cs", "fs", "vb", "scala", "clj", "ex", "exs", "erl",
   "hs", "lua", "pl", "pm", "r", "dart", "sql", "graphql", "gql", "proto", "sh", "bash",

@@ -406,8 +406,12 @@ export interface HerMainStateDto {
   hasHerMachine: boolean;
   statusPhase: HerStatusPhase;
   statusDetail: string;
+  convUp: boolean;
+  reconnecting: boolean;
+  convError: string;
   botId: string;
   botName: string;
+  botSessionId: string;
   muted: boolean;
   capsuleText: string;
   capsuleKind: "offline" | "status" | "waiting" | "needYou" | "failed" | "working" | "quiet";
@@ -424,6 +428,7 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  deliveriesLatest: number;
   botReadingLatest: number;
   routinesDot: "" | "failed" | "running";
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
@@ -450,12 +455,14 @@ export interface HerProgressPostDto {
   originKind: "user" | "routine" | "earlier";
   originLabel: string;
   originSaid: string;
+  routineId: string;
+  runId: string;
   canOpen: boolean;
 }
 
 export interface HerStepRowDto {
   key: string;
-  kind: "text" | "thinking" | "tool" | "workSummary" | "end";
+  kind: "text" | "said" | "thinking" | "tool" | "workSummary" | "end";
   title: string;
   detail: string;
   inputText: string;
@@ -780,6 +787,7 @@ export interface HerConnectorDetailDto {
 
 export interface HerConnectorProbeSaveResultDto {
   saved: boolean;
+  cancelled: boolean;
   suggestedName: string;
   connectWay: "open" | "account" | "token";
   tokenReason: "" | "noAccountSignIn" | "registeredAppsOnly";
@@ -2878,8 +2886,12 @@ export class HerController {
       missingMethods: [...this.missingMethods],
       statusPhase,
       statusDetail,
+      convUp: this.convConnectionId !== "",
+      reconnecting: this.convConnectionId === "" && this.convFailures > 0,
+      convError: this.convErrorText,
       botId,
       botName,
+      botSessionId: bot?.session_id ?? "",
       muted,
       capsuleText,
       capsuleKind,
@@ -2896,6 +2908,7 @@ export class HerController {
       currentThinking: view?.info.thinking ?? "default",
       permissionMode: view?.info.permission_mode ?? "auto",
       newDeliveriesCount: bot?.new_deliveries ?? 0,
+      deliveriesLatest: Number(bot?.deliveries_latest ?? 0),
       botReadingLatest: Number(bot?.reading_latest ?? 0),
       routinesDot: dot ?? "",
       liveBrowserFrame: this.latestLiveFrame,
@@ -4183,6 +4196,43 @@ export class HerController {
 
   // --- Progress Sub-page ---
 
+  private herWorkKindLabel(kind: string, count: number): string {
+    switch (kind) {
+      case "read": return count === 1 ? herL("Read 1 file") : herL("Read %lld files", count);
+      case "edit": return count === 1 ? herL("Edited 1 file") : herL("Edited %lld files", count);
+      case "delete": return count === 1 ? herL("Deleted 1 file") : herL("Deleted %lld files", count);
+      case "move": return count === 1 ? herL("Moved 1 file") : herL("Moved %lld files", count);
+      case "search": return count === 1 ? herL("Searched once") : herL("Searched %lld times", count);
+      case "execute": return count === 1 ? herL("Ran 1 command") : herL("Ran %lld commands", count);
+      case "fetch": return count === 1 ? herL("Fetched 1 page") : herL("Fetched %lld pages", count);
+      case "denied": return count === 1 ? herL("Denied 1 action") : herL("Denied %lld actions", count);
+      case "thinking": return count === 1 ? herL("Thought once") : herL("Thought %lld times", count);
+      default: return count === 1 ? herL("Called 1 tool") : herL("Called %lld tools", count);
+    }
+  }
+
+  private herStepVerbLabel(category: string, state: string, live: boolean): string {
+    if (state === "denied") return herL("Denied");
+    if (state === "cancelled") return herL("Not run");
+    if (state === "awaiting_approval") return herL("Needs your approval");
+    switch (category) {
+      case "read": return live ? herL("Reading") : herL("Read");
+      case "edit": return live ? herL("Editing") : herL("Edited");
+      case "delete": return live ? herL("Deleting") : herL("Deleted");
+      case "move": return live ? herL("Moving") : herL("Moved");
+      case "search": return live ? herL("Searching") : herL("Searched");
+      case "execute": return live ? herL("Running") : herL("Ran");
+      case "fetch": return live ? herL("Fetching") : herL("Fetched");
+      default: return live ? herL("Calling") : herL("Called");
+    }
+  }
+
+  private endOutcomeLabel(outcome: string): string {
+    if (outcome === "failed") return herL("It failed, and stopped here");
+    if (outcome === "interrupted") return herL("This round was interrupted");
+    return herL("Done");
+  }
+
   private mapStepsToRows(steps: readonly Step[]): HerStepRowDto[] {
     const rows: HerStepRowDto[] = [];
     for (const s of steps) {
@@ -4199,10 +4249,23 @@ export class HerController {
             live: s.live,
           });
           break;
+        case "user":
+          // What Her told the agent after it began (a follow-up question) stays in the record.
+          rows.push({
+            key: s.key,
+            kind: "said",
+            title: "",
+            detail: s.text,
+            inputText: "",
+            outputText: "",
+            state: "done",
+            live: false,
+          });
+          break;
         case "work": {
           const summary = workSummary(s.items)
-            .map((w) => `${w.kind} (${w.count})`)
-            .join(", ");
+            .map((w) => this.herWorkKindLabel(w.kind, w.count))
+            .join(" · ");
           rows.push({
             key: `sum:${s.key}`,
             kind: "workSummary",
@@ -4218,23 +4281,24 @@ export class HerController {
               rows.push({
                 key: it.key,
                 kind: "thinking",
-                title: herL("Thinking"),
-                detail: it.text,
+                title: herL("Thought"),
+                detail: it.redacted ? herL("The provider keeps this reasoning private") : it.text,
                 inputText: "",
                 outputText: "",
                 state: it.live ? "running" : "done",
                 live: it.live,
               });
             } else {
+              const live = ["streaming", "pending", "awaiting_approval", "running"].includes(it.tool.state);
               rows.push({
                 key: it.key,
                 kind: "tool",
-                title: it.tool.title,
+                title: this.herStepVerbLabel(it.tool.category, it.tool.state, live),
                 detail: toolObject(it.tool),
                 inputText: toolInput(it.tool),
                 outputText: toolOutput(it.tool),
                 state: it.tool.state,
-                live: ["streaming", "pending", "awaiting_approval", "running"].includes(it.tool.state),
+                live,
               });
             }
           }
@@ -4244,7 +4308,7 @@ export class HerController {
           rows.push({
             key: s.key,
             kind: "end",
-            title: s.end.outcome,
+            title: this.endOutcomeLabel(s.end.outcome),
             detail: s.end.error?.message ?? "",
             inputText: "",
             outputText: "",
@@ -4252,7 +4316,6 @@ export class HerController {
             live: false,
           });
           break;
-        case "user":
         case "agents":
         case "report":
         case "agent_message":
@@ -4297,6 +4360,8 @@ export class HerController {
       let originKind: HerProgressPostDto["originKind"] = "earlier";
       let originLabel = herL("Asked earlier");
       let parentTs = 0;
+      let routineId = "";
+      let runId = "";
       if (g.parent.kind === "user") {
         originKind = "user";
         originLabel = g.parent.text;
@@ -4305,6 +4370,8 @@ export class HerController {
         originKind = "routine";
         originLabel = g.parent.name;
         parentTs = g.parent.ts;
+        routineId = g.parent.routineId;
+        runId = g.parent.runId;
       }
 
       for (const task of g.tasks) {
@@ -4340,6 +4407,8 @@ export class HerController {
           originKind,
           originLabel,
           originSaid: g.said ?? "",
+          routineId,
+          runId,
           canOpen: agent !== undefined,
           sortTime: agent?.since ?? parentTs,
         });
@@ -5363,6 +5432,7 @@ export class HerController {
     if (params.mode === "probeOnly" || probeError) {
       return {
         saved: false,
+        cancelled: false,
         suggestedName: resolvedName,
         connectWay,
         tokenReason,
@@ -5398,6 +5468,7 @@ export class HerController {
         }
         return {
           saved: false,
+          cancelled: false,
           suggestedName: resolvedName,
           connectWay: "token",
           tokenReason,
@@ -5419,6 +5490,7 @@ export class HerController {
       if (oauthRes.state !== "connected") {
         return {
           saved: false,
+          cancelled: oauthRes.state === "cancelled",
           suggestedName: resolvedName,
           connectWay: "account",
           tokenReason: "",
@@ -5443,6 +5515,7 @@ export class HerController {
     const checked = await this.checkConnector(resolvedName);
     return {
       saved: true,
+      cancelled: false,
       suggestedName: resolvedName,
       connectWay,
       tokenReason,

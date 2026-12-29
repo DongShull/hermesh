@@ -6047,6 +6047,7 @@ export class HermeshEngine {
     machineId: string,
     botId: string,
     path: string,
+    snapshotPath: string = "",
     localDir: string,
     sha256: string = "",
     cacheDir: string = "",
@@ -6058,19 +6059,31 @@ export class HermeshEngine {
     if (cachePath && cacheHost && cacheHost.fileExists(cachePath)) {
       return cachePath;
     }
-    const res = await this.client.herDownloadToLocalDir(machineId, botId, path, localDir);
-    if (cachePath && cacheHost) {
-      try {
-        const parent = cachePath.slice(0, cachePath.lastIndexOf("/"));
-        cacheHost.makeDirectory(parent);
-        if (cacheHost.copyFile(res.localPath, cachePath)) {
-          return cachePath;
+    const downloadOne = async (target: string): Promise<string> => {
+      const res = await this.client.herDownloadToLocalDir(machineId, botId, target, localDir);
+      if (cachePath && cacheHost) {
+        try {
+          const parent = cachePath.slice(0, cachePath.lastIndexOf("/"));
+          cacheHost.makeDirectory(parent);
+          if (cacheHost.copyFile(res.localPath, cachePath)) {
+            return cachePath;
+          }
+        } catch {
+          // Keep the downloaded temporary copy when the disk cache cannot be written.
         }
+      }
+      return res.localPath;
+    };
+    // The copy Her kept of a sent file comes first; when it has gone (its snapshot expired),
+    // fall back to where the file is now, as iOS does in HerChat.download(_:snapshot:sha256:).
+    if (snapshotPath.length > 0 && snapshotPath !== path) {
+      try {
+        return await downloadOne(snapshotPath);
       } catch {
-        // Keep the downloaded temporary copy when the disk cache cannot be written.
+        return await downloadOne(path);
       }
     }
-    return res.localPath;
+    return await downloadOne(path);
   }
 }
 

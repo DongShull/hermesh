@@ -280,8 +280,12 @@ function emptyHerMainState(): HerMainStateDto {
     hasHerMachine: false,
     statusPhase: 'firstRun',
     statusDetail: '',
+    convUp: false,
+    reconnecting: false,
+    convError: '',
     botId: '',
     botName: 'Her',
+    botSessionId: '',
     muted: false,
     capsuleText: 'Her',
     capsuleKind: 'quiet',
@@ -298,6 +302,7 @@ function emptyHerMainState(): HerMainStateDto {
     currentThinking: '',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    deliveriesLatest: 0,
     botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
@@ -2650,7 +2655,53 @@ export class AppStore {
     }
   }
 
-  async pickPhotosFromLibrary(maxCount: number = 6): Promise<Array<PickedLocalFileDto>> {
+  private async compressImageBytesToJpeg(bytes: Uint8Array, name: string): Promise<PickedLocalFileDto | null> {
+    try {
+      const source = image.createImageSource(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      try {
+        const info = await source.getImageInfo();
+        const maxSide = Math.max(info.size.width, info.size.height);
+        const scale = Math.min(1, 2048 / maxSide);
+        const pm: image.PixelMap = scale < 1
+          ? await source.createPixelMap({
+              desiredSize: {
+                width: Math.max(1, Math.round(info.size.width * scale)),
+                height: Math.max(1, Math.round(info.size.height * scale)),
+              },
+            })
+          : await source.createPixelMap();
+        try {
+          const packer = image.createImagePacker();
+          const opts: image.PackingOption = { format: 'image/jpeg', quality: 85 };
+          const outBuf = await packer.packing(pm, opts);
+          const out = new Uint8Array(outBuf);
+          const jpegName = name.replace(/\.(png|webp|gif|bmp|heic|heif)$/i, '.jpg');
+          const dir = `${this.tempDir}/picked`;
+          try {
+            fileIo.mkdirSync(dir, true);
+          } catch {
+            // Directory already exists
+          }
+          const localPath = `${dir}/${Date.now()}-${jpegName}`;
+          writeBinaryFileAtomic(localPath, out);
+          return {
+            name: jpegName,
+            localPath: localPath,
+            mimeType: 'image/jpeg',
+            bytes: out,
+          };
+        } finally {
+          pm.release();
+        }
+      } finally {
+        source.release();
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async pickPhotosFromLibrary(maxCount: number = 10): Promise<Array<PickedLocalFileDto>> {
     const out: Array<PickedLocalFileDto> = [];
     try {
       const photoPicker = new photoAccessHelper.PhotoViewPicker();
@@ -2660,9 +2711,14 @@ export class AppStore {
       const result = await photoPicker.select(opts);
       const uris = result.photoUris ?? [];
       for (let i = 0; i < uris.length; i++) {
-        const item = this.copyUriToLocalTemp(uris[i]);
-        if (item !== null) {
-          out.push(item);
+        const raw = this.copyUriToLocalTemp(uris[i]);
+        if (raw === null) continue;
+        // Photos go to the model as JPEG: at most 2048 points on the longer side, quality 85.
+        const compressed = await this.compressImageBytesToJpeg(raw.bytes, raw.name);
+        if (compressed !== null) {
+          out.push(compressed);
+        } else {
+          out.push(raw);
         }
       }
     } catch {

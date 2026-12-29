@@ -2421,8 +2421,12 @@ export interface HerMainStateDto {
   hasHerMachine: boolean;
   statusPhase: string;
   statusDetail: string;
+  convUp: boolean;
+  reconnecting: boolean;
+  convError: string;
   botId: string;
   botName: string;
+  botSessionId: string;
   muted: boolean;
   capsuleText: string;
   capsuleKind: string;
@@ -2439,6 +2443,7 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  deliveriesLatest: number;
   botReadingLatest: number;
   routinesDot: string;
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
@@ -2463,6 +2468,8 @@ export interface HerProgressPostDto {
   originKind: string;
   originLabel: string;
   originSaid: string;
+  routineId: string;
+  runId: string;
   canOpen: boolean;
 }
 
@@ -2805,6 +2812,7 @@ export interface HerConnectorDetailDto {
 
 export interface HerConnectorProbeSaveResultDto {
   saved: boolean;
+  cancelled: boolean;
   suggestedName: string;
   connectWay: string;
   tokenReason: string;
@@ -3745,6 +3753,7 @@ export declare class HermeshEngine {
     machineId: string,
     botId: string,
     path: string,
+    snapshotPath: string,
     localDir: string,
     sha256?: string,
     cacheDir?: string,

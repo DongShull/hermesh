@@ -102,6 +102,7 @@ import {
   HerWebSearchDto,
   HerWebSearchSourceDto,
   herFilePreviewKind,
+  herCacheFilePath,
   moveWebSearchSourceOrder,
   visibleModelGroups,
   L,
@@ -233,8 +234,12 @@ function emptySubHerState(): HerMainStateDto {
     hasHerMachine: false,
     statusPhase: 'ready',
     statusDetail: '',
+    convUp: false,
+    reconnecting: false,
+    convError: '',
     botId: '',
     botName: 'Her',
+    botSessionId: '',
     muted: false,
     capsuleText: 'Her',
     capsuleKind: 'quiet',
@@ -251,6 +256,7 @@ function emptySubHerState(): HerMainStateDto {
     currentThinking: 'default',
     permissionMode: 'auto',
     newDeliveriesCount: 0,
+    deliveriesLatest: 0,
     botReadingLatest: 0,
     routinesDot: '',
     liveBrowserFrame: null,
@@ -655,6 +661,11 @@ function channelInSentence(kind: string): string {
   if (kind === 'telegram') return herL('her.channel.in.telegram');
   if (kind === 'weixin') return herL('her.channel.in.weixin');
   return kind;
+}
+
+/** "Google Chrome" of "Google Chrome 141.0.7390.54". */
+function herChromeName(s: string): string {
+  return s.replace(/\s+[\d.]+$/, '');
 }
 
 function thinkingLevelLabel(level: string): string {
@@ -1243,13 +1254,44 @@ struct HerStepsListView {
       ForEach(
         this.steps,
         (step: HerStepRowDto) => {
-          if (step.kind === 'text') {
-            Column() {
+          if (step.kind === 'said') {
+            // A follow-up the owner sent after the agent began, shown as what was sent to it.
+            Row() {
+              Text(step.detail)
+                .fontSize(14)
+                .fontColor(this.palette.bubbleText)
+                .copyOption(CopyOptions.LocalDevice)
+                .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+                .backgroundColor(this.palette.bubble)
+                .borderRadius(16)
+                .constraintSize({ maxWidth: '82%' })
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.End)
+          } else if (step.kind === 'text') {
+            Column({ space: 4 }) {
               MarkdownView({
                 markdown: step.detail,
                 streaming: step.live,
                 palette: this.palette,
               })
+              if (step.detail.trim().length > 0) {
+                Row({ space: 4 }) {
+                  HermeshSymbol({
+                    name: 'doc.on.doc',
+                    sizeVp: 11,
+                    color: this.palette.inkTertiary,
+                  })
+                  Text(L('Copy'))
+                    .fontSize(11.5)
+                    .fontColor(this.palette.inkSecondary)
+                }
+                .padding({ top: 2 })
+                .onClick(() => {
+                  copyTextToClipboard(step.detail);
+                  AppStore.instance.showToast(L('Copied'));
+                })
+              }
             }
             .width('100%')
             .padding(12)
@@ -1373,19 +1415,30 @@ struct HerStepsListView {
             .borderRadius(12)
             .border({ width: 0.5, color: this.palette.border })
           } else if (step.kind === 'end') {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: step.state === 'failed' ? 'exclamationmark.triangle.fill' : 'checkmark.circle.fill',
-                sizeVp: 14,
-                color: step.state === 'failed' ? this.palette.danger : this.palette.success,
-              })
-              Text(step.detail.length > 0 ? step.detail : step.title)
-                .fontSize(12.5)
-                .fontColor(step.state === 'failed' ? this.palette.danger : this.palette.inkSecondary)
+            Column({ space: 4 }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: step.state === 'failed' ? 'exclamationmark.triangle.fill' : 'checkmark.circle.fill',
+                  sizeVp: 14,
+                  color: step.state === 'failed' ? this.palette.danger : this.palette.success,
+                })
+                Text(step.title)
+                  .fontSize(12.5)
+                  .fontColor(step.state === 'failed' ? this.palette.danger : this.palette.inkSecondary)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              if (step.detail.length > 0) {
+                Text(step.detail)
+                  .fontSize(11.5)
+                  .fontColor(this.palette.danger)
+                  .copyOption(CopyOptions.LocalDevice)
+                  .width('100%')
+              }
             }
             .width('100%')
             .padding(8)
-            .alignItems(VerticalAlign.Center)
           }
         },
         (step: HerStepRowDto) => `${step.key}-${step.state}-${this.isExpanded(step) ? '1' : '0'}`
@@ -1927,6 +1980,27 @@ struct HerProgressPageView {
                 .alignItems(HorizontalAlign.Start)
               }
 
+              if (this.selectedOriginPost.routineId.length > 0 && this.selectedOriginPost.runId.length > 0) {
+                Button(herL('Open This Run'))
+                  .width('100%')
+                  .height(40)
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .backgroundColor(this.palette.brandAccent)
+                  .fontColor('#FFFFFF')
+                  .borderRadius(20)
+                  .onClick(() => {
+                    const r: AppRouteEntry = createRouteEntry(
+                      'RoutineRun',
+                      this.selectedOriginPost?.routineId ?? '',
+                      this.herState.machineId
+                    );
+                    r.extra = this.selectedOriginPost?.runId ?? '';
+                    this.selectedOriginPost = null;
+                    AppStore.instance.pushRoute(r);
+                  })
+              }
+
               Button(herL('Open the Conversation'))
                 .width('100%')
                 .height(40)
@@ -1988,13 +2062,28 @@ struct HerProgressAgentPageView {
   @State originOpen: boolean = false;
   @State stopping: boolean = false;
   @State nowTick: number = Date.now();
+  private agentScroller: Scroller = new Scroller();
+  private lastStepsCount: number = 0;
 
   private liveTimer: number = -1;
 
   aboutToAppear(): void {
     this.nowTick = Date.now();
+    this.lastStepsCount = this.safeDetail().steps.length;
     this.liveTimer = setInterval(() => {
       this.nowTick = Date.now();
+      const d = this.safeDetail();
+      // While it streams, keep the newest steps on screen.
+      if (d.steps.length !== this.lastStepsCount) {
+        this.lastStepsCount = d.steps.length;
+        if (this.isAgentActive(d)) {
+          try {
+            this.agentScroller.scrollEdge(Edge.Bottom);
+          } catch {
+            // Scroller not attached yet
+          }
+        }
+      }
     }, 1000);
   }
 
@@ -2099,7 +2188,7 @@ struct HerProgressAgentPageView {
             },
           })
 
-          Scroll() {
+          Scroll(this.agentScroller) {
             Column({ space: 12 }) {
               if (this.safeDetail().brief.length > 0) {
                 // Right-aligned prompt bubble in this.palette.bubble matching iOS PromptBubble
@@ -3782,13 +3871,12 @@ struct HerMediaThumbCellView {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.machineId.length === 0) return;
     const ver: HerDeliveryVersionDto | undefined = this.item.versions[0];
-    const targetPath: string =
-      ver !== undefined && ver.snapshotPath.length > 0 ? ver.snapshotPath : this.item.path;
     try {
       const localPath: string = await eng.downloadHerDeliverableToDir(
         this.machineId,
         this.botId,
-        targetPath,
+        this.item.path,
+        ver !== undefined && ver.snapshotPath.length > 0 ? ver.snapshotPath : '',
         AppStore.instance.tempDir,
         ver !== undefined ? ver.sha256 : '',
         AppStore.instance.getHerFileCacheDir(),
@@ -3858,7 +3946,7 @@ struct HerMediaThumbCellView {
 
 @Component
 struct HerFilesPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onDeliveriesLatestChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State query: string = '';
@@ -3875,12 +3963,24 @@ struct HerFilesPageView {
   @State selectedFile: HerDeliverableItemDto | null = null;
   @State selectedVersionIdx: number = 0;
   @State versionPreviewMarkdown: string = '';
+  @State versionPreviewCodeText: string = '';
   @State versionPreviewImageB64: string = '';
+  @State versionPreviewImageMime: string = 'image/png';
   @State versionBytes: Uint8Array | null = null;
   private filesReqSeq: number = 0;
+  private lastDeliveriesLatest: number = -1;
 
   aboutToAppear(): void {
+    this.lastDeliveriesLatest = this.herState.deliveriesLatest;
     this.reloadFiles();
+  }
+
+  private onDeliveriesLatestChanged(): void {
+    const latest = this.herState.deliveriesLatest;
+    if (this.lastDeliveriesLatest >= 0 && latest !== this.lastDeliveriesLatest) {
+      this.reloadFiles();
+    }
+    this.lastDeliveriesLatest = latest;
   }
 
   aboutToDisappear(): void {
@@ -3933,6 +4033,75 @@ struct HerFilesPageView {
     AppStore.instance.openRoot('Her');
   }
 
+  private deliverableIsCached(item: HerDeliverableItemDto): boolean {
+    const ver: HerDeliveryVersionDto | undefined = item.versions[0];
+    if (ver === undefined || ver.sha256.length === 0) return false;
+    const cachePath = herCacheFilePath(
+      AppStore.instance.getHerFileCacheDir(),
+      this.herState.machineId,
+      ver.sha256,
+      item.name
+    );
+    if (cachePath.length === 0) return false;
+    try {
+      return AppStore.instance.getHerFileCacheHost().fileExists(cachePath);
+    } catch {
+      return false;
+    }
+  }
+
+  private deliverableCanOpen(item: HerDeliverableItemDto): boolean {
+    // When the machine is offline, only files kept on this device can still be opened.
+    return !(this.viewData !== null && this.viewData.isOfflineCached) || this.deliverableIsCached(item);
+  }
+
+  private deliverableFromClearedConversation(item: HerDeliverableItemDto): boolean {
+    const ver: HerDeliveryVersionDto | undefined = item.versions[0];
+    if (ver === undefined) return false;
+    return this.herState.botSessionId.length > 0 && ver.sessionId.length > 0 &&
+      ver.sessionId !== this.herState.botSessionId;
+  }
+
+  private deliverableOpenToast(): void {
+    AppStore.instance.showToast(
+      herL('%@ is offline; this file opens once it is back', this.herState.machineName)
+    );
+  }
+
+  private deliverableReply(item: HerDeliverableItemDto, verIdx: number): void {
+    const ver: HerDeliveryVersionDto | undefined = item.versions[verIdx];
+    this.selectedFile = null;
+    if (ver !== undefined) {
+      draftPromptIntoHerChat('', ver.replyQuote);
+      AppStore.instance.openRoot('Her');
+    }
+  }
+
+  private async deliverableShare(item: HerDeliverableItemDto, verIdx: number): Promise<void> {
+    const ver: HerDeliveryVersionDto | undefined = item.versions[verIdx];
+    const eng = AppStore.instance.getEngine();
+    if (ver === undefined || eng === null) return;
+    if (!this.deliverableCanOpen(item)) {
+      this.deliverableOpenToast();
+      return;
+    }
+    try {
+      const localPath = await eng.downloadHerDeliverableToDir(
+        this.herState.machineId,
+        this.herState.botId,
+        item.path,
+        ver.snapshotPath.length > 0 ? ver.snapshotPath : '',
+        AppStore.instance.tempDir,
+        ver.sha256,
+        AppStore.instance.getHerFileCacheDir(),
+        AppStore.instance.getHerFileCacheHost()
+      );
+      await AppStore.instance.shareFile(localPath, '', item.name);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   private openOfficeOrWorkbookForDeliverable(item: HerDeliverableItemDto, verIdx: number): void {
     const ver: HerDeliveryVersionDto | undefined = item.versions[verIdx];
     const sessId = ver !== undefined ? ver.sessionId : '';
@@ -3951,7 +4120,9 @@ struct HerFilesPageView {
     this.selectedFile = item;
     this.selectedVersionIdx = verIdx;
     this.versionPreviewMarkdown = L('Loading preview…');
+    this.versionPreviewCodeText = '';
     this.versionPreviewImageB64 = '';
+    this.versionPreviewImageMime = 'image/png';
     this.versionBytes = null;
 
     const eng = AppStore.instance.getEngine();
@@ -3964,11 +4135,11 @@ struct HerFilesPageView {
     }
 
     try {
-      const targetPath = ver.snapshotPath.length > 0 ? ver.snapshotPath : item.path;
       const localPath = await eng.downloadHerDeliverableToDir(
         this.herState.machineId,
         this.herState.botId,
-        targetPath,
+        item.path,
+        ver.snapshotPath.length > 0 ? ver.snapshotPath : '',
         AppStore.instance.tempDir,
         ver.sha256,
         AppStore.instance.getHerFileCacheDir(),
@@ -3983,8 +4154,18 @@ struct HerFilesPageView {
       const lower = item.name.toLowerCase();
       if (previewKind === 'image') {
         const helper = new util.Base64Helper();
+        this.versionPreviewImageMime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.gif')
+              ? 'image/gif'
+              : lower.endsWith('.bmp')
+                ? 'image/bmp'
+                : 'image/jpeg';
         this.versionPreviewImageB64 = helper.encodeToStringSync(bytes);
         this.versionPreviewMarkdown = '';
+        this.versionPreviewCodeText = '';
         return;
       }
       if (previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook') {
@@ -3992,19 +4173,22 @@ struct HerFilesPageView {
         this.versionPreviewMarkdown = opened
           ? `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`
           : `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`;
+        this.versionPreviewCodeText = '';
         return;
       }
-      if (bytes.byteLength <= 512 * 1024) {
+      if (bytes.byteLength <= 1024 * 1024) {
         const dec = new util.TextDecoder('utf-8');
         const text = dec.decodeToString(bytes);
         if (previewKind === 'markdown') {
           this.versionPreviewMarkdown = text;
+          this.versionPreviewCodeText = '';
         } else {
-          const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : '';
-          this.versionPreviewMarkdown = '```' + ext + '\n' + text + '\n```';
+          this.versionPreviewCodeText = text;
+          this.versionPreviewMarkdown = '';
         }
       } else {
         this.versionPreviewMarkdown = `**${item.name}** (${formatBytesHuman(bytes.byteLength)})`;
+        this.versionPreviewCodeText = '';
       }
     } catch (err) {
       this.versionPreviewMarkdown = err instanceof Error ? err.message : String(err);
@@ -4359,7 +4543,13 @@ struct HerFilesPageView {
                           }
                           .width('100%')
                           .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                          .enabled(this.deliverableCanOpen(f))
+                          .opacity(this.deliverableCanOpen(f) ? 1.0 : 0.45)
                           .onClick(() => {
+                            if (!this.deliverableCanOpen(f)) {
+                              this.deliverableOpenToast();
+                              return;
+                            }
                             if (f.isLiveOfficeDoc || f.isLiveWorkbook) {
                               this.openOfficeOrWorkbookForDeliverable(f, 0);
                             } else {
@@ -4439,6 +4629,14 @@ struct HerFilesPageView {
     return options.filter((s: HerDeliverySourceOptionDto) => s.name.toLowerCase().includes(query));
   }
 
+  private totalSourcesCount(): number {
+    if (this.viewData === null) return 0;
+    let total = this.viewData.conversationSource !== null ? this.viewData.conversationSource.count : 0;
+    for (const s of this.viewData.routineSources) total += s.count;
+    for (const s of this.viewData.sessionSources) total += s.count;
+    return total;
+  }
+
   @Builder
   renderSourcePickerModal() {
     if (this.viewData !== null) {
@@ -4488,7 +4686,7 @@ struct HerFilesPageView {
           }
           Scroll() {
             Column({ space: 8 }) {
-              this.renderSourceRow('', herL('All Sources'), -1, false)
+              this.renderSourceRow('', herL('All Sources'), this.totalSourcesCount(), false, 'tray')
 
               if (this.viewData.conversationSource !== null && this.matchingSources([this.viewData.conversationSource]).length > 0) {
                 this.renderSourceRow(
@@ -4559,8 +4757,15 @@ struct HerFilesPageView {
   }
 
   @Builder
-  renderSourceRow(key: string, name: string, count: number, deleted: boolean) {
+  renderSourceRow(key: string, name: string, count: number, deleted: boolean, icon: string = '') {
     Row({ space: 8 }) {
+      if (icon.length > 0) {
+        HermeshSymbol({
+          name: icon,
+          sizeVp: 16,
+          color: this.palette.inkSecondary,
+        })
+      }
       Column({ space: 1 }) {
         Text(name)
           .fontSize(14.5)
@@ -4606,10 +4811,68 @@ struct HerFilesPageView {
   @Builder
   renderDeliverableContextMenu(item: HerDeliverableItemDto) {
     Menu() {
-      MenuItem({ content: herL('Show in Conversation') }).onClick(() => {
-        this.showDeliverableInConversation(item, 0);
+      MenuItem({ content: L('Preview') }).onClick(() => {
+        if (this.deliverableCanOpen(item)) {
+          if (item.isLiveOfficeDoc || item.isLiveWorkbook) {
+            this.openOfficeOrWorkbookForDeliverable(item, 0);
+          } else {
+            this.openDeliverableModal(item, 0);
+          }
+        } else {
+          this.deliverableOpenToast();
+        }
+      })
+      if (!this.deliverableFromClearedConversation(item)) {
+        MenuItem({ content: herL('Show in Conversation') }).onClick(() => {
+          this.showDeliverableInConversation(item, 0);
+        })
+      }
+      MenuItem({ content: herL('Reply to Have Her Revise') }).onClick(() => {
+        this.deliverableReply(item, 0);
+      })
+      MenuItem({ content: L('Share…') }).onClick(() => {
+        void this.deliverableShare(item, 0);
       })
     }
+  }
+
+  @Builder
+  renderVersionPreviewCode() {
+    Column() {
+      ForEach(
+        this.versionPreviewCodeText.split('\n'),
+        (line: string, idx: number) => {
+          Row({ space: 0 }) {
+            Text(`${idx + 1}`)
+              .width(44)
+              .padding({ right: 8, top: 1, bottom: 1 })
+              .textAlign(TextAlign.End)
+              .fontFamily('monospace')
+              .fontSize(12)
+              .lineHeight(19)
+              .fontColor(this.palette.inkTertiary)
+            Column()
+              .width(0.5)
+              .alignSelf(ItemAlign.Stretch)
+              .backgroundColor(this.palette.borderSubtle)
+            Text(line.length > 0 ? line : ' ')
+              .padding({ left: 10, right: 14, top: 1, bottom: 1 })
+              .fontFamily('monospace')
+              .fontSize(12.5)
+              .lineHeight(19)
+              .fontColor(this.palette.ink)
+              .copyOption(CopyOptions.LocalDevice)
+              .layoutWeight(1)
+          }
+          .constraintSize({ minWidth: '100%' })
+          .alignItems(VerticalAlign.Top)
+        },
+        (line: string, idx: number) => `vpc-${idx}`
+      )
+    }
+    .width('100%')
+    .padding({ top: 8, bottom: 8 })
+    .backgroundColor(this.palette.surfaceCode)
   }
 
   @Builder
@@ -4750,9 +5013,11 @@ struct HerFilesPageView {
               }
 
               if (this.versionPreviewImageB64.length > 0) {
-                Image(`data:image/png;base64,${this.versionPreviewImageB64}`)
+                Image(`data:${this.versionPreviewImageMime};base64,${this.versionPreviewImageB64}`)
                   .width('100%')
                   .objectFit(ImageFit.Contain)
+              } else if (this.versionPreviewCodeText.length > 0) {
+                this.renderVersionPreviewCode()
               } else {
                 MarkdownView({
                   markdown: this.versionPreviewMarkdown,
@@ -5141,10 +5406,7 @@ struct HerSettingsPageView {
       this.modelGroups,
       false
     );
-    if (
-      this.herState.currentThinking.length > 0 &&
-      this.herState.currentThinking !== 'default'
-    ) {
+    if (this.herState.currentThinking.length > 0) {
       return `${title} · ${thinkingLevelLabel(this.herState.currentThinking)}`;
     }
     return title;
@@ -6658,50 +6920,52 @@ struct HerModelPageView {
 
             Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
 
-            Column({ space: 6 }) {
-              Text(herL('Thinking'))
-                .fontSize(14)
-                .fontColor(this.palette.inkSecondary)
-              Scroll() {
-                Row({ space: 6 }) {
-                  ForEach(
-                    this.currentThinkingChoices(this.settings),
-                    (lv: string) => {
-                      Text(thinkingLevelLabel(lv))
-                        .fontSize(12.5)
-                        .fontWeight(
-                          (this.settings?.currentThinking ?? '') === lv ? FontWeight.Bold : FontWeight.Regular
-                        )
-                        .fontColor(
-                          (this.settings?.currentThinking ?? '') === lv ? '#FFFFFF' : this.palette.ink
-                        )
-                        .backgroundColor(
-                          (this.settings?.currentThinking ?? '') === lv
-                            ? this.palette.brandAccent
-                            : this.palette.surfaceElevated
-                        )
-                        .borderRadius(14)
-                        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-                        .onClick(() => {
-                          const cur = this.settings;
-                          if (cur === null || lv === cur.currentThinking) return;
-                          if (cur.currentThinking === 'off' && lv !== 'off') {
-                            this.pendingThinking = lv;
-                            return;
-                          }
-                          this.applyThinking(lv);
-                        })
-                    },
-                    (lv: string) => `thk-${lv}-${this.settings?.currentThinking ?? ''}`
-                  )
+            if (this.currentThinkingChoices(this.settings).length > 1) {
+              Column({ space: 6 }) {
+                Text(herL('Thinking'))
+                  .fontSize(14)
+                  .fontColor(this.palette.inkSecondary)
+                Scroll() {
+                  Row({ space: 6 }) {
+                    ForEach(
+                      this.currentThinkingChoices(this.settings),
+                      (lv: string) => {
+                        Text(thinkingLevelLabel(lv))
+                          .fontSize(12.5)
+                          .fontWeight(
+                            (this.settings?.currentThinking ?? '') === lv ? FontWeight.Bold : FontWeight.Regular
+                          )
+                          .fontColor(
+                            (this.settings?.currentThinking ?? '') === lv ? '#FFFFFF' : this.palette.ink
+                          )
+                          .backgroundColor(
+                            (this.settings?.currentThinking ?? '') === lv
+                              ? this.palette.brandAccent
+                              : this.palette.surfaceElevated
+                          )
+                          .borderRadius(14)
+                          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                          .onClick(() => {
+                            const cur = this.settings;
+                            if (cur === null || lv === cur.currentThinking) return;
+                            if (cur.currentThinking === 'off' && lv !== 'off') {
+                              this.pendingThinking = lv;
+                              return;
+                            }
+                            this.applyThinking(lv);
+                          })
+                      },
+                      (lv: string) => `thk-${lv}-${this.settings?.currentThinking ?? ''}`
+                    )
+                  }
                 }
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Off)
+                .width('100%')
               }
-              .scrollable(ScrollDirection.Horizontal)
-              .scrollBar(BarState.Off)
               .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
           }
           .width('100%')
           .padding(16)
@@ -7804,29 +8068,34 @@ struct HerProviderPageView {
   renderProviderActions() {
     if (this.providerRow !== null) {
       Column({ space: 8 }) {
-        Button(this.refreshing ? herL('Refreshing…') : herL('Refresh the List'))
-          .width('100%')
-          .height(40)
-          .fontSize(14)
-          .enabled(!this.refreshing)
-          .backgroundColor(this.palette.surface)
-          .fontColor(this.palette.ink)
-          .borderRadius(12)
-          .border({ width: 0.5, color: this.palette.border })
-          .onClick(() => {
-            const eng = AppStore.instance.getEngine();
-            if (eng !== null) {
-              this.refreshing = true;
-              eng.her
-                .refreshProviderModels(this.providerId)
-                .then(() => this.loadProvider())
-                .finally(() => {
-                  this.refreshing = false;
-                });
-            }
-          })
+        if (this.providerRow.dynamicModels) {
+          Button(this.refreshing ? herL('Refreshing…') : herL('Refresh the List'))
+            .width('100%')
+            .height(40)
+            .fontSize(14)
+            .enabled(!this.refreshing)
+            .backgroundColor(this.palette.surface)
+            .fontColor(this.palette.ink)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onClick(() => {
+              const eng = AppStore.instance.getEngine();
+              if (eng !== null) {
+                this.refreshing = true;
+                eng.her
+                  .refreshProviderModels(this.providerId)
+                  .then(() => this.loadProvider())
+                  .catch((err: Error) => {
+                    AppStore.instance.showToast(err.message);
+                  })
+                  .finally(() => {
+                    this.refreshing = false;
+                  });
+              }
+            })
+        }
 
-        if (this.providerRow.removable) {
+        if (this.providerRow.credential === 'stored') {
           Button(herL('Replace Key…'))
             .width('100%')
             .height(40)
@@ -7839,7 +8108,9 @@ struct HerProviderPageView {
               this.replaceKeyDraft = '';
               this.replaceOpen = true;
             })
+        }
 
+        if (this.providerRow.removable) {
           Button(L('Remove'))
             .width('100%')
             .height(40)
@@ -7904,6 +8175,7 @@ struct HerMemoryPageView {
         this.herState.machineId,
         this.herState.botId,
         p.path,
+        '',
         AppStore.instance.tempDir
       );
       const raw = readBinaryFile(localPath);
@@ -8187,6 +8459,7 @@ struct HerSkillsPageView {
 
   @State skillsView: HerSkillsViewDto | null = null;
   @State loading: boolean = true;
+  @State errorText: string = '';
   @State uploading: boolean = false;
   @State uploadedRemotePath: string = '';
   @State dryRunResult: HerSkillInstallResultDto | null = null;
@@ -8198,12 +8471,18 @@ struct HerSkillsPageView {
 
   private async reloadSkills(): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
+    if (eng === null) {
+      this.loading = false;
+      return;
+    }
     this.loading = true;
+    this.errorText = '';
     try {
       this.skillsView = await eng.her.loadSkills();
-    } catch {
+      this.errorText = '';
+    } catch (err) {
       this.skillsView = null;
+      this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.loading = false;
     }
@@ -8297,6 +8576,37 @@ struct HerSkillsPageView {
               MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark }).margin({ top: 48 })
             } else if (this.skillsView !== null) {
               this.renderSkillsContent()
+            } else {
+              Column({ space: 10 }) {
+                HermeshSymbol({
+                  name: 'exclamationmark.triangle',
+                  sizeVp: 34,
+                  color: this.palette.danger,
+                })
+                Text(herL('Can’t Read the Skills'))
+                  .fontSize(16)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.palette.ink)
+                if (this.errorText.length > 0) {
+                  Text(this.errorText)
+                    .fontSize(13)
+                    .fontColor(this.palette.inkSecondary)
+                    .textAlign(TextAlign.Center)
+                }
+                Button(L('Try Again'))
+                  .height(36)
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .fontColor(this.palette.ink)
+                  .borderRadius(18)
+                  .onClick(() => {
+                    this.reloadSkills();
+                  })
+              }
+              .width('100%')
+              .padding({ left: 28, right: 28, top: 48 })
+              .alignItems(HorizontalAlign.Center)
             }
           }
           .width('100%')
@@ -9034,6 +9344,17 @@ struct HerConnectorConnectModal {
     }
   }
 
+  aboutToDisappear(): void {
+    // Closing the sheet while the browser sign-in is up must stop the 180s loopback poll.
+    if (this.lastSaveMode === 'oauth' && this.busy) {
+      const name = this.probeRes?.suggestedName ?? this.initialName;
+      const eng = AppStore.instance.getEngine();
+      if (name.length > 0 && eng !== null) {
+        eng.her.cancelProviderOAuth(`mcp:${name}`);
+      }
+    }
+  }
+
   private async runProbeOnly(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     const clean = this.urlInput.trim();
@@ -9085,7 +9406,10 @@ struct HerConnectorConnectModal {
       };
       const res = await eng.her.probeAndSaveConnector(params);
       this.probeRes = res;
-      if (!res.saved || res.errorMessage.length > 0) {
+      if (res.cancelled) {
+        // The owner closed the browser sign-in: stay on the intro step, nothing failed.
+        this.step = 'intro';
+      } else if (!res.saved || res.errorMessage.length > 0) {
         this.errorText = res.errorMessage.length > 0 ? res.errorMessage : herL('Couldn’t connect');
         this.step = 'failed';
       } else {
@@ -9439,6 +9763,21 @@ struct HerConnectorConnectModal {
           Text(herL('%lld tools · Her can use it now', this.probeRes?.tools.length ?? 0))
             .fontSize(13.5)
             .fontColor(this.palette.inkSecondary)
+          Button(herL('View %@', this.probeRes?.suggestedName ?? this.initialTitle))
+            .width('100%')
+            .height(40)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.accentText)
+            .borderRadius(20)
+            .onClick(() => {
+              const name = this.probeRes?.suggestedName ?? '';
+              this.onClose();
+              if (name.length > 0) {
+                AppStore.instance.pushRoute(createRouteEntry('HerConnector', name));
+              }
+            })
           Button(L('Done'))
             .width('100%')
             .height(40)
@@ -9536,6 +9875,30 @@ struct HerConnectorsPageView {
     return false;
   }
 
+  private async connectOpenNoAuth(item: HerCatalogConnectorDto): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.fixingConnectorName.length > 0 || this.isConnectorsOffline()) return;
+    this.fixingConnectorName = item.id;
+    try {
+      const res = await eng.her.probeAndSaveConnector({
+        name: item.id,
+        url: item.url,
+        mode: 'open',
+        existingNames: this.existingNames(),
+      });
+      if (res.saved) {
+        AppStore.instance.showToast(herL('Added %@', item.name));
+      } else if (res.errorMessage.length > 0) {
+        AppStore.instance.showToast(res.errorMessage);
+      }
+      await this.reloadConnectors();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.fixingConnectorName = '';
+    }
+  }
+
   private async fixConnector(c: HerConnectorItemDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.fixingConnectorName.length > 0 || this.isConnectorsOffline()) return;
@@ -9602,14 +9965,26 @@ struct HerConnectorsPageView {
   private filteredConnected(): Array<HerConnectorItemDto> {
     if (this.data === null) return [];
     const q: string = this.query.trim().toLowerCase();
-    if (q.length === 0) return this.data.connected;
-    return this.data.connected.filter(
-      (c: HerConnectorItemDto) =>
-        c.title.toLowerCase().includes(q) ||
-        c.name.toLowerCase().includes(q) ||
-        c.about.toLowerCase().includes(q) ||
-        c.summary.toLowerCase().includes(q)
-    );
+    const base: Array<HerConnectorItemDto> = q.length === 0
+      ? [...this.data.connected]
+      : this.data.connected.filter(
+          (c: HerConnectorItemDto) =>
+            c.title.toLowerCase().includes(q) ||
+            c.name.toLowerCase().includes(q) ||
+            c.about.toLowerCase().includes(q) ||
+            c.summary.toLowerCase().includes(q)
+        );
+    // What needs the owner first; commands, which run on the machine as the owner, last.
+    base.sort((a: HerConnectorItemDto, b: HerConnectorItemDto) => {
+      const aNeeds = a.enabled && a.needsOwnerAction ? 0 : 1;
+      const bNeeds = b.enabled && b.needsOwnerAction ? 0 : 1;
+      if (aNeeds !== bNeeds) return aNeeds - bNeeds;
+      const aCmd = a.isCommand ? 1 : 0;
+      const bCmd = b.isCommand ? 1 : 0;
+      if (aCmd !== bCmd) return aCmd - bCmd;
+      return a.title.localeCompare(b.title);
+    });
+    return base;
   }
 
   private catalogGroups(): Array<CatalogGroupBucket> {
@@ -9983,7 +10358,11 @@ struct HerConnectorsPageView {
                         .layoutWeight(1)
                         .alignItems(HorizontalAlign.Start)
 
-                        Text(L('Connect'))
+                        Text(
+                          item.openNoAuth && this.fixingConnectorName === item.id
+                            ? herL('Connecting…')
+                            : L('Connect')
+                        )
                           .fontSize(13)
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.brandAccent)
@@ -9997,12 +10376,16 @@ struct HerConnectorsPageView {
                       .alignItems(VerticalAlign.Center)
                       .onClick(() => {
                         if (this.isConnectorsOffline()) return;
-                        this.connectName = item.id;
-                        this.connectTitle = item.name;
-                        this.connectUrl = item.url;
-                        this.connectTokenUrl = item.tokenPageUrl;
-                        this.connectCurated = true;
-                        this.connectOpen = true;
+                        if (item.openNoAuth) {
+                          this.connectOpenNoAuth(item);
+                        } else {
+                          this.connectName = item.id;
+                          this.connectTitle = item.name;
+                          this.connectUrl = item.url;
+                          this.connectTokenUrl = item.tokenPageUrl;
+                          this.connectCurated = true;
+                          this.connectOpen = true;
+                        }
                       })
                     }
                   },
@@ -10055,9 +10438,34 @@ struct HerConnectorGroupPageView {
   @State groupTitle: string = '';
   @State connectOpen: boolean = false;
   @State connectEntry: HerCatalogConnectorDto | null = null;
+  @State fixingId: string = '';
 
   aboutToAppear(): void {
     this.loadGroup();
+  }
+
+  private async connectOpenNoAuth(item: HerCatalogConnectorDto): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.fixingId.length > 0) return;
+    this.fixingId = item.id;
+    try {
+      const res = await eng.her.probeAndSaveConnector({
+        name: item.id,
+        url: item.url,
+        mode: 'open',
+        existingNames: [],
+      });
+      if (res.saved) {
+        AppStore.instance.showToast(herL('Added %@', item.name));
+      } else if (res.errorMessage.length > 0) {
+        AppStore.instance.showToast(res.errorMessage);
+      }
+      await this.loadGroup();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.fixingId = '';
+    }
   }
 
   private async loadGroup(): Promise<void> {
@@ -10123,6 +10531,8 @@ struct HerConnectorGroupPageView {
                     .onClick(() => {
                       if (item.connected) {
                         AppStore.instance.pushRoute(createRouteEntry('HerConnector', item.id));
+                      } else if (item.openNoAuth) {
+                        this.connectOpenNoAuth(item);
                       } else {
                         this.connectEntry = item;
                         this.connectOpen = true;
@@ -10180,6 +10590,8 @@ struct HerConnectorDetailPageView {
 
   @State detail: HerConnectorDetailDto | null = null;
   @State checking: boolean = false;
+  @State loading: boolean = true;
+  @State errorText: string = '';
   @State confirmDisconnect: boolean = false;
 
   aboutToAppear(): void {
@@ -10188,11 +10600,20 @@ struct HerConnectorDetailPageView {
 
   private async loadDetail(): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null || this.connectorName.length === 0) return;
+    if (eng === null || this.connectorName.length === 0) {
+      this.loading = false;
+      return;
+    }
+    this.loading = true;
+    this.errorText = '';
     try {
       this.detail = await eng.her.loadConnectorDetail(this.connectorName);
-    } catch {
+      this.errorText = '';
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
       this.detail = null;
+    } finally {
+      this.loading = false;
     }
   }
 
@@ -10262,7 +10683,46 @@ struct HerConnectorDetailPageView {
           palette: this.palette,
         })
 
-        if (this.detail === null || this.detail.connector === null) {
+        if (this.loading) {
+          Column() {
+            MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.errorText.length > 0 && this.detail === null) {
+          Column({ space: 10 }) {
+            HermeshSymbol({
+              name: 'exclamationmark.triangle',
+              sizeVp: 36,
+              color: this.palette.danger,
+            })
+            Text(herL('Couldn’t Read This Connector'))
+              .fontSize(15.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(this.errorText)
+              .fontSize(13)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+            Button(L('Try Again'))
+              .height(36)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(18)
+              .onClick(() => {
+                this.loadDetail();
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 28, right: 28 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.detail === null || this.detail.connector === null) {
           Column({ space: 10 }) {
             HermeshSymbol({
               name: 'powerplug',
@@ -10298,6 +10758,26 @@ struct HerConnectorDetailPageView {
     if (this.detail !== null && this.detail.connector !== null) {
       Scroll() {
         Column({ space: 16 }) {
+          // Offline banner: Her can't reach the connector while the machine is away.
+          if (this.herState.statusPhase === 'offline') {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'icloud.slash',
+                sizeVp: 16,
+                color: this.palette.inkSecondary,
+              })
+              Text(herL('%@ is offline. Connectors are kept on it and come back with it.', this.herState.machineName))
+                .fontSize(12.5)
+                .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding(12)
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(12)
+            .alignItems(VerticalAlign.Top)
+          }
+
           // 80x80 Hero Connector Tile
           Column({ space: 8 }) {
             HerConnectorTileView({
@@ -10500,12 +10980,18 @@ struct HerConnectorDetailPageView {
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
               Blank()
-              Text(this.checking ? herL('Checking…') : herL('Check Again'))
+              Text(
+                this.checking
+                  ? herL('Checking…')
+                  : this.detail.checkedAt.length > 0
+                    ? this.detail.checkedAt
+                    : herL('Check Again')
+              )
                 .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.accentText)
+                .fontWeight(this.checking || this.detail.checkedAt.length === 0 ? FontWeight.Medium : FontWeight.Regular)
+                .fontColor(this.checking || this.detail.checkedAt.length === 0 ? this.palette.accentText : this.palette.inkSecondary)
                 .onClick(() => {
-                  this.recheck();
+                  if (!this.checking) this.recheck();
                 })
             }
             .width('100%')
@@ -10938,11 +11424,11 @@ struct HerChannelAddPageView {
       this.pollTimer = -1;
     }
     const eng = AppStore.instance.getEngine();
-    if (
-      eng !== null &&
-      this.regId.length > 0 &&
-      (this.regStatus === null || this.regStatus.state === 'waiting' || this.regStatus.state === 'scanned')
-    ) {
+    const state = this.regStatus?.state ?? '';
+    const terminal = state === 'connected' || state === 'expired' || state === 'failed' ||
+      state === 'denied' || state === 'blocked';
+    // Cancel every in-flight registration on exit: waiting, scanned, and WeChat's need_code/bad_code.
+    if (eng !== null && this.regId.length > 0 && !terminal) {
       eng.her.cancelChannelRegistration(this.regId).catch(() => {});
     }
   }
@@ -11440,8 +11926,19 @@ struct HerChannelAddPageView {
       .borderRadius(20)
       .border({ width: 0.5, color: this.palette.border })
       .alignItems(HorizontalAlign.Center)
-    } else {
+    } else if (this.madeAccount.state === 'connected') {
       this.renderWhatsNextSummary(this.madeAccountId.length > 0 ? this.madeAccountId : this.regStatus?.accountId ?? '', false)
+    } else {
+      // The account exists but hasn't reached `connected` yet: keep connecting, never show "Connected" early.
+      Column({ space: 10 }) {
+        LoadingProgress().width(26).height(26).color(this.palette.brandAccent)
+        Text(herL('Connecting…'))
+          .fontSize(14)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
+      .padding(32)
+      .alignItems(HorizontalAlign.Center)
     }
   }
 
@@ -12074,14 +12571,46 @@ struct HerChannelAccountPageView {
             .alignItems(HorizontalAlign.Start)
           }
 
-          if (!this.detail.account.claimed && (this.claimCode.length > 0 || this.detail.claimCode.length > 0)) {
-            Column({ space: 8 }) {
-              Text(`pair ${this.claimCode.length > 0 ? this.claimCode : this.detail.claimCode}`)
-                .fontSize(18)
-                .fontFamily('monospace')
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+          if (!this.detail.account.claimed) {
+            Column({ space: 12 }) {
+              Text(
+                herL(
+                  'In %@, send this to %@',
+                  channelInSentence(this.detail.account.kind),
+                  this.detail.account.username.length > 0
+                    ? `@${this.detail.account.username}`
+                    : this.detail.account.name
+                )
+              )
+                .fontSize(13.5)
+                .fontColor(this.palette.inkSecondary)
+                .textAlign(TextAlign.Center)
+                .width('100%')
+
+              if (this.claimCode.length === 0 && this.detail.claimCode.length === 0) {
+                Row({ space: 8 }) {
+                  LoadingProgress().width(16).height(16).color(this.palette.brandAccent)
+                  Text(herL('Waiting for the code…'))
+                    .fontSize(12.5)
+                    .fontColor(this.palette.inkSecondary)
+                }
+              } else {
+                Row({ space: 10 }) {
+                  Text(`pair ${this.claimCode.length > 0 ? this.claimCode : this.detail.claimCode}`)
+                    .fontSize(18)
+                    .fontFamily('monospace')
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.palette.ink)
+                    .copyOption(CopyOptions.LocalDevice)
+                    .layoutWeight(1)
+                  HermeshSymbol({
+                    name: 'doc.on.doc',
+                    sizeVp: 15,
+                    color: this.palette.inkSecondary,
+                  })
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 10, bottom: 10 })
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(10)
                 .onClick(() => {
@@ -12089,12 +12618,52 @@ struct HerChannelAccountPageView {
                   copyTextToClipboard(`pair ${code}`);
                   AppStore.instance.showToast(L('Copied'));
                 })
+
+                Row({ space: 6 }) {
+                  LoadingProgress().width(13).height(13).color(this.palette.inkTertiary)
+                  Text(herL('Valid for 1 hour · Waiting'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                }
+              }
+
+              Button(L('Cancel'))
+                .width('100%')
+                .height(40)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .backgroundColor(this.palette.dangerSoft)
+                .fontColor(this.palette.danger)
+                .borderRadius(12)
+                .onClick(() => {
+                  const eng = AppStore.instance.getEngine();
+                  if (eng !== null) {
+                    eng.her.removeChannelAccount(this.accountId).then(() => {
+                      AppStore.instance.showToast(L('Cancelled'));
+                      AppStore.instance.popRoute();
+                    }).catch(() => {
+                      AppStore.instance.popRoute();
+                    });
+                  }
+                })
             }
             .width('100%')
             .padding(16)
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
+            .alignItems(HorizontalAlign.Center)
+
+            Text(
+              herL(
+                'Whoever sends this becomes Her’s owner in %@. Until then, Her answers no one.',
+                channelInSentence(this.detail.account.kind)
+              )
+            )
+              .fontSize(12)
+              .fontColor(this.palette.inkTertiary)
+              .width('100%')
+              .padding({ left: 4, right: 4 })
           }
 
           if (this.detail.account.claimed) {
@@ -12565,6 +13134,8 @@ struct HerSearchPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State searchData: HerWebSearchDto | null = null;
+  @State errorText: string = '';
+  @State loading: boolean = true;
   @State keyTarget: HerWebSearchSourceDto | null = null;
   @State confirmRemoveTarget: HerWebSearchSourceDto | null = null;
   @State keyDraft: string = '';
@@ -12579,11 +13150,19 @@ struct HerSearchPageView {
 
   private async loadSearch(): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
+    if (eng === null) {
+      this.loading = false;
+      return;
+    }
+    this.loading = true;
+    this.errorText = '';
     try {
       this.searchData = await eng.her.loadWebSearchSettings();
-    } catch {
-      // Ignore
+      this.errorText = '';
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.loading = false;
     }
   }
 
@@ -12689,7 +13268,46 @@ struct HerSearchPageView {
           palette: this.palette,
         })
 
-        if (this.searchData !== null) {
+        if (this.loading && this.searchData === null) {
+          Column() {
+            MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.searchData === null && this.errorText.length > 0) {
+          Column({ space: 10 }) {
+            HermeshSymbol({
+              name: 'exclamationmark.triangle',
+              sizeVp: 34,
+              color: this.palette.danger,
+            })
+            Text(herL('Can’t Read the Search Services'))
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(this.errorText)
+              .fontSize(13)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+            Button(L('Try Again'))
+              .height(36)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(18)
+              .onClick(() => {
+                this.loadSearch();
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 28, right: 28 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.searchData !== null) {
           this.renderSearchContent()
         } else {
           Column() {
@@ -12847,6 +13465,23 @@ struct HerSearchPageView {
                             })
                           }
                           .alignItems(VerticalAlign.Center)
+                        } else if (!src.configured) {
+                          // No key/account yet: an action button, not a switch that can't do anything.
+                          Text(src.needs === 'account' ? L('Connect') : herL('Add Key'))
+                            .fontSize(12.5)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.accentText)
+                            .padding({ left: 11, right: 11, top: 5, bottom: 5 })
+                            .backgroundColor(this.palette.brandAccentSoft)
+                            .borderRadius(14)
+                            .onClick(() => {
+                              if (src.needs === 'account') {
+                                AppStore.instance.pushRoute(createRouteEntry('HerModel'));
+                              } else {
+                                this.keyDraft = '';
+                                this.keyTarget = src;
+                              }
+                            })
                         } else {
                           Toggle({ type: ToggleType.Switch, isOn: src.enabled })
                             .selectedColor(this.palette.brandAccent)
@@ -12863,16 +13498,8 @@ struct HerSearchPageView {
                       .alignItems(VerticalAlign.Center)
 
                       Row({ space: 12 }) {
-                        if (src.needs === 'account' && !src.configured) {
-                          Text(L('Connect'))
-                            .fontSize(12.5)
-                            .fontWeight(FontWeight.Medium)
-                            .fontColor(this.palette.accentText)
-                            .onClick(() => {
-                              AppStore.instance.pushRoute(createRouteEntry('HerModel'));
-                            })
-                        } else if (src.needs !== 'account' && src.keyOrigin !== 'env') {
-                          Text(src.keyOrigin === 'saved' ? herL('Replace Key') : herL('Add Key'))
+                        if (src.configured && src.needs !== 'account' && src.keyOrigin !== 'env') {
+                          Text(herL('Replace Key'))
                             .fontSize(12.5)
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.accentText)
@@ -13615,6 +14242,8 @@ struct HerBrowserPageView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State settings: HerBrowserSettingsDto | null = null;
+  @State errorText: string = '';
+  @State loading: boolean = true;
   @State installing: boolean = false;
   @State newSiteInput: string = '';
   @State newSiteLevel: string = 'act';
@@ -13649,6 +14278,41 @@ struct HerBrowserPageView {
   private browserComputerLabel(): string {
     const cur = this.settings;
     return cur !== null && cur.os === 'linux' ? herL('Linux computer') : herL('Mac');
+  }
+
+  private browserYoursBadge(): string {
+    const cur = this.settings;
+    if (cur === null) return '';
+    switch (cur.yoursState) {
+      case 'on': return herL('In use');
+      case 'ready': return L('Connected');
+      case 'outdated': return herL('Needs update');
+      default: return herL('Not connected');
+    }
+  }
+
+  private browserYoursNote(): string {
+    const cur = this.settings;
+    if (cur === null) return '';
+    const computer = this.browserComputerLabel();
+    switch (cur.yoursState) {
+      case 'off':
+        return herL('Let Her open sites that need your sign-ins in your own Chrome, on the %@ Her runs on. It is connected there, by adding the Hermesh extension; here you can see how it stands.', computer);
+      case 'ready':
+        return herL('The extension is connected, but Her doesn’t use it yet.');
+      case 'on':
+        return herL('Her’s tabs go in a “Hermesh” tab group and work in the background. Closing the “debugging” bar at the top of Chrome takes a tab back.');
+      case 'lost':
+        return herL('The extension is not connected. Check that Chrome is open on the %@ Her runs on, and that Hermesh is on in its extensions page.', computer);
+      case 'outdated':
+        return herL('The extension and Hermesh on the %@ Her runs on are not the same version; the older one needs an update.', computer);
+      default:
+        return '';
+    }
+  }
+
+  private browserInstallCapable(): boolean {
+    return this.herState.missingMethods?.includes('browser/install') !== true;
   }
 
   private builtinBrowserNote(): string {
@@ -13708,11 +14372,19 @@ struct HerBrowserPageView {
 
   private async loadBrowser(): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null) return;
+    if (eng === null) {
+      this.loading = false;
+      return;
+    }
+    this.loading = true;
+    this.errorText = '';
     try {
       this.settings = await eng.her.loadBrowserSettings();
-    } catch {
-      // Ignore
+      this.errorText = '';
+    } catch (err) {
+      this.errorText = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.loading = false;
     }
   }
 
@@ -13777,7 +14449,46 @@ struct HerBrowserPageView {
           palette: this.palette,
         })
 
-        if (this.settings !== null) {
+        if (this.loading && this.settings === null) {
+          Column() {
+            MovingMarkView({ sizeVp: 26, isDark: this.palette.isDark })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.settings === null && this.errorText.length > 0) {
+          Column({ space: 10 }) {
+            HermeshSymbol({
+              name: 'exclamationmark.triangle',
+              sizeVp: 34,
+              color: this.palette.danger,
+            })
+            Text(herL('Can’t Read the Browser'))
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(this.errorText)
+              .fontSize(13)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
+            Button(L('Try Again'))
+              .height(36)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(18)
+              .onClick(() => {
+                this.loadBrowser();
+              })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 28, right: 28 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else if (this.settings !== null) {
           this.renderBrowserSettings()
         } else {
           Column() {
@@ -13852,17 +14563,33 @@ struct HerBrowserPageView {
                   .fontSize(14.5)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
-                Text(
-                  this.settings.yoursState === 'on'
-                    ? herL('In use')
-                    : this.settings.yoursState === 'ready'
-                      ? L('Connected')
-                      : herL('Not connected')
-                )
+                Text(this.browserYoursBadge())
                   .fontSize(13)
-                  .fontColor(this.settings.yoursState === 'on' ? this.palette.success : this.palette.inkSecondary)
+                  .fontWeight(this.settings.yoursState === 'outdated' || this.settings.yoursState === 'lost' ? FontWeight.Medium : FontWeight.Regular)
+                  .fontColor(
+                    this.settings.yoursState === 'on'
+                      ? this.palette.success
+                      : this.settings.yoursState === 'outdated' || this.settings.yoursState === 'lost'
+                        ? this.palette.indicatorOrange
+                        : this.palette.inkSecondary
+                  )
               }
               .width('100%')
+
+              if (this.settings.connectedChromeName.length > 0) {
+                Text(herChromeName(this.settings.connectedChromeName))
+                  .fontSize(12.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .width('100%')
+              }
+
+              if (this.browserYoursNote().length > 0) {
+                Text(this.browserYoursNote())
+                  .fontSize(12)
+                  .lineHeight(17)
+                  .fontColor(this.palette.inkSecondary)
+                  .width('100%')
+              }
 
               if (this.settings.yoursState === 'ready') {
                 Button(herL('Use'))
@@ -13920,7 +14647,7 @@ struct HerBrowserPageView {
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Center)
-                } else if (this.settings.canInstallBuiltin) {
+                } else if (this.settings.canInstallBuiltin && this.browserInstallCapable()) {
                   Button(herL('Install Browser'))
                     .width('100%')
                     .height(38)
