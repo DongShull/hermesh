@@ -4007,3 +4007,8 @@ export interface ScreenLinkTransitionDto {
 }
 export declare function screenLinkTransition(prevPhase: string, phase: string, live: boolean, lost: boolean): ScreenLinkTransitionDto;
 export declare function screenResumeAllowed(endedReason: string): boolean;
+
+export declare function privacyPolicyUrl(): string;
+export declare function validEnvironmentName(name: string): boolean;
+export declare function clampMenuWidth(width: number, screen: number, panel: boolean): number;
+export declare function sidebarFits(screen: number, menu: number, panel: boolean): boolean;

@@ -57,6 +57,7 @@ import {
   StorageCleanupDto,
   WakeItemDto,
   WorldSnapshotDto,
+  validEnvironmentName,
 } from '../gen/hermesh_sdk';
 import {
   AppRouteEntry,
@@ -2111,7 +2112,7 @@ struct EnvironmentNameRouteView {
   private canSave(): boolean {
     const n: string = this.normalized();
     const m: MachineDto | null = this.findMachine();
-    if (this.saving || m === null || n.length === 0 || n.includes('/') || n.length > 64) return false;
+    if (this.saving || m === null || !validEnvironmentName(n)) return false;
     return n !== m.name;
   }
 

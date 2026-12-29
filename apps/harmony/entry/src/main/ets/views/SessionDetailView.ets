@@ -781,7 +781,7 @@ export struct SessionDetailView {
   @State sideWide: boolean = false;
   @State sidePanelMax: boolean = false;
   @State sidePanelNewMenuOpen: boolean = false;
-  @State sidePanelOpen: boolean = false;
+  @State @Watch('syncPanelBeside') sidePanelOpen: boolean = false;
   @State sidePanelTabs: Array<string> = ['side', 'changes', 'files'];
   @State sidePanelActiveTab: string = 'side';
   @State sideFilesDir: string = '';
@@ -863,8 +863,13 @@ export struct SessionDetailView {
     this.bindSession();
   }
 
+  private syncPanelBeside(): void {
+    AppStore.instance.setPanelBeside(this.sidePanelOpen);
+  }
+
   aboutToDisappear(): void {
     this.alive = false;
+    if (this.sidePanelOpen) AppStore.instance.setPanelBeside(false);
     if (this.gripUnsub !== null) {
       this.gripUnsub();
       this.gripUnsub = null;
@@ -4282,6 +4287,7 @@ export struct SessionDetailView {
             }
           }
           .width(this.sidePanelMax ? '100%' : '45%')
+          .constraintSize({ minWidth: 380 })
           .height('100%')
           .border({ width: { left: this.sidePanelMax ? 0 : 1 }, color: this.palette.border })
         }
@@ -4295,7 +4301,8 @@ export struct SessionDetailView {
       }
     }.width('100%').height('100%')
     .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
-      this.sideWide = Number(next.width) >= 840;
+      // Allow opening when switching the sidebar to its 74vp rail makes room.
+      this.sideWide = Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780;
       if (!this.sideWide) {
         this.sidePanelMax = false;
         this.sidePanelNewMenuOpen = false;

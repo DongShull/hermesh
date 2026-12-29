@@ -1608,6 +1608,7 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
     }
   }
   const atText = L("Resets %@ %@", date, hhmm);
+  if (w.minutes > 1440) return atText;
   const minsLeft = Math.max(1, Math.ceil((w.resetsAt.getTime() - now.getTime()) / 60_000));
   let leftText: string;
   if (minsLeft < 60) {

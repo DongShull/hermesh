@@ -17,6 +17,7 @@ export const STRING_BUNDLES = {
   HER: "HermeshHer",
 } as const;
 
+let chineseLocale = false;
 let currentLang: SupportedLanguage = "en";
 const loadedTables = new Map<string, StringTable>();
 let tableLoader: ((bundle: string, lang: string) => StringTable | null) | null = null;
@@ -52,9 +53,14 @@ export function chooseLanguage(preferredTags: readonly string[]): SupportedLangu
 }
 
 export function useLanguage(preferredTags: readonly string[]): SupportedLanguage {
+  chineseLocale = /^zh(?:[-_]|$)/i.test(preferredTags[0]?.trim() ?? "");
   currentLang = chooseLanguage(preferredTags);
   void i18n.changeLanguage(pickLanguage([currentBcp47Locale()]));
   return currentLang;
+}
+
+export function privacyPolicyUrl(): string {
+  return chineseLocale ? "https://hermesh.io/zh/privacy" : "https://hermesh.io/en/privacy";
 }
 
 export function currentLanguage(): SupportedLanguage {

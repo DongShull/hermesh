@@ -26,7 +26,7 @@ import {
   AgentProviderDto,
   ClientGrantDto,
   codingAgentTitle,
-  currentLanguage,
+  privacyPolicyUrl,
   formatDateOnly,
   isPlainHttpAddress,
   JoinPollResultDto,
@@ -892,12 +892,6 @@ export struct OnboardingView {
     );
   }
 
-  private privacyPolicyUrl(): string {
-    return currentLanguage() === 'zh-Hans'
-      ? 'https://hermesh.io/zh/privacy'
-      : 'https://hermesh.io/en/privacy';
-  }
-
   private lockScreenNotices(): Array<LockNoticeItemSpec> {
     return [
       {
@@ -1485,7 +1479,7 @@ export struct OnboardingView {
               .fontColor('#7AFFFFFF')
               .decoration({ type: TextDecorationType.Underline, color: '#7AFFFFFF' })
               .onClick(() => {
-                AppStore.instance.openExternalUrl(this.privacyPolicyUrl());
+                AppStore.instance.openExternalUrl(privacyPolicyUrl());
               })
           }
           .width('100%')

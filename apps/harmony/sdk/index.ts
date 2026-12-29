@@ -6386,3 +6386,17 @@ export {
   type NetworkTransitionAction,
   type NetworkTransitionResult,
 };
+
+export { privacyPolicyUrl } from "./strings.ts";
+
+export function validEnvironmentName(name: string): boolean {
+  return name.length > 0 && !name.includes("/") && new TextEncoder().encode(name).length <= 64;
+}
+
+export function clampMenuWidth(width: number, screen: number, panel: boolean): number {
+  return Math.max(240, Math.min(width, 400, screen - 400 - (panel ? 380 : 0)));
+}
+
+export function sidebarFits(screen: number, menu: number, panel: boolean): boolean {
+  return screen >= 722 && screen >= menu + 400 + (panel ? 380 : 0);
+}

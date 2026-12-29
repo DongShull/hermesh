@@ -1342,11 +1342,16 @@ export struct DrawerSidebarView {
                 if (item.kind === 'secHeader' && item.section !== undefined) {
                   this.renderSessionSectionHeader(item.section)
                 } else if (item.kind === 'secEmpty') {
-                  Text(L('None right now'))
+                  Text(item.section?.grouping === 'machine'
+                    ? L('No tasks yet · Drop a task here to move it')
+                    : L('None right now'))
                     .fontSize(13)
                     .fontColor(this.palette.inkTertiary)
                     .padding({ left: 26, right: 16, top: 6, bottom: 6 })
                     .width('100%')
+                    .onDrop(() => {
+                      if (item.section?.grouping === 'machine') this.dropRow(item.section, '');
+                    })
                 } else if (item.kind === 'row' && item.row !== undefined) {
                   Column({ space: 0 }) {
                     this.renderSessionTreeRow(item.section!, item.row)
@@ -1386,6 +1391,9 @@ export struct DrawerSidebarView {
         .layoutWeight(1)
         .cachedCount(6)
         .scrollBar(BarState.Off)
+        .onReachEnd(() => {
+          if (this.world.hasMoreSessions) this.handleLoadOlderSessions();
+        })
 
         // Dedicated pinned bottom footer bar BELOW Scroll() so list rows never collide with avatar
         Row() {
@@ -2492,7 +2500,6 @@ export struct CompactRailView {
   @State rootName: string = AppStore.instance.root;
   @State routeDepth: number = AppStore.instance.routeStack.length;
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
-  @State windowWidthVp: number = AppStore.instance.windowWidthVp;
   @State herUnreadCount: number = computeHerUnreadCount();
   @State attentionCount: number = AppStore.instance.attentionCount();
   @State accountMenuOpen: boolean = false;
@@ -2538,13 +2545,12 @@ export struct CompactRailView {
     this.rootName = s.root;
     this.routeDepth = s.routeStack.length;
     this.selectedSessionId = s.selectedSessionId;
-    this.windowWidthVp = s.windowWidthVp;
     this.herUnreadCount = computeHerUnreadCount();
     this.attentionCount = s.attentionCount();
   }
 
   private handleExpandSidebar(): void {
-    if (this.windowWidthVp >= 722) {
+    if (AppStore.instance.sidebarFits()) {
       AppStore.instance.setMenuRail(false);
     } else {
       AppStore.instance.setDrawerOpen(true);
@@ -6976,250 +6982,5 @@ export struct UsageLimitsSheetView {
       .borderRadius(26)
     }
     .width('100%')
-  }
-}
-
-// ============================================================================
-// 5. SessionsPane (retained for standalone Tasks hub & Index compatibility)
-// ============================================================================
-
-@Component
-export struct SessionsPane {
-  @Prop world: WorldSnapshotDto = AppStore.instance.world;
-  @Prop selectedSessionId: string = '';
-  @Prop palette: HermeshPalette = LIGHT_PALETTE;
-
-  @State query: string = '';
-  @State machineFilter: string = '';
-  @State showArchived: boolean = false;
-
-  private filteredSessions(): Array<SessionCardDto> {
-    const q: string = this.query.trim().toLowerCase();
-    const out: Array<SessionCardDto> = [];
-    for (let i: number = 0; i < this.world.sessions.length; i++) {
-      const s: SessionCardDto = this.world.sessions[i];
-      if (!this.showArchived && s.status === 'archived') continue;
-      if (this.showArchived && s.status !== 'archived') continue;
-      if (this.machineFilter.length > 0 && s.machineId !== this.machineFilter) continue;
-      if (q.length > 0) {
-        const hay: string =
-          `${s.title} ${s.projectId} ${s.machineName} ${s.branch} ${s.agentTitle}`.toLowerCase();
-        if (hay.indexOf(q) < 0) continue;
-      }
-      out.push(s);
-    }
-    return out;
-  }
-
-  private toggleCardPin(s: SessionCardDto): void {
-    const eng = AppStore.instance.getEngine();
-    if (eng !== null) {
-      eng.setSessionPinned(s.machineId, s.sessionId, !s.pinned);
-    }
-  }
-
-  private toggleCardArchived(s: SessionCardDto): void {
-    const eng = AppStore.instance.getEngine();
-    if (eng !== null) {
-      const targetArchived: boolean = s.status !== 'archived';
-      eng.setSessionArchived(s.machineId, s.sessionId, targetArchived);
-      if (targetArchived) {
-        AppStore.instance.showToast(L('Task archived'), () => {
-          eng.setSessionArchived(s.machineId, s.sessionId, false);
-        });
-      }
-    }
-  }
-
-  build() {
-    Column({ space: 10 }) {
-      Row() {
-        Text(sessionsL('Tasks'))
-          .fontSize(26)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-        Blank()
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'plus',
-            sizeVp: 13,
-            color: this.palette.bg,
-            strokeWidth: 2.2,
-          })
-          Text(L('New'))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.bg)
-        }
-        .height(34)
-        .padding({ left: 14, right: 14 })
-        .backgroundColor(this.palette.ink)
-        .borderRadius(17)
-        .onClick(() => {
-          AppStore.instance.openRoot('NewSession', this.machineFilter);
-        })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 12 })
-
-      Row() {
-        TextInput({ text: this.query, placeholder: L('Search tasks, branches, projects…') })
-          .height(38)
-          .fontSize(13.5)
-          .fontColor(this.palette.ink)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(10)
-          .border({ width: 0.5, color: this.palette.border })
-          .onChange((v: string) => {
-            this.query = v;
-          })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16 })
-
-      Scroll() {
-        Row({ space: 8 }) {
-          this.renderFilterChip(L('All'), this.machineFilter.length === 0 && !this.showArchived, () => {
-            this.machineFilter = '';
-            this.showArchived = false;
-          })
-          ForEach(
-            this.world.machines,
-            (m: MachineDto) => {
-              this.renderFilterChip(
-                m.name,
-                this.machineFilter === m.machineId && !this.showArchived,
-                () => {
-                  this.machineFilter = m.machineId;
-                  this.showArchived = false;
-                }
-              )
-            },
-            (m: MachineDto) => `sp-flt-${m.machineId}`
-          )
-          this.renderFilterChip(sessionsL('Archived'), this.showArchived, () => {
-            this.showArchived = !this.showArchived;
-          })
-        }
-        .padding({ left: 16, right: 16 })
-      }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .width('100%')
-
-      List({ space: 8 }) {
-        ForEach(
-          this.filteredSessions(),
-          (s: SessionCardDto) => {
-            ListItem() {
-              this.renderSessionCard(s)
-            }
-          },
-          (s: SessionCardDto) => `sp-sess-${s.sessionId}-${s.status}-${s.pinned}-${s.updatedAtSec}`
-        )
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .padding({ left: 16, right: 16, bottom: 16 })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  renderFilterChip(label: string, active: boolean, onTap: () => void) {
-    Text(label)
-      .fontSize(12.5)
-      .fontWeight(active ? FontWeight.Bold : FontWeight.Regular)
-      .fontColor(active ? this.palette.bg : this.palette.inkSecondary)
-      .backgroundColor(active ? this.palette.ink : this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: active ? this.palette.ink : this.palette.border })
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .onClick(() => {
-        onTap();
-      })
-  }
-
-  @Builder
-  renderSessionCard(s: SessionCardDto) {
-    Column({ space: 6 }) {
-      Row() {
-        Row({ space: 6 }) {
-          Row()
-            .width(8)
-            .height(8)
-            .borderRadius(4)
-            .backgroundColor(
-              s.status === 'running'
-                ? this.palette.success
-                : s.status === 'waiting'
-                  ? this.palette.warning
-                  : s.status === 'failed'
-                    ? this.palette.danger
-                    : this.palette.inkTertiary
-            )
-          Text(s.title)
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .layoutWeight(1)
-
-        Text(s.pinned ? L('Unpin') : L('Pin'))
-          .fontSize(11)
-          .fontColor(this.palette.inkTertiary)
-          .padding({ left: 8, right: 6, top: 2, bottom: 2 })
-          .onClick(() => {
-            this.toggleCardPin(s);
-          })
-
-        Text(s.status === 'archived' ? L('Unarchive') : L('Archive'))
-          .fontSize(11)
-          .fontColor(this.palette.inkTertiary)
-          .padding({ left: 6, right: 4, top: 2, bottom: 2 })
-          .onClick(() => {
-            this.toggleCardArchived(s);
-          })
-      }
-      .width('100%')
-
-      Row({ space: 8 }) {
-        Text(`${s.machineName} · ${s.projectId} · ${s.agentTitle}`)
-          .fontSize(12)
-          .fontColor(this.palette.inkSecondary)
-        Blank()
-        if (s.filesChanged > 0) {
-          Text(`+${s.insertions} −${s.deletions}`)
-            .fontSize(11.5)
-            .fontFeature('"tnum" 1')
-            .fontColor(this.palette.success)
-        }
-      }
-      .width('100%')
-
-      if (s.branch.length > 0) {
-        Text(s.branch)
-          .fontFamily('monospace')
-          .fontSize(11)
-          .fontColor(this.palette.inkTertiary)
-      }
-    }
-    .width('100%')
-    .padding(14)
-    .backgroundColor(
-      this.selectedSessionId === s.sessionId ? this.palette.surfaceElevated : this.palette.surface
-    )
-    .borderRadius(14)
-    .border({
-      width: this.selectedSessionId === s.sessionId ? 1.2 : 0.5,
-      color: this.selectedSessionId === s.sessionId ? this.palette.ink : this.palette.border,
-    })
-    .alignItems(HorizontalAlign.Start)
-    .onClick(() => {
-      AppStore.instance.openSession(s);
-    })
   }
 }

@@ -186,6 +186,7 @@ import {
   type RichSessionDetailDto,
   buildNotificationWantParams,
   chooseLanguage,
+  clampMenuWidth, sidebarFits, validEnvironmentName, privacyPolicyUrl,
   cleanClientDisplayLabel,
   computeActivityAlerts,
   computeAgentLimits,
@@ -1579,9 +1580,10 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
     }));
     const quota = computeAgentLimits(limitMachines, nowSec).find((c) => c.agent === "antigravity")!;
     assert.match(quota.reportedByLine, /last known limits/);
-    assert.match(quota.bars[0].resetLabel, /2 hr left/);
+    assert.match(quota.bars[0].resetLabel, /^Resets /);
+    assert.doesNotMatch(quota.bars[0].resetLabel, / · /);
     const later = computeAgentLimits(limitMachines, nowSec + 3600).find((c) => c.agent === "antigravity")!;
-    assert.match(later.bars[0].resetLabel, /1 hr left/);
+    assert.equal(later.bars[0].resetLabel, quota.bars[0].resetLabel);
     assert.equal(computeAgentLimits(limitMachines, nowSec + 7200).find((c) => c.agent === "antigravity")?.bars.length, 0);
     const limitCards = computeAgentLimits(limitMachines, nowSec);
     const claudeLim = limitCards.find((c) => c.agent === "claude")!;
@@ -2930,7 +2932,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
 
     const bootstrap = fs.readFileSync(path.join(etsRootDir, "model/Bootstrap.ets"), "utf8");
     assert.match(bootstrap, /ensureMathFontLoaded/);
-    assert.match(bootstrap, /resolveCanonicalLang/);
+    assert.ok(bootstrap.includes("const activeLang = useLanguage([sysLang])"));
 
     // Verify all 47 accessibilityDescription misuses on icon buttons were replaced with accessibilityText
     for (const file of [
@@ -7231,5 +7233,99 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   test("OfficePreview rejects missing arguments before allocating work or accessing argv", () => {
     const office = read("../cpp/office_napi.cpp");
     assert.match(office, /if \(argc < 2\) \{\s*napi_throw_type_error[^;]+;\s*return nullptr;\s*\}\s*auto \*w = new OfficeWork\(\);/);
+  });
+});
+
+describe("Harmony shell, validation and locale boundaries", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel + ".ets"), "utf8");
+  const shell = read("pages/Index");
+  const drawer = read("views/OverviewAndSessionsView");
+  const account = read("views/AccountSettingsAndSheetsView");
+
+  test("dragging reserves the page and panel, temporary rail preserves the menu width", () => {
+    assert.equal(clampMenuWidth(210, 900, false), 240);
+    assert.equal(clampMenuWidth(450, 900, false), 400);
+    assert.equal(clampMenuWidth(399, 750, false), 350);
+    assert.equal(clampMenuWidth(399, 1120, true), 340);
+    assert.equal(sidebarFits(721, 240, false), false);
+    assert.equal(sidebarFits(722, 322, false), true);
+    assert.equal(sidebarFits(1101, 322, true), false);
+    assert.equal(sidebarFits(1102, 322, true), true);
+    assert.equal(sidebarFits(1101, 322, false), true);
+    assert.match(shell, /clampMenuWidth\(this.dragStartWidth \+ event.offsetX/);
+    assert.match(shell, /saveMenuWidth\(this.menuWidth\)/);
+    assert.match(read("views/SessionDetailView"), /setPanelBeside\(this.sidePanelOpen\)/);
+    assert.match(drawer, /if \(AppStore.instance.sidebarFits\(\)\)/);
+  });
+
+  test("Starting centers the 72vp MovingMark", () => {
+    assert.match(shell, /renderBootLoading\(\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\) \{\s*MovingMarkView\(\{ sizeVp: 72/);
+  });
+
+  test("drawer end and manual retry share the guarded earlier-task loader", () => {
+    assert.match(drawer, /onReachEnd\(\(\) => \{\s*if \(this.world.hasMoreSessions\) this.handleLoadOlderSessions/);
+    assert.match(drawer, /eng === null \|\| this.loadingOlder/);
+    assert.match(drawer, /Load earlier tasks[\s\S]*?onClick\(\(\) => \{\s*this.handleLoadOlderSessions/);
+  });
+
+  test("empty machine sections explain dropping, other sections keep the placeholder", () => {
+    assert.match(drawer, /grouping === 'machine'\s*\? L\('No tasks yet · Drop a task here to move it'\)\s*: L\('None right now'\)/);
+    assert.ok(drawer.includes("if (item.section?.grouping === 'machine') this.dropRow(item.section, '');"));
+    assert.doesNotMatch(drawer, /struct SessionsPane\b/);
+  });
+
+  test("normalized environment names cap UTF-8 bytes including astral characters", () => {
+    for (const name of ["a".repeat(64), "中".repeat(21) + "a", "😀".repeat(16)]) {
+      assert.ok(validEnvironmentName(name));
+      assert.ok(!validEnvironmentName(name + "x"));
+    }
+    assert.ok(!validEnvironmentName(""));
+    assert.ok(!validEnvironmentName("a/b"));
+    assert.match(read("views/EnvironmentsGrantsAccountView"), /!validEnvironmentName\(n\)/);
+  });
+
+  test("bootstrap loads the selected table, privacy follows the original locale", () => {
+    const boot = read("model/Bootstrap");
+    assert.ok(boot.includes("loadLanguageTables(resMgr, activeLang)"));
+    for (const view of [account, read("views/OnboardingView")]) {
+      assert.ok(view.includes("openExternalUrl(privacyPolicyUrl())"));
+    }
+    try {
+      const selectLanguage = useLanguage;
+      for (const [tag, lang, path] of [["zh-Hant", "en", "zh"], ["zh_TW", "en", "zh"],
+        ["zh-CN", "zh-Hans", "zh"], ["de", "de", "en"]] as const) {
+        assert.equal(selectLanguage([tag]), lang);
+        assert.equal(privacyPolicyUrl(), `https://hermesh.io/${path}/privacy`);
+      }
+    } finally {
+      useLanguage(["en"]);
+    }
+  });
+
+  test("only successful two-step erase clears preferences and the notice key", () => {
+    assert.match(account, /await eng.finishTwoStepErase\(\);[^}]*await AppStore.instance.ownerGone\(false\);\s*AppStore.instance.clearErasedDeviceSettings\(\)/);
+    const model = read("model/AppModel");
+    const start = model.indexOf("  clearErasedDeviceSettings()");
+    const method = model.slice(start, model.indexOf("\n  }", start) + 4);
+    const removed: string[] = [];
+    const store = runInNewContext(stripTypeScriptTypes("new class {\n" + method + "\n}"), {
+      fileIo: { accessSync: () => true, unlinkSync: (name: string) => removed.push(name) },
+    });
+    Object.assign(store, { el2FilesDir: "/el2", prefsMap: { custom: "x" }, applyAppearanceMode() {}, notify() {} });
+    store.clearErasedDeviceSettings();
+    assert.deepEqual(Object.keys(store.prefsMap), []);
+    assert.deepEqual(removed.sort(), ["/el2/notice-key.bin", "/el2/prefs.json"]);
+  });
+
+  test("nearby Linux relay hint obeys connection and dismissal state", () => {
+    const src = read("views/ScreenAndSigningOverlays");
+    const start = src.indexOf("  private showRelayedNearbyHint()");
+    const method = src.slice(start, src.indexOf("\n  }", start) + 4);
+    const view = runInNewContext(stripTypeScriptTypes("new class {\n" + method + "\n}"));
+    Object.assign(view, { isLinuxTarget: () => true, live: true, endedReason: "", linkPhase: "connected",
+      linkPath: "relay", linkNearby: true, relayHintDismissed: false });
+    assert.equal(view.showRelayedNearbyHint(), true);
+    view.relayHintDismissed = true;
+    assert.equal(view.showRelayedNearbyHint(), false);
   });
 });

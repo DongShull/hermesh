@@ -6,7 +6,7 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
-import { triggerHaptic, DARK_PALETTE, HermeshSymbol, paletteForMode } from '../design/Theme';
+import { triggerHaptic, DARK_PALETTE, HermeshSymbol, MovingMarkView, paletteForMode } from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
   HerMainStateDto,
@@ -15,6 +15,7 @@ import {
   SessionCardDto,
   SigningBatchDto,
   WorldSnapshotDto,
+  clampMenuWidth,
 } from '../gen/hermesh_sdk';
 import {
   ActiveScreenConfig,
@@ -134,7 +135,9 @@ struct Index {
   @State accountSheetOpen: boolean = AppStore.instance.accountSheetOpen;
   @State accountRouteStack: Array<AppRouteEntry> = AppStore.instance.accountRouteStack;
   @State drawerOpen: boolean = AppStore.instance.drawerOpen;
-  @State menuRail: boolean = AppStore.instance.menuRail;
+  @State sidebarExpanded: boolean = AppStore.instance.isSidebarExpanded();
+  @State menuWidth: number = AppStore.instance.menuWidth;
+  private dragStartWidth: number = 0;
   @State guideState: string = AppStore.instance.guideState;
 
   @State world: WorldSnapshotDto = AppStore.instance.world ?? createEmptyWorldSnapshot();
@@ -251,7 +254,8 @@ struct Index {
     this.accountSheetOpen = s.accountSheetOpen;
     this.accountRouteStack = s.accountRouteStack;
     this.drawerOpen = s.drawerOpen;
-    this.menuRail = s.menuRail;
+    this.sidebarExpanded = s.isSidebarExpanded();
+    if (this.dragStartWidth === 0) this.menuWidth = s.menuWidth;
     this.guideState = s.guideState;
     this.world = s.world;
     this.herState = s.herState;
@@ -479,7 +483,9 @@ struct Index {
 
   @Builder
   renderBootLoading() {
-    Column()
+    Stack({ alignContent: Alignment.Center }) {
+      MovingMarkView({ sizeVp: 72, isDark: true })
+    }
       .width('100%')
       .height('100%')
       .backgroundColor('#09090B')
@@ -526,36 +532,23 @@ struct Index {
     Column() {
       // Adaptive Shell: Expanded Sidebar (>= 722vp) | Compact Rail (600..721vp) | Slide-Aside Drawer (< 600vp)
       Stack() {
-        if (this.wideLayout && this.windowWidthVp >= 722 && !this.menuRail) {
-          Row() {
-            Column() {
-              DrawerSidebarView({
-                world: this.world,
-                palette: paletteForMode(this.darkMode),
-              })
-            }
-            .width(322)
-            .height('100%')
-            .border({ width: { right: 0.5 }, color: paletteForMode(this.darkMode).border })
-
-            Column() {
-              this.renderMainNavigationContent()
-            }
-            .layoutWeight(1)
-            .height('100%')
-          }
-          .width('100%')
-          .height('100%')
-        } else if (this.wideLayout) {
+        if (this.wideLayout) {
           Stack({ alignContent: Alignment.TopStart }) {
             Row() {
               Column() {
-                CompactRailView({
-                  world: this.world,
-                  palette: paletteForMode(this.darkMode),
-                })
+                if (this.sidebarExpanded) {
+                  DrawerSidebarView({
+                    world: this.world,
+                    palette: paletteForMode(this.darkMode),
+                  })
+                } else {
+                  CompactRailView({
+                    world: this.world,
+                    palette: paletteForMode(this.darkMode),
+                  })
+                }
               }
-              .width(74)
+              .width(this.sidebarExpanded ? this.menuWidth : 74)
               .height('100%')
               .border({ width: { right: 0.5 }, color: paletteForMode(this.darkMode).border })
 
@@ -568,8 +561,30 @@ struct Index {
             .width('100%')
             .height('100%')
 
-            // Peek Drawer over medium foldable/tablet width when toggled from rail
-            if (this.drawerOpen) {
+            if (this.sidebarExpanded) {
+              Column()
+                .width(22)
+                .height('100%')
+                .position({ x: this.menuWidth - 16, y: 0 })
+                .gesture(
+                  PanGesture({ direction: PanDirection.Horizontal })
+                    .onActionStart(() => {
+                      this.dragStartWidth = this.menuWidth;
+                    })
+                    .onActionUpdate((event: GestureEvent) => {
+                      this.menuWidth = clampMenuWidth(this.dragStartWidth + event.offsetX,
+                        this.windowWidthVp, AppStore.instance.panelBeside);
+                    })
+                    .onActionEnd(() => {
+                      this.dragStartWidth = 0;
+                      AppStore.instance.saveMenuWidth(this.menuWidth);
+                    })
+                    .onActionCancel(() => {
+                      this.dragStartWidth = 0;
+                      this.menuWidth = AppStore.instance.menuWidth;
+                    })
+                )
+            } else if (this.drawerOpen) {
               Row() {
                 Column() {
                   DrawerSidebarView({
@@ -577,7 +592,7 @@ struct Index {
                     palette: paletteForMode(this.darkMode),
                   })
                 }
-                .width(322)
+                .width(this.menuWidth)
                 .height('100%')
                 .backgroundColor(this.darkMode ? '#121212' : '#FFFFFF')
                 .border({ width: { right: 0.5 }, color: paletteForMode(this.darkMode).border })

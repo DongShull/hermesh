@@ -58,6 +58,7 @@ import {
   SharingOverviewRequestItemDto,
   SigningBatchDto,
   WorldSnapshotDto,
+  sidebarFits,
 } from '../gen/hermesh_sdk';
 import {
   alertsEnabled,
@@ -399,6 +400,8 @@ export class AppStore {
   accountRouteStack: Array<AppRouteEntry> = [];
   drawerOpen: boolean = false;
   menuRail: boolean = false;
+  menuWidth: number = 322;
+  panelBeside: boolean = false;
 
   // Post-setup Guide & Top Sync status bar
   guideState: string = 'done'; // 'on' | 'later' | 'done'
@@ -607,8 +610,18 @@ export class AppStore {
     this.notify();
   }
 
+  sidebarFits(): boolean {
+    return this.wideLayout && sidebarFits(this.windowWidthVp, this.menuWidth, this.panelBeside);
+  }
+
+  setPanelBeside(open: boolean): void {
+    if (this.panelBeside === open) return;
+    this.panelBeside = open;
+    this.notify();
+  }
+
   isSidebarExpanded(): boolean {
-    return this.wideLayout && this.windowWidthVp >= 722 && !this.menuRail;
+    return this.sidebarFits() && !this.menuRail;
   }
 
   isRailVisible(): boolean {
@@ -857,6 +870,7 @@ export class AppStore {
     this.guideState = this.getPref('guide', 'done');
     this.guideStep = this.getPref('guide.step', '');
     this.menuRail = this.getBoolPref('menuRail', false);
+    this.menuWidth = Math.max(240, Math.min(400, Number(this.getPref('menuWidth')) || 322));
     const defaultRoot = this.getBoolPref('herLater', false) ? 'Overview' : 'Her';
     this.root = defaultRoot;
     this.activeTab = defaultRoot;
@@ -1129,6 +1143,12 @@ export class AppStore {
 
   setDrawerOpen(open: boolean): void {
     this.drawerOpen = open;
+    this.notify();
+  }
+
+  saveMenuWidth(width: number): void {
+    this.menuWidth = width;
+    this.setPref('menuWidth', String(width));
     this.notify();
   }
 
@@ -2804,6 +2824,22 @@ export class AppStore {
       }
       this.notify();
     });
+  }
+
+  clearErasedDeviceSettings(): void {
+    this.prefsMap = {};
+    this.appearanceMode = 'system';
+    this.applyAppearanceMode();
+    this.menuRail = false;
+    this.menuWidth = 322;
+    this.notify();
+    const notice = `${this.el2FilesDir}/notice-key.bin`;
+    const prefs = `${this.el2FilesDir}/prefs.json`;
+    try {
+      if (fileIo.accessSync(notice)) fileIo.unlinkSync(notice);
+    } finally {
+      if (fileIo.accessSync(prefs)) fileIo.unlinkSync(prefs);
+    }
   }
 
   /** Signed out, left or erased: forget the owner's world and show onboarding (iOS ownerGone). */

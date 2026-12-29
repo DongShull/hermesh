@@ -2039,7 +2039,6 @@ export struct ScreenControlOverlay {
 
   private showRelayedNearbyHint(): boolean {
     return (
-      !this.isLinuxTarget() &&
       this.live &&
       this.endedReason.length === 0 &&
       this.linkPhase === 'connected' &&

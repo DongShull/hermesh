@@ -22,15 +22,6 @@ let savedResMgr: resourceManager.ResourceManager | null = null;
 let mathFontLoaded: boolean = false;
 let mathWarmupScheduled: boolean = false;
 
-function resolveCanonicalLang(raw: string): string {
-  const lower = raw.toLowerCase().replace(/_/g, '-');
-  if (lower.startsWith('zh')) return 'zh-Hans';
-  if (lower.startsWith('ja')) return 'ja';
-  if (lower.startsWith('ko')) return 'ko';
-  if (lower.startsWith('de')) return 'de';
-  return 'en';
-}
-
 function loadLanguageTables(resMgr: resourceManager.ResourceManager, lang: string): void {
   if (loadedLangs.has(lang) || SUPPORTED_LANGS.indexOf(lang) < 0) {
     return;
@@ -77,12 +68,11 @@ export function bootstrapRuntime(resMgr: resourceManager.ResourceManager, initMa
   } catch {
     sysLang = 'en';
   }
-  const activeLang = resolveCanonicalLang(sysLang);
+  const activeLang = useLanguage([sysLang]);
   loadLanguageTables(resMgr, 'en');
   if (activeLang !== 'en') {
     loadLanguageTables(resMgr, activeLang);
   }
-  const chosen = useLanguage([sysLang]);
 
   if (initMath && !mathFontLoaded && !mathWarmupScheduled) {
     mathWarmupScheduled = true;
@@ -90,5 +80,5 @@ export function bootstrapRuntime(resMgr: resourceManager.ResourceManager, initMa
       ensureMathFontLoaded();
     }, 800);
   }
-  return chosen;
+  return activeLang;
 }

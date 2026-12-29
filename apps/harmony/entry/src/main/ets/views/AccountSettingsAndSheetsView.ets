@@ -55,6 +55,7 @@ import {
   WakeRingDto,
   WakeSaveResultDto,
   WorldSnapshotDto,
+  privacyPolicyUrl,
 } from '../gen/hermesh_sdk';
 import {
   AppRouteEntry,
@@ -140,7 +141,6 @@ const INSTALL_UNIX_CMD: string =
 const INSTALL_WIN_SCRIPT_URL: string =
   'https://github.com/hermeshai/hermesh/releases/latest/download/install.ps1';
 const DOWNLOAD_HOST_PATH: string = 'hermesh.io/download';
-const PRIVACY_POLICY_URL: string = 'https://hermesh.io/privacy';
 const OFFICIAL_MCP_CONNECTOR_URL: string = 'https://mcp.hermesh.io/mcp';
 
 const KNOWN_CODING_AGENT_IDS: Array<string> = [
@@ -1111,7 +1111,7 @@ struct AccountSettingsRootPane {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
-                AppStore.instance.openExternalUrl(PRIVACY_POLICY_URL);
+                AppStore.instance.openExternalUrl(privacyPolicyUrl());
               })
             }
             .width('100%')
@@ -4864,6 +4864,7 @@ struct TwoStepEraseRoutePane {
       this.working = false;
       AppStore.instance.eraseInProgress = false;
       await AppStore.instance.ownerGone(false);
+      AppStore.instance.clearErasedDeviceSettings();
     } catch (err) {
       AppStore.instance.eraseInProgress = this.eraseId.length > 0;
       const msg = err instanceof Error ? err.message : String(err);
