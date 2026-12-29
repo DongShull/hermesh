@@ -49,7 +49,7 @@ import {
   StartMigrationParamsDto,
   StreamHandle,
 } from '../gen/hermesh_sdk';
-import { AppStore, createRouteEntry, createSheetEntry } from '../model/AppModel';
+import { AppStore, createRouteEntry, createSheetEntry, SessionMigrationJobState } from '../model/AppModel';
 
 interface RuntimeModeItem {
   id: string;
@@ -2129,6 +2129,13 @@ export struct SessionInfoSheetView {
     .alignItems(HorizontalAlign.Start)
   }
 
+  private canInviteCollaborate(): boolean {
+    if (this.detail?.session?.isHer === true) {
+      return false;
+    }
+    return AppStore.instance.world.sharingAvailable || AppStore.instance.world.status.selfHosted;
+  }
+
   @Builder
   renderCollaborationActionsCard() {
     if (this.detail !== null && this.detail.session !== null) {
@@ -2166,60 +2173,66 @@ export struct SessionInfoSheetView {
         }
 
         if (!this.detail.shareInfo.isSharedWithMe) {
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'person.badge.plus',
-              sizeVp: 16,
-              color: this.palette.inkSecondary,
-            })
-            Text(L('Invite to Collaborate…'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            HermeshSymbol({
-              name: 'chevron.right',
-              sizeVp: 13,
-              color: this.palette.inkTertiary,
-            })
-          }
-          .width('100%')
-          .height(48)
-          .padding({ left: 14, right: 14 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            this.openInviteCollaborateSheet();
-          })
-
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-            .margin({ left: 42 })
-
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'square.and.arrow.up',
-              sizeVp: 16,
-              color: this.palette.inkSecondary,
-            })
-            Text(L('Share…'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            HermeshSymbol({
-              name: 'chevron.right',
-              sizeVp: 13,
-              color: this.palette.inkTertiary,
+          if (this.canInviteCollaborate()) {
+            Row({ space: 12 }) {
+              HermeshSymbol({
+                name: 'person.badge.plus',
+                sizeVp: 16,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('Invite to Collaborate…'))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              HermeshSymbol({
+                name: 'chevron.right',
+                sizeVp: 13,
+                color: this.palette.inkTertiary,
+              })
+            }
+            .width('100%')
+            .height(48)
+            .padding({ left: 14, right: 14 })
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => {
+              this.openInviteCollaborateSheet();
             })
           }
-          .width('100%')
-          .height(48)
-          .padding({ left: 14, right: 14 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            this.openPublishSheet();
-          })
+
+          if (this.canInviteCollaborate() && this.detail.publishInfo.canPublish) {
+            Divider()
+              .color(this.palette.borderSubtle)
+              .strokeWidth(0.5)
+              .margin({ left: 42 })
+          }
+
+          if (this.detail.publishInfo.canPublish) {
+            Row({ space: 12 }) {
+              HermeshSymbol({
+                name: 'square.and.arrow.up',
+                sizeVp: 16,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('Share…'))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              HermeshSymbol({
+                name: 'chevron.right',
+                sizeVp: 13,
+                color: this.palette.inkTertiary,
+              })
+            }
+            .width('100%')
+            .height(48)
+            .padding({ left: 14, right: 14 })
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => {
+              this.openPublishSheet();
+            })
+          }
         } else {
           Row({ space: 12 }) {
             HermeshSymbol({
@@ -2430,11 +2443,11 @@ export struct SessionInfoSheetView {
               .lineHeight(18)
               .fontColor(this.palette.inkSecondary)
 
-            if (this.archiveCheck.uncommittedFiles > 0) {
+            if (this.archiveCheck.uncommittedTaskCount > 0) {
               Text(
                 L(
                   '%lld of these tasks have uncommitted changes, which will be saved.',
-                  this.archiveCheck.uncommittedFiles
+                  this.archiveCheck.uncommittedTaskCount
                 )
               )
                 .fontSize(12.5)
@@ -3874,7 +3887,7 @@ export struct MigrateSessionSheetView {
   private confirmOversizeMove(): void {
     const dec = this.progress?.decision ?? null;
     if (dec === null) return;
-    const fits = this.computeRemainingBytes(dec) <= dec.effectiveLimitBytes;
+    const fits = this.oversizeFits(dec);
     const paths = fits
       ? this.excludedPaths.slice()
       : dec.oversizeFiles.map((x: MigrationOversizeFileDto) => x.path);
@@ -3950,6 +3963,20 @@ export struct MigrateSessionSheetView {
     return Math.max(0, remaining);
   }
 
+  private oversizeFits(dec: MigrationDecisionDto): boolean {
+    const singleCap = 100 * 1024 * 1024;
+    if (dec.effectiveLimitBytes <= 0) {
+      return false;
+    }
+    for (let i = 0; i < dec.oversizeFiles.length; i++) {
+      const f = dec.oversizeFiles[i];
+      if (!this.excludedPaths.includes(f.path) && (f.sizeBytes > singleCap || f.sizeBytes > dec.effectiveLimitBytes)) {
+        return false;
+      }
+    }
+    return this.computeRemainingBytes(dec) <= dec.effectiveLimitBytes;
+  }
+
   private startMigration(allowLarge: boolean, customExcluded: Array<string>): void {
     const eng = AppStore.instance.getEngine();
     const tgt = this.selectedTarget();
@@ -3978,31 +4005,50 @@ export struct MigrateSessionSheetView {
 
     const destMachineId = tgt.machineId;
     const sourceSid = this.sessionId;
+    const targetName = tgt.machineName.length > 0 ? tgt.machineName : destMachineId;
     this.migHandle = eng.startSessionMigrationStream(
       params,
       (prog: MigrationProgressDto) => {
         if (!this.unmounted) {
           this.progress = prog;
         }
+        AppStore.instance.noteMigrationProgress(sourceSid, destMachineId, targetName, prog);
         if (prog.migrationId.length > 0) {
           AppStore.instance.setPref(`pendingMigration.${sourceSid}`, prog.migrationId);
         }
         if (prog.phase === 'needs_decision') {
           this.streamRunning = false;
           AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          // Re-open the sheet if it was dismissed so a decision is never silently dropped.
+          if (this.unmounted) {
+            AppStore.instance.openSheet(createSheetEntry('MigrateSession', sourceSid, destMachineId));
+          }
         } else if (prog.phase === 'completed') {
           this.streamRunning = false;
           AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          AppStore.instance.noteMigrationCompleted(sourceSid, prog.newSessionId, prog.warning);
           if (this.migHandle !== null) {
             this.migHandle.close();
             this.migHandle = null;
           }
+          const engForGit = AppStore.instance.getEngine();
+          if (engForGit !== null) {
+            engForGit.inspectSessionsGit([prog.newSessionId.length > 0 ? prog.newSessionId : sourceSid]).catch(() => {});
+          }
           if (!this.unmounted) {
             AppStore.instance.closeSheet();
+          }
+          if (prog.warning.length > 0) {
+            AppStore.instance.showToast(prog.warning);
+          } else {
+            AppStore.instance.showToast(L('Continued on “%@”', targetName));
           }
           if (prog.newSessionId.length > 0) {
             AppStore.instance.openSessionById(prog.newSessionId, destMachineId);
           }
+          setTimeout(() => {
+            AppStore.instance.clearMigrationJob(sourceSid);
+          }, 2500);
         } else if (prog.phase === 'failed' || prog.phase === 'cancelled') {
           this.streamRunning = false;
           AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
@@ -4010,12 +4056,13 @@ export struct MigrateSessionSheetView {
             this.migHandle.close();
             this.migHandle = null;
           }
-          if (prog.error.length > 0) {
-            if (!this.unmounted) {
+          if (prog.phase === 'failed') {
+            AppStore.instance.noteMigrationFailed(sourceSid, prog.error);
+            if (prog.error.length > 0 && !this.unmounted) {
               this.streamError = prog.error;
-            } else {
-              AppStore.instance.showToast(prog.error);
             }
+          } else {
+            AppStore.instance.clearMigrationJob(sourceSid);
           }
         }
       },
@@ -4027,6 +4074,7 @@ export struct MigrateSessionSheetView {
         }
         if (err.length > 0 && (this.progress === null || this.progress.phase !== 'completed')) {
           AppStore.instance.setPref(`pendingMigration.${sourceSid}`, '');
+          AppStore.instance.noteMigrationFailed(sourceSid, err);
           if (!this.unmounted) {
             this.streamError = err;
           } else {
@@ -4046,6 +4094,7 @@ export struct MigrateSessionSheetView {
     }
     this.streamRunning = false;
     AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
+    AppStore.instance.clearMigrationJob(this.sessionId);
     if (eng !== null && migId.length > 0) {
       try {
         await eng.cancelMigration(migId);
@@ -4360,8 +4409,7 @@ export struct MigrateSessionSheetView {
                 .padding({ left: 4 })
 
               Button(
-                this.computeRemainingBytes(this.progress.decision) <=
-                  this.progress.decision.effectiveLimitBytes
+                this.oversizeFits(this.progress.decision)
                   ? L(
                       'Move remaining changes (%@)',
                       formatTransferBytes(this.computeRemainingBytes(this.progress.decision))
@@ -4593,6 +4641,25 @@ export struct MigrateSessionSheetView {
                         this.syncFallbackForTarget();
                       }
                     })
+
+                    ForEach(
+                      AppStore.instance.incomingMigrationsFor(tgt.machineId),
+                      (inJob: SessionMigrationJobState) => {
+                        Row({ space: 8 }) {
+                          LoadingProgress()
+                            .width(12)
+                            .height(12)
+                            .color(this.palette.brandAccent)
+                          Text(L('Receiving a task…'))
+                            .fontSize(11.5)
+                            .fontColor(this.palette.inkSecondary)
+                            .layoutWeight(1)
+                        }
+                        .width('100%')
+                        .padding({ left: 44, right: 14, bottom: 10 })
+                      },
+                      (inJob: SessionMigrationJobState) => `in-mig-${inJob.sourceSessionId}`
+                    )
                   }
                 },
                 (tgt: MigrationTargetOptionDto) =>

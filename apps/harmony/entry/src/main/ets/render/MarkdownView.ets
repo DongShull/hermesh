@@ -226,7 +226,7 @@ struct CodeFenceCard {
           })
         }
 
-        if (this.canRun && this.run !== null && this.currentShellPlan() !== null) {
+        if (this.canRun && this.run !== null) {
           this.renderRunButton()
         }
 
@@ -298,17 +298,44 @@ struct CodeFenceCard {
 
   @Builder
   renderRunButton() {
-    if (this.currentShellPlan() !== null) {
+    if (this.run !== null && this.run.shellRunning) {
       Row({ space: 4 }) {
         HermeshSymbol({
-          name: 'play.fill',
+          name: 'stop.fill',
           sizeVp: 10.5,
-          color: this.currentShellPlan()!.destructive ? this.palette.indicatorOrange : this.palette.success,
+          color: this.palette.danger,
         })
-        Text(this.currentShellPlan()!.destructive ? `${L('Run')}…` : L('Run'))
+        Text(L('Stop'))
           .fontSize(11.5)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.currentShellPlan()!.destructive ? this.palette.indicatorOrange : this.palette.success)
+          .fontColor(this.palette.danger)
+      }
+      .alignItems(VerticalAlign.Center)
+      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+      .onClick(() => {
+        this.run?.stopRunningShell();
+      })
+    } else if (this.currentShellPlan() !== null) {
+      Row({ space: 4 }) {
+        HermeshSymbol({
+          name: this.hasRunBefore() ? 'arrow.clockwise' : 'play.fill',
+          sizeVp: 10.5,
+          color: this.hasRunBefore()
+            ? this.palette.inkSecondary
+            : this.currentShellPlan()!.destructive ? this.palette.indicatorOrange : this.palette.success,
+        })
+        Text(
+          this.hasRunBefore()
+            ? L('Rerun')
+            : this.currentShellPlan()!.destructive ? `${L('Run')}…` : L('Run')
+        )
+          .fontSize(11.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(
+            this.hasRunBefore()
+              ? this.palette.inkSecondary
+              : this.currentShellPlan()!.destructive ? this.palette.indicatorOrange : this.palette.success
+          )
       }
       .alignItems(VerticalAlign.Center)
       .padding({ left: 6, right: 6, top: 4, bottom: 4 })
@@ -319,6 +346,11 @@ struct CodeFenceCard {
         }
       })
     }
+  }
+
+  private hasRunBefore(): boolean {
+    return this.run !== null
+      && (this.run.shellDurationMs > 0 || this.run.shellStopped || this.run.shellErrorMessage.length > 0 || this.run.shellTimedOut);
   }
 }
 

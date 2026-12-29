@@ -432,6 +432,11 @@ export interface SessionTreeRowDto {
   moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: "" | "waiting" | "failed" | "unread";
+  canShare: boolean;
+  canPublish: boolean;
+  headCommit: string;
+  headSubject: string;
+  gitMemberCount: number;
 }
 
 export interface SessionSectionDto {
@@ -600,6 +605,11 @@ function buildSessionTreeRow(
     hiddenChildCount: opts.hiddenChildCount,
     parentSessionId: herParentOf(s) ?? "",
     collapsedMark: opts.collapsedMark,
+    canShare: (world.sharing?.available === true) || (world.status?.selfHosted === true),
+    canPublish: canPublish(world.published, s, world.status?.selfHosted === true),
+    headCommit: s.gitStatus?.headCommit ?? "",
+    headSubject: s.gitStatus?.headSubject ?? "",
+    gitMemberCount: s.gitStatus?.members.length ?? 0,
   };
 }
 

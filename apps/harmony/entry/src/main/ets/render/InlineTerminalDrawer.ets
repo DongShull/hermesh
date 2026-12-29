@@ -1,6 +1,11 @@
 import { copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE } from '../design/Theme';
-import { kitL, L, maskSecrets, parseTerminalLines, StreamHandle, stripTerminalEscapes, TerminalColor, TerminalLine, TerminalSpan } from '../gen/hermesh_sdk';
+import { kitL, L, maskSecrets, parseTerminalLines, StreamHandle, stripTerminalEscapes, TerminalColor, TerminalLine, TerminalSpan, WorkspaceShellOutput } from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
+
+function formatShellDurationMs(ms: number): string {
+  const sec = Math.max(0, ms / 1000);
+  return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
+}
 
 function byteToHex2(n: number): string {
   const clamped = Math.max(0, Math.min(255, Math.round(n)));
@@ -154,6 +159,7 @@ export class BlockRun {
   sessionId: string = '';
   noteInteraction: () => void = () => {};
   send: (body: string) => Promise<void> = async () => {};
+  onStateChange: () => void = () => {};
   private generation: number = 0;
   private shellHandle: StreamHandle | null = null;
   expanded: boolean = false;
@@ -165,6 +171,9 @@ export class BlockRun {
   shellExitCode: number = 0;
   shellStartedAtMs: number = 0;
   shellDurationMs: number = 0;
+  shellTimedOut: boolean = false;
+  shellTruncated: boolean = false;
+  shellErrorMessage: string = '';
   shellSentToChat: boolean = false;
 
   run(cmd: string, destructive: boolean): void {
@@ -177,8 +186,12 @@ export class BlockRun {
     this.shellStopped = false;
     this.shellExitCode = 0;
     this.shellDurationMs = 0;
+    this.shellTimedOut = false;
+    this.shellTruncated = false;
+    this.shellErrorMessage = '';
     this.shellSentToChat = false;
     this.expanded = true;
+    this.onStateChange();
     if (!destructive) {
       this.executeConfirmedShell();
     }
@@ -200,21 +213,32 @@ export class BlockRun {
     this.shellExitCode = 0;
     this.shellStartedAtMs = Date.now();
     this.shellDurationMs = 0;
+    this.shellTimedOut = false;
+    this.shellTruncated = false;
+    this.shellErrorMessage = '';
     this.pendingShellDestructive = false;
     this.shellRawOutput = '';
+    this.onStateChange();
     this.shellHandle = eng.runWorkspaceShell(
       this.machineId,
       this.sessionId,
       this.pendingShellCmd,
-      (chunk: string, done: boolean, exitCode: number) => {
+      (ev: WorkspaceShellOutput) => {
         if (generation !== this.generation) return;
-        if (chunk.length > 0) {
-          this.shellRawOutput += chunk;
+        if (ev.chunk.length > 0) {
+          this.shellRawOutput += ev.chunk;
         }
-        if (done) {
+        if (ev.truncated) {
+          this.shellTruncated = true;
+        }
+        if (ev.done) {
           this.shellRunning = false;
-          this.shellExitCode = exitCode;
-          this.shellDurationMs = Math.max(1, Date.now() - this.shellStartedAtMs);
+          this.shellExitCode = ev.exitCode;
+          this.shellTimedOut = ev.timedOut;
+          this.shellTruncated = ev.truncated;
+          this.shellErrorMessage = ev.errorMessage;
+          this.shellDurationMs = ev.durationMs > 0 ? ev.durationMs : Math.max(1, Date.now() - this.shellStartedAtMs);
+          this.onStateChange();
         }
       }
     );
@@ -231,6 +255,7 @@ export class BlockRun {
       this.shellStopped = true;
       this.shellExitCode = -1;
       this.shellDurationMs = Math.max(1, Date.now() - this.shellStartedAtMs);
+      this.onStateChange();
     }
   }
 
@@ -268,57 +293,74 @@ export struct InlineTerminalDrawer {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Prop canSend: boolean = false;
 
+  @State runningElapsed: number = 0;
+  private timerId: number = -1;
+  private scroller: Scroller = new Scroller();
+  private stickToBottom: boolean = true;
+
+  aboutToAppear(): void {
+    this.stopTicker();
+    this.timerId = setInterval(() => {
+      if (this.run.shellRunning) {
+        this.runningElapsed = Math.max(0, Date.now() - this.run.shellStartedAtMs);
+      }
+    }, 100);
+  }
+
+  aboutToDisappear(): void {
+    this.stopTicker();
+  }
+
+  private stopTicker(): void {
+    if (this.timerId >= 0) {
+      clearInterval(this.timerId);
+      this.timerId = -1;
+    }
+  }
+
+  private statusDotColor(): string {
+    if (this.run.pendingShellDestructive) return this.palette.warning;
+    if (this.run.shellRunning) return this.palette.brandAccent;
+    if (this.run.shellStopped) return this.palette.inkSecondary;
+    if (this.run.shellErrorMessage.length > 0) return this.palette.danger;
+    if (this.run.shellTimedOut || this.run.shellExitCode !== 0) return this.palette.danger;
+    return this.palette.success;
+  }
+
+  private statusLabelColor(): string {
+    if (this.run.pendingShellDestructive) return this.palette.warning;
+    if (this.run.shellRunning || this.run.shellStopped) return this.palette.inkSecondary;
+    if (this.run.shellErrorMessage.length > 0) return this.palette.danger;
+    if (this.run.shellTimedOut || this.run.shellExitCode !== 0) return this.palette.danger;
+    return this.palette.success;
+  }
+
+  private statusLabel(): string {
+    if (this.run.pendingShellDestructive) return L('Run this command?');
+    if (this.run.shellRunning) return L('Running · %@', formatShellDurationMs(this.runningElapsed));
+    if (this.run.shellStopped) return L('Stopped · %@', formatShellDurationMs(this.run.shellDurationMs));
+    if (this.run.shellErrorMessage.length > 0) return this.run.shellErrorMessage;
+    if (this.run.shellTimedOut) return L('Timed out · %@', formatShellDurationMs(this.run.shellDurationMs));
+    if (this.run.shellExitCode === 0) return L('Exit 0 · %@', formatShellDurationMs(this.run.shellDurationMs));
+    return L('Exit %lld · %@', this.run.shellExitCode, formatShellDurationMs(this.run.shellDurationMs));
+  }
+
   build() {
     if (this.run.pendingShellCmd.length > 0) {
-      Column({ space: 12 }) {
-        Row({ space: 8 }) {
-          HermeshSymbol({
-            name: 'terminal',
-            sizeVp: 17,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Workspace Command'))
-            .fontSize(16.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
+      Column({ space: 10 }) {
+        Row({ space: 6 }) {
+          Row()
+            .width(6)
+            .height(6)
+            .borderRadius(3)
+            .backgroundColor(this.statusDotColor())
+          Text(this.statusLabel())
+            .fontFamily('monospace')
+            .fontSize(12)
+            .fontColor(this.statusLabelColor())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-
-          if (this.run.shellRunning) {
-            Button(L('Stop'))
-              .height(28)
-              .fontSize(12)
-              .backgroundColor(this.palette.dangerSoft)
-              .fontColor(this.palette.danger)
-              .borderRadius(9)
-              .onClick(() => {
-                this.run.stopRunningShell();
-              })
-          } else if (!this.run.pendingShellDestructive && this.run.shellDurationMs > 0) {
-            Row({ space: 4 }) {
-              if (!this.run.shellStopped && this.run.shellExitCode === 0) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 11.5,
-                  color: this.palette.success,
-                  strokeWidth: 2.2,
-                })
-              }
-              Text(
-                this.run.shellStopped
-                  ? L('Stopped')
-                  : `${this.run.shellExitCode === 0 ? '0' : `exit ${this.run.shellExitCode}`} · ${(this.run.shellDurationMs / 1000).toFixed(1)}s`
-              )
-                .fontFamily('monospace')
-                .fontSize(11.5)
-                .fontColor(
-                  this.run.shellStopped
-                    ? this.palette.warning
-                    : this.run.shellExitCode === 0
-                      ? this.palette.success
-                      : this.palette.danger
-                )
-            }
-          }
 
           HermeshSymbol({ name: this.run.expanded ? 'chevron.up' : 'chevron.down', sizeVp: 14, color: this.palette.ink })
             .padding(8)
@@ -326,6 +368,7 @@ export struct InlineTerminalDrawer {
             .onClick(() => { this.run.expanded = !this.run.expanded; })
         }
         .width('100%')
+        .alignItems(VerticalAlign.Center)
 
         if (this.run.expanded) {
           Text(`$ ${this.run.pendingShellCmd}`)
@@ -383,7 +426,7 @@ export struct InlineTerminalDrawer {
             .borderRadius(12)
             .alignItems(HorizontalAlign.Start)
           } else {
-            Scroll() {
+            Scroll(this.scroller) {
               Column({ space: 4 }) {
                 if (this.run.shellRawOutput.length > 0) {
                   AnsiTerminalTextView({
@@ -393,7 +436,13 @@ export struct InlineTerminalDrawer {
                     fontSizeVp: 12,
                   })
                 } else {
-                  Text(this.run.shellRunning ? L('Waiting for output…') : L('(no output)'))
+                  Text(
+                    this.run.shellRunning
+                      ? L('Waiting for output…')
+                      : this.run.shellErrorMessage.length > 0
+                        ? this.run.shellErrorMessage
+                        : L('(no output)')
+                  )
                     .fontFamily('monospace')
                     .fontSize(12)
                     .fontColor('#8E8C84')
@@ -401,6 +450,11 @@ export struct InlineTerminalDrawer {
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
+              .onSizeChange(() => {
+                if (this.run.shellRunning && this.stickToBottom) {
+                  this.scroller.scrollEdge(Edge.Bottom);
+                }
+              })
             }
             .align(Alignment.Top)
             .width('100%')
@@ -408,6 +462,9 @@ export struct InlineTerminalDrawer {
             .padding(12)
             .backgroundColor('#0A0B0F')
             .borderRadius(14)
+            .onScroll((_x: number, _y: number) => {
+              this.stickToBottom = this.scroller.isAtEnd();
+            })
 
             if (!this.run.shellRunning && (this.run.shellRawOutput.length > 0 || this.run.shellDurationMs > 0)) {
               Row({ space: 10 }) {

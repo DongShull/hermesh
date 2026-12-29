@@ -116,7 +116,9 @@ import {
   updatedDate,
 } from "@hermesh/core/sessions";
 import { projectIdFromFolder as coreProjectIdFromFolder } from "@hermesh/core/signin";
-import { listTime } from "@hermesh/core/text";
+import { agoText, listTime } from "@hermesh/core/text";
+
+export { agoText };
 import {
   createGitRefreshScheduler,
   type GitRefreshScheduler,
@@ -1048,6 +1050,18 @@ export interface JoinTicket {
   verificationCode: string;
 }
 
+// Single workspace-shell output event: incremental chunk or the terminal
+// completion/error frame carrying exit code, timeout, truncation and RPC error.
+export interface WorkspaceShellOutput {
+  chunk: string;
+  done: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  errorMessage: string;
+}
+
 // --- P2–P8 High-Level Nominal DTOs ---
 
 export interface ProfileDto {
@@ -1099,6 +1113,7 @@ export interface ArchiveCheckResultDto {
   sessionIds: string[];
   childCount: number;
   uncommittedFiles: number;
+  uncommittedTaskCount: number;
   localFiles: string[];
   hasWarning: boolean;
   timedOut: boolean;
@@ -3665,6 +3680,7 @@ export class HermeshEngine {
           sessionIds: allSessionIds,
           childCount: kids.length,
           uncommittedFiles: 0,
+          uncommittedTaskCount: 0,
           localFiles: [],
           hasWarning: false,
           timedOut: true,
@@ -3672,10 +3688,14 @@ export class HermeshEngine {
       }
 
       let uncommittedFiles = 0;
+      let uncommittedTaskCount = 0;
       const localFilesSet = new Set<string>();
       for (const resp of raced) {
         for (const c of resp.checks) {
           uncommittedFiles += c.uncommittedFiles;
+          if (c.uncommittedFiles > 0) {
+            uncommittedTaskCount += 1;
+          }
           for (const lf of c.localFiles) {
             if (lf) localFilesSet.add(lf);
           }
@@ -3686,6 +3706,7 @@ export class HermeshEngine {
         sessionIds: allSessionIds,
         childCount: kids.length,
         uncommittedFiles,
+        uncommittedTaskCount,
         localFiles,
         hasWarning: uncommittedFiles > 0 || localFiles.length > 0,
         timedOut: false,
@@ -3695,6 +3716,7 @@ export class HermeshEngine {
         sessionIds: allSessionIds,
         childCount: kids.length,
         uncommittedFiles: 0,
+        uncommittedTaskCount: 0,
         localFiles: [],
         hasWarning: false,
         timedOut: true,
@@ -5025,21 +5047,43 @@ export class HermeshEngine {
     machineId: string,
     sessionId: string,
     command: string,
-    onOutput: (chunk: string, done: boolean, exitCode: number) => void,
+    onOutput: (ev: WorkspaceShellOutput) => void,
   ): StreamHandle {
     let exitCode = 0;
+    let timedOut = false;
+    let truncated = false;
+    let durationMs = 0;
     return this.client.runCommand(
       { machineId, sessionId, command },
       (ev) => {
         if (ev.outputDelta.length > 0) {
-          onOutput(ev.outputDelta, false, 0);
+          onOutput({
+            chunk: ev.outputDelta,
+            done: false,
+            exitCode: 0,
+            timedOut: false,
+            truncated: ev.truncated,
+            durationMs: 0,
+            errorMessage: "",
+          });
         }
         if (ev.done) {
           exitCode = ev.exitCode;
+          timedOut = ev.timedOut;
+          truncated = ev.truncated;
+          durationMs = Number(ev.durationMs);
         }
       },
-      () => {
-        onOutput("", true, exitCode);
+      (err) => {
+        onOutput({
+          chunk: "",
+          done: true,
+          exitCode,
+          timedOut,
+          truncated,
+          durationMs,
+          errorMessage: err,
+        });
       },
     );
   }

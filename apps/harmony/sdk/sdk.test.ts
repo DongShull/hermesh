@@ -4893,11 +4893,20 @@ describe("Harmony session synchronization and rendering", () => {
 
   test("16b. collapsed terminals keep independent output, stop ignores late chunks, destructive commands wait", () => {
     const src = source("render/InlineTerminalDrawer");
-    const callbacks: Array<(chunk: string, done: boolean, exit: number) => void> = [];
+    type ShellCb = (ev: {
+      chunk: string;
+      done: boolean;
+      exitCode: number;
+      timedOut: boolean;
+      truncated: boolean;
+      durationMs: number;
+      errorMessage: string;
+    }) => void;
+    const callbacks: ShellCb[] = [];
     const cls = src.slice(src.indexOf("class BlockRun"), src.indexOf("@Component\nexport struct InlineTerminalDrawer"));
     const Run = runInNewContext(stripTypeScriptTypes(cls + "\nBlockRun"), {
       triggerLightHaptic() {}, AppStore: { instance: { getEngine: () => ({
-        runWorkspaceShell(_m: string, _s: string, _cmd: string, cb: typeof callbacks[number]) {
+        runWorkspaceShell(_m: string, _s: string, _cmd: string, cb: ShellCb) {
           callbacks.push(cb); return { close() {} };
         },
       }) } },
@@ -4908,13 +4917,18 @@ describe("Harmony session synchronization and rendering", () => {
     b.run("b", true);
     assert.equal(callbacks.length, 1);
     b.executeConfirmedShell();
-    callbacks[1]("B", true, 0);
-    callbacks[0]("A", false, 0);
+    callbacks[1]({ chunk: "B", done: true, exitCode: 0, timedOut: false, truncated: false, durationMs: 42, errorMessage: "" });
+    callbacks[0]({ chunk: "A", done: false, exitCode: 0, timedOut: false, truncated: false, durationMs: 0, errorMessage: "" });
     assert.equal(a.shellRunning, true);
     a.stopRunningShell();
-    callbacks[0]("late", true, 0);
+    callbacks[0]({ chunk: "late", done: true, exitCode: 0, timedOut: false, truncated: false, durationMs: 0, errorMessage: "" });
     assert.equal(a.shellRawOutput, "A");
     assert.equal(b.shellRawOutput, "B");
+    assert.equal(b.shellDurationMs, 42);
+    callbacks[1]({ chunk: "", done: true, exitCode: -1, timedOut: true, truncated: true, durationMs: 99, errorMessage: "rpc failed" });
+    assert.equal(b.shellTimedOut, true);
+    assert.equal(b.shellTruncated, true);
+    assert.equal(b.shellErrorMessage, "rpc failed");
     assert.match(markdown, /InlineTerminalDrawer\(\{/);
     assert.doesNotMatch(detail, /renderShellModal/);
   });

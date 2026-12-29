@@ -47,6 +47,7 @@ import {
   isRetryingConnectionNotice,
   shouldShowStepWait,
   SessionConnectionFactsDto,
+  agoText,
   assetMimeType,
   gitCompareUrl,
   gitOpenBranchUrl,
@@ -105,6 +106,7 @@ import {
   createRouteEntry,
   createSheetEntry,
   PickedLocalFileDto,
+  SessionMigrationJobState,
 } from '../model/AppModel';
 import { GripHoldManager } from '../model/GripHoldManager';
 import { SideChatPanel } from './SideChatPanel';
@@ -676,6 +678,7 @@ export struct SessionDetailView {
   @State liveNowSec: number = Math.floor(Date.now() / 1000);
 
   @State pendingMigrationPref: string = '';
+  @State migrationJobsVersion: number = 0;
   @State loadingEarlier: boolean = false;
   @State abortingMigration: boolean = false;
   @State expandedStepIds: Array<string> = [];
@@ -775,6 +778,7 @@ export struct SessionDetailView {
   @State secretInputText: string = '';
   @State secretInputRevealed: boolean = false;
   @State requestSubmitting: boolean = false;
+  @State approvalModeBusy: boolean = false;
 
   // Rewind / Fork modal state
   @State rewindModalOpen: boolean = false;
@@ -1424,6 +1428,7 @@ export struct SessionDetailView {
     if (this.sessionId.length > 0) {
       this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
     }
+    this.migrationJobsVersion = AppStore.instance.migrationJobsVersion;
     if (AppStore.instance.isBackgrounded) {
       if (!this.followEnd && this.backgroundScrollStepId.length === 0 && this.firstVisibleStepId.length > 0) {
         this.backgroundScrollStepId = this.firstVisibleStepId;
@@ -1927,6 +1932,145 @@ export struct SessionDetailView {
     return false;
   }
 
+  private migrationBannerJob(): SessionMigrationJobState | null {
+    const job = AppStore.instance.migrationJobFor(this.sessionId);
+    if (job === null || job.phase === 'completed' || job.phase === 'cancelled') {
+      return null;
+    }
+    return job;
+  }
+
+  private migrationJobPercent(job: SessionMigrationJobState): number {
+    if (job.phase === 'transferring' && job.bytesTotal > 0) {
+      return Math.min(99, Math.max(1, Math.round((job.bytesTransferred / Math.max(1, job.bytesTotal)) * 100)));
+    }
+    return Math.min(92, Math.max(5, Math.round(job.progressPercent)));
+  }
+
+  private migrationPhaseLabel(job: SessionMigrationJobState): string {
+    if (job.phase === 'waiting') {
+      return L('Waiting for current reply to finish…');
+    }
+    if (job.phase === 'transferring') {
+      return L('Transferring · %lld%%', this.migrationJobPercent(job));
+    }
+    if (job.phase === 'restoring' || job.phase === 'finalizing') {
+      return L('Restoring workspace…');
+    }
+    if (job.phase === 'preparing') {
+      return L('Preparing workspace changes…');
+    }
+    if (job.phase === 'needs_decision') {
+      return L('Requires your attention');
+    }
+    return L('Moving…');
+  }
+
+  @Builder
+  renderSessionMigrationBanner(job: SessionMigrationJobState) {
+    ListItem() {
+      Column({ space: 8 }) {
+        if (job.phase === 'failed') {
+          Row({ space: 8 }) {
+            HermeshSymbol({
+              name: 'exclamationmark.triangle.fill',
+              sizeVp: 15,
+              color: this.palette.danger,
+            })
+            Text(L('Moving failed'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger)
+              .layoutWeight(1)
+            Text(L('Dismiss'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .onClick(() => {
+                AppStore.instance.clearMigrationJob(this.sessionId);
+              })
+          }
+          .width('100%')
+
+          if (job.error.length > 0) {
+            Text(job.error)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
+          }
+
+          Row({ space: 10 }) {
+            Button(L('Retry'))
+              .layoutWeight(1)
+              .height(34)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Bold)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor('#FFFFFF')
+              .borderRadius(9)
+              .onClick(() => {
+                AppStore.instance.clearMigrationJob(this.sessionId);
+                this.openMigrateSessionSheet();
+              })
+            Button(L('Dismiss'))
+              .layoutWeight(1)
+              .height(34)
+              .fontSize(12.5)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(9)
+              .onClick(() => {
+                AppStore.instance.clearMigrationJob(this.sessionId);
+              })
+          }
+          .width('100%')
+        } else {
+          Row({ space: 10 }) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color(this.palette.brandAccent)
+            Column({ space: 2 }) {
+              Text(L('Moving to “%@”', job.targetMachineName.length > 0 ? job.targetMachineName : job.targetMachineId))
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+              Text(this.migrationPhaseLabel(job))
+                .fontSize(11.5)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+
+            if (job.phase === 'needs_decision') {
+              Text(L('Resume'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.brandAccent)
+                .onClick(() => {
+                  this.openMigrateSessionSheet();
+                })
+            } else {
+              Text(L('Cancel'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.danger)
+                .onClick(() => {
+                  this.abortStuckMigration();
+                })
+            }
+          }
+          .width('100%')
+        }
+      }
+      .width('100%')
+      .padding(12)
+      .backgroundColor(job.phase === 'failed' ? this.palette.dangerSoft : this.palette.warningSoft)
+      .borderRadius(10)
+      .border({ width: 0.5, color: job.phase === 'failed' ? this.palette.danger : this.palette.warning })
+    }
+  }
+
   private bottomLabel(): string {
     const kind = this.detail?.pendingRequests[0]?.kind;
     if (kind === 'question') return L('Back to question');
@@ -2356,6 +2500,7 @@ export struct SessionDetailView {
       );
       AppStore.instance.setPref(`pendingMigration.${this.sessionId}`, '');
       this.pendingMigrationPref = '';
+      AppStore.instance.clearMigrationJob(this.sessionId);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -3265,7 +3410,9 @@ export struct SessionDetailView {
   private async approveToolWithScope(req: RichPendingRequestDto, ap: ToolApprovalDetailDto): Promise<void> {
     const scope = this.effectiveApprovalScope(ap);
     if (scope === 'full_access') {
-      await this.applyRuntimeMode('full_access');
+      if (!(await this.applyRuntimeMode('full_access'))) {
+        return;
+      }
       await this.submitRuntimeDecision(req, 'accept_for_session');
     } else if (scope === 'always') {
       await this.submitRuntimeDecision(req, 'accept_for_session');
@@ -3476,15 +3623,9 @@ export struct SessionDetailView {
     this.persistDraftToStore();
   }
 
-  private async applyRuntimeMode(modeId: string): Promise<void> {
+  private async applyRuntimeMode(modeId: string): Promise<boolean> {
     if (!isRuntimeModeWithinCeiling(modeId, this.maxRuntimeMode)) {
-      return;
-    }
-    this.runtimeMode = modeId;
-    this.runtimeModeUserPicked = true;
-    this.attachSheetOpen = false;
-    if (!this.isDemoMode && this.sessionId.length > 0) {
-      AppStore.instance.setPref(`session.runtimeMode.${this.sessionId}`, modeId);
+      return false;
     }
     const eng = AppStore.instance.getEngine();
     if (eng !== null && this.sessionId.length > 0 && !(this.detail?.shareInfo.isSharedWithMe ?? false)) {
@@ -3499,8 +3640,31 @@ export struct SessionDetailView {
           modeId
         );
       } catch {
-        // Applied on next sendRichMessage as well
+        return false;
       }
+    }
+    this.runtimeMode = modeId;
+    this.runtimeModeUserPicked = true;
+    this.attachSheetOpen = false;
+    if (!this.isDemoMode && this.sessionId.length > 0) {
+      AppStore.instance.setPref(`session.runtimeMode.${this.sessionId}`, modeId);
+    }
+    return true;
+  }
+
+  private async pickApprovalRuntimeMode(spec: RuntimeModeSpec): Promise<void> {
+    if (this.approvalModeBusy) {
+      return;
+    }
+    this.approvalModeBusy = true;
+    try {
+      if (await this.applyRuntimeMode(spec.id)) {
+        this.approvalModeNotice = L('Switched to %@', runtimeModeTitle(spec.id));
+        this.approvalPickedFullInModes = false;
+        this.approvalShowingModes = false;
+      }
+    } finally {
+      this.approvalModeBusy = false;
     }
   }
 
@@ -3841,6 +4005,35 @@ export struct SessionDetailView {
     return L('Message');
   }
 
+  private proposalFacts(prop: MessageProposalDto): string {
+    const parts: Array<string> = [];
+    if (prop.requestId.length > 0) {
+      parts.push(L('Answers a question'));
+    }
+    const at = prop.updatedAtSec > 0 ? prop.updatedAtSec : prop.createdAtSec;
+    if (at > 0) {
+      parts.push(agoText(new Date(at * 1000), new Date()));
+    }
+    if (prop.revision > 1) {
+      parts.push(L('Edited'));
+    }
+    return parts.join(' · ');
+  }
+
+  private proposalBodyText(prop: MessageProposalDto): string {
+    const trimmed = prop.text.trim();
+    if (prop.requestId.length > 0) {
+      return this.proposalOneLinePreview(prop);
+    }
+    if (trimmed.length > 0) {
+      return prop.text;
+    }
+    if (prop.quotes.length === 0) {
+      return this.proposalOneLinePreview(prop);
+    }
+    return '';
+  }
+
   private resolvedBaseBranch(sess: SessionTreeRowDto): string {
     if (this.catalog !== null && this.catalog.defaultBranch.trim().length > 0) {
       return this.catalog.defaultBranch.trim();
@@ -3953,17 +4146,23 @@ export struct SessionDetailView {
               : L('Open');
       return `#${sess.gitPrNumber} · ${stateWord}`;
     }
-    if (this.sessionHasChanges(sess)) {
+    if (sess.gitState === 'dirty' || this.sessionHasChanges(sess)) {
       return L('Uncommitted changes');
     }
-    if (sess.gitMarkKind === 'branch') {
-      return L('Branch');
+    if (sess.gitState === 'unpushed') {
+      return L('Unpushed commits');
+    }
+    if (sess.gitState === 'pushed') {
+      return L('Pushed');
+    }
+    if (sess.gitState === 'merged') {
+      return L('Merged');
     }
     return L('Branch');
   }
 
   private availableGitQuickActions(sess: SessionTreeRowDto): Array<GitQuickActionSpec> {
-    if (sess.branch.length === 0) {
+    if (sess.branch.length === 0 || sess.gitMemberCount > 0) {
       return [];
     }
     const prSt = sess.gitPrState.trim().toLowerCase();
@@ -4040,20 +4239,6 @@ export struct SessionDetailView {
     }
     if (sess.gitState === 'pushed') {
       if (hasOpenPr) return [];
-      return [
-        {
-          id: 'createPr',
-          titleKey: 'Create PR',
-          askKey: 'Open a pull request for this branch',
-        },
-        {
-          id: 'createDraft',
-          titleKey: 'Create Draft PR',
-          askKey: 'Open a draft pull request for this branch',
-        },
-      ];
-    }
-    if (!hasOpenPr && !this.sessionHasChanges(sess)) {
       return [
         {
           id: 'createPr',
@@ -4297,15 +4482,15 @@ export struct SessionDetailView {
     }
   }
 
-  private handleGrantFullAccessApproval(): void {
+  private async handleGrantFullAccessApproval(): Promise<void> {
     const req = this.detail?.pendingRequests[0] ?? null;
     if (req !== null) {
       this.approvalScope = 'full_access';
       this.approvalPickedFullInModes = false;
       this.approvalShowingModes = false;
-      this.applyRuntimeMode('full_access').then(() => {
-        this.submitRuntimeDecision(req, 'accept_for_session');
-      });
+      if (await this.applyRuntimeMode('full_access')) {
+        await this.submitRuntimeDecision(req, 'accept_for_session');
+      }
     }
   }
 
@@ -5371,7 +5556,7 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMoreMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void) {
+  renderMoreMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void, enabled: boolean = true) {
     Row({ space: 10 }) {
       HermeshSymbol({
         name: iconName,
@@ -5395,6 +5580,8 @@ export struct SessionDetailView {
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
     .id(iconName === 'bubble.left' ? 'session-side-chat' : '')
+    .opacity(enabled ? 1.0 : 0.45)
+    .enabled(enabled)
     .onClick(() => {
       action();
     })
@@ -5500,9 +5687,11 @@ export struct SessionDetailView {
             }
 
             if (!this.detail.session.isHer) {
-              this.renderMoreMenuRow('person.badge.plus', L('Invite to Collaborate…'), '', false, () => {
-                this.openCollaborateInviteSheet();
-              })
+              if (AppStore.instance.world.sharingAvailable || AppStore.instance.world.status.selfHosted) {
+                this.renderMoreMenuRow('person.badge.plus', L('Invite to Collaborate…'), '', false, () => {
+                  this.openCollaborateInviteSheet();
+                })
+              }
 
               if (this.detail.shareInfo.shares.length > 0 || this.detail.presence.length > 0) {
                 this.renderMoreMenuRow('person.2', L('Who’s Here'), '', false, () => {
@@ -5575,12 +5764,19 @@ export struct SessionDetailView {
 
             this.renderMoreMenuRow(
               this.detail.session.status === 'archived' ? 'tray.and.arrow.up' : 'archivebox',
-              this.detail.session.status === 'archived' ? L('Unarchive') : L('Archive'),
+              this.detail.session.status === 'archived'
+                ? L('Unarchive')
+                : !this.detail.session.isArchivable && this.detail.session.childCount > 0
+                  ? L('Tasks are still running')
+                  : this.detail.session.childCount > 0
+                    ? L('Archive…')
+                    : L('Archive'),
               '',
               false,
               () => {
                 this.beginArchiveFromMenu();
-              }
+              },
+              this.detail.session.status === 'archived' || this.detail.session.isArchivable
             )
 
             Divider()
@@ -5628,8 +5824,10 @@ export struct SessionDetailView {
           .width('100%')
         }
 
-        // Stuck migration banner
-        if (this.hasPendingMigration()) {
+        // Session migration banner (global job tracking: progress + failure retry)
+        if (this.migrationJobsVersion >= 0 && this.migrationBannerJob() !== null) {
+          this.renderSessionMigrationBanner(this.migrationBannerJob()!)
+        } else if (this.hasPendingMigration()) {
           ListItem() {
             Row({ space: 10 }) {
               LoadingProgress()
@@ -8074,13 +8272,12 @@ export struct SessionDetailView {
                         .fontColor(this.palette.ink)
                         .maxLines(1)
 
-                      if (prop.revision > 1) {
-                        Text(L('Edited'))
-                          .fontSize(11)
-                          .fontColor(this.palette.inkTertiary)
-                      }
-
-                      Blank()
+                      Text(this.proposalFacts(prop))
+                        .fontSize(11)
+                        .fontColor(this.palette.inkTertiary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
 
                       HermeshSymbol({
                         name: 'chevron.down',
@@ -8100,9 +8297,9 @@ export struct SessionDetailView {
 
                     if (this.editingProposalId === prop.proposalId) {
                       Column({ space: 8 }) {
-                        TextInput({ text: this.editingProposalText })
+                        TextArea({ text: this.editingProposalText })
                           .width('100%')
-                          .height(38)
+                          .constraintSize({ minHeight: 60, maxHeight: 160 })
                           .fontSize(13.5)
                           .fontColor(this.palette.ink)
                           .backgroundColor(this.palette.surface)
@@ -8172,6 +8369,9 @@ export struct SessionDetailView {
                               .padding(6)
                               .backgroundColor(this.palette.surface)
                               .borderRadius(8)
+                              .onClick(() => {
+                                this.scrollToQuotedItem(q.itemId, q.text);
+                              })
                             },
                             (q: MessageQuoteDto, qIdx: number) => `pq-${prop.proposalId}-${qIdx}`
                           )
@@ -8180,7 +8380,7 @@ export struct SessionDetailView {
                         .padding({ left: 28 })
                       }
 
-                      Text(prop.text.trim().length > 0 ? prop.text : this.proposalOneLinePreview(prop))
+                      Text(this.proposalBodyText(prop))
                         .fontSize(13.5)
                         .lineHeight(19.5)
                         .fontColor(this.palette.ink)
@@ -8210,7 +8410,11 @@ export struct SessionDetailView {
                               .backgroundColor(this.palette.surface)
                               .borderRadius(10)
                               .onClick(() => {
-                                this.pushAttachmentRoute(att);
+                                if (isRasterImagePathOrMime(att.name, att.mimeType)) {
+                                  this.showImages(prop.attachments, att);
+                                } else {
+                                  this.pushAttachmentRoute(att);
+                                }
                               })
                             },
                             (att: AttachmentRefDto) => `patt-${prop.proposalId}-${att.blobSha256}`
@@ -8933,10 +9137,7 @@ export struct SessionDetailView {
                   this.approvalPickedFullInModes = true;
                   return;
                 }
-                this.applyRuntimeMode(spec.id);
-                this.approvalModeNotice = L('Switched to %@', runtimeModeTitle(spec.id));
-                this.approvalPickedFullInModes = false;
-                this.approvalShowingModes = false;
+                this.pickApprovalRuntimeMode(spec);
               })
             },
             (spec: RuntimeModeSpec) =>
@@ -11132,8 +11333,15 @@ export struct SessionDetailView {
             }
             .width('100%')
 
-            // 2. Tracked Pull Requests List (when multiple PRs exist on this session)
-            if (this.detail.session.pullRequests.length > 1) {
+            // 2. Tracked Pull Requests List (when multiple PRs exist, or a single PR beside dirty/unpushed work)
+            if (
+              this.detail.session.pullRequests.length > 0 &&
+              (
+                this.detail.session.pullRequests.length > 1 ||
+                this.sessionHasChanges(this.detail.session) ||
+                this.detail.session.gitState === 'unpushed'
+              )
+            ) {
               Scroll() {
                 Column({ space: 4 }) {
                   ForEach(this.detail.session.pullRequests, (pr: SessionPullRequestDto) => {
@@ -11212,6 +11420,32 @@ export struct SessionDetailView {
                 }
 
                 Blank()
+              }
+              .width('100%')
+              .padding({ top: 2, bottom: 2 })
+            }
+
+            if (this.detail.session.headCommit.length > 0) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'checkmark.circle',
+                  sizeVp: 13.5,
+                  color: this.palette.inkSecondary,
+                })
+                Text(
+                  this.detail.session.headSubject.length > 0
+                    ? this.detail.session.headSubject
+                    : this.detail.session.headCommit.slice(0, 8)
+                )
+                  .fontSize(12.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                Text(this.detail.session.headCommit.slice(0, 8))
+                  .fontFamily('monospace')
+                  .fontSize(11.5)
+                  .fontColor(this.palette.inkTertiary)
               }
               .width('100%')
               .padding({ top: 2, bottom: 2 })
@@ -12035,6 +12269,35 @@ export struct SessionFileRouteView {
     return this.route.path.length > 0 ? this.route.path : this.route.id;
   }
 
+  private isSharedSession(): boolean {
+    const sid = this.resolvedSessionId();
+    if (sid.length === 0) {
+      return false;
+    }
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) {
+      return false;
+    }
+    const shared = eng.getSharingOverview().sharedWithMe;
+    for (let i = 0; i < shared.length; i++) {
+      if (shared[i].sessionId === sid) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private openFolderTreeFromFile(): void {
+    if (this.embedded) {
+      this.onOpenFolderDrawer();
+      return;
+    }
+    const r = createRouteEntry('SessionFolder', fileDirOf(this.resolvedPath()), this.resolvedMachineId());
+    r.sessionId = this.resolvedSessionId();
+    r.path = fileDirOf(this.resolvedPath());
+    AppStore.instance.pushRoute(r);
+  }
+
   private hasRichPreview(): boolean {
     const d = this.fileDetail;
     if (d === null || d.kind !== 'text') {
@@ -12446,7 +12709,7 @@ export struct SessionFileRouteView {
           this.renderFileContentBody()
           this.renderVersionBar()
         }
-        if (this.embedded && this.showFolderDrawerBar) {
+        if ((this.embedded && this.showFolderDrawerBar) || (!this.embedded && !this.isSharedSession())) {
           Row({ space: 8 }) {
             HermeshSymbol({
               name: 'folder',
@@ -12472,7 +12735,7 @@ export struct SessionFileRouteView {
           .backgroundColor(this.palette.surface)
           .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
           .onClick(() => {
-            this.onOpenFolderDrawer();
+            this.openFolderTreeFromFile();
           })
         }
       }

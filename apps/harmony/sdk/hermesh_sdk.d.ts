@@ -23,6 +23,16 @@ export interface StreamHandle {
   close(): void;
 }
 
+export interface WorkspaceShellOutput {
+  chunk: string;
+  done: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  errorMessage: string;
+}
+
 // --- Core World & Status Nominal DTOs ---
 
 export interface StatusDto {
@@ -1010,6 +1020,11 @@ export interface SessionTreeRowDto {
   moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: string;
+  canShare: boolean;
+  canPublish: boolean;
+  headCommit: string;
+  headSubject: string;
+  gitMemberCount: number;
 }
 
 export interface SessionSectionDto {
@@ -1035,6 +1050,7 @@ export interface ArchiveCheckResultDto {
   sessionIds: string[];
   childCount: number;
   uncommittedFiles: number;
+  uncommittedTaskCount: number;
   localFiles: string[];
   hasWarning: boolean;
   timedOut: boolean;
@@ -3574,7 +3590,7 @@ export declare class HermeshEngine {
     machineId: string,
     sessionId: string,
     command: string,
-    onOutput: (chunk: string, done: boolean, exitCode: number) => void
+    onOutput: (ev: WorkspaceShellOutput) => void
   ): StreamHandle;
 
   // Migration, Collaboration & Web Publish
@@ -3777,6 +3793,7 @@ export declare function herCacheFilePath(cacheDir: string, machineId: string, sh
 export declare function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto[];
 export declare function formatDateTime(unixSeconds: number): string;
 export declare function formatDateOnly(unixSeconds: number): string;
+export declare function agoText(d: Date, now: Date): string;
 export declare function codingAgentTitle(agent: string): string;
 
 // Deep Links, OAuth PKCE, Relay, Proxy, Wake & Grant Scope Helpers

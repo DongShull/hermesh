@@ -41,6 +41,7 @@ export struct SideChatPanel {
   private unsubscribeStore: (() => void) | null = null;
   private backgroundPaused: boolean = false;
   private sideUnavailable: boolean = false;
+  private lastStopSideId: string = '';
 
   aboutToAppear(): void {
     this.alive = true;
@@ -99,6 +100,43 @@ export struct SideChatPanel {
     return false;
   }
 
+  private machineDisplayName(): string {
+    const machines = AppStore.instance.world.machines;
+    for (let i = 0; i < machines.length; i++) {
+      if (machines[i].machineId === this.machineId) {
+        return machines[i].name.length > 0 ? machines[i].name : this.machineId;
+      }
+    }
+    return this.machineId;
+  }
+
+  private sidePlaceholder(): string {
+    if (this.isMachineOffline()) {
+      return L('%@ is offline, so you can’t ask right now', this.machineDisplayName());
+    }
+    if (this.quotes.length > 0) {
+      return L('What about this part?');
+    }
+    return this.sideId.length > 0 ? L('Ask more…') : L('Ask something…');
+  }
+
+  private pickModel(model: SideModelDto): void {
+    const was = this.model?.instanceId ?? '';
+    this.model = model;
+    if (
+      model.instanceId !== was &&
+      this.detail !== null && this.detail.session !== null &&
+      model.instanceId !== this.detail.session.agent
+    ) {
+      AppStore.instance.showToast(L('Switched to %@, which sees a summary of the main conversation', model.label));
+    }
+  }
+
+  private sideIsWorking(): boolean {
+    const status = this.detail?.session?.status ?? '';
+    return status === 'running' || status === 'preparing' || status === 'queued';
+  }
+
   private toggleStepExpanded(stepId: string): void {
     if (this.expandedStepIds.includes(stepId)) {
       this.expandedStepIds = this.expandedStepIds.filter((id: string) => id !== stepId);
@@ -147,10 +185,17 @@ export struct SideChatPanel {
     this.stream = eng.subscribeRichSessionDetail(this.machineId, id, (next: RichSessionDetailDto) => {
       this.sideUnavailable = false;
       this.detail = next;
-      if (this.pendingPrompt.length > 0 && next.steps.length > 0) {
-        this.pendingPrompt = '';
+      if (this.pendingPrompt.length > 0) {
+        for (let i = 0; i < next.steps.length; i++) {
+          const st = next.steps[i];
+          if (st.kind === 'user' && st.text.trim() === this.pendingPrompt.trim()) {
+            this.pendingPrompt = '';
+            break;
+          }
+        }
       }
       if (next.session?.status !== 'running') {
+        this.lastStopSideId = '';
         eng.recordSessionInteraction();
       }
       if (this.atEnd && this.timer < 0) {
@@ -221,7 +266,9 @@ export struct SideChatPanel {
         if (!this.draft && !this.files.length && !this.quotes.length) AppStore.instance.clearComposerDraft(draftKey);
         triggerHaptic('sent');
       } else if (action === 'stop' && id) {
-        await eng.interruptSession(this.machineId, id);
+        const force = this.lastStopSideId === id;
+        this.lastStopSideId = id;
+        await eng.interruptSession(this.machineId, id, force);
       } else if (action === 'clear' && id) {
         await eng.deleteSession(this.machineId, id);
         this.follow('');
@@ -401,6 +448,32 @@ export struct SideChatPanel {
               .borderRadius(16)
               .alignSelf(ItemAlign.End)
             }
+            if (this.sideIsWorking()) {
+              Row({ space: 8 }) {
+                LoadingProgress()
+                  .width(14)
+                  .height(14)
+                  .color(this.palette.brandAccent)
+                Column({ space: 2 }) {
+                  Text(this.detail?.focusText.length === 0 ? L('Working…') : (this.detail?.focusText ?? L('Working…')))
+                    .fontSize(13)
+                    .fontColor(this.palette.ink)
+                  if ((this.detail?.reasoningText ?? '').length > 0) {
+                    Text(this.detail!.reasoningText)
+                      .fontSize(12)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(3)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+              }
+              .width('100%')
+              .padding(10)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(12)
+            }
             if (this.detail.sessionFailure) {
               Text(this.detail.sessionFailure.message).fontColor(this.palette.danger)
             }
@@ -445,7 +518,7 @@ export struct SideChatPanel {
             }.width('100%')
               .onClick(() => { this.files.splice(idx, 1); this.persist(); })
           })
-          TextArea({ text: this.draft, placeholder: this.sideId ? L('Ask more…') : L('Ask something…') })
+          TextArea({ text: this.draft, placeholder: this.sidePlaceholder() })
             .id('side-input').maxLines(6).fontColor(this.palette.ink).backgroundColor(this.palette.surface)
             .onChange((text: string) => { this.draft = text; this.persist(); })
           Row({ space: 8 }) {
@@ -481,7 +554,7 @@ export struct SideChatPanel {
     Menu() {
       MenuItem({ content: L('Default') }).onClick(() => { this.model = undefined; })
       ForEach(this.info.models, (model: SideModelDto) => {
-        MenuItem({ content: model.label }).onClick(() => { this.model = model; })
+        MenuItem({ content: model.label }).onClick(() => { this.pickModel(model); })
       })
     }
   }

@@ -217,20 +217,24 @@ export struct SessionActions {
       items.push(intSpec);
     }
     if (!row.isHer) {
-      const colSpec: RowActionItemSpec = {
-        id: 'collaborate',
-        label: L('Invite to Collaborate'),
-        icon: 'person.badge.plus',
-        destructive: false,
-      };
-      items.push(colSpec);
-      const shrSpec: RowActionItemSpec = {
-        id: 'share',
-        label: L('Share'),
-        icon: 'square.and.arrow.up',
-        destructive: false,
-      };
-      items.push(shrSpec);
+      if (row.canShare) {
+        const colSpec: RowActionItemSpec = {
+          id: 'collaborate',
+          label: L('Invite to Collaborate'),
+          icon: 'person.badge.plus',
+          destructive: false,
+        };
+        items.push(colSpec);
+      }
+      if (row.canPublish) {
+        const shrSpec: RowActionItemSpec = {
+          id: 'share',
+          label: L('Share'),
+          icon: 'square.and.arrow.up',
+          destructive: false,
+        };
+        items.push(shrSpec);
+      }
     }
     if (row.status === 'archived') {
       const unarchSpec: RowActionItemSpec = {
@@ -635,7 +639,7 @@ export struct ArchiveConfirmModal {
             Text(
               this.archiveChildDialogBody(
                 Math.max(this.childCount, this.check.childCount),
-                this.check.uncommittedFiles
+                this.check.uncommittedTaskCount
               )
             )
               .fontSize(13.5)

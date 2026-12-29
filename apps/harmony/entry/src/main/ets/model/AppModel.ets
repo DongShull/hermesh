@@ -43,6 +43,8 @@ import {
   L,
   MachineDto,
   MessageQuoteDto,
+  MigrationOversizeFileDto,
+  MigrationProgressDto,
   NetworkMonitorTracker,
   networkSignatureFromCapabilities,
   NetworkTransitionResult,
@@ -359,9 +361,40 @@ export function harmonyDeviceDisplayName(): string {
   return 'HarmonyOS';
 }
 
+export interface SessionMigrationJobState {
+  migrationId: string;
+  sourceSessionId: string;
+  targetMachineId: string;
+  targetMachineName: string;
+  phase: string;
+  bytesTransferred: number;
+  bytesTotal: number;
+  progressPercent: number;
+  newSessionId: string;
+  error: string;
+  warning: string;
+  decision: MigrationDecisionState | null;
+}
+
+export interface MigrationDecisionState {
+  kind: string;
+  effectiveLimitBytes: number;
+  baseChangesBytes: number;
+  totalTransferBytes: number;
+  diskFreeBytes: number;
+  diskRequiredBytes: number;
+  diskMachineName: string;
+  oversizeFiles: MigrationOversizeFileDto[];
+}
+
 export class AppStore {
   deckIndex: number = 0;
   composingHer: boolean = false;
+
+  // Global session-migration tracking, lifted out of the sheet so the session page
+  // can keep a progress/failure banner after the sheet is dismissed.
+  migrationJobs: Record<string, SessionMigrationJobState> = {};
+  migrationJobsVersion: number = 0;
 
   yieldsDrawer(): boolean {
     return !this.drawerOpen && ((this.root === 'Overview' && this.deckIndex > 0) ||
@@ -511,6 +544,112 @@ export class AppStore {
 
   getEngine(): HermeshEngine | null {
     return this.engine;
+  }
+
+  migrationJobFor(sourceSessionId: string): SessionMigrationJobState | null {
+    const job = this.migrationJobs[sourceSessionId];
+    return job !== undefined ? job : null;
+  }
+
+  noteMigrationProgress(sourceSessionId: string, targetMachineId: string, targetMachineName: string, prog: MigrationProgressDto): void {
+    const prev = this.migrationJobs[sourceSessionId];
+    const phase = prog.phase;
+    const decision: MigrationDecisionState | null = prog.decision !== null
+      ? {
+          kind: prog.decision.kind,
+          effectiveLimitBytes: prog.decision.effectiveLimitBytes,
+          baseChangesBytes: prog.decision.baseChangesBytes,
+          totalTransferBytes: prog.decision.totalTransferBytes,
+          diskFreeBytes: prog.decision.diskFreeBytes,
+          diskRequiredBytes: prog.decision.diskRequiredBytes,
+          diskMachineName: prog.decision.diskMachineName,
+          oversizeFiles: prog.decision.oversizeFiles.slice(),
+        }
+      : (prev !== undefined ? prev.decision : null);
+    this.migrationJobs[sourceSessionId] = {
+      migrationId: prog.migrationId.length > 0 ? prog.migrationId : (prev?.migrationId ?? ''),
+      sourceSessionId,
+      targetMachineId,
+      targetMachineName,
+      phase,
+      bytesTransferred: prog.bytesTransferred,
+      bytesTotal: prog.bytesTotal,
+      progressPercent: prog.progressPercent,
+      newSessionId: prog.newSessionId,
+      error: prog.error,
+      warning: prog.warning,
+      decision,
+    } as SessionMigrationJobState;
+    this.migrationJobsVersion++;
+    this.notify();
+  }
+
+  noteMigrationFailed(sourceSessionId: string, error: string): void {
+    const prev = this.migrationJobs[sourceSessionId];
+    this.migrationJobs[sourceSessionId] = {
+      migrationId: prev?.migrationId ?? '',
+      sourceSessionId,
+      targetMachineId: prev?.targetMachineId ?? '',
+      targetMachineName: prev?.targetMachineName ?? '',
+      phase: 'failed',
+      bytesTransferred: prev?.bytesTransferred ?? 0,
+      bytesTotal: prev?.bytesTotal ?? 1,
+      progressPercent: prev?.progressPercent ?? 0,
+      newSessionId: prev?.newSessionId ?? '',
+      error: error.length > 0 ? error : (prev?.error ?? ''),
+      warning: '',
+      decision: prev?.decision ?? null,
+    } as SessionMigrationJobState;
+    this.migrationJobsVersion++;
+    this.notify();
+  }
+
+  noteMigrationCompleted(sourceSessionId: string, newSessionId: string, warning: string): void {
+    const prev = this.migrationJobs[sourceSessionId];
+    this.migrationJobs[sourceSessionId] = {
+      migrationId: prev?.migrationId ?? '',
+      sourceSessionId,
+      targetMachineId: prev?.targetMachineId ?? '',
+      targetMachineName: prev?.targetMachineName ?? '',
+      phase: 'completed',
+      bytesTransferred: prev?.bytesTransferred ?? 0,
+      bytesTotal: prev?.bytesTotal ?? 1,
+      progressPercent: 100,
+      newSessionId,
+      error: '',
+      warning,
+      decision: null,
+    } as SessionMigrationJobState;
+    this.migrationJobsVersion++;
+    this.notify();
+  }
+
+  clearMigrationJob(sourceSessionId: string): void {
+    if (this.migrationJobs[sourceSessionId] === undefined) {
+      return;
+    }
+    const next: Record<string, SessionMigrationJobState> = {};
+    const keys = Object.keys(this.migrationJobs);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] !== sourceSessionId) {
+        next[keys[i]] = this.migrationJobs[keys[i]];
+      }
+    }
+    this.migrationJobs = next;
+    this.migrationJobsVersion++;
+    this.notify();
+  }
+
+  incomingMigrationsFor(targetMachineId: string): SessionMigrationJobState[] {
+    const out: SessionMigrationJobState[] = [];
+    const keys = Object.keys(this.migrationJobs);
+    for (let i = 0; i < keys.length; i++) {
+      const job = this.migrationJobs[keys[i]];
+      if (job !== undefined && job.targetMachineId === targetMachineId && job.phase !== 'completed' && job.phase !== 'cancelled' && job.phase !== 'failed') {
+        out.push(job);
+      }
+    }
+    return out;
   }
 
   getAbilityContext(): common.UIAbilityContext | null {
