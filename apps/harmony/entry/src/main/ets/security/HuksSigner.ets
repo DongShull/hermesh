@@ -309,7 +309,8 @@ function buildRootKeyGenProps(useUnenrolledE2eKey: boolean): Array<huks.HuksPara
         huks.HuksTag.HUKS_TAG_KEY_AUTH_ACCESS_TYPE,
         huks.HuksAuthAccessType.HUKS_AUTH_ACCESS_INVALID_CLEAR_PASSWORD
       ),
-      makeParam(huks.HuksTag.HUKS_TAG_CHALLENGE_TYPE, huks.HuksChallengeType.HUKS_CHALLENGE_TYPE_NORMAL),
+      // Timestamp-based auth: one UserIAM authentication covers a short window, so a batch can reuse one token.
+      makeParam(huks.HuksTag.HUKS_TAG_CHALLENGE_TYPE, huks.HuksChallengeType.HUKS_CHALLENGE_TYPE_NONE),
       makeParam(huks.HuksTag.HUKS_TAG_AUTH_TIMEOUT, 5)
     );
   }
@@ -400,85 +401,101 @@ export async function signBatchWithHuks(
   }
 
   const results: Array<SignedEntryInput> = [];
+  let batchAuthToken: Uint8Array | null = null;
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (item.deleteRootKey === true) {
-      await deleteSpecificRootHuksKey(item.rootKeyId);
-      results.push({
-        id: item.id,
-        signature: new Uint8Array(0),
-        publicKey: new Uint8Array(0),
-      });
-      continue;
-    }
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.deleteRootKey === true) {
+        await deleteSpecificRootHuksKey(item.rootKeyId);
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(0),
+          publicKey: new Uint8Array(0),
+        });
+        continue;
+      }
 
-    if (item.createRootKey) {
-      // Creating the root key itself needs no UserIAM prompt (iOS RootKey.create);
-      // every later use of it is protected by the signing session auth.
-      const created = await createFreshRootEcdsaKey(useE2eKey);
-      results.push({
-        id: item.id,
-        signature: new Uint8Array(0),
-        publicKey: created.spkiDer,
-      });
-      continue;
-    }
+      if (item.createRootKey) {
+        // Creating the root key itself needs no UserIAM prompt (iOS RootKey.create);
+        // every later use of it is protected by the signing session auth.
+        const created = await createFreshRootEcdsaKey(useE2eKey);
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(0),
+          publicKey: created.spkiDer,
+        });
+        continue;
+      }
 
-    const resolved = await resolveExistingRootEcdsaKey(useE2eKey, item.rootKeyId);
-    const alias = resolved.alias;
-    const spkiDer = resolved.spkiDer;
+      const resolved = await resolveExistingRootEcdsaKey(useE2eKey, item.rootKeyId);
+      const alias = resolved.alias;
+      const spkiDer = resolved.spkiDer;
 
-    const signProps: Array<huks.HuksParam> = [
-      makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
-      makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
-      makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
-      makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
-    ];
-    const initOpts: huks.HuksOptions = { properties: signProps };
-    const session = await huks.initSession(alias, initOpts);
-    let sessionFinished = false;
-    let authToken: Uint8Array | null = null;
-    try {
-      const finishProps: Array<huks.HuksParam> = [
+      const signProps: Array<huks.HuksParam> = [
         makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
         makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
         makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
         makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
       ];
-      if (!useE2eKey) {
-        const challenge = session.challenge ?? randomBytes(32);
-        authToken = await promptUserIamToken(challenge, promptTitle);
-        finishProps.push(makeParam(huks.HuksTag.HUKS_TAG_AUTH_TOKEN, authToken));
-      }
+      const initOpts: huks.HuksOptions = { properties: signProps };
+      const session = await huks.initSession(alias, initOpts);
+      let sessionFinished = false;
+      let legacyAuthToken: Uint8Array | null = null;
+      try {
+        const finishProps: Array<huks.HuksParam> = [
+          makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
+          makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
+          makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
+          makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
+        ];
+        if (!useE2eKey) {
+          const challenge = session.challenge;
+          let token: Uint8Array;
+          if (challenge !== undefined && challenge.length > 0) {
+            // Legacy CHALLENGE_TYPE_NORMAL keys still need one prompt per session challenge.
+            legacyAuthToken = await promptUserIamToken(challenge, promptTitle);
+            token = legacyAuthToken;
+          } else {
+            // CHALLENGE_TYPE_NONE keys accept one timestamp token reused across the batch window.
+            if (batchAuthToken === null) {
+              batchAuthToken = await promptUserIamToken(new Uint8Array(0), promptTitle);
+            }
+            token = batchAuthToken;
+          }
+          finishProps.push(makeParam(huks.HuksTag.HUKS_TAG_AUTH_TOKEN, token));
+        }
 
-      const finishOpts: huks.HuksOptions = {
-        properties: finishProps,
-        inData: item.message,
-      };
-      const finished = await huks.finishSession(session.handle, finishOpts);
-      sessionFinished = true;
-      if (!finished.outData) {
-        throw new Error('HUKS ECDSA signature empty');
-      }
-      results.push({
-        id: item.id,
-        signature: new Uint8Array(finished.outData),
-        publicKey: spkiDer,
-      });
-    } finally {
-      if (authToken !== null) {
-        for (let b = 0; b < authToken.length; b++) {
-          authToken[b] = 0;
+        const finishOpts: huks.HuksOptions = {
+          properties: finishProps,
+          inData: item.message,
+        };
+        const finished = await huks.finishSession(session.handle, finishOpts);
+        sessionFinished = true;
+        if (!finished.outData) {
+          throw new Error('HUKS ECDSA signature empty');
+        }
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(finished.outData),
+          publicKey: spkiDer,
+        });
+      } finally {
+        if (legacyAuthToken !== null) {
+          wipeBytes(legacyAuthToken);
+        }
+        if (!sessionFinished) {
+          try {
+            await huks.abortSession(session.handle, { properties: [] });
+          } catch {
+            // Best-effort HUKS session cleanup on cancellation or error
+          }
         }
       }
-      if (!sessionFinished) {
-        try {
-          await huks.abortSession(session.handle, { properties: [] });
-        } catch {
-          // Best-effort HUKS session cleanup on cancellation or error
-        }
-      }
+    }
+  } finally {
+    if (batchAuthToken !== null) {
+      wipeBytes(batchAuthToken);
     }
   }
   return results;

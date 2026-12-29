@@ -156,12 +156,6 @@ export function launchRemoteDesktopForMachine(m: MachineDto): void {
     );
     return;
   }
-  if (m.screenError === 'screen_recording') {
-    AppStore.instance.showToast(
-      L('Grant Screen Recording on “%@” to view and control its screen.', m.name)
-    );
-    return;
-  }
   if (m.screenError === 'consent') {
     AppStore.instance.showToast(
       L(

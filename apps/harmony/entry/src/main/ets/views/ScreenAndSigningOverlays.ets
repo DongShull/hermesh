@@ -623,7 +623,11 @@ export struct ScreenControlOverlay {
           this.pausedForBackground = true;
           this.stopSession();
         }
-      } else if (!AppStore.instance.isBackgrounded && this.pausedForBackground) {
+      } else if (
+        !AppStore.instance.isBackgrounded &&
+        !AppStore.instance.isBackgroundPaused &&
+        this.pausedForBackground
+      ) {
         this.pausedForBackground = false;
         if (screenResumeAllowed(this.endedReason)) {
           this.startStreamingSession();
@@ -935,14 +939,18 @@ export struct ScreenControlOverlay {
     if (visible) this.redrawMarks();
   }
 
-  private textFrame(text: string, single: boolean): Uint8Array {
+  private textFrame(text: string, trackTyping: boolean): Uint8Array {
     const number = ++this.keySeq;
-    if (this.typing && single && this.canControl) {
+    if (this.typing && trackTyping && this.canControl) {
+      const before = this.typing.echo;
       this.typing.typed(number, text);
       if (this.echoTimer >= 0) clearTimeout(this.echoTimer);
-      this.echoTimer = setTimeout(() => { this.endTyping(); }, 2000);
+      this.echoTimer = setTimeout(() => { this.endTyping(); }, 6000);
+      if (this.showKeyboardBar && before !== this.typing.echo) {
+        this.redrawMarks();
+      }
     }
-    return encodeScreenText(text, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder(single), number);
+    return encodeScreenText(text, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder(trackTyping), number);
   }
 
   private drawTyping(ctx: CanvasRenderingContext2D): void {
@@ -1735,7 +1743,7 @@ export struct ScreenControlOverlay {
       );
       return;
     }
-    this.sendFrame(FRAME_KIND_INPUT, this.textFrame(text, text.length === 1));
+    this.sendFrame(FRAME_KIND_INPUT, this.textFrame(text, true));
   }
 
   private handleKeyBarTextChanged(nextVal: string, previewText?: PreviewText): void {
@@ -1786,7 +1794,7 @@ export struct ScreenControlOverlay {
       const ch = pending.slice(0, 1);
       this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder(), ++this.keySeq));
     } else {
-      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(pending, false));
+      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(pending, true));
     }
   }
 

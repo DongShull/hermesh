@@ -989,7 +989,7 @@ describe("Markdown, Math Lifting, Terminal, Deep Links, PKCE & Screen Proto", ()
     assert.equal(fromBinary(InputSchema, encodeScreenText("a")).number, 0);
   });
 
-  test("typing waits for a visible-field acknowledgement and clears when that tile arrives", () => {
+  test("typing waits for first caret, echoes immediately once caret is known, and clears when that tile arrives", () => {
     const typing = new ScreenTyping();
     const shown = () => typing.echo?.text;
     const at = 1798400000000000;
@@ -997,17 +997,59 @@ describe("Markdown, Math Lifting, Terminal, Deep Links, PKCE & Screen Proto", ()
     typing.typed(2, "B");
     assert.equal(shown(), undefined);
     typing.take(flow("c", at, 0, caret), 480, 384);
-    assert.equal(shown(), "A");
-    typing.take(flow("c", at + 1, 0, { ...caret, number: 2, x: 108 }), 480, 384);
-    assert.equal(shown(), "AB");
-    typing.take(flow("p", at + 5, 2), 480, 384);
-    typing.take(flow("p", at, 1), 480, 384);
-    assert.equal(shown(), "AB");
-    typing.take(flow("p", at + 1, 1), 480, 384);
+    assert.equal(shown(), "B");
+    assert.equal(typing.echo?.x, 108);
+    typing.typed(3, "你");
+    assert.equal(shown(), "B你");
+    assert.equal(typing.echo?.x, 124);
+    typing.take(flow("c", at + 1_000_000, 0, { ...caret, number: 2, x: 108 }), 480, 384);
+    assert.equal(shown(), "B你");
+    typing.take(flow("p", at + 5_000_000, 1), 480, 384);
+    assert.equal(shown(), "你");
+    typing.take(flow("c", at + 6_000_000, 0, { ...caret, number: 3, x: 124 }), 480, 384);
+    assert.equal(shown(), "你");
+    typing.take(flow("p", at + 7_000_000, 1), 480, 384);
     assert.equal(shown(), undefined);
-    typing.typed(3, "文");
-    typing.take(flow("c", at, 0, { ...caret, number: 3 }), 480, 384);
+  });
+
+  test("typing echoes up to 8 Chinese/multi-character IME commits and ends on longer or control input", () => {
+    const at = 1798400000000000;
+    const withCaret = (number: number) => {
+      const typing = new ScreenTyping();
+      typing.take(flow("c", at, 0, { ...caret, number, x: 100 }), 480, 384);
+      return typing;
+    };
+    const multi = withCaret(1);
+    multi.typed(2, "你好世界");
+    assert.equal(multi.echo?.text, "你好世界");
+    assert.equal(multi.echo?.x, 100 + 4 * 16);
+
+    const eight = withCaret(1);
+    eight.typed(2, "12345678");
+    assert.equal(eight.echo?.text, "12345678");
+
+    const nine = withCaret(1);
+    nine.typed(2, "一二三四五六七八九");
+    assert.equal(nine.echo, null);
+    nine.typed(3, "a");
+    assert.equal(nine.echo, null, "after ending, new text waits for a fresh caret");
+
+    for (const bad of ["pasted text", "a\nb", "\t"]) {
+      const typing = withCaret(1);
+      typing.typed(2, bad);
+      assert.equal(typing.echo, null, JSON.stringify(bad));
+    }
+  });
+
+  test("typing awaits a caret report before echoing later unacknowledged characters", () => {
+    const typing = new ScreenTyping();
+    const shown = () => typing.echo?.text;
+    const at = 1798400000000000;
+    typing.typed(1, "x");
+    typing.typed(2, "y");
     assert.equal(shown(), undefined);
+    typing.take(flow("c", at, 0, { ...caret, number: 1 }), 480, 384);
+    assert.equal(shown(), "y");
   });
 
   test("secure fields, bad reports, pastes and interrupted input never echo", () => {
@@ -8432,5 +8474,278 @@ describe("Harmony navigation and composer parity", () => {
     assert.match(detail.slice(label, label + 1600), /this.modelSheetOpen = true/);
     assert.match(detail, /runningBackgroundTasks\(\).length > 0\s*\? L\('Workspace file changes are kept/);
     assert.match(detail, /chooses the permission mode.*this.detail.shareInfo.sharedByName/);
+  });
+});
+
+describe("P1 final infrastructure parity (P1-40/41/42)", () => {
+  const readEts = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel + ".ets"), "utf8");
+  const readCpp = (rel: string) => fs.readFileSync(path.join(etsRootDir, "../cpp/" + rel), "utf8");
+
+  test("P1-40: HUKS batches reuse one timestamp auth token and keep legacy NORMAL keys working", async () => {
+    const source = fs.readFileSync(path.join(etsRootDir, "security/HuksSigner.ets"), "utf8");
+    const script = stripTypeScriptTypes(source.replace(/^import .*;$/gm, "").replace(/^export /gm, ""));
+    const tags = {
+      HUKS_TAG_ALGORITHM: "alg", HUKS_TAG_KEY_SIZE: "keySize", HUKS_TAG_PURPOSE: "purpose",
+      HUKS_TAG_DIGEST: "digest", HUKS_TAG_USER_AUTH_TYPE: "userAuthType",
+      HUKS_TAG_KEY_AUTH_ACCESS_TYPE: "accessType", HUKS_TAG_CHALLENGE_TYPE: "challengeType",
+      HUKS_TAG_AUTH_TIMEOUT: "authTimeout", HUKS_TAG_AUTH_TOKEN: "authToken",
+    };
+    const HuksTag = new Proxy(tags, { get: (target, prop: string) => target[prop as keyof typeof tags] ?? prop });
+    const HuksHappy = {
+      HuksTag,
+      HuksKeyAlg: { HUKS_ALG_ECC: "ECC" },
+      HuksKeySize: { HUKS_ECC_KEY_SIZE_256: 256 },
+      HuksKeyPurpose: { HUKS_KEY_PURPOSE_SIGN: 1, HUKS_KEY_PURPOSE_VERIFY: 2 },
+      HuksKeyDigest: { HUKS_DIGEST_SHA256: "SHA256" },
+      HuksUserAuthType: { HUKS_USER_AUTH_TYPE_PIN: 1, HUKS_USER_AUTH_TYPE_FINGERPRINT: 2, HUKS_USER_AUTH_TYPE_FACE: 4 },
+      HuksAuthAccessType: { HUKS_AUTH_ACCESS_INVALID_CLEAR_PASSWORD: "clear" },
+      HuksChallengeType: { HUKS_CHALLENGE_TYPE_NORMAL: 0, HUKS_CHALLENGE_TYPE_NONE: 2 },
+    };
+    const prompts: Array<{ challenge: Array<number>; title: string }> = [];
+    const generated: Array<Array<{ tag: unknown; value: unknown }>> = [];
+    const finishTokens: Array<Array<number>> = [];
+    let mode: "timestamp" | "legacy" = "timestamp";
+    let handleSeq = 1;
+    const huks = {
+      ...HuksHappy,
+      async isKeyItemExist(alias: string) { return alias === "hermesh.root.default"; },
+      async exportKeyItem() { return { outData: new Uint8Array([4, 0x42, 0x43]) }; },
+      async generateKeyItem(_alias: string, opts: { properties: Array<{ tag: unknown; value: unknown }> }) {
+        generated.push(opts.properties);
+      },
+      async initSession() {
+        return { handle: handleSeq++, challenge: mode === "legacy" ? new Uint8Array(32).fill(7) : undefined };
+      },
+      async finishSession(handle: number, opts: { properties: Array<{ tag: unknown; value: unknown }> }) {
+        const auth = opts.properties.find((p) => p.tag === tags.HUKS_TAG_AUTH_TOKEN);
+        if (auth) finishTokens.push(Array.from(auth.value as Uint8Array));
+        return { outData: new Uint8Array([1, 2, handle]) };
+      },
+      async abortSession() {},
+      async deleteKeyItem() {},
+    };
+    const userAuth = {
+      UserAuthType: { PIN: 1, FINGERPRINT: 2, FACE: 4 },
+      AuthTrustLevel: { ATL2: 2 },
+      UserAuthResultCode: { SUCCESS: 12500000 },
+      getAvailableStatus() {},
+      getUserAuthInstance(
+        authParam: { challenge: Uint8Array },
+        widgetParam: { title: string },
+      ) {
+        const listener: { onResult?: (r: { result: number; token?: Uint8Array }) => void } = {};
+        return {
+          on(_event: string, cb: typeof listener) { listener.onResult = cb.onResult; },
+          off(_event: string) {},
+          start() {
+            prompts.push({ challenge: Array.from(authParam.challenge), title: widgetParam.title });
+            listener.onResult?.({ result: 12500000, token: new Uint8Array([9, 9, prompts.length]) });
+          },
+        };
+      },
+    };
+    const api = runInNewContext(script + "\n({ signBatchWithHuks })", {
+      DEBUG: false,
+      bytesToHex: (bytes: Uint8Array) => Buffer.from(bytes).toString("hex"),
+      keyId: () => "mock-key-id",
+      L: String,
+      fileIo: { accessSync: () => false },
+      util: {
+        TextDecoder: class { decodeToString(_b: Uint8Array) { return "{}"; } },
+        TextEncoder: class { encodeInto(s: string) { return new Uint8Array(Buffer.from(s)); } },
+      },
+      cryptoFramework: {
+        createRandom: () => ({ generateRandomSync: (n: number) => ({ data: crypto.randomBytes(n) }) }),
+      },
+      huks,
+      userAuth,
+    }) as {
+      signBatchWithHuks(items: object[], title: string, bypass?: boolean): Promise<Array<{ signature: Uint8Array }>>;
+    };
+    const items = [
+      { id: "1", message: new Uint8Array([1]), createRootKey: false },
+      { id: "2", message: new Uint8Array([2]), createRootKey: false },
+      { id: "3", message: new Uint8Array([3]), createRootKey: false },
+    ];
+    const signed = await api.signBatchWithHuks(items, "Sign batch", false);
+    assert.equal(signed.length, 3);
+    assert.equal(prompts.length, 1, "new NONE-challenge keys prompt once for the whole batch");
+    assert.deepEqual(prompts[0]!.challenge, []);
+    assert.equal(finishTokens.length, 3);
+    assert.deepEqual(finishTokens[0], finishTokens[1]);
+    assert.deepEqual(finishTokens[1], finishTokens[2]);
+
+    mode = "legacy";
+    prompts.length = 0;
+    finishTokens.length = 0;
+    await api.signBatchWithHuks(items.slice(0, 2), "Sign legacy", false);
+    assert.equal(prompts.length, 2, "legacy CHALLENGE_TYPE_NORMAL keys prompt per session");
+    assert.ok(prompts.every((p) => p.challenge.length === 32 && p.challenge[0] === 7));
+    assert.equal(finishTokens.length, 2);
+
+    await api.signBatchWithHuks([{ id: "c", message: new Uint8Array(0), createRootKey: true }], "Create", false);
+    assert.equal(generated.length, 1);
+    assert.equal(
+      generated[0]!.find((p) => p.tag === tags.HUKS_TAG_CHALLENGE_TYPE)?.value,
+      HuksHappy.HuksChallengeType.HUKS_CHALLENGE_TYPE_NONE,
+    );
+    assert.equal(generated[0]!.find((p) => p.tag === tags.HUKS_TAG_AUTH_TIMEOUT)?.value, 5);
+  });
+
+  test("P1-40: silent signing batches never flash modal and firstSetup cancellation clears quietly", async () => {
+    const appModel = readEts("model/AppModel");
+    const methods = appModel.slice(
+      appModel.indexOf("      (batch: SigningBatchDto) => {"),
+      appModel.indexOf("  async confirmOwnerBiometric"),
+    );
+    let signMode: "ok" | "cancel" = "ok";
+    const signBatchWithHuks = async () => {
+      if (signMode === "cancel") throw new Error("authentication failed (12500003)");
+      return [];
+    };
+    const makeQueue = () => {
+      const q = runInNewContext(stripTypeScriptTypes(`
+        class Queue {
+          signingBatch = null; signingQueue = []; silentSigningBatch = null;
+          joinMatchOverlay = null; signingBusy = false; setupCancelled = false;
+          signingError = ''; e2eAllowNoPin = false; privacy = false;
+          notifications = []; problems = []; rejected = []; submitted = 0;
+          notify() { this.notifications.push(this.signingBatch === null ? null : this.signingBatch.batchId); }
+          showProblem(msg) { this.problems.push(msg); }
+          setPrivacyScreen(value) { this.privacy = value; return true; }
+          engine = {
+            rejectSigningBatch: async (ids) => { this.rejected.push(ids); },
+            getSigningPayloads: () => [{ id: "1", message: new Uint8Array(1), createRootKey: false }],
+            computeBatchJoinMatch: () => null,
+            submitSignatures: async () => { this.submitted++; }
+          };
+          bind(eng) { eng.startWatching(
+          ${methods}
+        }
+        const q = new Queue();
+        q.bind({ startWatching(push, cancel) { q.push = push; q.cancel = cancel; } });
+        q;
+      `), { DEBUG: false, signBatchWithHuks, L: String, Error });
+      return q as {
+        signingBatch: { batchId?: string } | null;
+        signingError: string;
+        privacy: boolean;
+        notifications: Array<string | null>;
+        problems: string[];
+        rejected: string[][];
+        submitted: number;
+        push(batch: object): void;
+        consumeSetupCancelled(): boolean;
+      };
+    };
+    const q = makeQueue();
+    q.push({ batchId: "del", refusalError: "", deleteOnly: true });
+    q.push({ batchId: "create", refusalError: "", createRootOnly: true });
+    q.push({ batchId: "exp", refusalError: "", expected: true });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(q.submitted, 3);
+    assert.equal(q.signingBatch, null);
+    assert.equal(q.notifications.every((id) => id === null), true, "auto batches never notify a visible modal batch");
+    assert.equal(q.privacy, false);
+
+    signMode = "cancel";
+    q.push({ batchId: "setup", requestIds: ["r1"], refusalError: "", firstSetup: true, expected: true });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(q.signingBatch, null);
+    assert.equal(q.signingError, "");
+    assert.equal(JSON.stringify(q.rejected), JSON.stringify([["r1"]]));
+    assert.equal(q.problems.length, 0);
+    assert.equal(q.consumeSetupCancelled(), true);
+    assert.equal(q.consumeSetupCancelled(), false);
+    assert.equal(q.privacy, false);
+  });
+
+  test("P1-41: remote desktop background guard, recovery entry, keyframe wait and IME typing hooks", () => {
+    const overlay = readEts("views/ScreenAndSigningOverlays");
+    assert.match(
+      overlay,
+      /!AppStore\.instance\.isBackgrounded &&\s*!AppStore\.instance\.isBackgroundPaused &&\s*this\.pausedForBackground/,
+    );
+    assert.match(overlay, /this\.typing\.typed\(number, text\)/);
+    assert.match(overlay, /this\.textFrame\(text, true\)/);
+    assert.match(overlay, /this\.textFrame\(pending, true\)/);
+    assert.doesNotMatch(overlay, /text\.length === 1\)\)/);
+
+    const env = readEts("views/EnvironmentsGrantsAccountView");
+    const launch = env.slice(
+      env.indexOf("export function launchRemoteDesktopForMachine"),
+      env.indexOf("function isVerifiedDomainGrant"),
+    );
+    assert.ok(launch.length > 0);
+    assert.doesNotMatch(launch, /screen_recording/);
+    assert.match(launch, /m\.screenError === 'consent'/);
+    assert.match(launch, /openRemoteDesktopWithAuth/);
+
+    const cpp = readCpp("screen_napi.cpp");
+    const take = cpp.slice(cpp.indexOf("bool takeParts("), cpp.indexOf("void stop()"));
+    assert.match(take, /if \(!running\) \{\s*\/\/[^]*?if \(!key\) return true;\s*if \(!start\(true\)\) return false;\s*\}/);
+  });
+
+  test("P1-42: wake links keep pendingDeepLink before Ready, push retry ORs permission, and RPC timeouts match iOS", async () => {
+    const appModel = readEts("model/AppModel");
+    const start = appModel.indexOf("  async handleDeepLinkUri(");
+    assert.ok(start >= 0);
+    const method = appModel.slice(start, appModel.indexOf("\n  }", start) + 4);
+    const holder = runInNewContext(stripTypeScriptTypes(`
+      new class {
+        phase = 'Onboarding';
+        pendingDeepLink = '';
+        engine = {};
+        opened = false;
+        ${method}
+        openRoot(root) { this.opened = root; }
+      }
+    `), {
+      parseHermeshDeepLink: () => ({ kind: "wake", code: "wk_99", url: "hermesh://wake?code=wk_99" }),
+      createSheetEntry: () => ({}),
+      showToast: () => {},
+      showProblem: () => {},
+    }) as {
+      phase: string;
+      pendingDeepLink: string;
+      opened: string | false;
+      engine: { openWakeLinkCode?: (code: string) => Promise<void> };
+      handleDeepLinkUri(uri: string): Promise<void>;
+    };
+    await holder.handleDeepLinkUri("hermesh://wake?code=wk_99");
+    assert.equal(holder.pendingDeepLink, "hermesh://wake?code=wk_99");
+    holder.phase = "Ready";
+    let wakeCode = "";
+    holder.engine = { openWakeLinkCode: async (code: string) => { wakeCode = code; } };
+    await holder.handleDeepLinkUri("hermesh://wake?code=wk_99");
+    assert.equal(wakeCode, "wk_99");
+    assert.equal(holder.opened, "Grants");
+
+    const push = readEts("push/PushManager");
+    assert.ok(push.includes("let retryRequestPermission: boolean = false;"));
+    assert.match(push, /retryRequestPermission = retryRequestPermission \|\| requestPermission;/);
+    assert.match(
+      push,
+      /const askPermission = retryRequestPermission;[\s\S]*?setupNotificationSlotsAndPush\([\s\S]*?herEnvironmentCount,\s*askPermission\s*\);/,
+    );
+
+    const { HarmonyClient } = await import("./localApi.ts");
+    const calls: Array<{ method: string; timeoutMs: number }> = [];
+    const client = new HarmonyClient({
+      async unary(method, _reqBytes, timeoutMs) {
+        calls.push({ method, timeoutMs });
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    await client.finishErase();
+    await client.maintainProvider({ machineId: "m" });
+    await client.setWake({});
+    assert.deepEqual(calls, [
+      { method: "FinishErase", timeoutMs: 90000 },
+      { method: "MaintainProvider", timeoutMs: 180000 },
+      { method: "SetWake", timeoutMs: 30000 },
+    ]);
   });
 });

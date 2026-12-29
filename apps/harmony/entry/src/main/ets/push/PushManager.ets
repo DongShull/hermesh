@@ -329,6 +329,7 @@ let lastRegisteredToken: string = '';
 let lastRegisteredPubHex: string = '';
 let registeredAt: number = 0;
 let retryRegistration: (() => void) | null = null;
+let retryRequestPermission: boolean = false;
 
 export function invalidatePushRegistration(): void {
   lastRegisteredToken = '';
@@ -496,7 +497,10 @@ export async function setupNotificationSlotsAndPush(
 ): Promise<void> {
   writeHerEnvironmentsCount(el2FilesDir, herEnvironmentCount);
   if (pushSetupInFlight) {
+    retryRequestPermission = retryRequestPermission || requestPermission;
     retryRegistration = () => {
+      const askPermission = retryRequestPermission;
+      retryRequestPermission = false;
       void setupNotificationSlotsAndPush(
         ctx,
         el2FilesDir,
@@ -504,7 +508,8 @@ export async function setupNotificationSlotsAndPush(
         owner,
         kinds,
         onlyInUse,
-        herEnvironmentCount
+        herEnvironmentCount,
+        askPermission
       );
     };
     return;

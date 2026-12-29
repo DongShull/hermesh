@@ -627,7 +627,7 @@ export class HarmonyClient {
   }
 
   finishErase() {
-    return this.call("FinishErase", FinishEraseRequestSchema, FinishEraseResponseSchema, {});
+    return this.call("FinishErase", FinishEraseRequestSchema, FinishEraseResponseSchema, {}, 90000);
   }
 
   // --- Machines, Providers, Projects & Grants ---
@@ -701,7 +701,7 @@ export class HarmonyClient {
 
   maintainProvider(init: MessageInitShape<typeof MaintainProviderRequestSchema>) {
     const request = create(MaintainProviderRequestSchema, init);
-    return this.call("MaintainProvider", MaintainProviderRequestSchema, MaintainProviderResponseSchema, request, 60000,
+    return this.call("MaintainProvider", MaintainProviderRequestSchema, MaintainProviderResponseSchema, request, 180000,
       request.operation ? { machine: request.machineId, operation: request.operation } : undefined,
     );
   }
@@ -878,7 +878,7 @@ export class HarmonyClient {
   }
 
   setWake(init: MessageInitShape<typeof SetWakeRequestSchema>) {
-    return this.call("SetWake", SetWakeRequestSchema, SetWakeResponseSchema, init);
+    return this.call("SetWake", SetWakeRequestSchema, SetWakeResponseSchema, init, 30000);
   }
 
   checkWake(clientId: string, name: string) {

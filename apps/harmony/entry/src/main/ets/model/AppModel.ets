@@ -476,6 +476,8 @@ export class AppStore {
   signingBatch: SigningBatchDto | null = null;
   signingBusy: boolean = false;
   signingError: string = '';
+  private silentSigningBatch: SigningBatchDto | null = null;
+  private setupCancelled: boolean = false;
   joinMatchOverlay: JoinMatchResult | null = null;
   activeScreen: ActiveScreenConfig | null = null;
   toast: UndoToastState | null = null;
@@ -510,7 +512,7 @@ export class AppStore {
   private mainWindow: window.Window | null = null;
   private netConn: connection.NetConnection | null = null;
   private lastDefaultNetId: number = 0;
-  private isBackgroundPaused: boolean = false;
+  isBackgroundPaused: boolean = false;
   private pauseGraceTimer: number = -1;
   private bgSuspendDelayId: number = -1;
   private activityHeartbeatTimer: number = -1;
@@ -1759,6 +1761,7 @@ export class AppStore {
   resetSigning(): void {
     this.signingQueue = [];
     this.signingBatch = null;
+    this.silentSigningBatch = null;
     this.signingBusy = false;
     this.signingError = '';
     this.dismissJoinMatchOverlay();
@@ -1934,9 +1937,19 @@ export class AppStore {
           this.signingBatch = null;
           this.signingError = '';
         }
+        if (this.silentSigningBatch?.batchId === cancelledBatchId) {
+          this.silentSigningBatch = null;
+        }
         this.drainNextSigningBatch();
       }
     );
+  }
+
+  private isSilentSigningBatch(batch: SigningBatchDto): boolean {
+    return batch.deleteOnly === true ||
+      batch.createRootOnly === true ||
+      (DEBUG && this.e2eAllowNoPin) ||
+      batch.expected === true;
   }
 
   private drainNextSigningBatch(): void {
@@ -1947,18 +1960,17 @@ export class AppStore {
       this.notify();
       return;
     }
-    this.signingBatch = batch;
+    if (batch.firstSetup) {
+      this.setupCancelled = false;
+    }
     this.signingError = '';
     this.setPrivacyScreen(true);
-    if (
-      batch.deleteOnly === true ||
-      batch.createRootOnly === true ||
-      (DEBUG && this.e2eAllowNoPin) ||
-      batch.expected === true
-    ) {
-      this.approveCurrentSigningBatch();
+    if (this.isSilentSigningBatch(batch)) {
+      this.silentSigningBatch = batch;
+      this.runSigningBatch(batch, true);
       return;
     }
+    this.signingBatch = batch;
     this.notify();
   }
 
@@ -1972,10 +1984,17 @@ export class AppStore {
       await this.cancelCurrentSigningBatch();
       return;
     }
-    const active = (): boolean => this.engine === eng && this.signingBatch === batch;
+    await this.runSigningBatch(batch, false);
+  }
+
+  private async runSigningBatch(batch: SigningBatchDto, silent: boolean): Promise<void> {
+    const eng = this.engine;
+    if (eng === null || this.signingBusy) return;
+    const active = (): boolean =>
+      this.engine === eng && (silent ? this.silentSigningBatch === batch : this.signingBatch === batch);
     this.signingBusy = true;
     this.signingError = '';
-    this.notify();
+    if (!silent) this.notify();
     try {
       const payloads = eng.getSigningPayloads(batch.requestIds);
       const matchInfo =
@@ -1992,19 +2011,52 @@ export class AppStore {
       if (!active()) return;
       await eng.submitSignatures(signed);
       if (!active()) return;
-      this.signingBatch = null;
+      if (silent) {
+        if (this.silentSigningBatch === batch) this.silentSigningBatch = null;
+      } else {
+        this.signingBatch = null;
+      }
       if (matchInfo !== null) {
         this.joinMatchOverlay = matchInfo;
       }
     } catch (err) {
       if (!active()) return;
       const msg = err instanceof Error ? err.message : JSON.stringify(err);
-      this.signingError =
+      const lowerMsg = msg.toLowerCase();
+      const authDismissed = batch.firstSetup && batch.expected === true &&
+        (msg.indexOf('authentication failed') === 0 || lowerMsg.indexOf('authentication cancel') >= 0 ||
+          msg.indexOf('12500003') >= 0 || msg.indexOf('12500011') >= 0);
+      if (authDismissed) {
+        // iOS Signer.approve(quiet:): a cancelled first-setup biometric denies the batch silently.
+        this.setupCancelled = true;
+        if (silent) {
+          if (this.silentSigningBatch === batch) this.silentSigningBatch = null;
+        } else {
+          this.signingBatch = null;
+        }
+        this.signingError = '';
+        try {
+          await eng.rejectSigningBatch(batch.requestIds);
+        } catch {
+          // Best-effort rejection; the waiting setup RPC reports the denied batch.
+        }
+        return;
+      }
+      const displayMsg =
         msg === 'DEVICE_LOCK_REQUIRED'
           ? L('Set a screen lock PIN or biometric in HarmonyOS Settings to protect your Hermesh owner key.')
           : msg;
+      if (silent) {
+        if (this.silentSigningBatch === batch) this.silentSigningBatch = null;
+        this.showProblem(displayMsg);
+      } else {
+        this.signingError = displayMsg;
+      }
     } finally {
       if (this.engine === eng) {
+        if (silent && this.silentSigningBatch === batch) {
+          this.silentSigningBatch = null;
+        }
         this.signingBusy = false;
         this.drainNextSigningBatch();
         this.notify();
@@ -2027,6 +2079,12 @@ export class AppStore {
   dismissJoinMatchOverlay(): void {
     this.joinMatchOverlay = null;
     this.drainNextSigningBatch();
+  }
+
+  consumeSetupCancelled(): boolean {
+    const cancelled = this.setupCancelled;
+    this.setupCancelled = false;
+    return cancelled;
   }
 
   async confirmOwnerBiometric(promptTitle: string): Promise<boolean> {
@@ -2181,6 +2239,8 @@ export class AppStore {
         } catch (err) {
           this.showProblem(err instanceof Error ? err.message : String(err));
         }
+      } else {
+        this.pendingDeepLink = rawUri;
       }
       return;
     }

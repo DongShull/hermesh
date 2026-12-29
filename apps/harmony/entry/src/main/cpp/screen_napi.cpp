@@ -285,7 +285,9 @@ struct AvcDecoder {
             }
         }
         if (!running) {
-            if (!key || !start(true)) return false;
+            // Wait for a keyframe in parts mode instead of falling back to the standard stream.
+            if (!key) return true;
+            if (!start(true)) return false;
         }
         if (!partsMode || !feed(msg + 13, size - 13, key)) {
             stop();

@@ -1076,6 +1076,9 @@ export struct OnboardingView {
     } catch (err) {
       this.holdOnboardingExit = false;
       store.onboardingHoldActive = false;
+      if (store.consumeSetupCancelled()) {
+        return;
+      }
       this.errorMsg = err instanceof Error ? err.message : String(err);
     } finally {
       this.busy = false;
@@ -1137,6 +1140,9 @@ export struct OnboardingView {
       if (this.joinPollToken === myToken) {
         this.activeJoinCode = '';
         this.activeJoinVerification = '';
+        if (AppStore.instance.consumeSetupCancelled()) {
+          return;
+        }
         this.errorMsg = err instanceof Error ? err.message : String(err);
       }
     } finally {
