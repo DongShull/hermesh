@@ -103,7 +103,6 @@ function isFullHeightSheet(kind: string): boolean {
     kind === 'UsageLimits' ||
     kind === 'Search' ||
     kind === 'ImportSessions' ||
-    kind === 'SessionChanges' ||
     kind === 'SessionInfo' ||
     kind === 'HerOffice' ||
     kind === 'HerWorkbook' ||
@@ -1077,7 +1076,7 @@ struct Index {
         }
       }
       .width('100%')
-      .constraintSize({ maxWidth: 640 })
+      .constraintSize({ maxWidth: 640, maxHeight: sheet.kind === 'SessionChanges' ? '94%' : undefined })
       .height(isFullHeightSheet(sheet.kind) ? '94%' : 'auto')
       .backgroundColor(paletteForMode(this.darkMode).bg)
       .borderRadius({ topLeft: 32, topRight: 32 })

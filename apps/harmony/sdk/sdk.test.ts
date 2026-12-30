@@ -7476,6 +7476,24 @@ describe("Harmony shell, validation and locale boundaries", () => {
   const drawer = read("views/OverviewAndSessionsView");
   const account = read("views/AccountSettingsAndSheetsView");
 
+  test("changes pill opens a content-sized sheet with a scrollable list and a large diff", () => {
+    const detail = read("views/SessionDetailView");
+    assert.match(detail, /Text\(L\('Changes'\)\)[^]*?this\.openSessionChangesSheet\(0\)/);
+    assert.match(detail, /createSheetEntry\('SessionChanges'/);
+    const fullHeight = shell.slice(shell.indexOf("function isFullHeightSheet")).split("}")[0];
+    assert.doesNotMatch(fullHeight, /SessionChanges/);
+    assert.ok(shell.includes("maxHeight: sheet.kind === 'SessionChanges' ? '94%'"));
+    const changes = read("views/SessionMigrationAndShareSheets").split("export struct SessionChangesSheetView")[1]
+      .split("  renderDirGroupSection(")[0];
+    assert.ok(changes.includes("this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : 'auto'"));
+    assert.match(changes, /maxHeight: .*\? '100%' : '50%'/);
+    assert.ok(changes.includes("this.expanded = event.offsetY < 0"));
+    const body = changes.split("if (this.isActiveScopeLoading()) {").pop()!;
+    assert.ok(body.includes("Text(L('No changes'))"));
+    assert.equal(body.match(/layoutWeight\(this.embedded \|\| this.expanded \? 1 : 0\)/g)?.length, 5);
+    assert.match(body, /Scroll\(\) \{[^]*?\.flexShrink\(1\)/);
+  });
+
   test("dragging reserves the page and panel, temporary rail preserves the menu width", () => {
     assert.equal(clampMenuWidth(210, 900, false), 240);
     assert.equal(clampMenuWidth(450, 900, false), 400);

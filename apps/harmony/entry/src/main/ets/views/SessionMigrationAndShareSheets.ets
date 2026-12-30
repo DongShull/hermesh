@@ -2717,6 +2717,7 @@ export struct SessionChangesSheetView {
   @Prop embedded: boolean = false;
   onOpenFile: (path: string, turnId: string) => void = () => {};
 
+  @State expanded: boolean = false;
   @State turnScoped: boolean = false;
   @State resolvedTurnOrdinal: number = 0;
   @State query: string = '';
@@ -3072,8 +3073,13 @@ export struct SessionChangesSheetView {
             .backgroundColor(this.palette.border)
         }
         .width('100%')
-        .padding({ top: 8, bottom: 2 })
+        .padding({ top: 8, bottom: 6 })
         .justifyContent(FlexAlign.Center)
+        .gesture(
+          PanGesture({ direction: PanDirection.Vertical, distance: 12 }).onActionEnd((event: GestureEvent) => {
+            this.expanded = event.offsetY < 0;
+          })
+        )
       }
 
       if (this.selectedFilePath.length > 0) {
@@ -3083,7 +3089,8 @@ export struct SessionChangesSheetView {
       }
     }
     .width('100%')
-    .height('100%')
+    .height(this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : 'auto')
+    .constraintSize({ maxHeight: this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : '50%' })
     .backgroundColor(this.palette.bg)
   }
 
@@ -3130,7 +3137,7 @@ export struct SessionChangesSheetView {
     }
 
     // Neutral concentric Segmented Control (left) + inline +add −del monospace stats (right) + filter bar
-    Column({ space: 10 }) {
+    Column({ space: 9 }) {
       Row({ space: 8 }) {
         if (this.resolvedTurnOrdinal > 0) {
           Row({ space: 2 }) {
@@ -3223,7 +3230,7 @@ export struct SessionChangesSheetView {
 
           TextInput({ text: this.query, placeholder: L('Filter changed files…') })
             .layoutWeight(1)
-            .height(36)
+            .height(34)
             .fontSize(13.5)
             .fontColor(this.palette.ink)
             .placeholderColor(this.palette.inkTertiary)
@@ -3251,7 +3258,7 @@ export struct SessionChangesSheetView {
           }
         }
         .width('100%')
-        .height(36)
+        .height(34)
         .padding({ left: 11, right: 8 })
         .alignItems(VerticalAlign.Center)
         .backgroundColor(this.palette.surface)
@@ -3260,7 +3267,7 @@ export struct SessionChangesSheetView {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 9, bottom: 8 })
 
     // Level 1 Body
     if (this.isActiveScopeLoading()) {
@@ -3274,7 +3281,8 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (this.isActiveScopeFailed()) {
       Column({ space: 10 }) {
@@ -3288,7 +3296,8 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (this.activeUnfilteredEntries().length === 0) {
       Column({ space: 10 }) {
@@ -3302,7 +3311,8 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (groupChangedEntriesByDir(this.activeUnfilteredEntries(), this.query).length === 0) {
       Column({ space: 10 }) {
@@ -3316,7 +3326,8 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else {
       Scroll() {
@@ -3380,11 +3391,12 @@ export struct SessionChangesSheetView {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: 28 })
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
       }
       .align(Alignment.Top)
       .width('100%')
-      .layoutWeight(1)
+      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .flexShrink(1)
     }
   }
 
