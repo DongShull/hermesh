@@ -3378,7 +3378,9 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
     assert.ok(her.includes(".id('her-put-away-close')"));
     assert.ok(her.includes("previewToolbarHidden"));
     assert.ok(her.includes("HER_READ_END_TEN_THOUSANDTHS"));
-    assert.match(her, /maxLines\(entry\.item\.text\.length > 3000 && !this\.expandedMessages\.includes\(entry\.item\.key\)/);
+    assert.ok(her.includes("CollapsibleBubbleText({"));
+    assert.ok(her.includes("this.expandedMessages.includes(entry.item.key)"));
+    assert.ok(her.includes("this.fullMessage = text;"));
 
     // Batch 1: onlyInUse first-time confirmation dialog & notification retraction
     const account = fs.readFileSync(path.join(etsRootDir, "views/AccountSettingsAndSheetsView.ets"), "utf8");
@@ -5134,7 +5136,7 @@ describe("Harmony session synchronization and rendering", () => {
     const marked = decoratedRuns(runs, ["看“中"], "中文");
     assert.equal(marked.filter(r => r.style.mark).map(r => r.text).join(""), "看“中");
     assert.equal(marked.filter(r => r.style.flash).map(r => r.text).join(""), "中文");
-    assert.match(detail, /editMenuOptions\(this.userSelectionMenu\(entry.item\)\)/);
+    assert.match(detail, /menu: this.userSelectionMenu\(entry.item\)/);
     assert.match(fs.readFileSync(path.join(etsRootDir, "../cpp/markdown_napi.cpp"), "utf8"), /CMARK_OPT_FOOTNOTES/);
   });
 });
@@ -7416,7 +7418,7 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   });
 
   test("quoted long user prompt expands before scrolling and never toggles shut", () => {
-    const page = methods(session, ["scrollToQuotedItem", "isStepExpanded", "toggleStepExpanded", "isLongUserPrompt"], { setTimeout() {} });
+    const page = methods(session, ["scrollToQuotedItem", "isStepExpanded", "toggleStepExpanded"], { setTimeout() {} });
     page.noteInteraction = () => {};
     page.transcriptHeaderCount = () => 0;
     page.expandedStepIds = [];
@@ -7424,8 +7426,9 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
     page.scrollToQuotedItem("item");
     page.scrollToQuotedItem("item");
     assert.deepEqual([...page.expandedStepIds], ["up-step"]);
-    assert.ok(session.includes("if (!this.isStepExpanded(`up-${entry.item.id}`))"));
-    assert.match(session, /linearGradient[^]*?this.palette.bubble : this.palette.surfaceElevated, 1\][^]*?hitTestBehavior\(HitTestMode.None\)/);
+    assert.ok(session.includes("expanded: this.isStepExpanded(`up-${entry.item.id}`)"));
+    const bubble = read("render/CollapsibleBubbleText.ets");
+    assert.match(bubble, /linearGradient[^]*?hitTestBehavior\(HitTestMode.None\)/);
   });
 
   test("expanded tool scroll keeps its own Scroller, follows only while running and offers back-to-bottom", () => {
@@ -9060,20 +9063,35 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(overview, /if \(!this\.isLiveAwake\(\) \|\| !this\.cachedLinkMapAtWork\) \{\s*this\.stopCometTimer\(\);[^]*?this\.cometClockSec \+= 0\.04;/);
   });
 
-  test("P2-10 collapsible prompt estimates CJK double width and quote jump expands folded bubble", () => {
-    const session = view("SessionDetailView");
-    const page = methods(session, ["isLongUserPrompt", "scrollToQuotedItem", "isStepExpanded", "toggleStepExpanded"], { setTimeout() {} });
-    page.noteInteraction = () => {};
-    page.transcriptHeaderCount = () => 0;
-    page.expandedStepIds = [];
-    assert.equal(page.isLongUserPrompt("短中文"), false);
-    assert.equal(page.isLongUserPrompt("中".repeat(120)), true);
-    assert.equal(page.isLongUserPrompt("a".repeat(120)), false);
-    assert.equal(page.isLongUserPrompt("行\n".repeat(7) + "x"), true);
-    page.detail = { steps: [{ kind: "user", id: "step", itemId: "item", text: "中".repeat(120) }] };
-    page.scrollToQuotedItem("item");
-    page.scrollToQuotedItem("item");
-    assert.deepEqual([...page.expandedStepIds], ["up-step"]);
+  test("Her keeps 3000 code points inline and bounds the sheet preview without splitting emoji", () => {
+    const page = methods(view("HerAndOfficeView"), ["messagePreview"]);
+    assert.equal(page.messagePreview("字".repeat(3000)), "");
+    const message = "a".repeat(2999) + "😀";
+    assert.equal(page.messagePreview(message), "");
+    assert.equal(page.messagePreview(message + "尾"), message + "…");
+    assert.equal(page.messagePreview("x".repeat(1_000_000)), "x".repeat(3000) + "…");
+  });
+
+  test("P2-10 bubble probes rendered lines, keeps its toggle after clamping and rechecks after resize", () => {
+    const bubble = methods(read("render/CollapsibleBubbleText.ets"), ["updateOverflow"]);
+    let lines = 6;
+    bubble.controller = { getLayoutManager: () => ({ getLineCount: () => lines }) };
+    const narrow = { width: 200, height: 126 };
+    const probe = { width: 200, height: 147 };
+    bubble.updateOverflow({}, narrow);
+    assert.equal(bubble.overflow, false);
+    lines = 7;
+    bubble.updateOverflow(narrow, probe);
+    assert.equal(bubble.overflow, true);
+    lines = 6;
+    bubble.updateOverflow(probe, narrow);
+    assert.equal(bubble.overflow, true);
+    bubble.updateOverflow(narrow, { width: 400, height: 126 });
+    assert.equal(bubble.overflow, false);
+    bubble.expanded = true;
+    lines = 1200;
+    bubble.updateOverflow(narrow, { width: 200, height: 25200 });
+    assert.equal(bubble.overflow, true);
   });
 
   test("P2-12 optimistic startup retry/edit, presence +N overflow and undo-style Clear menu", () => {

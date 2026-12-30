@@ -116,6 +116,7 @@ import { GripHoldManager } from '../model/GripHoldManager';
 import { SideChatPanel } from './SideChatPanel';
 import { SessionChangesSheetView } from './SessionMigrationAndShareSheets';
 import { applyAlphaToHex, AnsiTerminalTextView, BlockRun } from '../render/InlineTerminalDrawer';
+import { CollapsibleBubbleText } from '../render/CollapsibleBubbleText';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
 
@@ -2375,44 +2376,6 @@ export struct SessionDetailView {
     return this.syncedMigrationStepIds.includes(stepId);
   }
 
-  private isLongUserPrompt(text: string): boolean {
-    // Estimate wrapped lines in half-width units (CJK and emoji count double), mirroring the bubble's
-    // 6-line clamp on narrow screens without hard-coding a raw character count.
-    const maxLines: number = 6;
-    const lineUnits: number = 34;
-    let lines: number = 1;
-    let used: number = 0;
-    const chars: Array<string> = Array.from(text);
-    for (let i = 0; i < chars.length; i++) {
-      const cp: number = chars[i].codePointAt(0) ?? 0;
-      if (cp === 10) {
-        lines += 1;
-        if (lines > maxLines) return true;
-        used = 0;
-        continue;
-      }
-      const wide: boolean =
-        (cp >= 0x1100 && cp <= 0x115f) ||
-        (cp >= 0x2e80 && cp <= 0xa4cf) ||
-        (cp >= 0xac00 && cp <= 0xd7a3) ||
-        (cp >= 0xf900 && cp <= 0xfaff) ||
-        (cp >= 0xfe30 && cp <= 0xfe4f) ||
-        (cp >= 0xff00 && cp <= 0xff60) ||
-        (cp >= 0xffe0 && cp <= 0xffe6) ||
-        (cp >= 0x1f300 && cp <= 0x1faff) ||
-        (cp >= 0x20000 && cp <= 0x3fffd);
-      const units: number = wide ? 2 : 1;
-      if (used + units > lineUnits) {
-        lines += 1;
-        if (lines > maxLines) return true;
-        used = units;
-      } else {
-        used += units;
-      }
-    }
-    return false;
-  }
-
   // --- Navigation, Header More Menu & Sheet Openers ---
 
   private openSessionInfoSheet(): void {
@@ -2886,25 +2849,6 @@ export struct SessionDetailView {
       .map((q: MessageQuoteDto) => q.text);
   }
 
-  @Builder
-  renderPromptText(entry: RepeatItem<RichTranscriptStepDto>, maxLines: number) {
-    Text() {
-      ForEach(decoratedPrompt(entry.item.text, this.markTexts(entry.item), this.flashedItemId === entry.item.id ? this.flashedText : ''),
-        (part: MdInlineRun) => {
-          Span(part.text)
-            .decoration({ type: part.style.mark ? TextDecorationType.Underline : TextDecorationType.None })
-            .textBackgroundStyle({ color: part.style.flash ? '#66F6B63C' : 'transparent', radius: 3 })
-        })
-    }
-    .fontSize(15)
-    .lineHeight(22)
-    .fontColor(entry.item.isMine ? this.palette.bubbleText : this.palette.ink)
-    .maxLines(maxLines)
-    .textOverflow({ overflow: TextOverflow.Ellipsis })
-    .copyOption(CopyOptions.LocalDevice)
-    .editMenuOptions(this.userSelectionMenu(entry.item))
-  }
-
   private composerEditMenu(): EditMenuOptions {
     const clearId = TextMenuItemId.of('session_composer_clear');
     return {
@@ -2965,7 +2909,7 @@ export struct SessionDetailView {
     if (foundIdx >= 0) {
       const target = steps[foundIdx];
       const expansion = 'up-' + target.id;
-      if (target.kind === 'user' && this.isLongUserPrompt(target.text) && !this.isStepExpanded(expansion)) {
+      if (target.kind === 'user' && !this.isStepExpanded(expansion)) {
         this.toggleStepExpanded(expansion);
       }
       this.visibleStepLimit = Math.max(this.visibleStepLimit, steps.length - foundIdx);
@@ -6643,42 +6587,24 @@ export struct SessionDetailView {
           }
 
           if (entry.item.text.length > 0) {
-            if (this.isLongUserPrompt(entry.item.text)) {
-              Column({ space: 5 }) {
-                Stack({ alignContent: Alignment.Bottom }) {
-                  this.renderPromptText(entry, this.isStepExpanded(`up-${entry.item.id}`) ? 999 : 6)
-                  if (!this.isStepExpanded(`up-${entry.item.id}`)) {
-                    Row().height(32).width('100%')
-                      .linearGradient({ angle: 180, colors: [['transparent', 0],
-                        [entry.item.isMine ? this.palette.bubble : this.palette.surfaceElevated, 1]] })
-                      .hitTestBehavior(HitTestMode.None)
-                  }
-                }
-
-                Row({ space: 4 }) {
-                  Text(
-                    this.isStepExpanded(`up-${entry.item.id}`)
-                      ? L('Collapse')
-                      : L('Expand')
-                  )
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(entry.item.isMine ? 'rgba(255,255,255,0.88)' : this.palette.brandAccent)
-                  HermeshSymbol({
-                    name: this.isStepExpanded(`up-${entry.item.id}`) ? 'chevron.up' : 'chevron.down',
-                    sizeVp: 11,
-                    color: entry.item.isMine ? '#E0FFFFFF' : this.palette.brandAccent,
-                    strokeWidth: 2.0,
-                  })
-                }
-                .padding({ top: 2 })
-                .onClick(() => {
-                  this.toggleStepExpanded(`up-${entry.item.id}`);
-                })
-              }
-              .alignItems(HorizontalAlign.Start)
-            } else {
-              this.renderPromptText(entry, 999)
+            CollapsibleBubbleText({
+              expanded: this.isStepExpanded(`up-${entry.item.id}`),
+              fadeColor: entry.item.isMine ? this.palette.bubble : this.palette.surfaceElevated,
+              foreground: entry.item.isMine ? this.palette.bubbleText : this.palette.ink,
+              accent: entry.item.isMine ? '#E0FFFFFF' : this.palette.brandAccent,
+              spacing: 22,
+              menu: this.userSelectionMenu(entry.item),
+              onToggle: () => {
+                this.followEnd = false;
+                this.toggleStepExpanded(`up-${entry.item.id}`);
+              },
+            }) {
+              ForEach(decoratedPrompt(entry.item.text, this.markTexts(entry.item),
+                this.flashedItemId === entry.item.id ? this.flashedText : ''), (part: MdInlineRun) => {
+                Span(part.text)
+                  .decoration({ type: part.style.mark ? TextDecorationType.Underline : TextDecorationType.None })
+                  .textBackgroundStyle({ color: part.style.flash ? '#66F6B63C' : 'transparent', radius: 3 })
+              })
             }
           }
         }
