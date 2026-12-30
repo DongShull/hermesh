@@ -9,6 +9,8 @@ const MORE_WIDTH = 44;
 @Component
 export struct AgentQuotaStrip {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop heldLeft: boolean = false;
+  @Prop aboveButton: boolean = false;
   @State private items: AgentQuotaDto[] = [];
   @State private widthVp: number = 0;
   private unsubscribe: (() => void) | null = null;
@@ -95,10 +97,13 @@ export struct AgentQuotaStrip {
     .id('agent-quota-strip')
     .width('100%')
     .height(this.items.length > 0 ? 44 : 0)
-    .justifyContent(FlexAlign.Center)
+    .padding({ left: 16, right: 16 })
+    // The bottom button is 44 vp high, with an 8 vp gap above it.
+    .margin({ bottom: this.aboveButton ? 12 + 44 + 8 : 12 })
+    .justifyContent(this.heldLeft ? FlexAlign.Start : FlexAlign.End)
+    .hitTestBehavior(HitTestMode.Transparent)
     .onAreaChange((_oldArea: Area, area: Area) => {
       this.widthVp = Number(area.width);
     })
-    .onClick(() => this.openLimits())
   }
 }

@@ -5456,6 +5456,7 @@ export struct SessionDetailView {
           // Main Scrollable Transcript List (includes inline active spine, git capsule, queue, question & plan review)
           Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderTranscriptList()
+            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: !this.followEnd })
             if (!this.followEnd) {
               Button({ type: ButtonType.Capsule }) {
                 Row({ space: 6 }) {
@@ -5483,7 +5484,6 @@ export struct SessionDetailView {
           .layoutWeight(1)
           .bindContentCover($$this.galleryOpen, this.gallery)
 
-          AgentQuotaStrip({ palette: this.palette })
 
           // Pinned Bottom Stack: ONLY Collaborator Proposals + ToolApproval / SecretInput
           this.renderBottomPinnedStack()

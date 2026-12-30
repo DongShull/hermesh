@@ -4299,70 +4299,73 @@ export struct HerPane {
   renderMainConversationStage() {
     Stack({ alignContent: Alignment.Top }) {
       Column() {
-        // Conversation Body or Status Gate
-        if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
-          if (this.boundSessionCard()?.offlineQueued === true) {
-            Column({ space: 14 }) {
-              if (this.offlineQueuedPrompt.length > 0) {
-                Text(this.offlineQueuedPrompt)
-                  .fontSize(15)
-                  .lineHeight(22)
-                  .fontColor(this.palette.ink)
-                  .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
+          // Conversation Body or Status Gate
+          if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
+            if (this.boundSessionCard()?.offlineQueued === true) {
+              Column({ space: 14 }) {
+                if (this.offlineQueuedPrompt.length > 0) {
+                  Text(this.offlineQueuedPrompt)
+                    .fontSize(15)
+                    .lineHeight(22)
+                    .fontColor(this.palette.ink)
+                    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                    .backgroundColor(this.palette.surface)
+                    .borderRadius(16)
+                    .border({ width: 0.5, color: this.palette.border })
+                    .width('100%')
+                }
+                Text(L('Waiting to start'))
+                  .fontSize(13.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .textAlign(TextAlign.Center)
+                Button(L('Delete'))
+                  .height(36)
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .padding({ left: 18, right: 18 })
                   .backgroundColor(this.palette.surface)
-                  .borderRadius(16)
+                  .fontColor(this.palette.danger)
+                  .borderRadius(18)
                   .border({ width: 0.5, color: this.palette.border })
-                  .width('100%')
+                  .onClick(() => {
+                    this.deleteConfirmOpen = true;
+                  })
               }
-              Text(L('Waiting to start'))
-                .fontSize(13.5)
-                .fontColor(this.palette.inkSecondary)
-                .textAlign(TextAlign.Center)
-              Button(L('Delete'))
-                .height(36)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .padding({ left: 18, right: 18 })
-                .backgroundColor(this.palette.surface)
-                .fontColor(this.palette.danger)
-                .borderRadius(18)
-                .border({ width: 0.5, color: this.palette.border })
-                .onClick(() => {
-                  this.deleteConfirmOpen = true;
-                })
+              .width('100%')
+              .height('100%')
+              .padding({ left: 24, right: 24, top: 120 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+            } else {
+              Column({ space: 12 }) {
+                LoadingProgress()
+                  .width(26)
+                  .height(26)
+                  .color(this.palette.inkSecondary)
+                Text(L('Reading the conversation…'))
+                  .fontSize(14)
+                  .fontColor(this.palette.inkSecondary)
+                  .textAlign(TextAlign.Center)
+              }
+              .width('100%')
+              .height('100%')
+              .padding({ left: 28, right: 28, top: 104 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
             }
-            .width('100%')
-            .layoutWeight(1)
-            .padding({ left: 24, right: 24, top: 120 })
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
+            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft })
+          } else if (
+            (this.herState.statusPhase === 'starting' ||
+              this.herState.statusPhase === 'offline' ||
+              this.herState.statusPhase === 'failed') &&
+            this.herState.rows.length === 0
+          ) {
+            this.renderStatusGate()
+            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft })
           } else {
-            Column({ space: 12 }) {
-              LoadingProgress()
-                .width(26)
-                .height(26)
-                .color(this.palette.inkSecondary)
-              Text(L('Reading the conversation…'))
-                .fontSize(14)
-                .fontColor(this.palette.inkSecondary)
-                .textAlign(TextAlign.Center)
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .padding({ left: 28, right: 28, top: 104 })
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-          }
-        } else if (
-          (this.herState.statusPhase === 'starting' ||
-            this.herState.statusPhase === 'offline' ||
-            this.herState.statusPhase === 'failed') &&
-          this.herState.rows.length === 0
-        ) {
-          this.renderStatusGate()
-        } else {
-          Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderConversationScroll()
+            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: this.farFromEnd })
             if (this.farFromEnd) {
               Button({ type: ButtonType.Circle }) {
                 SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
@@ -4381,10 +4384,8 @@ export struct HerPane {
                 }
               })
             }
-          }.width('100%').layoutWeight(1)
-        }
-
-        AgentQuotaStrip({ palette: this.palette })
+          }
+        }.width('100%').layoutWeight(1)
 
         // Multi-Environment Switcher Pill (only on main Her tab when >1 Her-enabled machine and no pending approval)
         if (this.sessionId.length === 0 && this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {
@@ -5028,7 +5029,7 @@ export struct HerPane {
       }
     }
     .width('100%')
-    .layoutWeight(1)
+    .height('100%')
     .padding({ left: 28, right: 28, top: 104 })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
