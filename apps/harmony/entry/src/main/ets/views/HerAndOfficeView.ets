@@ -78,6 +78,7 @@ import {
   createSheetEntry,
   PickedLocalFileDto,
 } from '../model/AppModel';
+import { CollapsibleBubbleText } from '../render/CollapsibleBubbleText';
 import { MarkdownView } from '../render/MarkdownView';
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { readBinaryFile, writeBinaryFileAtomic } from '../security/HuksSigner';
@@ -2421,6 +2422,7 @@ export struct HerPane {
   @State readingFile: HerAttachmentFileDto | null = null;
   @State previewToolbarHidden: boolean = false;
   @State previewPlacePercent: number = 0;
+  @State fullMessage: string = '';
   @State expandedMessages: string[] = [];
   @State channelBackgroundOpen: string[] = [];
   @State private agentIndex: number = 0;
@@ -2637,6 +2639,7 @@ export struct HerPane {
     this.resetScrollAway();
     this.initialChatYOffset = 0;
     herScrollAnchors.delete(this.activeDraftKey);
+    this.fullMessage = '';
     this.expandedMessages = [];
     this.previewGeneration++;
     this.previewSheetOpen = false;
@@ -3338,6 +3341,9 @@ export struct HerPane {
       }
     }
     if (targetIdx < 0) return;
+    if (this.herState.rows[targetIdx].kind === 'user' && !this.expandedMessages.includes(targetKey)) {
+      this.expandedMessages = this.expandedMessages.concat([targetKey]);
+    }
     this.highlightedRowKey = targetKey;
     try {
       this.followEnd = false;
@@ -3949,6 +3955,9 @@ export struct HerPane {
       }
     }
     if (targetIdx < 0) return;
+    if (this.herState.rows[targetIdx].kind === 'user' && !this.expandedMessages.includes(targetKey)) {
+      this.expandedMessages = this.expandedMessages.concat([targetKey]);
+    }
     this.highlightedRowKey = targetKey;
     try {
       this.followEnd = false;
@@ -5052,6 +5061,27 @@ export struct HerPane {
   }
 
   @Builder
+  renderFullMessage() {
+    Column() {
+      Button(L('Done')).onClick(() => { this.fullMessage = ''; })
+      Scroll() {
+        Text(this.fullMessage)
+          .fontSize(15)
+          .lineHeight(21)
+          .fontColor(this.palette.ink)
+          .wordBreak(WordBreak.BREAK_WORD)
+          .copyOption(CopyOptions.LocalDevice)
+          .width('100%')
+      }
+      .layoutWeight(1)
+    }
+    .alignItems(HorizontalAlign.End)
+    .padding(16)
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+  }
+
+  @Builder
   renderConversationScroll() {
     List({ scroller: this.chatScroller, initialIndex: this.followEnd ? this.herState.rows.length + 1 : 0 }) {
       ListItem() {
@@ -5083,6 +5113,11 @@ export struct HerPane {
       else this.restoreChatAnchor(this.firstChatKey, this.initialChatYOffset);
     })
     .onDisAppear(() => { AppStore.instance.getEngine()?.her.setConversationVisible(false); })
+    .bindSheet(this.fullMessage.length > 0, this.renderFullMessage(), {
+      height: SheetSize.LARGE,
+      showClose: false,
+      onDisappear: () => { this.fullMessage = ''; },
+    })
     .onClick(() => { this.activeActionRowKey = ''; })
     .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
       this.chatViewportHeight = Number(size.height);
@@ -5496,6 +5531,50 @@ export struct HerPane {
     )
   }
 
+  // Bound preview work even for large pastes and never split a surrogate pair.
+  private messagePreview(text: string): string {
+    if (text.length <= 3000) return '';
+    let end = 0;
+    for (let count = 0; count < 3000 && end < text.length; count++) {
+      end += (text.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+    }
+    return end < text.length ? text.slice(0, end) + '…' : '';
+  }
+
+  @Builder
+  renderOwnerText(entry: HerListEntry, text: string, preview: string) {
+    CollapsibleBubbleText({
+      expanded: preview.length === 0 &&
+        this.expandedMessages.includes(entry.item.key),
+      showAll: preview.length > 0,
+      fadeColor: this.palette.bubble,
+      foreground: this.palette.bubbleText,
+      accent: '#E6FFFFFF',
+      onToggle: () => {
+        if (preview.length > 0) {
+          this.fullMessage = text;
+          return;
+        }
+        this.followEnd = false;
+        this.expandedMessages = this.expandedMessages.includes(entry.item.key) ?
+          this.expandedMessages.filter((key: string) => key !== entry.item.key) : this.expandedMessages.concat([entry.item.key]);
+      },
+    }) {
+      if (preview.length > 0) {
+        Span(preview)
+      } else if (entry.item.channel === null && entry.item.segments.length > 0) {
+        ForEach(entry.item.segments, (seg: HerSkillSegmentDto) => {
+          Span(seg.text)
+            .fontColor(seg.skill.length > 0 ? '#FEF08A' : this.palette.bubbleText)
+            .fontFamily(seg.skill.length > 0 ? 'monospace' : 'sans-serif')
+            .fontWeight(seg.skill.length > 0 ? FontWeight.Bold : FontWeight.Regular)
+        })
+      } else {
+        Span(text)
+      }
+    }
+  }
+
   @Builder
   renderOwnerBubbleRow(entry: HerListEntry) {
     Column({ space: 6 }) {
@@ -5636,56 +5715,9 @@ export struct HerPane {
             (_q: HerReplyQuoteDto, qIdx: number) => `${entry.item.key}-rq-${qIdx}`
           )
 
-          if (entry.item.channel !== null) {
-            Text(entry.item.channel.text)
-              .fontSize(15)
-              .lineHeight(21)
-              .fontColor(this.palette.bubbleText)
-          } else if (entry.item.segments.length > 0) {
-            Text() {
-              ForEach(
-                entry.item.segments,
-                (seg: HerSkillSegmentDto, sIdx: number) => {
-                  Span(seg.text)
-                    .fontColor(seg.skill.length > 0 ? '#FEF08A' : this.palette.bubbleText)
-                    .fontFamily(seg.skill.length > 0 ? 'monospace' : 'sans-serif')
-                    .fontWeight(seg.skill.length > 0 ? FontWeight.Bold : FontWeight.Regular)
-                },
-                (_seg: HerSkillSegmentDto, sIdx: number) => `${entry.item.key}-seg-${sIdx}`
-              )
-            }
-            .fontSize(15)
-            .lineHeight(21)
-            .maxLines(entry.item.text.length > 3000 && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .copyOption(CopyOptions.LocalDevice)
-          } else if (entry.item.text.length > 0) {
-            Text(entry.item.text)
-              .fontSize(15)
-              .lineHeight(21)
-              .maxLines(entry.item.text.length > 3000 && !this.expandedMessages.includes(entry.item.key) ? 6 : 100000)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .copyOption(CopyOptions.LocalDevice)
-              .fontColor(this.palette.bubbleText)
-          }
-          if (entry.item.text.length > 3000) {
-            Row({ space: 4 }) {
-              Text(this.expandedMessages.includes(entry.item.key) ? L('Collapse') : L('Show All'))
-                .fontColor('rgba(255,255,255,0.9)')
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-              HermeshSymbol({
-                name: this.expandedMessages.includes(entry.item.key) ? 'chevron.up' : 'chevron.down',
-                sizeVp: 11,
-                color: '#E6FFFFFF',
-                strokeWidth: 2.0,
-              })
-            }
-            .padding({ top: 3 })
-            .onClick(() => {
-              this.expandedMessages = this.expandedMessages.includes(entry.item.key) ?
-                this.expandedMessages.filter((key: string) => key !== entry.item.key) : this.expandedMessages.concat([entry.item.key]);
-            })
+          if ((entry.item.channel?.text ?? entry.item.text).length > 0) {
+            this.renderOwnerText(entry, entry.item.channel?.text ?? entry.item.text,
+              this.messagePreview(entry.item.channel?.text ?? entry.item.text))
           }
         }
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })

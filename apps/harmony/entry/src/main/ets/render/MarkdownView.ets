@@ -846,6 +846,8 @@ export struct MarkdownView {
       )
     }
     .fontSize(fontSize)
+    .wordBreak(WordBreak.BREAK_WORD)
+    .constraintSize({ maxWidth: '100%' })
     .lineHeight(Math.round(fontSize * 1.5))
     .fontFeature('"tnum" 1')
     .fontColor(overrideColor.length > 0 ? overrideColor : this.palette.ink)
