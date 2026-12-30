@@ -781,7 +781,6 @@ struct Index {
               machineId: this.selectedMachineId,
               showBackButton: this.root !== 'Session',
               world: this.world,
-              herState: this.herState,
               backgroundEpoch: this.backgroundEpoch,
               palette: paletteForMode(this.darkMode),
             })
@@ -803,7 +802,6 @@ struct Index {
         machineId: '',
         showBackButton: false,
         world: this.world,
-        herState: this.herState,
         backgroundEpoch: this.backgroundEpoch,
         palette: paletteForMode(this.darkMode),
       })
@@ -860,7 +858,6 @@ struct Index {
           machineId: route.machineId,
           showBackButton: true,
           world: this.world,
-          herState: this.herState,
           backgroundEpoch: this.backgroundEpoch,
           palette: paletteForMode(this.darkMode),
         })

@@ -45,6 +45,7 @@ import {
   HerDownloadRequestSchema,
   HerDownloadResponseSchema,
   HerOpenRequestSchema,
+  HerSendResponseSchema,
   MachineSchema,
   MaintainProviderRequestSchema,
   SetHerCommandConnectorResponseSchema,
@@ -1526,8 +1527,18 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       assert.equal(herState.botName, "Her");
       const reply = { ref: "r1", own: false, text: "quoted", partial: false, note: "", mark: false };
       assert.equal(await engine.her.sendMessage("  ", { quotes: [reply] }), false);
-      const sentToHer = await engine.her.sendMessage("Summarize today's progress");
-      assert.equal(sentToHer, true);
+      const prompt = "Summarize today's progress";
+      let rows = herState.rows;
+      const unsubscribe = engine.her.subscribe((state) => { rows = state.rows; });
+      const sending = engine.her.sendMessage(prompt);
+      assert.equal(rows.at(-1)?.kind, "sending");
+      assert.equal(rows.at(-1)?.text, prompt);
+      assert.equal(await sending, true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      unsubscribe();
+      assert.deepEqual(rows.slice(-2).map((row) => row.kind), ["user", "bot"]);
+      assert.equal(rows.filter((row) => row.text === prompt).length, 1);
+      assert.ok(rows.at(-1)?.text.includes(prompt));
 
       const routines = engine.her.getRoutines();
       assert.ok(Array.isArray(routines.active));
@@ -2806,7 +2817,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     engine.stop();
   });
 
-  test("HerController caches live conversations across switches and blocks sendMessage while awaitingConversationRef", async () => {
+  test("HerController caches live conversations across switches and blocks sendMessage while awaitingConversationRef", async (t) => {
     const frames = new Map<string, (frame: ArrayBuffer) => void>();
     const openCalls: string[] = [];
     const sendCalls: string[] = [];
@@ -2817,6 +2828,9 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
         if (method.endsWith("HerCall")) {
           const command = fromBinary(HerCallRequestSchema, bytes).call?.request;
           if (command?.method === "bots/read") readCalls.push(new TextDecoder().decode(command.params));
+        }
+        if (method === "HerSend") {
+          return toBinary(HerSendResponseSchema, create(HerSendResponseSchema, { delivered: true })).slice().buffer;
         }
         if (method.endsWith("/HerConsole")) {
           sendCalls.push(method);
@@ -2983,6 +2997,19 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     const sent = await ctrl.sendMessage("should not leak");
     assert.equal(sent, false);
     assert.equal(sendCalls.length, 0);
+
+    ctrl.openConversation("m1", "conv-A", false, "sess-A");
+    // A command without an echo must not expire a later send, especially while disconnected.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    assert.equal(await ctrl.sendMessage("/context"), true);
+    t.mock.timers.tick(1000);
+    assert.equal(await ctrl.sendMessage("still waiting"), true);
+    t.mock.timers.tick(4000);
+    assert.deepEqual(ctrl.getState().rows.filter((row) => row.kind === "sending").map((row) => row.text), ["still waiting"]);
+    ctrl.pause();
+    t.mock.timers.tick(1000);
+    assert.equal(ctrl.getState().rows.at(-1)?.text, "still waiting");
+    t.mock.timers.reset();
 
     engine.stop();
   });
@@ -7381,6 +7408,9 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
   });
 
   test("typing rotates agent names every 2.5 seconds and pauses for a list with both navigation targets", () => {
+    assert.doesNotMatch(her, /RunningWaveDotsView/);
+    assert.match(her, /Row\(\{ space: 3 \}\)[^]*?Row\(\)\.width\(5\)\.height\(5\)\.borderRadius\(2\.5\)/);
+    assert.match(her, /duration: 1900, curve: curves\.cubicBezierCurve\(0\.42, 0, 0\.24, 1\)[^]*?duration: 600/);
     assert.match(her, /busyAgentNames\[this.agentIndex % this.herState.busyAgentIds.length\]/);
     assert.match(her, /!this.listingAgents && this.herState.busyAgentIds.length > 1\) this.agentIndex\+\+;\s*\}, 2500\)/);
     assert.ok(her.includes("clearInterval(this.rotationTimer)") && her.includes(".bindPopup(this.listingAgents"));
@@ -8132,13 +8162,35 @@ describe("P1 core experience and performance", () => {
   const hub = source("views/SessionsHubAndNewView");
 
   test("P1-43: virtual Her list and transcript keep identity while Markdown observes replaced items", () => {
-    assert.match(her, /List\(\{ scroller: this.chatScroller[\s\S]*?\.key\(\(row: HerConversationRowDto\) => row.key\)\s*\.virtualScroll\(\)/);
+    assert.match(her, /@State @Watch\('onHerStateChanged'\) herState/);
+    assert.match(her, /this\.storeUnsub = AppStore\.instance\.subscribe\(\(\) => \{\s*this\.herState = AppStore\.instance\.herState/);
+    assert.match(her, /List\(\{ scroller: this.chatScroller[\s\S]*?\.key\(\(row: HerConversationRowDto\) => row.key\)\s*\.virtualScroll\(\{ totalCount: this\.herState\.rows\.length \}\)/);
     assert.match(detail, /\.key\(\(step: RichTranscriptStepDto\) => step.id\)/);
     for (const view of [her, detail]) {
       assert.match(view, /MarkdownView\(\{\s*markdown: entry.item.text,/);
       assert.match(view, /GripHoldManager.instance.subscribe/);
       assert.doesNotMatch(view, /\$\{(?:row|step)\.text\.length\}/);
     }
+  });
+
+  test("Her follows the new footer after layout unless the reader scrolled away", () => {
+    const pane = methods(her, ["scheduleScrollToEnd", "alignChatToEnd"], { ScrollAlign: { END: "end" } });
+    const indices: number[] = [];
+    let idle = () => {};
+    Object.assign(pane, {
+      alive: true, followEnd: true, chatViewportHeight: 400, herState: { rows: [] },
+      chatScroller: { scrollToIndex: (index: number) => indices.push(index) },
+      getUIContext: () => ({ postFrameCallback: (cb: { onIdle: () => void }) => { idle = cb.onIdle; } }),
+    });
+    pane.scheduleScrollToEnd();
+    pane.herState = { rows: [{ kind: "user" }, { kind: "bot" }] };
+    assert.deepEqual(indices, []);
+    idle();
+    assert.deepEqual(indices, [3]);
+    pane.scheduleScrollToEnd();
+    pane.followEnd = false;
+    idle();
+    assert.deepEqual(indices, [3]);
   });
 
   test("P1-43: prepending history restores the same message and intra-row offset including the List header", () => {

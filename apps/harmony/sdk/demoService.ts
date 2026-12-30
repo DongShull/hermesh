@@ -2190,6 +2190,14 @@ export function createDemoController(): DemoController {
     };
   }
 
+  const herReplyUsage = {
+    input: 420,
+    output: 128,
+    cache_read: 200,
+    cache_write: 0,
+    cost: { input: 0.0012, output: 0.0019, cache_read: 0.0001, cache_write: 0, total: 0.0032 },
+  };
+
   function buildHerTranscriptItems() {
     const items: Array<Record<string, unknown>> = [];
     for (let i = 0; i < herMessages.length; i++) {
@@ -2217,13 +2225,7 @@ export function createDemoController(): DemoController {
             model: herCurrentModel.split("/")[1] ?? herCurrentModel,
             stop_reason: "stop",
             ts: tsMs,
-            usage: {
-              input: 420,
-              output: 128,
-              cache_read: 200,
-              cache_write: 0,
-              cost: { input: 0.0012, output: 0.0019, cache_read: 0.0001, cache_write: 0, total: 0.0032 },
-            },
+            usage: herReplyUsage,
             content: [
               {
                 type: "tool_call",
@@ -2434,6 +2436,7 @@ export function createDemoController(): DemoController {
         model: herCurrentModel.split("/")[1] ?? herCurrentModel,
         stop_reason: "stop",
         ts: tsMs + 250,
+        usage: herReplyUsage,
         content: [{ type: "tool_call", id: callId, name: "send_to_user", arguments: { text: replyText, end_turn: true } }],
       },
     });

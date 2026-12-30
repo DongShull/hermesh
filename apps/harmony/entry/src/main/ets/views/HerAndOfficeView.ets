@@ -9,7 +9,7 @@
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
-import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
+import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -25,7 +25,6 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   rawfileIconForConnector,
-  RunningWaveDotsView,
   SessionFileIconView,
   triggerHaptic,
 } from '../design/Theme';
@@ -91,46 +90,6 @@ function herTimerClock(totalSeconds: number): string {
     return `${hrs}:${String(mins % 60).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   }
   return `${mins}:${String(rem).padStart(2, '0')}`;
-}
-
-function createDefaultHerMainState(): HerMainStateDto {
-  const st: HerMainStateDto = {
-    machineId: '',
-    machineName: '',
-    conversationId: '',
-    awaitingConversation: false,
-    availableMachines: [],
-    hasHerMachine: false,
-    statusPhase: 'firstRun',
-    statusDetail: '',
-    convUp: false,
-    reconnecting: false,
-    convError: '',
-    botId: '',
-    botName: 'Her',
-    botSessionId: '',
-    muted: false,
-    capsuleText: 'Her',
-    capsuleKind: 'quiet',
-    capsuleTasks: [],
-    busyText: '',
-    busyAgentIds: [],
-    busyAgentNames: [],
-    rows: [],
-    pendingApproval: null,
-    onboardingNeeded: false,
-    hasMoreHistory: false,
-    loadingHistory: false,
-    currentModel: '',
-    currentThinking: '',
-    permissionMode: 'auto',
-    newDeliveriesCount: 0,
-    deliveriesLatest: 0,
-    botReadingLatest: 0,
-    routinesDot: '',
-    liveBrowserFrame: null,
-  };
-  return st;
 }
 
 class PaneConsoleLoopbackFetcher implements HerConsoleLoopbackFetcher {
@@ -2309,6 +2268,44 @@ interface HerScrollAnchor {
 const HER_READ_END_TEN_THOUSANDTHS: number = 9800;
 const herScrollAnchors: Map<string, HerScrollAnchor> = new Map();
 
+// HerConversation.swift and ShimmerMaskView: the dots stay still while the alpha mask sweeps.
+@Component
+struct HerShimmerMask {
+  @State sweepProgress: number = 0;
+  @State widthVp: number = 0;
+
+  private beam(): number {
+    return Math.min(0.60, Math.max(0.32, 96 / this.widthVp));
+  }
+
+  build() {
+    Stack() {
+      if (this.widthVp > 0) {
+        Row()
+          .width(3 * this.widthVp)
+          .height('100%')
+          .linearGradient({ direction: GradientDirection.Right, colors: [
+            ['#A8000000', 0.5 - this.beam() / 6], ['#CC000000', 0.5 - 0.26 * this.beam() / 3],
+            ['#FF000000', 0.5],
+            ['#CC000000', 0.5 + 0.26 * this.beam() / 3], ['#A8000000', 0.5 + this.beam() / 6],
+          ] })
+          .translate({ x: (this.sweepProgress * 2 - 1) * (0.56 + this.beam() / 2) * this.widthVp })
+          .onAppear(() => {
+            this.getUIContext().keyframeAnimateTo({ iterations: -1 }, [
+              { duration: 1900, curve: curves.cubicBezierCurve(0.42, 0, 0.24, 1), event: () => { this.sweepProgress = 1; } },
+              { duration: 600, event: () => { this.sweepProgress = 1; } },
+            ]);
+          })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .clip(true)
+    .onSizeChange((_old: SizeOptions, size: SizeOptions) => { this.widthVp = Number(size.width); })
+    .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
+  }
+}
+
 // --- Main Exported `HerPane` Component ---
 
 @Component
@@ -2317,7 +2314,7 @@ export struct HerPane {
   @Prop machineId: string = '';
   @Prop showBackButton: boolean = false;
   @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
-  @Prop @Watch('onHerStateChanged') herState: HerMainStateDto = createDefaultHerMainState();
+  @State @Watch('onHerStateChanged') herState: HerMainStateDto = AppStore.instance.herState;
   @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
@@ -2407,7 +2404,7 @@ export struct HerPane {
   private firstChatKey: string = '';
   private lastRowScrollSig: string = '';
   private scrollAwayVp: number = 0;
-  private scrollTimer: number = -1;
+  private scrollScheduled: boolean = false;
   private delegatedClockTimer: number = -1;
   private revealTimer: number = -1;
   private revealRetryCount: number = 0;
@@ -2472,7 +2469,10 @@ export struct HerPane {
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
     this.refreshReadingPlaces(false);
+    // Capture any synchronous conversation switch, then follow the coalesced Her snapshots directly.
+    this.herState = AppStore.instance.herState;
     this.storeUnsub = AppStore.instance.subscribe(() => {
+      this.herState = AppStore.instance.herState;
       this.restoreStoredHerDraft(false);
       this.consumePendingReveal();
     });
@@ -2498,10 +2498,6 @@ export struct HerPane {
       herScrollAnchors.delete(this.activeDraftKey);
     }
     this.persistCurrentHerDraft(this.activeDraftKey);
-    if (this.scrollTimer >= 0) {
-      clearTimeout(this.scrollTimer);
-      this.scrollTimer = -1;
-    }
     if (this.revealTimer >= 0) {
       clearTimeout(this.revealTimer);
       this.revealTimer = -1;
@@ -2700,7 +2696,6 @@ export struct HerPane {
     if (sig !== this.lastRowScrollSig) {
       this.lastRowScrollSig = sig;
       if (this.followEnd) {
-        this.alignChatToEnd();
         this.scheduleScrollToEnd();
       }
     }
@@ -2881,13 +2876,17 @@ export struct HerPane {
   }
 
   private scheduleScrollToEnd(): void {
-    if (this.scrollTimer >= 0) {
-      return;
-    }
-    this.scrollTimer = setTimeout(() => {
-      this.scrollTimer = -1;
-      this.alignChatToEnd();
-    }, 0);
+    if (this.scrollScheduled) return;
+    this.scrollScheduled = true;
+    // Wait for Repeat to lay out the new footer index before attempting to reveal it.
+    const callback: FrameCallback = {
+      onFrame: () => {},
+      onIdle: () => {
+        this.scrollScheduled = false;
+        if (this.alive) this.alignChatToEnd();
+      },
+    };
+    this.getUIContext().postFrameCallback(callback);
   }
 
   private resetScrollAway(): void {
@@ -4567,17 +4566,27 @@ export struct HerPane {
       }
     }
 
-    Text(this.herState.capsuleText)
-      .fontSize(13.5)
-      .fontWeight(this.herState.capsuleKind === 'quiet' ? FontWeight.Bold : FontWeight.Medium)
-      .fontColor(
-        this.herState.capsuleKind === 'waiting' || this.herState.capsuleKind === 'needYou'
-          ? this.palette.indicatorOrange
-          : this.herState.capsuleKind === 'offline' || this.herState.capsuleKind === 'working'
-            ? this.palette.inkSecondary
-            : this.palette.ink
-      )
-      .maxLines(1)
+    if (this.herState.capsuleKind === 'status' || this.herState.capsuleKind === 'working') {
+      Text(this.herState.capsuleText)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.herState.capsuleKind === 'status' ? this.palette.ink : this.palette.inkSecondary)
+        .maxLines(1)
+        .overlay(this.shimmerMask())
+        .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+    } else {
+      Text(this.herState.capsuleText)
+        .fontSize(13.5)
+        .fontWeight(this.herState.capsuleKind === 'quiet' ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(
+          this.herState.capsuleKind === 'waiting' || this.herState.capsuleKind === 'needYou'
+            ? this.palette.indicatorOrange
+            : this.herState.capsuleKind === 'offline'
+              ? this.palette.inkSecondary
+              : this.palette.ink
+        )
+        .maxLines(1)
+    }
   }
 
   @Builder
@@ -4958,6 +4967,30 @@ export struct HerPane {
   // --- Conversation Stream ---
 
   @Builder
+  typingWords() {
+    Row({ space: 8 }) {
+      Row({ space: 3 }) {
+        ForEach([0, 1, 2], (_index: number) => {
+          Row().width(5).height(5).borderRadius(2.5).backgroundColor(this.palette.ink)
+        })
+      }
+      if (this.herState.busyAgentIds.length > 0) {
+        Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length])
+          .fontSize(15)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+      }
+    }
+    .overlay(this.shimmerMask())
+    .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+  }
+
+  @Builder
+  shimmerMask() {
+    HerShimmerMask()
+  }
+
+  @Builder
   renderConversationScroll() {
     List({ scroller: this.chatScroller, initialIndex: this.followEnd ? this.herState.rows.length + 1 : 0 }) {
       ListItem() {
@@ -4968,7 +5001,7 @@ export struct HerPane {
           ListItem() {
             Column() {
               // Recycled slots must not carry Markdown or secure-card state to another message.
-              ForEach([entry.item.key], (_key: string) => {
+              ForEach([entry.item.key + ':' + entry.item.kind], (_key: string) => {
                 this.renderConversationRow(entry)
               }, (key: string) => key)
             }.width('100%')
@@ -4978,7 +5011,7 @@ export struct HerPane {
           })
         })
         .key((row: HerConversationRowDto) => row.key)
-        .virtualScroll()
+        .virtualScroll({ totalCount: this.herState.rows.length })
       ListItem() {
         this.renderConversationFooter()
       }
@@ -5156,21 +5189,12 @@ export struct HerPane {
           .margin({ top: this.herState.rows.length > 0 ? 18 : 0 })
         }
 
-        // Typing / Busy Indicator Bubble (`HerTyping` parity: pure wave dots when Her types alone, agent label + chevron when sub-agents run)
+        // Typing / Busy Indicator Bubble (`HerTyping` parity: shimmering dots when Her types alone, agent label + chevron when sub-agents run)
         if (this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0) {
           Row() {
             if (this.herState.busyAgentIds.length > 0) {
               Row({ space: 8 }) {
-                RunningWaveDotsView({
-                  widthVp: 20,
-                  heightVp: 14,
-                  dotSizeVp: 4.2,
-                  color: this.palette.ink,
-                })
-                Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length])
-                  .fontSize(13.5)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
+                this.typingWords()
                 if (this.herState.busyAgentIds.length > 1) {
                   Text(String(this.herState.busyAgentIds.length)).fontSize(12).fontColor(this.palette.inkSecondary)
                   SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12)
@@ -5193,10 +5217,10 @@ export struct HerPane {
                 placement: Placement.Top,
                 onStateChange: (state) => { this.listingAgents = state.isVisible; }
               })
-              .height(40)
-              .padding({ left: 15, right: 13 })
+              .height(44)
+              .padding({ left: 15, right: 15 })
               .backgroundColor(this.palette.surface)
-              .borderRadius(20)
+              .borderRadius(22)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
                 if (this.herState.busyAgentIds.length === 1) {
@@ -5207,17 +5231,12 @@ export struct HerPane {
               })
             } else {
               Row() {
-                RunningWaveDotsView({
-                  widthVp: 22,
-                  heightVp: 14,
-                  dotSizeVp: 4.5,
-                  color: this.palette.ink,
-                })
+                this.typingWords()
               }
-              .height(40)
-              .padding({ left: 16, right: 16 })
+              .height(44)
+              .padding({ left: 15, right: 15 })
               .backgroundColor(this.palette.surface)
-              .borderRadius(20)
+              .borderRadius(22)
               .border({ width: 0.5, color: this.palette.border })
             }
             Blank()

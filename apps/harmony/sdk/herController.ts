@@ -3743,7 +3743,9 @@ export class HerController {
       this.settleSendingQueue(false);
       this.emit();
       setTimeout(() => {
-        this.settleSendingQueue(true);
+        // Like HerChat.deliver, expire only this unacknowledged echo while the stream is up.
+        if (!this.convConnectionId || !this.sendingList.some((m) => m.id === msgId)) return;
+        this.sendingList = this.sendingList.filter((m) => m.id !== msgId);
         this.emit();
       }, 5000);
       return true;
