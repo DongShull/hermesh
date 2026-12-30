@@ -2,9 +2,13 @@ import { AgentLogoView, HermeshPalette, LIGHT_PALETTE } from '../design/Theme';
 import { AgentQuotaDto, L } from '../gen/hermesh_sdk';
 import { AppStore, createSheetEntry } from '../model/AppModel';
 
-const ITEM_WIDTH = 44;
-export const QUOTA_LIST_INSET = 16 + ITEM_WIDTH + 8;
-const ITEM_HEIGHT = 48;
+const STRIP_RING = 40;
+export const QUOTA_ITEM_WIDTH = 48;
+const LABEL_HEIGHT = 16;
+const LABEL_GAP = 2;
+export const CARD_QUOTA_HEIGHT = QUOTA_ITEM_WIDTH + LABEL_GAP + LABEL_HEIGHT;
+export const QUOTA_LIST_INSET = 16 + QUOTA_ITEM_WIDTH + 8;
+const ITEM_HEIGHT = STRIP_RING + LABEL_GAP + LABEL_HEIGHT;
 const MAX_ITEMS = 3;
 const GAP = 8;
 const MORE_HEIGHT = 44;
@@ -53,12 +57,12 @@ export struct AgentQuotaIcon {
   }
 
   build() {
-    Column({ space: 2 }) {
+    Column({ space: LABEL_GAP }) {
       Stack({ alignContent: Alignment.Center }) {
         Progress({ value: this.item.left ?? 0, total: 100, type: ProgressType.Ring })
-          .width(this.card ? 40 : 30)
-          .height(this.card ? 40 : 30)
-          .style({ strokeWidth: 2.5, enableSmoothEffect: false })
+          .width(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
+          .height(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
+          .style({ strokeWidth: 3, enableSmoothEffect: false })
           .color(this.color(this.item))
           .backgroundColor(this.item.left === null ? this.palette.inkTertiary : this.palette.border)
         AgentLogoView({ agentId: this.item.agent, sizeVp: this.card ? 32 : 20, isDark: this.palette.isDark })
@@ -71,13 +75,13 @@ export struct AgentQuotaIcon {
         .maxLines(1)
         .minFontSize(10)
         .maxFontSize(this.card ? 12 : 13)
-        .width(ITEM_WIDTH)
-        .height(16)
+        .width(QUOTA_ITEM_WIDTH)
+        .height(LABEL_HEIGHT)
         .textAlign(TextAlign.Center)
     }
     .id(this.card ? 'her-delegated-agent-quota' : 'agent-quota-' + this.item.agent)
-    .width(ITEM_WIDTH)
-    .height(this.card ? 58 : ITEM_HEIGHT)
+    .width(QUOTA_ITEM_WIDTH)
+    .height(this.card ? CARD_QUOTA_HEIGHT : ITEM_HEIGHT)
     .alignItems(HorizontalAlign.Center)
     .accessibilityGroup(true)
     .accessibilityText(this.description(this.item))
@@ -115,7 +119,7 @@ export struct AgentQuotaColumn {
       if (this.count() < this.items.length) {
         Text('+' + (this.items.length - this.count()))
           .id('agent-quota-more')
-          .width(ITEM_WIDTH)
+          .width(QUOTA_ITEM_WIDTH)
           .height(MORE_HEIGHT)
           .textAlign(TextAlign.Center)
           .fontSize(13)

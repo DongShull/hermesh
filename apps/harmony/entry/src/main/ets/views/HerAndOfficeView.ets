@@ -1,4 +1,4 @@
-import { AgentQuotaColumn, AgentQuotaIcon, QUOTA_LIST_INSET } from './AgentQuotaStrip';
+import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
@@ -6202,7 +6202,7 @@ export struct HerPane {
   renderDelegatedHeader(ds: HerDelegatedSessionCardDto, rowKey: string) {
     Row({ space: 10 }) {
       if (this.cardQuota?.key === rowKey) {
-        Row().width(44).height(58)
+        Row().width(QUOTA_ITEM_WIDTH).height(CARD_QUOTA_HEIGHT)
       } else {
         AgentLogoView({
           agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
