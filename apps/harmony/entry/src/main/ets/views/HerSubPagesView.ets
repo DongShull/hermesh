@@ -1645,6 +1645,7 @@ struct HerProgressPageView {
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .maxLines(2)
               Text(post.stateLabel)
                 .fontSize(12)
@@ -1664,6 +1665,7 @@ struct HerProgressPageView {
               Text(post.summaryLine)
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .maxLines(4)
                 .width('100%')
             }
@@ -1699,6 +1701,7 @@ struct HerProgressPageView {
                       .fontSize(12)
                       .fontFamily(post.currentToolVerb === 'execute' ? 'monospace' : 'sans-serif')
                       .fontColor(this.palette.ink)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .maxLines(1)
                       .layoutWeight(1)
                   }
@@ -1763,15 +1766,20 @@ struct HerProgressPageView {
 
             Row({ space: 8 }) {
               Text(this.postTimeText(post))
+                .maxLines(1)
                 .fontSize(12)
                 .fontWeight(post.state === 'running' || post.state === 'starting' ? FontWeight.Medium : FontWeight.Regular)
                 .fontColor(this.postTimeColor(post))
               if (post.tokensLabel.length > 0) {
                 Text(`· ${post.tokensLabel}`)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
                   .fontSize(12)
                   .fontColor(this.palette.inkTertiary)
+              } else {
+                Blank()
               }
-              Blank()
               Row() {
                 HermeshSymbol({
                   name: 'info.circle',
@@ -2814,6 +2822,8 @@ struct HerRoutinesPageView {
               Row({ space: 10 }) {
                 Column({ space: 3 }) {
                   Text(r.name)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .fontSize(15)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(r.enabled ? this.palette.ink : this.palette.inkSecondary)
@@ -3262,6 +3272,7 @@ struct HerRoutineDetailPageView {
                             Text(runRow.subtitle)
                               .fontSize(12.5)
                               .fontColor(this.palette.inkSecondary)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
                               .maxLines(2)
                           }
                         }

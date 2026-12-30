@@ -46,6 +46,7 @@ import {
   herL,
   parseHerModelReference,
   HerMachineOptionDto,
+  HermeshEngine,
   HerMainStateDto,
   HerPictureInputDto,
   HerProgressPostDto,
@@ -2479,6 +2480,7 @@ export struct HerPane {
   @State private cardQuota: HerCardQuota | null = null;
   private quotaUnsub: (() => void) | null = null;
   private chatSource: HerConversationSource = new HerConversationSource();
+  private boundEngine: HermeshEngine | null = null;
   private herUnsub: (() => void) | null = null;
   private storeUnsub: (() => void) | null = null;
   private lastCapsuleTapMs: number = 0;
@@ -2554,23 +2556,15 @@ export struct HerPane {
       this.initialChatYOffset = 0;
       herScrollAnchors.delete(this.activeDraftKey);
     }
-    this.syncBoundConversation();
+    this.bindHerEngine();
     this.restoreStoredHerDraft(true);
     this.refreshReadingPlaces(false);
-    // subscribe delivers the current snapshot immediately, then every send and session/event.
-    this.herUnsub = AppStore.instance.getEngine()?.her.subscribe((state: HerMainStateDto) => {
-      this.herState = state;
-      this.chatSource.sync(state.rows);
-      const nextQuota = this.chatSource.latestQuota(this.quotaItems);
-      if (nextQuota?.key !== this.cardQuota?.key || nextQuota?.item.agent !== this.cardQuota?.item.agent) {
-        this.cardQuota = nextQuota;
-      }
-    }) ?? null;
     this.quotaUnsub = AppStore.instance.agentLimits.subscribe((items: AgentQuotaDto[]) => {
       this.quotaItems = items;
       this.cardQuota = this.chatSource.latestQuota(items);
     });
     this.storeUnsub = AppStore.instance.subscribe(() => {
+      this.bindHerEngine();
       this.restoreStoredHerDraft(false);
       this.consumePendingReveal();
     });
@@ -2619,6 +2613,7 @@ export struct HerPane {
     }
     this.herUnsub?.();
     this.herUnsub = null;
+    this.boundEngine = null;
     if (this.storeUnsub !== null) {
       this.storeUnsub();
       this.storeUnsub = null;
@@ -2637,6 +2632,26 @@ export struct HerPane {
       }
     }
     return null;
+  }
+
+  // Cached world data can mount the pane before the live engine exists.
+  private bindHerEngine(): void {
+    const engine = AppStore.instance.getEngine();
+    if (engine === this.boundEngine) return;
+    this.herUnsub?.();
+    this.herUnsub = null;
+    this.boundEngine = engine;
+    if (engine === null) return;
+    this.syncBoundConversation();
+    // subscribe delivers the current snapshot immediately, then every send and session/event.
+    this.herUnsub = engine.her.subscribe((state: HerMainStateDto) => {
+      this.herState = state;
+      this.chatSource.sync(state.rows);
+      const nextQuota = this.chatSource.latestQuota(this.quotaItems);
+      if (nextQuota?.key !== this.cardQuota?.key || nextQuota?.item.agent !== this.cardQuota?.item.agent) {
+        this.cardQuota = nextQuota;
+      }
+    });
   }
 
   private syncBoundConversation(): void {
@@ -6217,10 +6232,12 @@ export struct HerPane {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${ds.agentTitle} · ${ds.machine}`)
           .fontSize(12)
           .fontColor(this.palette.inkSecondary)
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (ds.status === 'running') {
           Row({ space: 6 }) {
             if (ds.currentTool.length > 0) {
@@ -6228,16 +6245,19 @@ export struct HerPane {
                 .fontSize(11.5)
                 .fontFamily('monospace')
                 .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             if (ds.turnStartedAtSec > 0) {
               Text(herTimerClock(this.nowEpochSec - ds.turnStartedAtSec))
+                .maxLines(1)
                 .fontSize(11.5)
                 .fontFamily('monospace')
                 .fontColor(this.palette.inkSecondary)
             }
           }
+          .width('100%')
         } else if (ds.status === 'done' && ds.filesChanged > 0) {
           Row({ space: 6 }) {
             Text(herL('%lld files', ds.filesChanged))

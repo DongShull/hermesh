@@ -9308,6 +9308,35 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(view("SessionDetailView"), /applied === 'workspace_kept'/);
   });
 
+  test("Her mounted from cached world binds once when the live engine arrives", () => {
+    const her = view("HerAndOfficeView");
+    const method = her.slice(her.indexOf("  private bindHerEngine()"), her.indexOf("  private syncBoundConversation()"));
+    let subscriptions = 0;
+    let releases = 0;
+    let ready = false;
+    const engine = { her: { subscribe(fn: (state: unknown) => void) {
+      subscriptions++;
+      fn({ statusPhase: "ready", rows: ["live"] });
+      return () => { releases++; };
+    } } };
+    const pane = runInNewContext(stripTypeScriptTypes(`class Pane { ${method} } new Pane()`), {
+      AppStore: { instance: { getEngine: () => ready ? engine : null } },
+    });
+    pane.boundEngine = null;
+    pane.syncBoundConversation = () => {};
+    pane.chatSource = { sync: (rows: string[]) => assert.deepEqual(rows, ["live"]), latestQuota: () => null };
+    pane.bindHerEngine();
+    assert.equal(subscriptions, 0);
+    ready = true;
+    pane.bindHerEngine();
+    pane.bindHerEngine();
+    assert.equal(pane.herState.statusPhase, "ready");
+    assert.equal(subscriptions, 1);
+    ready = false;
+    pane.bindHerEngine();
+    assert.equal(releases, 1);
+  });
+
   test("P2-16 Her waits for world.loaded before first-run and gates the way-out buttons", () => {
     const her = view("HerAndOfficeView");
     assert.match(her, /build\(\) \{\s*if \(!this\.world\.loaded\) \{\s*Column\(\{ space: 12 \}\) \{\s*LoadingProgress\(\)[\s\S]*?Text\(L\('Reading your machines…'\)\)/);
