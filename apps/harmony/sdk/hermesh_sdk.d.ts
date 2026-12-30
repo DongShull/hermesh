@@ -296,16 +296,22 @@ export interface WorldSnapshotDto {
 }
 
 export interface TodoStepView {
-  content: string;
+  text: string;
   status: string;
 }
 
+export interface IndexedTodoStep extends TodoStepView {
+  index: number;
+  rail?: string;
+}
+
 export interface TodoSpineWindow {
-  visible: TodoStepView[];
-  completedCount: number;
-  totalCount: number;
-  hiddenBeforeCount: number;
-  hiddenAfterCount: number;
+  total: number;
+  stepNumber: number;
+  hasFailed: boolean;
+  all: IndexedTodoStep[];
+  active: IndexedTodoStep[];
+  subFocus?: string;
 }
 
 export interface TranscriptRowDto {

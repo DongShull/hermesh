@@ -9827,6 +9827,35 @@ describe("Harmony P2 polish and boundary parity", () => {
   });
 });
 
+test("Harmony TodoSpine renders the projected checklist and ignores incomplete or obsolete snapshots", () => {
+  const source = fs.readFileSync(path.join(etsRootDir, "views/SessionDetailView.ets"), "utf8");
+  const methods = source.slice(source.indexOf("  private todoSpineWindow()"), source.indexOf("  private archivedBannerText()"));
+  const pane = runInNewContext(stripTypeScriptTypes(`class Pane { ${methods} } new Pane()`));
+  const project = (statuses: string[]) => projectRichSessionDetail(create(SessionProjectionSchema, {
+    session: { sessionId: "s", status: SessionStatus.RUNNING, activeRunId: "r" },
+    items: [{ itemId: "todo", runId: "r", kind: TurnItemKind.TODO_LIST,
+      todoSteps: statuses.map((status, i) => ({ text: `Step ${i}`, status })) }],
+  }), emptyWorld);
+  pane.detail = project(["completed", "skipped", "in_progress", "in_progress", "failed", "pending"]);
+  const rows = pane.visibleTodoSteps();
+  assert.equal(rows.length, 6);
+  assert.equal(rows[2].text, "Step 2");
+  assert.equal(rows[2].index, 2);
+  assert.equal(rows[2].total, 6);
+  assert.equal(rows[2].rail, "first");
+  assert.equal(rows[3].rail, "last");
+  assert.deepEqual(Array.from(rows, (row: { active: boolean }) => row.active), [false, false, true, true, true, false]);
+  pane.detail = project(["completed", "pending", "pending"]);
+  assert.equal(pane.visibleTodoSteps()[1].active, true);
+  for (const detail of [null, undefined, {}, project([]), { todos: null, todoWindow: null },
+    { todos: [{}], todoWindow: { visible: [{ content: "old" }] } },
+    { todoWindow: { all: {}, active: [] } }, { todoWindow: { total: 1, all: [null], active: [] } },
+    { todoWindow: { total: 1, all: [{ index: 0, text: "x", status: "pending" }] } }]) {
+    pane.detail = detail;
+    assert.equal(pane.visibleTodoSteps().length, 0);
+  }
+});
+
 test("Her progress handles incomplete tools, missing agents and unloaded history without rendering side effects", () => {
   const controller = Object.create(HerController.prototype);
   const view = { entries: [], agents: [], info: {}, before: "a/i1" };

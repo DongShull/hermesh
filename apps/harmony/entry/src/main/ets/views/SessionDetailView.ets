@@ -98,7 +98,8 @@ import {
   openSidePanelTab,
   StreamHandle,
   stripTerminalEscapes,
-  TodoStepView,
+  IndexedTodoStep,
+  TodoSpineWindow,
   ToolApprovalDetailDto,
   ToolCallDetailDto,
   TransientRetryDto,
@@ -120,6 +121,11 @@ import { applyAlphaToHex, AnsiTerminalTextView, BlockRun } from '../render/Inlin
 import { CollapsibleBubbleText } from '../render/CollapsibleBubbleText';
 import { MarkdownView } from '../render/MarkdownView';
 import { HighlightedCode, HighlightToken, RenderBridgeManager } from '../render/RenderEngines';
+
+interface TodoSpineRow extends IndexedTodoStep {
+  active: boolean;
+  total: number;
+}
 
 interface NumberedCodeLine {
   lineNo: number;
@@ -2826,7 +2832,7 @@ export struct SessionDetailView {
       count += 1;
     }
     if (
-      d.todos.length > 0 ||
+      this.todoSpineWindow() !== null ||
       this.isSessionRunning() ||
       d.reasoningText.length > 0 ||
       d.activeBackgroundCount > 0 ||
@@ -4148,36 +4154,30 @@ export struct SessionDetailView {
     return `“${latest.text}”`;
   }
 
-  private visibleTodoSteps(): Array<TodoStepView> {
-    if (this.detail === null) {
-      return [];
+  private todoSpineWindow(): TodoSpineWindow | null {
+    const window = this.detail?.todoWindow;
+    if (!window || !Array.isArray(window.all) || !Array.isArray(window.active) ||
+      window.all.length === 0 || window.total !== window.all.length) return null;
+    for (let i = 0; i < window.all.length; i++) {
+      const step = window.all[i];
+      if (!step || step.index !== i || typeof step.text !== 'string' || typeof step.status !== 'string') return null;
     }
-    if (this.detail.todoWindow !== null && this.detail.todoWindow.visible.length > 0) {
-      return this.detail.todoWindow.visible;
-    }
-    return this.detail.todos;
+    return window;
   }
 
-  private todoTotalCount(): number {
-    if (this.detail === null) {
-      return 0;
-    }
-    if (this.detail.todoWindow !== null && this.detail.todoWindow.totalCount > 0) {
-      return this.detail.todoWindow.totalCount;
-    }
-    return this.detail.todos.length;
-  }
-
-  private todoActiveStepNumber(visibleIdx: number): string {
-    if (this.detail === null) {
-      return '';
-    }
-    const total = this.todoTotalCount();
-    if (total <= 0) {
-      return '';
-    }
-    const offset = this.detail.todoWindow !== null ? this.detail.todoWindow.hiddenBeforeCount : 0;
-    return `${offset + visibleIdx + 1}/${total}`;
+  private visibleTodoSteps(): TodoSpineRow[] {
+    const window = this.todoSpineWindow();
+    if (!window) return [];
+    const active = new Set<number>();
+    window.active.forEach((step: IndexedTodoStep) => {
+      if (step && Number.isInteger(step.index)) active.add(step.index);
+    });
+    return window.all.map((step: IndexedTodoStep): TodoSpineRow => {
+      return {
+        index: step.index, text: step.text, status: step.status, rail: typeof step.rail === 'string' ? step.rail : undefined,
+        active: active.has(step.index), total: window.total,
+      };
+    });
   }
 
   private archivedBannerText(): string {
@@ -6223,7 +6223,7 @@ export struct SessionDetailView {
 
         // Trailing Item 2: De-boxed TodoSpine + Live WorkStatus + Borderless Thinking + Background tasks + Transient retry
         if (
-          this.detail.todos.length > 0 ||
+          this.todoSpineWindow() !== null ||
           this.isSessionRunning() ||
           this.detail.reasoningText.length > 0 ||
           this.detail.activeBackgroundCount > 0 ||
@@ -7559,11 +7559,11 @@ export struct SessionDetailView {
         }
 
         // De-boxed TodoSpine directly on the page canvas (zero outer card, zero "Plan Progress" header)
-        if (this.visibleTodoSteps().length > 0) {
+        if (this.todoSpineWindow() !== null) {
           Column({ space: 0 }) {
             ForEach(
               this.visibleTodoSteps(),
-              (td: TodoStepView, idx: number) => {
+              (td: TodoSpineRow) => {
                 Row({ space: 9 }) {
                   // 18vp glyph column with 1vp vertical spine connector below
                   Column({ space: 0 }) {
@@ -7617,8 +7617,11 @@ export struct SessionDetailView {
                     }
                     .width(18)
                     .height(20)
+                    .backgroundColor(td.rail ? this.palette.brandAccentSoft : Color.Transparent)
 
-                    if (idx < this.visibleTodoSteps().length - 1) {
+                    if (td.rail === 'first' || td.rail === 'middle') {
+                      Column().width(18).height(12).backgroundColor(this.palette.brandAccentSoft)
+                    } else if (td.index < td.total - 1) {
                       Column()
                         .width(1)
                         .height(12)
@@ -7631,14 +7634,14 @@ export struct SessionDetailView {
 
                   // Step text + inline step index / skipped tag
                   Row({ space: 6 }) {
-                    Text(td.content)
+                    Text(td.text)
                       .fontSize(13.5)
                       .lineHeight(19)
-                      .fontWeight(td.status === 'in_progress' ? FontWeight.Medium : FontWeight.Regular)
+                      .fontWeight(td.active ? FontWeight.Medium : FontWeight.Regular)
                       .fontColor(
                         td.status === 'failed'
                           ? this.palette.danger
-                          : td.status === 'in_progress'
+                          : td.active
                             ? this.palette.ink
                             : td.status === 'pending'
                               ? this.palette.inkSecondary
@@ -7646,8 +7649,8 @@ export struct SessionDetailView {
                       )
                       .layoutWeight(1)
 
-                    if (td.status === 'in_progress' && this.todoActiveStepNumber(idx).length > 0) {
-                      Text(this.todoActiveStepNumber(idx))
+                    if (td.active && td.status !== 'failed') {
+                      Text(`${td.index + 1}/${td.total}`)
                         .fontFamily('monospace')
                         .fontSize(11.5)
                         .fontColor(this.palette.inkTertiary)
@@ -7662,13 +7665,13 @@ export struct SessionDetailView {
                     }
                   }
                   .layoutWeight(1)
-                  .padding({ top: 0.5, bottom: idx < this.visibleTodoSteps().length - 1 ? 8 : 2 })
+                  .padding({ top: 0.5, bottom: td.index < td.total - 1 ? 8 : 2 })
                   .alignItems(VerticalAlign.Top)
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Top)
               },
-              (td: TodoStepView, idx: number) => `todo-${idx}-${td.status}-${td.content}`
+              (td: TodoSpineRow) => `todo-${td.index}-${td.total}-${td.active}-${td.rail}-${td.status}-${td.text}`
             )
           }
           .width('100%')
