@@ -1528,8 +1528,21 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       const reply = { ref: "r1", own: false, text: "quoted", partial: false, note: "", mark: false };
       assert.equal(await engine.her.sendMessage("  ", { quotes: [reply] }), false);
       const prompt = "Summarize today's progress";
-      let rows = herState.rows;
-      const unsubscribe = engine.her.subscribe((state) => { rows = state.rows; });
+      // Exercise the actual ArkTS data source with the List listener mounted for the entire turn.
+      const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+      const code = her.slice(her.indexOf("class HerConversationSource"), her.indexOf("// --- Main Exported"));
+      const source = runInNewContext(stripTypeScriptTypes(code + "\nnew HerConversationSource()"));
+      const rows: typeof herState.rows = [];
+      const draw = (i: number) => { rows[i] = source.getData(i).item; };
+      const listener = {
+        onDataReloaded() {
+          rows.length = source.totalCount();
+          for (let i = 0; i < rows.length; i++) draw(i);
+        },
+        onDataChange: draw,
+      };
+      source.registerDataChangeListener(listener);
+      const unsubscribe = engine.her.subscribe((state) => source.sync(state.rows));
       const sending = engine.her.sendMessage(prompt);
       assert.equal(rows.at(-1)?.kind, "sending");
       assert.equal(rows.at(-1)?.text, prompt);
@@ -1539,6 +1552,10 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       assert.deepEqual(rows.slice(-2).map((row) => row.kind), ["user", "bot"]);
       assert.equal(rows.filter((row) => row.text === prompt).length, 1);
       assert.ok(rows.at(-1)?.text.includes(prompt));
+      assert.ok(source.getData(rows.length - 2).version > 0, "same-ID sending row was replaced");
+      source.unregisterDataChangeListener(listener);
+      source.sync([]);
+      assert.equal(rows.at(-1)?.kind, "bot");
 
       const routines = engine.her.getRoutines();
       assert.ok(Array.isArray(routines.active));
@@ -2818,6 +2835,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
   });
 
   test("HerController caches live conversations across switches and blocks sendMessage while awaitingConversationRef", async (t) => {
+    let mainSession = "sess-main";
     const frames = new Map<string, (frame: ArrayBuffer) => void>();
     const openCalls: string[] = [];
     const sendCalls: string[] = [];
@@ -2871,11 +2889,11 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
             frames.set(conv, onFrame);
             openCalls.push(conv);
             const snap = {
-              session_id: `sess-${conv}`,
+              session_id: conv === "main" ? mainSession : `sess-${conv}`,
               resume_epoch: `ep-${conv}`,
               snapshot: {
                 session: {
-                  session_id: `sess-${conv}`,
+                  session_id: conv === "main" ? mainSession : `sess-${conv}`,
                   cwd: "~",
                   session_file: "",
                   model: "m1",
@@ -2991,6 +3009,34 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(openCalls, ["main", "conv-A"]);
     assert.ok(ctrl.getState().rows.some((r) => r.text.includes("hi from conv-A")));
+
+    // Her can clear its main session without replacing the bot. Do not keep the cached old stream.
+    mainSession = "sess-replaced";
+    const notify = (stream: string, method: string, payload: unknown) => {
+      const params = new TextEncoder().encode(JSON.stringify(payload));
+      frames.get(stream)!(toBinary(OpenEventSchema, create(OpenEventSchema, {
+        kind: { case: "notification", value: { method, params } },
+      })).slice().buffer);
+    };
+    notify("env", "bots/changed", { bots: [{ id: "bot-1", default: true, session_id: mainSession }] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(openCalls, ["main", "conv-A"]);
+    ctrl.setConversation("");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(openCalls, ["main", "conv-A", "main"]);
+    const received: string[] = [];
+    const unsubscribe = ctrl.subscribe((state) => { received.push(state.rows.at(-1)?.text ?? ""); });
+    notify("main", "session/event", { session_id: mainSession, event: {
+      seq: 2, ts: 1700000004000, type: "message_completed", message_id: "fresh",
+      message: { role: "user", content: [{ type: "text", text: "fresh" }], ts: 1700000004000 },
+    } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(received.at(-1), "fresh");
+    mainSession = "sess-active";
+    notify("env", "bots/changed", { bots: [{ id: "bot-1", default: true, session_id: mainSession }] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(openCalls, ["main", "conv-A", "main", "main"]);
+    unsubscribe();
 
     // While awaitingConversationRef is true, sendMessage must reject without leaking into main Her!
     ctrl.openConversation("m1", "", true, "sess-pending");
@@ -5323,7 +5369,7 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
 
     // ArkUI renders row.images in the attachment bubble and keys rows by image/file counts.
     const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
-    assert.match(her, /renderAttachmentRow\(entry: RepeatItem<HerConversationRowDto>\)[\s\S]*?entry.item.images[\s\S]*?entry.item.files/);
+    assert.match(her, /renderAttachmentRow\(entry: HerListEntry\)[\s\S]*?entry.item.images[\s\S]*?entry.item.files/);
     assert.match(her, /this.renderAttachmentRow\(entry\)/);
   });
 
@@ -8163,8 +8209,8 @@ describe("P1 core experience and performance", () => {
 
   test("P1-43: virtual Her list and transcript keep identity while Markdown observes replaced items", () => {
     assert.match(her, /@State @Watch\('onHerStateChanged'\) herState/);
-    assert.match(her, /this\.storeUnsub = AppStore\.instance\.subscribe\(\(\) => \{\s*this\.herState = AppStore\.instance\.herState/);
-    assert.match(her, /List\(\{ scroller: this.chatScroller[\s\S]*?\.key\(\(row: HerConversationRowDto\) => row.key\)\s*\.virtualScroll\(\{ totalCount: this\.herState\.rows\.length \}\)/);
+    assert.match(her, /her\.subscribe[^]*?this\.chatSource\.sync\(state.rows\)/);
+    assert.match(her, /LazyForEach\(this.chatSource[^]*?entry.item.key[^]*?entry.version/);
     assert.match(detail, /\.key\(\(step: RichTranscriptStepDto\) => step.id\)/);
     for (const view of [her, detail]) {
       assert.match(view, /MarkdownView\(\{\s*markdown: entry.item.text,/);

@@ -2355,6 +2355,26 @@ export class HerController {
     return sec * 1000;
   }
 
+  // HerView.Following tracks the main session separately from the bot. A clear can
+  // replace that session while a secondary conversation is on screen.
+  private updateBots(bots: BotSummary[]): void {
+    const previous = this.activeBot();
+    this.botsList = bots;
+    const next = this.activeBot();
+    const changedBot = previous && next && previous.id !== next.id;
+    const main = next?.session_id;
+    const key = this.convCacheKey(this.selectedMachineId, "");
+    const cached = this.convCache.get(key);
+    if (cached && (changedBot || (main && main !== cached.openedSessionId))) {
+      this.convCache.delete(key);
+      cached.convHandle?.close();
+    }
+    if (changedBot || (!this.conversationId && main && this.openedSessionId && main !== this.openedSessionId)) {
+      this.resetConversationState();
+    }
+    this.ensureStreams();
+  }
+
   private openEnvStream(machineId: string): void {
     const epoch = this.streamEpoch;
     let didOpen = false;
@@ -2375,7 +2395,7 @@ export class HerController {
         this.envConnectionId = connectionId;
         const botsRes = asRecord(first.result);
         if (botsRes && Array.isArray(botsRes.bots)) {
-          this.botsList = botsRes.bots as BotSummary[];
+          this.updateBots(botsRes.bots as BotSummary[]);
         }
         const second = responses[1];
         if (second && "result" in second && asRecord(second.result)) {
@@ -2391,17 +2411,7 @@ export class HerController {
 
     handle.rpc.on("bots/changed", (p) => {
       if (epoch !== this.streamEpoch) return;
-      const prevBotId = this.activeBot()?.id ?? "";
-      this.botsList = mergeBots(this.botsList, p.bots ?? [], p.deleted ?? []);
-      const nextBotId = this.activeBot()?.id ?? "";
-      if (nextBotId && nextBotId !== prevBotId) {
-        this.closeConvStream();
-        this.liveView = null;
-        this.resumeEpoch = "";
-        this.ensureStreams();
-      } else if (nextBotId && !this.convHandle) {
-        this.ensureStreams();
-      }
+      this.updateBots(mergeBots(this.botsList, p.bots ?? [], p.deleted ?? []));
       void this.markBotReadIfNeeded();
       this.emit();
     });

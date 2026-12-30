@@ -2306,6 +2306,58 @@ struct HerShimmerMask {
   }
 }
 
+interface HerListEntry {
+  item: HerConversationRowDto;
+  index: number;
+  version: number;
+}
+
+// Keep the virtual list independent of ArkUI tracking changes inside a nested DTO array.
+class HerConversationSource implements IDataSource {
+  private entries: HerListEntry[] = [];
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>();
+
+  totalCount(): number {
+    return this.entries.length;
+  }
+
+  getData(index: number): HerListEntry {
+    return this.entries[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener);
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener);
+  }
+
+  sync(rows: HerConversationRowDto[]): void {
+    const changed: number[] = [];
+    let reload = rows.length !== this.entries.length;
+    const next: HerListEntry[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const old = this.entries[i];
+      const item = rows[i];
+      if (!old || old.item.key !== item.key) {
+        reload = true;
+        next.push({ item, index: i, version: 0 });
+      } else if (old.item !== item && JSON.stringify(old.item) !== JSON.stringify(item)) {
+        changed.push(i);
+        next.push({ item, index: i, version: old.version + 1 });
+      } else {
+        next.push(old);
+      }
+    }
+    this.entries = next;
+    this.listeners.forEach((listener: DataChangeListener) => {
+      if (reload) listener.onDataReloaded();
+      else changed.forEach((index: number) => listener.onDataChange(index));
+    });
+  }
+}
+
 // --- Main Exported `HerPane` Component ---
 
 @Component
@@ -2392,6 +2444,8 @@ export struct HerPane {
   private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
+  private chatSource: HerConversationSource = new HerConversationSource();
+  private herUnsub: (() => void) | null = null;
   private storeUnsub: (() => void) | null = null;
   private lastCapsuleTapMs: number = 0;
   private lastCapsuleSessionId: string = '';
@@ -2469,10 +2523,12 @@ export struct HerPane {
     this.syncBoundConversation();
     this.restoreStoredHerDraft(true);
     this.refreshReadingPlaces(false);
-    // Capture any synchronous conversation switch, then follow the coalesced Her snapshots directly.
-    this.herState = AppStore.instance.herState;
+    // subscribe delivers the current snapshot immediately, then every send and session/event.
+    this.herUnsub = AppStore.instance.getEngine()?.her.subscribe((state: HerMainStateDto) => {
+      this.herState = state;
+      this.chatSource.sync(state.rows);
+    }) ?? null;
     this.storeUnsub = AppStore.instance.subscribe(() => {
-      this.herState = AppStore.instance.herState;
       this.restoreStoredHerDraft(false);
       this.consumePendingReveal();
     });
@@ -2515,6 +2571,8 @@ export struct HerPane {
     } catch {
       // Best-effort restore
     }
+    this.herUnsub?.();
+    this.herUnsub = null;
     if (this.storeUnsub !== null) {
       this.storeUnsub();
       this.storeUnsub = null;
@@ -2878,7 +2936,7 @@ export struct HerPane {
   private scheduleScrollToEnd(): void {
     if (this.scrollScheduled) return;
     this.scrollScheduled = true;
-    // Wait for Repeat to lay out the new footer index before attempting to reveal it.
+    // Wait for LazyForEach to lay out the new footer index before attempting to reveal it.
     const callback: FrameCallback = {
       onFrame: () => {},
       onIdle: () => {
@@ -4996,22 +5054,14 @@ export struct HerPane {
       ListItem() {
         this.renderConversationHeader()
       }
-      Repeat<HerConversationRowDto>(this.herState.rows)
-        .each((entry: RepeatItem<HerConversationRowDto>) => {
-          ListItem() {
-            Column() {
-              // Recycled slots must not carry Markdown or secure-card state to another message.
-              ForEach([entry.item.key + ':' + entry.item.kind], (_key: string) => {
-                this.renderConversationRow(entry)
-              }, (key: string) => key)
-            }.width('100%')
-          }
-          .onSizeChange(() => {
-            if (this.followEnd) this.scheduleScrollToEnd();
-          })
+      LazyForEach(this.chatSource, (entry: HerListEntry) => {
+        ListItem() {
+          this.renderConversationRow(entry)
+        }
+        .onSizeChange(() => {
+          if (this.followEnd) this.scheduleScrollToEnd();
         })
-        .key((row: HerConversationRowDto) => row.key)
-        .virtualScroll({ totalCount: this.herState.rows.length })
+      }, (entry: HerListEntry) => `${entry.index}:${entry.item.key}:${entry.version}`)
       ListItem() {
         this.renderConversationFooter()
       }
@@ -5276,7 +5326,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderBubbleActionBar(entry: RepeatItem<HerConversationRowDto>, own: boolean) {
+  renderBubbleActionBar(entry: HerListEntry, own: boolean) {
     if (this.activeActionRowKey === entry.item.key && (entry.item.channel?.text ?? entry.item.text).trim().length > 0) {
       Row({ space: 2 }) {
         Row({ space: 5 }) {
@@ -5349,7 +5399,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderConversationRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderConversationRow(entry: HerListEntry) {
     Column({ space: 4 }) {
       if (entry.item.timeText.length > 0) {
         Row() {
@@ -5444,7 +5494,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderOwnerBubbleRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderOwnerBubbleRow(entry: HerListEntry) {
     Column({ space: 6 }) {
       // Inline raster images sent by owner
       if (entry.item.images.length > 0) {
@@ -5779,7 +5829,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderBotMarkdownRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderBotMarkdownRow(entry: HerListEntry) {
     Column({ space: 5 }) {
       Column() {
         Column() {
@@ -5835,7 +5885,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderAttachmentRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderAttachmentRow(entry: HerListEntry) {
     Column({ space: 8 }) {
       if (entry.item.text.length > 0) {
         this.renderBotMarkdownRow(entry)
@@ -5952,7 +6002,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderQuestionRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderQuestionRow(entry: HerListEntry) {
     Column({ space: 5 }) {
       Column() {
         Column() {
@@ -6357,7 +6407,7 @@ export struct HerPane {
   }
 
   @Builder
-  renderFailureRow(entry: RepeatItem<HerConversationRowDto>) {
+  renderFailureRow(entry: HerListEntry) {
     Column({ space: 4 }) {
       Text(L('This task didn’t finish'))
         .fontSize(13.5)
