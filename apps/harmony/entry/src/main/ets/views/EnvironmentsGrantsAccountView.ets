@@ -3360,8 +3360,13 @@ struct ProvidersRouteView {
                     }
                     this.renderNotInstalledRow(agentId)
                     if (this.canAskHer(agentId)) {
-                      HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: agentId,
-                        fix: canManageProviderOnMachine(agentId, this.findMachine(), this.getDetail()) })
+                      Row() {
+                        HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: agentId,
+                          fix: canManageProviderOnMachine(agentId, this.findMachine(), this.getDetail()) })
+                      }
+                      .width('100%')
+                      .padding({ left: 16, right: 16 })
+                      .justifyContent(FlexAlign.End)
                     }
                   }
                 },
