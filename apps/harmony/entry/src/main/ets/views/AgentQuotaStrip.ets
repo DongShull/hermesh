@@ -2,9 +2,11 @@ import { AgentLogoView, HermeshPalette, LIGHT_PALETTE } from '../design/Theme';
 import { AgentQuotaDto, L } from '../gen/hermesh_sdk';
 import { AppStore, createSheetEntry } from '../model/AppModel';
 
-const ITEM_WIDTH = 80;
+const ITEM_WIDTH = 44;
+const ITEM_HEIGHT = 48;
+const MAX_ITEMS = 3;
 const GAP = 8;
-const MORE_WIDTH = 44;
+const MORE_HEIGHT = 44;
 
 @Component
 export struct AgentQuotaStrip {
@@ -12,7 +14,7 @@ export struct AgentQuotaStrip {
   @Prop heldLeft: boolean = false;
   @Prop aboveButton: boolean = false;
   @State private items: AgentQuotaDto[] = [];
-  @State private widthVp: number = 0;
+  @State private heightVp: number = 0;
   private unsubscribe: (() => void) | null = null;
 
   aboutToAppear(): void {
@@ -25,10 +27,17 @@ export struct AgentQuotaStrip {
     if (this.unsubscribe !== null) this.unsubscribe();
   }
 
+  private bottomInset(): number {
+    return this.aboveButton ? 12 + 44 + GAP : 12;
+  }
+
   private count(): number {
-    const available = this.widthVp - 32;
-    if (this.items.length * (ITEM_WIDTH + GAP) - GAP <= available) return this.items.length;
-    return Math.max(0, Math.floor((available - MORE_WIDTH) / (ITEM_WIDTH + GAP)));
+    const available = this.heightVp - this.bottomInset();
+    const step = ITEM_HEIGHT + GAP;
+    if (this.items.length <= MAX_ITEMS && this.items.length * step - GAP <= available) {
+      return this.items.length;
+    }
+    return Math.max(0, Math.min(MAX_ITEMS, Math.floor((available - MORE_HEIGHT) / step)));
   }
 
   private color(item: AgentQuotaDto): string {
@@ -49,7 +58,7 @@ export struct AgentQuotaStrip {
 
   @Builder
   quota(item: AgentQuotaDto) {
-    Row({ space: 4 }) {
+    Column({ space: 2 }) {
       Stack({ alignContent: Alignment.Center }) {
         Progress({ value: item.left ?? 0, total: 100, type: ProgressType.Ring })
           .width(30)
@@ -67,26 +76,29 @@ export struct AgentQuotaStrip {
         .maxLines(1)
         .minFontSize(10)
         .maxFontSize(13)
-        .layoutWeight(1)
+        .width(ITEM_WIDTH)
+        .height(16)
+        .textAlign(TextAlign.Center)
     }
     .id('agent-quota-' + item.agent)
     .width(ITEM_WIDTH)
-    .height(44)
+    .height(ITEM_HEIGHT)
+    .alignItems(HorizontalAlign.Center)
     .accessibilityGroup(true)
     .accessibilityText(this.description(item))
     .onClick(() => this.openLimits())
   }
 
   build() {
-    Row({ space: GAP }) {
+    Column({ space: GAP }) {
       ForEach(this.items.slice(0, this.count()), (item: AgentQuotaDto) => {
         this.quota(item)
       }, (item: AgentQuotaDto) => JSON.stringify(item))
       if (this.count() < this.items.length) {
         Text('+' + (this.items.length - this.count()))
           .id('agent-quota-more')
-          .width(MORE_WIDTH)
-          .height(44)
+          .width(ITEM_WIDTH)
+          .height(MORE_HEIGHT)
           .textAlign(TextAlign.Center)
           .fontSize(13)
           .fontColor(this.palette.inkSecondary)
@@ -96,14 +108,13 @@ export struct AgentQuotaStrip {
     }
     .id('agent-quota-strip')
     .width('100%')
-    .height(this.items.length > 0 ? 44 : 0)
-    .padding({ left: 16, right: 16 })
-    // The bottom button is 44 vp high, with an 8 vp gap above it.
-    .margin({ bottom: this.aboveButton ? 12 + 44 + 8 : 12 })
-    .justifyContent(this.heldLeft ? FlexAlign.Start : FlexAlign.End)
+    .height('100%')
+    .padding({ left: 16, right: 16, bottom: this.bottomInset() })
+    .alignItems(this.heldLeft ? HorizontalAlign.Start : HorizontalAlign.End)
+    .justifyContent(FlexAlign.End)
     .hitTestBehavior(HitTestMode.Transparent)
     .onAreaChange((_oldArea: Area, area: Area) => {
-      this.widthVp = Number(area.width);
+      this.heightVp = Number(area.height);
     })
   }
 }
