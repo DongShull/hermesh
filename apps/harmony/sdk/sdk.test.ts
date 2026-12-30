@@ -9865,6 +9865,34 @@ describe("Harmony session quota strip", () => {
     ]);
   });
 
+  test("empty quota snapshots request discovery on foreground and render the first Watch result", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"], now: now * 1000 });
+    const controller = new AgentLimitsController();
+    const updates: AgentQuotaDto[][] = [];
+    const leave = controller.subscribe(items => updates.push(items));
+    let calls = 0;
+    const machines: ReturnType<typeof machine>[] = [];
+    const source = {
+      getAgentLimits: () => computeAgentLimits(machines, Date.now() / 1000),
+      refreshAgentLimits: async () => { calls++; },
+    };
+    const world = { machines: [{ online: true, local: false }] };
+    controller.sync(source, "a", false, world);
+    controller.sync(source, "a", true, { machines: [] });
+    assert.equal(calls, 0);
+    controller.sync(source, "a", true, world);
+    assert.equal(calls, 1);
+    await controller.refresh(false);
+    t.mock.timers.tick(90_000);
+    assert.equal(calls, 1);
+    t.mock.timers.tick(30_000);
+    assert.equal(calls, 2);
+    machines.push(machine("codex", [25], now + 120));
+    controller.sync(source, "a", true, { ...world });
+    assert.deepEqual(updates.map(items => items.map(item => item.left)), [[], [75]]);
+    leave();
+  });
+
   test("a partial reset triggers a check even on fresh data and failure preserves the other window", async t => {
     t.mock.timers.enable({ apis: ["Date", "setInterval"], now: now * 1000 });
     const controller = new AgentLimitsController();

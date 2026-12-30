@@ -67,8 +67,9 @@ export class AgentLimitsController {
         if (bar.resetsAtSec > 0) this.nextReset = Math.min(this.nextReset, bar.resetsAtSec * 1000);
       }
     }
-    if (cards.length && (reset || cards.some((c, i) =>
-      items[i].left === null || now - c.observedAtSec * 1000 >= intervalMs))) {
+    // CheckAgents also discovers agents missing from the initial Watch snapshot.
+    if (cards.length === 0 || reset || cards.some((c, i) =>
+      items[i].left === null || now - c.observedAtSec * 1000 >= intervalMs)) {
       void this.refresh(false);
     }
   }
