@@ -1,4 +1,4 @@
-import { AgentQuotaStrip } from './AgentQuotaStrip';
+import { AgentQuotaStrip, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Rich SessionDetailView, File/Folder/Attachment Route Viewers, Persistent Drafts & Quoting,
@@ -1088,6 +1088,7 @@ export struct SessionDetailView {
   private thumbPreloadTimer: number = -1;
   private readonly thumbInFlight: Set<string> = new Set<string>();
   private readonly listScroller: ListScroller = new ListScroller();
+  @State private hasQuotaItems: boolean = false;
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
@@ -5456,7 +5457,7 @@ export struct SessionDetailView {
           // Main Scrollable Transcript List (includes inline active spine, git capsule, queue, question & plan review)
           Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderTranscriptList()
-            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: !this.followEnd })
+            AgentQuotaStrip({ hasItems: $hasQuotaItems, palette: this.palette, heldLeft: this.heldLeft, aboveButton: !this.followEnd })
             if (!this.followEnd) {
               Button({ type: ButtonType.Capsule }) {
                 Row({ space: 6 }) {
@@ -6268,7 +6269,11 @@ export struct SessionDetailView {
       })
       .onReachEnd(() => { if (!AppStore.instance.isBackgrounded) this.resumeTail(); })
       .onSizeChange(() => { this.scheduleFollowEnd(); })
-      .padding({ left: 18, right: 18, top: 10, bottom: 16 })
+      .padding({
+        left: this.hasQuotaItems && this.heldLeft ? QUOTA_LIST_INSET : 18,
+        right: this.hasQuotaItems && !this.heldLeft ? QUOTA_LIST_INSET : 18,
+        top: 10, bottom: 16,
+      })
       .onScrollIndex((start: number, _end: number) => {
         this.noteInteraction();
         const stepIdx = start - this.transcriptHeaderCount();
@@ -10764,7 +10769,7 @@ export struct SessionDetailView {
       .padding({ top: 1 })
 
       Column({ space: 5 }) {
-        Text(bt.title.length > 0 ? bt.title : bt.command.length > 0 ? bt.command : bt.taskId)
+        Text(bt.title || bt.command || bt.taskId)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
@@ -11035,7 +11040,7 @@ export struct SessionDetailView {
                       (bt: BackgroundTaskDto) => {
                         this.renderBackgroundTaskCard(bt)
                       },
-                      (bt: BackgroundTaskDto) => `btr-${bt.taskId}-${bt.status}-${bt.outputTail.length}`
+                      (bt: BackgroundTaskDto) => `btr-${bt.taskId}-${bt.status}-${bt.outputTail?.length ?? 0}`
                     )
                   }
                 }
@@ -11075,7 +11080,7 @@ export struct SessionDetailView {
                       (bt: BackgroundTaskDto) => {
                         this.renderBackgroundTaskCard(bt)
                       },
-                      (bt: BackgroundTaskDto) => `btf-${bt.taskId}-${bt.status}-${bt.outputTail.length}`
+                      (bt: BackgroundTaskDto) => `btf-${bt.taskId}-${bt.status}-${bt.outputTail?.length ?? 0}`
                     )
                   }
                 }

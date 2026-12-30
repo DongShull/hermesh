@@ -9798,6 +9798,30 @@ describe("Harmony P2 polish and boundary parity", () => {
   });
 });
 
+test("Her progress handles incomplete tools, missing agents and unloaded history without rendering side effects", () => {
+  const controller = Object.create(HerController.prototype);
+  const view = { entries: [], agents: [], info: {}, before: "a/i1" };
+  const agent = { id: "a", call_id: "call", name: "helper", status: "running", since: 1, view };
+  controller.activeSessionView = () => ({ entries: [], agents: [agent], info: {} });
+  controller.loadingAgentHistoryIds = new Set();
+  let loads = 0;
+  controller.loadEarlierHistory = () => { loads++; };
+  assert.equal(controller.getProgressAgentDetail("gone"), null);
+  assert.equal(controller.getProgressAgentDetail("a")?.hasEarlierSteps, true);
+  assert.equal(loads, 0);
+  const rows = controller.mapStepsToRows([{ kind: "work", key: "w", items: [
+    { kind: "tool", key: "t", tool: { category: "read", title: "Read", state: "done", result: {} } },
+  ] }]);
+  assert.equal(rows[1].inputText, "");
+  assert.equal(rows[1].outputText, "");
+  controller.activeSessionView = () => ({
+    entries: [], agents: [{ ...agent, view: null }, { ...agent, id: "b", call_id: "other" }],
+  });
+  assert.equal(controller.getProgressAgentDetail("a"), null);
+  assert.equal(controller.getProgressPosts().length, 1);
+  assert.equal(controller.getProgressPosts()[0].agentId, "b");
+});
+
 describe("Harmony session quota strip", () => {
   const now = 1_800_000_000;
   function machine(name: string, used: number[], observed = now, disabled = false) {

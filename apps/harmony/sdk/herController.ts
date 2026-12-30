@@ -3850,7 +3850,7 @@ export class HerController {
       if (this.liveView && this.liveView.info.session_id === sessionId && this.liveView.before === cursor) {
         this.liveView = withHistory(this.liveView, page);
         for (const subId of agentsToRead(this.liveView)) {
-          void this.loadEarlierHistory(subId);
+          void this.loadEarlierHistory(subId).catch(() => console.warn("[HerProgress] History unavailable"));
         }
       }
     } finally {
@@ -4358,7 +4358,7 @@ export class HerController {
             key: s.key,
             kind: "text",
             title: "",
-            detail: s.text,
+            detail: s.text ?? "",
             inputText: "",
             outputText: "",
             state: s.live ? "running" : "done",
@@ -4371,7 +4371,7 @@ export class HerController {
             key: s.key,
             kind: "said",
             title: "",
-            detail: s.text,
+            detail: s.text ?? "",
             inputText: "",
             outputText: "",
             state: "done",
@@ -4398,7 +4398,7 @@ export class HerController {
                 key: it.key,
                 kind: "thinking",
                 title: herL("Thought"),
-                detail: it.redacted ? herL("The provider keeps this reasoning private") : it.text,
+                detail: it.redacted ? herL("The provider keeps this reasoning private") : it.text ?? "",
                 inputText: "",
                 outputText: "",
                 state: it.live ? "running" : "done",
@@ -4411,8 +4411,8 @@ export class HerController {
                 kind: "tool",
                 title: this.herStepVerbLabel(it.tool.category, it.tool.state, live),
                 detail: toolObject(it.tool),
-                inputText: toolInput(it.tool),
-                outputText: toolOutput(it.tool),
+                inputText: it.tool.args ? toolInput(it.tool) : "",
+                outputText: it.tool.result && !Array.isArray(it.tool.result.content) ? "" : toolOutput(it.tool),
                 state: it.tool.state,
                 live,
               });
@@ -4464,6 +4464,15 @@ export class HerController {
   }
 
   getProgressPosts(): HerProgressPostDto[] {
+    try {
+      return this.projectProgressPosts();
+    } catch (error) {
+      console.warn("[HerProgress] getProgressPosts failed", error instanceof Error ? error.name : "invalid snapshot");
+      return [];
+    }
+  }
+
+  private projectProgressPosts(): HerProgressPostDto[] {
     const view = this.activeSessionView();
     if (!view) return [];
     const nowMs = Date.now();
@@ -4492,6 +4501,8 @@ export class HerController {
 
       for (const task of g.tasks) {
         const launch = task.launch;
+        // A partial agent snapshot must not hide its healthy siblings.
+        if (launch.agent && !Array.isArray(launch.agent.view?.entries)) continue;
         const st = agentState(launch);
         const post = agentPost(launch);
         const agent = launch.agent;
@@ -4540,6 +4551,15 @@ export class HerController {
   }
 
   getProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null {
+    try {
+      return this.projectProgressAgentDetail(agentId);
+    } catch (error) {
+      console.warn("[HerProgress] getProgressAgentDetail failed", error instanceof Error ? error.name : "invalid snapshot");
+      return null;
+    }
+  }
+
+  private projectProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null {
     const view = this.activeSessionView();
     if (!view) return null;
     const groups = progressGroups(view);
@@ -4549,14 +4569,11 @@ export class HerController {
     const { group, task } = found;
     const launch = task.launch;
     const agent = launch.agent!;
+    if (!Array.isArray(agent.view?.entries)) return null;
     const titles = agentTitles(group.tasks);
     const st = agentState(launch);
     const tok = agentTokens(agent);
     const lang = currentLanguage();
-
-    if (agent.view.entries.length === 0 && agentHistoryCursor(agent)) {
-      void this.loadEarlierHistory(agent.id);
-    }
 
     const originLabel =
       group.parent.kind === "user"
@@ -4571,7 +4588,7 @@ export class HerController {
       title: titles.get(launch.call_id) ?? (launch.description || launch.name),
       state: st,
       stateLabel: this.formatAgentStateLabel(st),
-      brief: launch.task,
+      brief: launch.task ?? "",
       callsCount: agentCalls(agent),
       tokensCount: tok,
       tokensLabel: tok > 0 ? tokensText(tok, lang) : "",

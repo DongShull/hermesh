@@ -1,4 +1,4 @@
-import { AgentQuotaColumn, AgentQuotaIcon } from './AgentQuotaStrip';
+import { AgentQuotaColumn, AgentQuotaIcon, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
@@ -2723,7 +2723,7 @@ export struct HerPane {
         Text(herL('%lld sub-agents at work', this.herState.busyAgentIds.length))
           .fontSize(12).padding(10).fontColor(this.palette.inkSecondary)
         ForEach(this.herState.busyAgentIds, (id: string, index: number) => {
-          Text(this.herState.busyAgentNames[index]).padding(12).fontColor(this.palette.ink)
+          Text(this.herState.busyAgentNames[index] ?? id).padding(12).fontColor(this.palette.ink)
             .onClick(() => {
               this.listingAgents = false;
               AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', id));
@@ -5092,7 +5092,7 @@ export struct HerPane {
         })
       }
       if (this.herState.busyAgentIds.length > 0) {
-        Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length])
+        Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length] ?? this.herState.busyText)
           .fontSize(15)
           .fontColor(this.palette.ink)
           .maxLines(1)
@@ -5151,7 +5151,10 @@ export struct HerPane {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16 })
+    .padding({
+      left: this.cardQuota === null && this.quotaItems.length > 0 && this.heldLeft ? QUOTA_LIST_INSET : 16,
+      right: this.cardQuota === null && this.quotaItems.length > 0 && !this.heldLeft ? QUOTA_LIST_INSET : 16,
+    })
     .onVisibleAreaChange([0], (visible: boolean) => {
       AppStore.instance.getEngine()?.her.setConversationVisible(visible);
     })
@@ -5358,7 +5361,7 @@ export struct HerPane {
               .borderRadius(22)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                if (this.herState.busyAgentIds.length === 1) {
+                if (this.herState.busyAgentIds.length === 1 && this.herState.busyAgentIds[0]?.length > 0) {
                   AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', this.herState.busyAgentIds[0]));
                 } else {
                   this.listingAgents = true;

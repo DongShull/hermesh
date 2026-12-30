@@ -2078,17 +2078,18 @@ struct HerProgressAgentPageView {
   @State infoOpen: boolean = false;
   @State originOpen: boolean = false;
   @State stopping: boolean = false;
-  @State nowTick: number = Date.now();
+  @State private snapshot: HerProgressAgentDetailDto | null = null;
+  private requestedHistory: boolean = false;
   private agentScroller: Scroller = new Scroller();
   private lastStepsCount: number = 0;
 
   private liveTimer: number = -1;
 
   aboutToAppear(): void {
-    this.nowTick = Date.now();
+    this.refreshDetail();
     this.lastStepsCount = this.safeDetail().steps.length;
     this.liveTimer = setInterval(() => {
-      this.nowTick = Date.now();
+      this.refreshDetail();
       const d = this.safeDetail();
       // While it streams, keep the newest steps on screen.
       if (d.steps.length !== this.lastStepsCount) {
@@ -2111,15 +2112,26 @@ struct HerProgressAgentPageView {
     }
   }
 
-  private detail(): HerProgressAgentDetailDto | null {
-    const tick: number = this.nowTick;
+  private refreshDetail(): void {
     const eng = AppStore.instance.getEngine();
-    if (eng === null || this.agentId.length === 0 || tick < 0) return null;
-    return eng.her.getProgressAgentDetail(this.agentId);
+    this.snapshot = eng !== null && this.agentId.length > 0 ? eng.her.getProgressAgentDetail(this.agentId) : null;
+    const d = this.snapshot;
+    if (d !== null && d.hasEarlierSteps && d.steps.length === 0 && !this.requestedHistory) {
+      this.requestedHistory = true;
+      if (!d.loadingEarlierSteps) this.loadHistory(d.agentId);
+    }
+  }
+
+  private loadHistory(id: string): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || !id || id !== this.agentId) return;
+    eng.her.loadEarlierHistory(id).catch(() => {
+      console.warn('[HerProgress] Unable to load earlier agent steps');
+    });
   }
 
   private safeDetail(): HerProgressAgentDetailDto {
-    return this.detail() ?? emptyProgressAgentDetail();
+    return this.snapshot ?? emptyProgressAgentDetail();
   }
 
   private matchingPost(): HerProgressPostDto | null {
@@ -2127,16 +2139,14 @@ struct HerProgressAgentPageView {
     if (eng === null || this.agentId.length === 0) return null;
     const posts: Array<HerProgressPostDto> = eng.her.getProgressPosts();
     for (let i = 0; i < posts.length; i++) {
-      if (posts[i].agentId === this.agentId) return posts[i];
+      if (posts[i]?.agentId === this.agentId) return posts[i];
     }
     return null;
   }
 
   private hasMyPendingApproval(): boolean {
     return (
-      this.herState.pendingApproval !== null &&
-      this.agentId.length > 0 &&
-      this.herState.pendingApproval.agentId === this.agentId
+      this.agentId.length > 0 && this.herState.pendingApproval?.agentId === this.agentId
     );
   }
 
@@ -2145,7 +2155,7 @@ struct HerProgressAgentPageView {
   }
 
   private async stopAgent(): Promise<void> {
-    const d: HerProgressAgentDetailDto | null = this.detail();
+    const d: HerProgressAgentDetailDto | null = this.snapshot;
     const eng = AppStore.instance.getEngine();
     if (eng === null || d === null || this.stopping) return;
     this.stopping = true;
@@ -2169,7 +2179,7 @@ struct HerProgressAgentPageView {
 
   @Builder
   renderBody() {
-    if (this.detail() === null) {
+    if (this.snapshot === null) {
       Column() {
         HerSubPageHeader({
           title: herL('Progress'),
@@ -2248,11 +2258,8 @@ struct HerProgressAgentPageView {
                   .borderRadius(17)
                   .border({ width: 0.5, color: this.palette.border })
                   .onClick(() => {
-                    const eng = AppStore.instance.getEngine();
-                    const cur = this.detail();
-                    if (eng !== null && cur !== null) {
-                      eng.her.loadEarlierHistory(cur.agentId);
-                    }
+                    const cur = this.snapshot;
+                    if (cur !== null && !cur.loadingEarlierSteps) this.loadHistory(cur.agentId);
                   })
               }
 

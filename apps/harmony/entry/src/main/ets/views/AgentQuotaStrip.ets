@@ -3,6 +3,7 @@ import { AgentQuotaDto, L } from '../gen/hermesh_sdk';
 import { AppStore, createSheetEntry } from '../model/AppModel';
 
 const ITEM_WIDTH = 44;
+export const QUOTA_LIST_INSET = 16 + ITEM_WIDTH + 8;
 const ITEM_HEIGHT = 48;
 const MAX_ITEMS = 3;
 const GAP = 8;
@@ -13,12 +14,14 @@ export struct AgentQuotaStrip {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Prop heldLeft: boolean = false;
   @Prop aboveButton: boolean = false;
+  @Link hasItems: boolean;
   @State private items: AgentQuotaDto[] = [];
   private unsubscribe: (() => void) | null = null;
 
   aboutToAppear(): void {
     this.unsubscribe = AppStore.instance.agentLimits.subscribe((items: AgentQuotaDto[]) => {
       this.items = items;
+      this.hasItems = items.length > 0;
     });
   }
 
