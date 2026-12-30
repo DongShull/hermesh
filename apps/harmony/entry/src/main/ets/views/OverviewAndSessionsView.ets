@@ -5227,10 +5227,10 @@ export struct UsageLimitsSheetView {
     this.drawHeatmapCanvas();
   }
 
-  private async refreshLimitsNow(): Promise<void> {
+  private async refreshLimitsNow(manual: boolean = false): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng !== null) {
-      await eng.refreshAgentLimits();
+      await AppStore.instance.agentLimits.refresh(manual);
       this.limitCards = this.agentLimitCards();
     }
   }
@@ -5238,7 +5238,7 @@ export struct UsageLimitsSheetView {
   private async refreshCurrent(): Promise<void> {
     try {
       if (this.activeTab === 'usage') await this.reloadUsageData();
-      else await this.refreshLimitsNow();
+      else await this.refreshLimitsNow(true);
     } finally {
       this.refreshing = false;
     }

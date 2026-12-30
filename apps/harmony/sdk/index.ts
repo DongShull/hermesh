@@ -6783,3 +6783,6 @@ export function clampMenuWidth(width: number, screen: number, panel: boolean): n
 export function sidebarFits(screen: number, menu: number, panel: boolean): boolean {
   return screen >= 722 && screen >= menu + 400 + (panel ? 380 : 0);
 }
+
+export { AgentLimitsController } from "./agentLimitsController.ts";
+export type { AgentQuotaDto } from "./linksAndStats.ts";

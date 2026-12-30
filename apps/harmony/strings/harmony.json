@@ -1,4 +1,32 @@
 {
+  "%@ quota unknown": {
+    "en": "%@ quota unknown",
+    "zh-Hans": "%@ 额度未知",
+    "ja": "%@ の残り枠は不明です",
+    "ko": "%@ 한도 알 수 없음",
+    "de": "Kontingent für %@ unbekannt"
+  },
+  "%@ low quota, %@ remaining": {
+    "en": "%@ low quota, %@ remaining",
+    "zh-Hans": "%@ 额度不足，剩余 %@",
+    "ja": "%@ の残り枠が少なくなっています。残り %@",
+    "ko": "%@ 한도 부족, %@ 남음",
+    "de": "Geringes Kontingent für %@, noch %@ verfügbar"
+  },
+  "%@ quota, %@ remaining": {
+    "en": "%@ quota, %@ remaining",
+    "zh-Hans": "%@ 额度剩余 %@",
+    "ja": "%@ の残り枠 %@",
+    "ko": "%@ 한도 %@ 남음",
+    "de": "Kontingent für %@, noch %@ verfügbar"
+  },
+  "View quotas for %@ more agents": {
+    "en": "View quotas for %@ more agents",
+    "zh-Hans": "查看另外 %@ 个 Agent 的额度",
+    "ja": "ほか %@ 件のエージェントの残り枠を表示",
+    "ko": "에이전트 %@개의 한도 더 보기",
+    "de": "Kontingente für %@ weitere Agenten anzeigen"
+  },
   "No new quota report. Showing the last known limits.": {
     "en": "No new quota report. Showing the last known limits.",
     "zh-Hans": "尚未收到新的用量报告，显示的是上次报告的额度。",

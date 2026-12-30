@@ -37,6 +37,7 @@ import {
   HerConsoleHttpResponseDto,
   HerFileCacheHost,
   HerMainStateDto,
+  AgentLimitsController,
   HermeshEngine,
   InviteForMeItemDto,
   JoinMatchResult,
@@ -544,7 +545,19 @@ export class AppStore {
     };
   }
 
+  readonly agentLimits: AgentLimitsController = new AgentLimitsController();
+
+  private syncAgentLimits(): void {
+    const ready = this.phase === 'Ready' && (this.isDemo || !this.world.status.signedOut);
+    const routes = this.accountSheetOpen ? this.accountRouteStack : this.routeStack;
+    const inConversation = routes.length > 0 ? routes[routes.length - 1].kind === 'Session' :
+      !this.accountSheetOpen && (this.root === 'Her' || this.selectedSessionId.length > 0);
+    this.agentLimits.sync(ready ? this.engine : null, this.world.status.ownerId,
+      inConversation && !this.isBackgrounded && this.activeSheet === null, this.world);
+  }
+
   notify(): void {
+    this.syncAgentLimits();
     this.listeners.forEach((fn: () => void) => {
       fn();
     });
@@ -1799,6 +1812,7 @@ export class AppStore {
     if (this.engine !== null) {
       this.engine.stop();
       this.engine = null;
+      this.syncAgentLimits();
     }
   }
 
@@ -3091,6 +3105,7 @@ export class AppStore {
 
   onForeground(): void {
     this.isBackgrounded = false;
+    this.syncAgentLimits();
     this.engine?.her.setBackgrounded(false);
     const hadPendingGrace = this.pauseGraceTimer >= 0;
     if (this.pauseGraceTimer >= 0) {
@@ -3293,6 +3308,7 @@ export class AppStore {
 
   onBackground(): void {
     this.isBackgrounded = true;
+    this.syncAgentLimits();
     this.engine?.her.setBackgrounded(true);
     this.backgroundEpoch += 1;
     this.stopActivityHeartbeat();

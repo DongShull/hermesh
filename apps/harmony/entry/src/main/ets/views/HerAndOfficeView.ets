@@ -1,3 +1,4 @@
+import { AgentQuotaStrip } from './AgentQuotaStrip';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
@@ -4373,6 +4374,8 @@ export struct HerPane {
             }
           }.width('100%').layoutWeight(1)
         }
+
+        AgentQuotaStrip({ palette: this.palette })
 
         // Multi-Environment Switcher Pill (only on main Her tab when >1 Her-enabled machine and no pending approval)
         if (this.sessionId.length === 0 && this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {

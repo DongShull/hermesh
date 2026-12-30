@@ -1,3 +1,4 @@
+import { quotaCards, quotaItem } from "./linksAndStats.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -241,6 +242,8 @@ import {
   cleanClientDisplayLabel,
   computeActivityAlerts,
   computeAgentLimits,
+  AgentLimitsController,
+  type AgentQuotaDto,
   computeOverviewNeeds,
   createPkcePair,
   herCacheFilePath,
@@ -9774,5 +9777,123 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.ok(stop.length > 0);
     assert.doesNotMatch(stop, /onFirstFrame\s*=\s*nullptr/);
     assert.match(stop, /OH_VideoDecoder_Stop\(dec\);\s*OH_VideoDecoder_Destroy\(dec\);/);
+  });
+});
+
+describe("Harmony session quota strip", () => {
+  const now = 1_800_000_000;
+  function machine(name: string, used: number[], observed = now, disabled = false) {
+    return create(MachineSchema, {
+      machineId: String(observed),
+      status: { agents: [{
+        name, available: true, disabled,
+        limits: {
+          observedAt: { seconds: BigInt(observed) },
+          windows: used.map((usedPercent, i) => ({
+            usedPercent, minutes: 300,
+            group: name === "antigravity" ? ["Gemini", "Other"][i] : "",
+            resetsAt: { seconds: BigInt(now + 600 * (i + 1)) },
+          })),
+        },
+      }] },
+    });
+  }
+
+  test("remaining thresholds, sentinel, multiple windows and resets", () => {
+    for (const [used, left, low] of [[0, 100, false], [79, 21, false], [80, 20, true], [100, 0, true]] as const) {
+      const item = quotaItem(computeAgentLimits([machine("claude", [used])], now)[0]);
+      assert.equal(item.left, left);
+      assert.equal(item.low, low);
+    }
+    const empty = computeAgentLimits([machine("codex", [])], now)[0];
+    assert.equal(empty.lowestLeftPercent, 101);
+    assert.equal(quotaItem(empty).left, null);
+    const machines = [machine("codex", [65, 25])];
+    assert.equal(quotaItem(computeAgentLimits(machines, now)[0]).left, 35);
+    assert.equal(quotaItem(computeAgentLimits(machines, now + 600)[0]).left, 75);
+    assert.equal(quotaItem(computeAgentLimits(machines, now + 1200)[0]).left, null);
+  });
+
+  test("stable order, latest machine, model groups, disabled and unsupported agents", () => {
+    const cards = quotaCards(computeAgentLimits([
+      machine("antigravity", [20, 88]), machine("codex", [60]), machine("claude", [1]),
+      machine("claude", [98], now - 1), machine("codex", [100], now + 1, true),
+      machine("gemini", []), machine("glm", []), machine("deepseek", []),
+    ], now));
+    assert.deepEqual(cards.map(c => [c.agent, quotaItem(c).left]), [
+      ["claude", 99], ["codex", 40], ["antigravity", 12],
+    ]);
+  });
+
+  test("a partial reset triggers a check even on fresh data and failure preserves the other window", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"], now: now * 1000 });
+    const controller = new AgentLimitsController();
+    const report = machine("codex", [95, 35]);
+    report.status!.agents[0].limits!.windows[0].resetsAt!.seconds = BigInt(now + 30);
+    let calls = 0;
+    controller.sync({
+      getAgentLimits: () => computeAgentLimits([report], Date.now() / 1000),
+      refreshAgentLimits: async () => {
+        calls++;
+        throw new Error("offline");
+      },
+    }, "a", true, { machines: [{ online: false, local: true }] });
+    const values: (number | null)[] = [];
+    const leave = controller.subscribe(items => values.push(items[0].left));
+    assert.equal(calls, 0);
+    t.mock.timers.tick(30_000);
+    assert.equal(calls, 1);
+    await controller.refresh(false);
+    t.mock.timers.tick(30_000);
+    assert.deepEqual(values, [5, 65]);
+    leave();
+  });
+
+  test("two panes share polling, Watch drives changes, background and owner changes isolate state", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"], now: now * 1000 });
+    const controller = new AgentLimitsController();
+    const world = { machines: [{ online: true, local: false }] };
+    let calls = 0;
+    let reads = 0;
+    let machines = [machine("claude", [20], now - 121)];
+    const source = {
+      getAgentLimits: () => {
+        reads++;
+        return computeAgentLimits(machines, Date.now() / 1000);
+      },
+      refreshAgentLimits: async () => { calls++; },
+    };
+    controller.sync(source, "a", true, world);
+    const updates: AgentQuotaDto[][] = [];
+    const leaveHer = controller.subscribe(items => updates.push(items));
+    const leaveSession = controller.subscribe(() => {});
+    await controller.refresh(true);
+    assert.equal(calls, 1);
+    controller.sync(source, "a", true, { ...world });
+    t.mock.timers.tick(90_000);
+    assert.equal(calls, 1);
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0][0].left, 80);
+    t.mock.timers.tick(30_000);
+    assert.equal(calls, 2);
+    await controller.refresh(false);
+    machines = [machine("claude", [85], now + 120)];
+    controller.sync(source, "a", true, { ...world });
+    assert.equal(updates.at(-1)?.[0].left, 15);
+    controller.sync(source, "a", false, world);
+    const paused = reads;
+    t.mock.timers.tick(240_000);
+    assert.equal(reads, paused);
+    machines = [machine("codex", [])];
+    controller.sync(source, "b", false, world);
+    assert.deepEqual(updates.at(-1), []);
+    controller.sync(source, "b", true, world);
+    assert.equal(updates.at(-1)?.[0].agent, "codex");
+    assert.equal(calls, 3);
+    leaveHer();
+    leaveSession();
+    const stopped = reads;
+    t.mock.timers.tick(240_000);
+    assert.equal(reads, stopped);
   });
 });

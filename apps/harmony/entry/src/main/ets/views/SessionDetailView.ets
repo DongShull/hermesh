@@ -1,3 +1,4 @@
+import { AgentQuotaStrip } from './AgentQuotaStrip';
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Rich SessionDetailView, File/Folder/Attachment Route Viewers, Persistent Drafts & Quoting,
@@ -5537,6 +5538,8 @@ export struct SessionDetailView {
           .width('100%')
           .layoutWeight(1)
           .bindContentCover($$this.galleryOpen, this.gallery)
+
+          AgentQuotaStrip({ palette: this.palette })
 
           // Pinned Bottom Stack: ONLY Collaborator Proposals + ToolApproval / SecretInput
           this.renderBottomPinnedStack()

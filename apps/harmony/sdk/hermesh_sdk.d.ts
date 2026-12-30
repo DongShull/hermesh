@@ -4265,3 +4265,16 @@ export declare function roleSwipeDragProgress(start: number, translationX: numbe
 export declare function roleSwipeLandsOnHer(start: number, translationX: number, velocityX: number, spacing?: number): boolean;
 export declare function roleSwipeInitialSpringVelocity(current: number, target: number, velocityX: number, spacing?: number): number;
 export declare function roleSwipeHapticDetent(progress: number, currentIsHer: boolean): boolean;
+
+export interface AgentQuotaDto {
+  agent: string;
+  title: string;
+  left: number | null;
+  low: boolean;
+}
+
+export declare class AgentLimitsController {
+  sync(source: HermeshEngine | null, owner: string, active: boolean, world: WorldSnapshotDto): void;
+  subscribe(fn: (items: AgentQuotaDto[]) => void): () => void;
+  refresh(manual: boolean): Promise<void>;
+}

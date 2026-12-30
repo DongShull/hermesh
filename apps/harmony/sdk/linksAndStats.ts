@@ -1630,6 +1630,25 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
   return `${atText} · ${leftText}`;
 }
 
+export interface AgentQuotaDto {
+  agent: string;
+  title: string;
+  left: number | null;
+  low: boolean;
+}
+
+export function quotaCards(cards: AgentLimitCardDto[]): AgentLimitCardDto[] {
+  const order = [...REPORTING_LIMIT_AGENTS];
+  const rank = (id: string) => REPORTING_LIMIT_AGENTS.has(id) ? order.indexOf(id) : order.length;
+  return cards.filter(c => REPORTING_LIMIT_AGENTS.has(c.agent) || c.bars.length > 0)
+    .sort((a, b) => rank(a.agent) - rank(b.agent) || a.agent.localeCompare(b.agent));
+}
+
+export function quotaItem(card: AgentLimitCardDto): AgentQuotaDto {
+  const left = !card.stale && card.bars.length && card.lowestLeftPercent <= 100 ? card.lowestLeftPercent : null;
+  return { agent: card.agent, title: card.agentTitle, left, low: left !== null && left <= limitLow };
+}
+
 export function computeAgentLimits(machines: readonly Machine[], nowSec?: number): AgentLimitCardDto[] {
   const nowDate = nowSec !== undefined ? new Date(nowSec * 1000) : new Date();
   const machineNames = new Map<string, string>();
