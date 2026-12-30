@@ -14,7 +14,6 @@ export struct AgentQuotaStrip {
   @Prop heldLeft: boolean = false;
   @Prop aboveButton: boolean = false;
   @State private items: AgentQuotaDto[] = [];
-  @State private heightVp: number = 0;
   private unsubscribe: (() => void) | null = null;
 
   aboutToAppear(): void {
@@ -26,6 +25,71 @@ export struct AgentQuotaStrip {
   aboutToDisappear(): void {
     if (this.unsubscribe !== null) this.unsubscribe();
   }
+
+  build() {
+    AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: this.aboveButton, items: this.items })
+  }
+}
+
+@Component
+export struct AgentQuotaIcon {
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop item: AgentQuotaDto = { agent: '', title: '', left: null, low: false };
+  @Prop card: boolean = false;
+
+  private color(item: AgentQuotaDto): string {
+    if (item.left === null) return this.palette.inkSecondary;
+    if (item.left === 0) return this.palette.danger;
+    return item.low ? this.palette.indicatorOrange : this.palette.brandAccent;
+  }
+
+  private description(item: AgentQuotaDto): string {
+    if (item.left === null) return L('%@ quota unknown', item.title);
+    return item.low ? L('%@ low quota, %@ remaining', item.title, item.left + '%') :
+      L('%@ quota, %@ remaining', item.title, item.left + '%');
+  }
+
+  build() {
+    Column({ space: 2 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Progress({ value: this.item.left ?? 0, total: 100, type: ProgressType.Ring })
+          .width(this.card ? 40 : 30)
+          .height(this.card ? 40 : 30)
+          .style({ strokeWidth: 2.5, enableSmoothEffect: false })
+          .color(this.color(this.item))
+          .backgroundColor(this.item.left === null ? this.palette.inkTertiary : this.palette.border)
+        AgentLogoView({ agentId: this.item.agent, sizeVp: this.card ? 32 : 20, isDark: this.palette.isDark })
+      }
+      Text(this.item.left === null ? '—' : this.item.left + '%')
+        .fontSize(this.card ? 12 : 13)
+        .fontWeight(FontWeight.Medium)
+        .fontFeature('"tnum" 1')
+        .fontColor(this.color(this.item))
+        .maxLines(1)
+        .minFontSize(10)
+        .maxFontSize(this.card ? 12 : 13)
+        .width(ITEM_WIDTH)
+        .height(16)
+        .textAlign(TextAlign.Center)
+    }
+    .id(this.card ? 'her-delegated-agent-quota' : 'agent-quota-' + this.item.agent)
+    .width(ITEM_WIDTH)
+    .height(this.card ? 58 : ITEM_HEIGHT)
+    .alignItems(HorizontalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityText(this.description(this.item))
+    .hitTestBehavior(HitTestMode.Block)
+    .onClick(() => AppStore.instance.openSheet(createSheetEntry('UsageLimits')))
+  }
+}
+
+@Component
+export struct AgentQuotaColumn {
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop heldLeft: boolean = false;
+  @Prop aboveButton: boolean = false;
+  @Prop items: AgentQuotaDto[] = [];
+  @State private heightVp: number = 0;
 
   private bottomInset(): number {
     return this.aboveButton ? 12 + 44 + GAP : 12;
@@ -40,59 +104,10 @@ export struct AgentQuotaStrip {
     return Math.max(0, Math.min(MAX_ITEMS, Math.floor((available - MORE_HEIGHT) / step)));
   }
 
-  private color(item: AgentQuotaDto): string {
-    if (item.left === null) return this.palette.inkSecondary;
-    if (item.left === 0) return this.palette.danger;
-    return item.low ? this.palette.indicatorOrange : this.palette.brandAccent;
-  }
-
-  private description(item: AgentQuotaDto): string {
-    if (item.left === null) return L('%@ quota unknown', item.title);
-    return item.low ? L('%@ low quota, %@ remaining', item.title, item.left + '%') :
-      L('%@ quota, %@ remaining', item.title, item.left + '%');
-  }
-
-  private openLimits(): void {
-    AppStore.instance.openSheet(createSheetEntry('UsageLimits'));
-  }
-
-  @Builder
-  quota(item: AgentQuotaDto) {
-    Column({ space: 2 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Progress({ value: item.left ?? 0, total: 100, type: ProgressType.Ring })
-          .width(30)
-          .height(30)
-          .style({ strokeWidth: 2.5, enableSmoothEffect: false })
-          .color(this.color(item))
-          .backgroundColor(item.left === null ? this.palette.inkTertiary : this.palette.border)
-        AgentLogoView({ agentId: item.agent, sizeVp: 20, isDark: this.palette.isDark })
-      }
-      Text(item.left === null ? '—' : item.left + '%')
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontFeature('"tnum" 1')
-        .fontColor(this.color(item))
-        .maxLines(1)
-        .minFontSize(10)
-        .maxFontSize(13)
-        .width(ITEM_WIDTH)
-        .height(16)
-        .textAlign(TextAlign.Center)
-    }
-    .id('agent-quota-' + item.agent)
-    .width(ITEM_WIDTH)
-    .height(ITEM_HEIGHT)
-    .alignItems(HorizontalAlign.Center)
-    .accessibilityGroup(true)
-    .accessibilityText(this.description(item))
-    .onClick(() => this.openLimits())
-  }
-
   build() {
     Column({ space: GAP }) {
       ForEach(this.items.slice(0, this.count()), (item: AgentQuotaDto) => {
-        this.quota(item)
+        AgentQuotaIcon({ palette: this.palette, item: item })
       }, (item: AgentQuotaDto) => JSON.stringify(item))
       if (this.count() < this.items.length) {
         Text('+' + (this.items.length - this.count()))
@@ -103,7 +118,7 @@ export struct AgentQuotaStrip {
           .fontSize(13)
           .fontColor(this.palette.inkSecondary)
           .accessibilityText(L('View quotas for %@ more agents', this.items.length - this.count()))
-          .onClick(() => this.openLimits())
+          .onClick(() => AppStore.instance.openSheet(createSheetEntry('UsageLimits')))
       }
     }
     .id('agent-quota-strip')

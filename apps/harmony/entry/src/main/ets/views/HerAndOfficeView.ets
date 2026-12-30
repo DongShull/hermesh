@@ -1,4 +1,4 @@
-import { AgentQuotaStrip } from './AgentQuotaStrip';
+import { AgentQuotaColumn, AgentQuotaIcon } from './AgentQuotaStrip';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
@@ -30,6 +30,7 @@ import {
   triggerHaptic,
 } from '../design/Theme';
 import {
+  AgentQuotaDto,
   agoText,
   createEmptyWorldSnapshot,
   HerApprovalCardDto,
@@ -2314,6 +2315,11 @@ interface HerListEntry {
   version: number;
 }
 
+interface HerCardQuota {
+  key: string;
+  item: AgentQuotaDto;
+}
+
 // Keep the virtual list independent of ArkUI tracking changes inside a nested DTO array.
 class HerConversationSource implements IDataSource {
   private entries: HerListEntry[] = [];
@@ -2335,13 +2341,35 @@ class HerConversationSource implements IDataSource {
     this.listeners.delete(listener);
   }
 
+  private latestSessionByAgent: Map<string, number> = new Map<string, number>();
+
+  latestQuota(items: AgentQuotaDto[]): HerCardQuota | null {
+    let latest = -1;
+    let match: AgentQuotaDto | null = null;
+    for (const item of items) {
+      const index = this.latestSessionByAgent.get(item.agent.trim().toLowerCase());
+      if (index !== undefined && index > latest) {
+        latest = index;
+        match = item;
+      }
+    }
+    if (match === null) return null;
+    return { key: this.entries[latest].item.key, item: match };
+  }
+
   sync(rows: HerConversationRowDto[]): void {
+    // Index delegated cards during the existing list diff, never rescan history on quota updates.
+    this.latestSessionByAgent.clear();
     const changed: number[] = [];
     let reload = rows.length !== this.entries.length;
     const next: HerListEntry[] = [];
     for (let i = 0; i < rows.length; i++) {
       const old = this.entries[i];
       const item = rows[i];
+      if (item.kind === 'session' && item.delegatedSession !== null) {
+        const agent = item.delegatedSession.agent.trim().toLowerCase();
+        if (agent.length > 0) this.latestSessionByAgent.set(agent, i);
+      }
       if (!old || old.item.key !== item.key) {
         reload = true;
         next.push({ item, index: i, version: 0 });
@@ -2447,6 +2475,9 @@ export struct HerPane {
   private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
+  @State private quotaItems: AgentQuotaDto[] = [];
+  @State private cardQuota: HerCardQuota | null = null;
+  private quotaUnsub: (() => void) | null = null;
   private chatSource: HerConversationSource = new HerConversationSource();
   private herUnsub: (() => void) | null = null;
   private storeUnsub: (() => void) | null = null;
@@ -2530,7 +2561,15 @@ export struct HerPane {
     this.herUnsub = AppStore.instance.getEngine()?.her.subscribe((state: HerMainStateDto) => {
       this.herState = state;
       this.chatSource.sync(state.rows);
+      const nextQuota = this.chatSource.latestQuota(this.quotaItems);
+      if (nextQuota?.key !== this.cardQuota?.key || nextQuota?.item.agent !== this.cardQuota?.item.agent) {
+        this.cardQuota = nextQuota;
+      }
     }) ?? null;
+    this.quotaUnsub = AppStore.instance.agentLimits.subscribe((items: AgentQuotaDto[]) => {
+      this.quotaItems = items;
+      this.cardQuota = this.chatSource.latestQuota(items);
+    });
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.restoreStoredHerDraft(false);
       this.consumePendingReveal();
@@ -2542,6 +2581,10 @@ export struct HerPane {
 
   aboutToDisappear(): void {
     this.alive = false;
+    if (this.quotaUnsub !== null) {
+      this.quotaUnsub();
+      this.quotaUnsub = null;
+    }
     if (this.gripUnsub !== null) {
       this.gripUnsub();
       this.gripUnsub = null;
@@ -4354,7 +4397,7 @@ export struct HerPane {
               .justifyContent(FlexAlign.Center)
               .alignItems(HorizontalAlign.Center)
             }
-            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft })
+            AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, items: this.quotaItems })
           } else if (
             (this.herState.statusPhase === 'starting' ||
               this.herState.statusPhase === 'offline' ||
@@ -4362,10 +4405,13 @@ export struct HerPane {
             this.herState.rows.length === 0
           ) {
             this.renderStatusGate()
-            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft })
+            AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, items: this.quotaItems })
           } else {
             this.renderConversationScroll()
-            AgentQuotaStrip({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: this.farFromEnd })
+            if (this.cardQuota === null) {
+              AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: this.farFromEnd,
+                items: this.quotaItems })
+            }
             if (this.farFromEnd) {
               Button({ type: ButtonType.Circle }) {
                 SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
@@ -6150,98 +6196,119 @@ export struct HerPane {
   }
 
   @Builder
-  renderDelegatedSessionRow(ds: HerDelegatedSessionCardDto, rowKey: string) {
-    Column({ space: 0 }) {
-      Row({ space: 10 }) {
+  renderDelegatedHeader(ds: HerDelegatedSessionCardDto, rowKey: string) {
+    Row({ space: 10 }) {
+      if (this.cardQuota?.key === rowKey) {
+        Row().width(44).height(58)
+      } else {
         AgentLogoView({
           agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
           sizeVp: 32,
           isDark: this.palette.isDark,
         })
+      }
 
-        Column({ space: 2 }) {
-          Text(ds.title)
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-          Text(`${ds.agentTitle} · ${ds.machine}`)
-            .fontSize(12)
-            .fontColor(this.palette.inkSecondary)
-            .maxLines(1)
-          if (ds.status === 'running') {
-            Row({ space: 6 }) {
-              if (ds.currentTool.length > 0) {
-                Text(ds.currentTool)
-                  .fontSize(11.5)
-                  .fontFamily('monospace')
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              if (ds.turnStartedAtSec > 0) {
-                Text(herTimerClock(this.nowEpochSec - ds.turnStartedAtSec))
-                  .fontSize(11.5)
-                  .fontFamily('monospace')
-                  .fontColor(this.palette.inkSecondary)
-              }
-            }
-          } else if (ds.status === 'done' && ds.filesChanged > 0) {
-            Row({ space: 6 }) {
-              Text(herL('%lld files', ds.filesChanged))
-                .fontSize(12)
+      Column({ space: 2 }) {
+        Text(ds.title)
+          .fontSize(14.5)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+        Text(`${ds.agentTitle} · ${ds.machine}`)
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .maxLines(1)
+        if (ds.status === 'running') {
+          Row({ space: 6 }) {
+            if (ds.currentTool.length > 0) {
+              Text(ds.currentTool)
+                .fontSize(11.5)
+                .fontFamily('monospace')
                 .fontColor(this.palette.inkSecondary)
-              Text(`+${ds.insertions}`)
-                .fontSize(12)
-                .fontFamily('monospace')
-                .fontColor(this.palette.success)
-              Text(`-${ds.deletions}`)
-                .fontSize(12)
-                .fontFamily('monospace')
-                .fontColor(this.palette.danger)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
-          } else {
-            Text(
-              ds.status === 'waiting'
-                ? L('Waiting for an answer')
-                : ds.status === 'failed'
-                  ? L('Failed')
-                  : ds.status === 'running'
-                    ? herL('In progress')
-                    : L('Done')
-            )
-              .fontSize(12)
-              .fontColor(
-                ds.status === 'waiting'
-                  ? this.palette.indicatorOrange
-                  : ds.status === 'failed'
-                    ? this.palette.danger
-                    : ds.status === 'running'
-                      ? this.palette.brandAccent
-                      : this.palette.inkSecondary
-              )
+            if (ds.turnStartedAtSec > 0) {
+              Text(herTimerClock(this.nowEpochSec - ds.turnStartedAtSec))
+                .fontSize(11.5)
+                .fontFamily('monospace')
+                .fontColor(this.palette.inkSecondary)
+            }
           }
+        } else if (ds.status === 'done' && ds.filesChanged > 0) {
+          Row({ space: 6 }) {
+            Text(herL('%lld files', ds.filesChanged))
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+            Text(`+${ds.insertions}`)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.palette.success)
+            Text(`-${ds.deletions}`)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.palette.danger)
+          }
+        } else {
+          Text(
+            ds.status === 'waiting'
+              ? L('Waiting for an answer')
+              : ds.status === 'failed'
+                ? L('Failed')
+                : ds.status === 'running'
+                  ? herL('In progress')
+                  : L('Done')
+          )
+            .fontSize(12)
+            .fontColor(
+              ds.status === 'waiting'
+                ? this.palette.indicatorOrange
+                : ds.status === 'failed'
+                  ? this.palette.danger
+                  : ds.status === 'running'
+                    ? this.palette.brandAccent
+                    : this.palette.inkSecondary
+            )
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
 
-        if (ds.status === 'waiting') {
-          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.indicatorOrange)
-        } else if (ds.status === 'failed') {
-          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.danger)
-        } else if (ds.status === 'done') {
-          HermeshSymbol({
-            name: 'checkmark.circle.fill',
-            sizeVp: 17,
-            color: this.palette.success,
+      if (ds.status === 'waiting') {
+        Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.indicatorOrange)
+      } else if (ds.status === 'failed') {
+        Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.danger)
+      } else if (ds.status === 'done') {
+        HermeshSymbol({
+          name: 'checkmark.circle.fill',
+          sizeVp: 17,
+          color: this.palette.success,
+        })
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .onClick(() => {
+      AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
+    })
+  }
+
+  @Builder
+  renderDelegatedSessionRow(ds: HerDelegatedSessionCardDto, rowKey: string) {
+    Column({ space: 0 }) {
+      // Sibling hit targets keep quota taps out of the session header's click handler.
+      Stack({ alignContent: Alignment.Start }) {
+        this.renderDelegatedHeader(ds, rowKey)
+        if (this.cardQuota?.key === rowKey) {
+          AgentQuotaIcon({
+            palette: this.palette,
+            card: true,
+            item: this.cardQuota!.item,
           })
+          .margin({ left: 12 })
         }
       }
       .width('100%')
-      .padding(12)
-      .onClick(() => {
-        AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
-      })
 
       if (ds.status === 'waiting' && (ds.questionText.length > 0 || ds.quickOptions.length > 0)) {
         Column({ space: 8 }) {

@@ -9817,6 +9817,28 @@ describe("Harmony session quota strip", () => {
     });
   }
 
+  test("Her selects only the latest delegated card with a matching agent quota", () => {
+    const her = fs.readFileSync(path.join(etsRootDir, "views/HerAndOfficeView.ets"), "utf8");
+    const code = her.slice(her.indexOf("class HerConversationSource"), her.indexOf("// --- Main Exported"));
+    const source = runInNewContext(stripTypeScriptTypes(code + "\nnew HerConversationSource()"));
+    const card = (key: string, agent: string) => ({ kind: "session", key, delegatedSession: { agent } });
+    const codex = { agent: "codex", left: 80 };
+    const claude = { agent: "claude", left: null };
+    source.sync([card("old", "codex"), card("middle", "claude"), card("latest", " Codex "),
+      card("other", "unmatched"), card("blank", ""), { kind: "bot", key: "reply" }]);
+    assert.equal(source.latestQuota([codex, claude]).key, "latest");
+    assert.equal(source.latestQuota([claude, codex]).item, codex);
+    assert.equal(source.latestQuota([claude]).key, "middle", "unknown quota still has a grey ring");
+    assert.equal(source.latestQuota([]), null);
+    const refreshed = { ...codex, left: 20 };
+    assert.equal(source.latestQuota([refreshed]).item, refreshed);
+    source.sync([card("old", "codex")]);
+    assert.equal(source.latestQuota([claude]), null);
+    assert.equal(source.latestQuota([codex]).key, "old");
+    source.sync([]);
+    assert.equal(source.latestQuota([codex]), null);
+  });
+
   test("remaining thresholds, sentinel, multiple windows and resets", () => {
     for (const [used, left, low] of [[0, 100, false], [79, 21, false], [80, 20, true], [100, 0, true]] as const) {
       const item = quotaItem(computeAgentLimits([machine("claude", [used])], now)[0]);
