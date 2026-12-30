@@ -2739,6 +2739,14 @@ export interface HerSubscriptionStatusDto {
 export interface HerModelsSettingsDto {
   currentModel: string;
   currentThinking: string;
+  /** The model her sub-agents run on, "" while they follow the main conversation, and its thinking level. */
+  subAgentModel: string;
+  subAgentThinking: string;
+  subAgentThinkingLevels: string[];
+  /** "unavailable": her falls back from the chosen model; "noImages": it takes none; "": nothing to say. */
+  subAgentTrouble: string;
+  /** Her there is from before sub-agents had a model of their own. */
+  subAgentNeedsUpdate: boolean;
   defaultModel: string;
   menuGroups: HerModelGroupDto[];
   chatGpt: HerSubscriptionStatusDto;
@@ -3221,6 +3229,7 @@ export declare class HerController {
   loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto>;
   cancelOpenCodeLogin(loginId: string): Promise<HerSubscriptionStatusDto>;
   setModelAndThinking(modelId: string, thinking: string): Promise<void>;
+  setSubAgentModel(modelId: string, thinking?: string): Promise<void>;
   setModelShown(modelId: string, shown: boolean): Promise<void>;
   refreshProviderModels(providerId: string): Promise<void>;
   removeProviderAuth(providerId: string, customHost: boolean): Promise<void>;
