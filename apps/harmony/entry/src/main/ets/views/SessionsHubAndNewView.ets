@@ -18,12 +18,14 @@ import { MachineMenuItems } from './EnvironmentsGrantsAccountView';
 //   4. ImportSessionsSheetView — CLI history browser per machine & agent instance, auto-import toggle,
 //      multi-folder batch checklist, and 800ms polled import job progress bar with Stop support.
 
-import { curves, KeyboardAvoidMode } from '@kit.ArkUI';
+import { curves, KeyboardAvoidMode, uiMaterial } from '@kit.ArkUI';
 import {
   AgentLogoView,
   copyTextToClipboard,
   EnvironmentBadgeView,
   FolderBadgeIconView,
+  hermeshBarBlurOptions,
+  hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
   HermeshSegmentControl,
@@ -1026,6 +1028,9 @@ export struct SessionsHubView {
   @State syncText: string = AppStore.instance.syncText;
   @State syncOffline: boolean = AppStore.instance.syncOffline;
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
+  @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
   private unsubscribe: (() => void) | null = null;
   private lastSectionsWorldRef: WorldSnapshotDto | null = null;
@@ -1274,6 +1279,9 @@ export struct SessionsHubView {
     this.syncOffline = AppStore.instance.syncOffline;
     this.networkOffline = AppStore.instance.isNetworkOffline();
     this.selectedSessionId = AppStore.instance.selectedSessionId;
+    this.topInsetVp = AppStore.instance.topInsetVp;
+    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     if (this.machineFilter.length > 0 && !this.hasMachineInWorld(this.machineFilter)) {
       this.machineFilter = '';
     }
@@ -1853,7 +1861,9 @@ export struct SessionsHubView {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 16, right: 16, top: 10, bottom: 8 })
+    .padding({ left: 16, right: 16, top: this.topInsetVp + 10, bottom: 8 })
+    .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
   }
 
   @Builder
@@ -2222,7 +2232,8 @@ export struct SessionsHubView {
           this.handleLoadOlder();
         }
       })
-      .padding({ bottom: 20 })
+      .autoAdjustScrollBarMargin(true)
+      .padding({ bottom: this.keyboardHeightVp > 0 ? 12 : Math.max(20, this.bottomInsetVp + 12) })
     }
   }
 
@@ -3201,6 +3212,9 @@ export struct NewSessionView {
   @State startingAtSec: number = 0;
   @State showHerConsentModal: boolean = false;
   @State planMode: boolean = false;
+  @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
   // '' | 'project' | 'environment' | 'her_environment' | 'group_repos' | 'model' | 'branch' | 'attach'
   @State activePicker: string = '';
@@ -3224,18 +3238,22 @@ export struct NewSessionView {
   private dragStartProgress: number = 0;
   private isRoleDragging: boolean = false;
   private roleDragLastHapticIsHer: boolean = false;
-  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
 
   aboutToAppear(): void {
     try {
-      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch {
       // Best-effort keyboard avoid mode update
     }
     this.restoreNewDraft();
     this.initializeTargetFromStore();
+    this.topInsetVp = AppStore.instance.topInsetVp;
+    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     this.unsubscribe = AppStore.instance.subscribe(() => {
+      this.topInsetVp = AppStore.instance.topInsetVp;
+      this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+      this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
       const sig = this.computeStoreTargetSig();
       if (sig !== this.lastTargetSig) {
         this.initializeTargetFromStore();
@@ -3248,11 +3266,6 @@ export struct NewSessionView {
     if (this.startSlowTimer >= 0) {
       clearTimeout(this.startSlowTimer);
       this.startSlowTimer = -1;
-    }
-    try {
-      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
-    } catch {
-      // Best-effort restore
     }
     if (this.unsubscribe !== null) {
       this.unsubscribe();
@@ -5131,7 +5144,7 @@ export struct NewSessionView {
         .height(36)
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 10, bottom: 8 })
+    .padding({ left: 14, right: 14, top: this.topInsetVp + 10, bottom: 8 })
   }
 
   @Builder
@@ -6232,7 +6245,7 @@ export struct NewSessionView {
     .width('94%')
     .constraintSize({ maxWidth: 680 })
     .padding(6)
-    .margin({ bottom: 12 })
+    .margin({ bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(12, this.bottomInsetVp) })
     .backgroundColor(this.palette.surface)
     .borderRadius(24)
     .opacity(this.isAgentEmpty() ? 0.76 : 1.0)
@@ -6240,12 +6253,7 @@ export struct NewSessionView {
       width: this.composerFocused && !this.isAgentEmpty() ? 1.25 : 0.75,
       color: this.composerBorderColor(),
     })
-    .shadow({
-      radius: this.composerFocused && !this.isAgentEmpty() ? 22 : 16,
-      color: this.composerShadowColor(),
-      offsetX: 0,
-      offsetY: 5,
-    })
+    .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
     .animation({ duration: 180, curve: Curve.EaseOut })
   }
 

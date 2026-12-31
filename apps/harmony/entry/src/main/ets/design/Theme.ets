@@ -8,7 +8,9 @@ import {
   promptAction,
   SegmentButtonV2ItemOptions,
   SegmentButtonV2Items,
+  uiMaterial,
 } from '@kit.ArkUI';
+import { hdsEffect } from '@kit.UIDesignKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppStore } from '../model/AppModel';
 
@@ -134,6 +136,46 @@ export const DARK_PALETTE: HermeshPalette = {
 
 export function paletteForMode(darkMode: boolean): HermeshPalette {
   return darkMode ? DARK_PALETTE : LIGHT_PALETTE;
+}
+
+// HarmonyOS 7 (API 26) native immersive glass & optical light-sense helpers.
+export function hermeshImmersiveMaterial(
+  isDark: boolean,
+  style: uiMaterial.ImmersiveStyle = uiMaterial.ImmersiveStyle.REGULAR,
+  interactive: boolean = false,
+  applyShadow: boolean = true
+): uiMaterial.ImmersiveMaterial {
+  return new uiMaterial.ImmersiveMaterial({
+    style: style,
+    materialColor: isDark ? '#38222430' : '#40FFFFFF',
+    applyShadow: applyShadow,
+    interactive: interactive,
+    lightEffect: interactive ? { color: isDark ? '#66A5B4FC' : '#55FFFFFF' } : undefined,
+  });
+}
+
+export function hermeshBarBlurOptions(isDark: boolean): BackgroundBlurStyleOptions {
+  return {
+    colorMode: isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+    adaptiveColor: AdaptiveColor.DEFAULT,
+    scale: 1.0,
+  };
+}
+
+export function hermeshPointLightEffect(isDark: boolean, bright: boolean = false): VisualEffect {
+  return new hdsEffect.HdsEffectBuilder()
+    .pointLight({
+      sourceType: bright ? hdsEffect.PointLightSourceType.BRIGHT : hdsEffect.PointLightSourceType.SOFT,
+      illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+      options: {
+        color: isDark ? '#668FA2FF' : '#403D5BFF',
+        intensity: bright ? 1.1 : 0.72,
+        height: 60,
+        bloom: bright ? 0.42 : 0.24,
+      },
+    })
+    .pressShadow(hdsEffect.PressShadowType.BLEND_GRADIENT)
+    .buildEffect();
 }
 
 export { triggerHaptic } from './Haptic';
@@ -2033,6 +2075,7 @@ export function showNativeConfirmDialog(
       title: opts.title,
       message: opts.message ?? '',
       buttons: buttons,
+      systemMaterial: hermeshImmersiveMaterial(palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
     }).then((res: promptAction.ShowDialogSuccessResponse) => {
       if (res.index === confirmIdx) {
         opts.onConfirm();

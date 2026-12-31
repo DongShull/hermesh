@@ -6,11 +6,13 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
-import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
+import { ColorMetrics, LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { HdsSnackBar, SnackBarIconType, SnackBarOperationType } from '@kit.UIDesignKit';
 import {
   triggerHaptic,
   DARK_PALETTE,
+  hermeshBarBlurOptions,
+  hermeshImmersiveMaterial,
   HermeshSymbol,
   MovingMarkView,
   NativeConfirmDialogHost,
@@ -134,6 +136,7 @@ struct Index {
   @State windowWidthVp: number = AppStore.instance.windowWidthVp;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
   @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
   @State root: string = AppStore.instance.root;
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
@@ -212,13 +215,14 @@ struct Index {
     this.dismissActiveSnackBar();
     this.lastPresentedToast = nextToast;
     if (nextToast === null) return;
-    const bottomOffsetVp: number = this.bottomInsetVp + (this.isDemo ? 68 : 20);
+    const bottomOffsetVp: number = (this.keyboardHeightVp > 0 ? 12 : this.bottomInsetVp) + (this.isDemo && this.keyboardHeightVp === 0 ? 68 : 20);
     if (!nextToast.canUndo) {
       try {
         this.getUIContext().getPromptAction().showToast({
           message: nextToast.message,
           duration: 2400,
           bottom: bottomOffsetVp,
+          systemMaterial: hermeshImmersiveMaterial(this.darkMode, uiMaterial.ImmersiveStyle.THICK, false),
         });
       } catch {
       }
@@ -323,6 +327,7 @@ struct Index {
     this.windowWidthVp = s.windowWidthVp;
     this.topInsetVp = s.topInsetVp;
     this.bottomInsetVp = s.bottomInsetVp;
+    this.keyboardHeightVp = s.keyboardHeightVp;
     this.root = s.root;
     this.selectedSessionId = s.selectedSessionId;
     this.selectedMachineId = s.selectedMachineId;
@@ -391,7 +396,6 @@ struct Index {
       this.renderShell()
     }
     .backgroundColor(paletteForMode(this.darkMode).bg)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .width('100%')
     .height('100%')
   }
@@ -489,7 +493,7 @@ struct Index {
         }
         .width('100%')
         .height('100%')
-        .padding({ top: this.topInsetVp, bottom: this.bottomInsetVp })
+        .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
         .backgroundColor('#09090B')
       } else if (this.guideState === 'on' && !this.isDemo) {
         Column() {
@@ -500,7 +504,7 @@ struct Index {
         }
         .width('100%')
         .height('100%')
-        .padding({ top: this.topInsetVp, bottom: this.bottomInsetVp })
+        .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
         .backgroundColor(paletteForMode(this.darkMode).bg)
       } else {
         this.renderReadyMainView()
@@ -787,7 +791,7 @@ struct Index {
                 ? { width: 0.5, color: paletteForMode(this.darkMode).border }
                 : { width: 0 }
             )
-            .animation({ duration: this.drawerDragOffsetVp !== 0 ? 0 : 240, curve: Curve.FastOutSlowIn })
+            .animation({ duration: (this.drawerDragOffsetVp !== 0 || this.keyboardHeightVp > 0) ? 0 : 240, curve: Curve.FastOutSlowIn })
             .gesture(
               PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 16 }).tag('drawer')
                 .onActionStart(() => {
@@ -833,15 +837,18 @@ struct Index {
       .width('100%')
       .layoutWeight(1)
 
-      // Persistent Demo Mode Bottom Bar (DemoView.kt parity)
-      if (this.isDemo) {
+      // Persistent Demo Mode Bottom Bar (hidden while IME is open so it never wedges between composer and keyboard)
+      if (this.isDemo && this.keyboardHeightVp === 0) {
         this.renderDemoBottomBar()
       }
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.topInsetVp, bottom: this.isDemo ? 0 : this.bottomInsetVp })
     .backgroundColor(paletteForMode(this.darkMode).bg)
+  }
+
+  private isFullBleedRouteKind(kind: string): boolean {
+    return kind === 'Session' || kind === 'Sessions';
   }
 
   @Builder
@@ -850,7 +857,16 @@ struct Index {
       ForEach(
         [this.routeStack[this.routeStack.length - 1]],
         (topRoute: AppRouteEntry) => {
-          this.renderPushedRouteEntry(topRoute)
+          if (this.isFullBleedRouteKind(topRoute.kind)) {
+            this.renderPushedRouteEntry(topRoute)
+          } else {
+            Column() {
+              this.renderPushedRouteEntry(topRoute)
+            }
+            .width('100%')
+            .height('100%')
+            .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+          }
         },
         (r: AppRouteEntry) =>
           `main-rt-${this.routeStack.length}-${r.kind}-${r.kind === 'Session' ? (this.isHerSessionId(r.sessionId.length > 0 ? r.sessionId : r.id) ? 'her' : 'code') : 'x'}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
@@ -904,23 +920,33 @@ struct Index {
         palette: paletteForMode(this.darkMode),
       })
     } else if (this.root === 'Machines' || this.root === 'Environments') {
-      EnvironmentsGrantsRouteView({
-        routeKind: 'Machines',
-        route: createRouteEntry('Machines'),
-        world: this.world,
-        isDemo: this.isDemo,
-        darkMode: this.darkMode,
-        palette: paletteForMode(this.darkMode),
-      })
+      Column() {
+        EnvironmentsGrantsRouteView({
+          routeKind: 'Machines',
+          route: createRouteEntry('Machines'),
+          world: this.world,
+          isDemo: this.isDemo,
+          darkMode: this.darkMode,
+          palette: paletteForMode(this.darkMode),
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     } else if (this.root === 'Grants') {
-      EnvironmentsGrantsRouteView({
-        routeKind: 'Grants',
-        route: createRouteEntry('Grants'),
-        world: this.world,
-        isDemo: this.isDemo,
-        darkMode: this.darkMode,
-        palette: paletteForMode(this.darkMode),
-      })
+      Column() {
+        EnvironmentsGrantsRouteView({
+          routeKind: 'Grants',
+          route: createRouteEntry('Grants'),
+          world: this.world,
+          isDemo: this.isDemo,
+          darkMode: this.darkMode,
+          palette: paletteForMode(this.darkMode),
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     } else {
       OverviewPane({
         world: this.world,
@@ -1037,12 +1063,13 @@ struct Index {
       .width('100%')
       .constraintSize({ maxWidth: 620 })
       .height('92%')
-      .backgroundColor(paletteForMode(this.darkMode).bg)
+      .backgroundColor(this.darkMode ? '#D9141418' : '#E6F5F5FA')
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, hermeshBarBlurOptions(this.darkMode))
       .borderRadius({ topLeft: 32, topRight: 32 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
       .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
       .clip(true)
-      .padding({ bottom: this.bottomInsetVp })
+      .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     }
     .width('100%')
     .height('100%')
@@ -1168,12 +1195,13 @@ struct Index {
       .width('100%')
       .constraintSize({ maxWidth: 640, maxHeight: sheet.kind === 'SessionChanges' ? '94%' : undefined })
       .height(isFullHeightSheet(sheet.kind) ? '94%' : 'auto')
-      .backgroundColor(paletteForMode(this.darkMode).bg)
+      .backgroundColor(this.darkMode ? '#D9141418' : '#E6F5F5FA')
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, hermeshBarBlurOptions(this.darkMode))
       .borderRadius({ topLeft: 32, topRight: 32 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
       .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
       .clip(true)
-      .padding({ bottom: this.bottomInsetVp })
+      .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     }
     .width('100%')
     .height('100%')
@@ -1234,7 +1262,8 @@ struct Index {
     }
     .width('100%')
     .padding({ left: 18, right: 18, top: 10, bottom: Math.max(10, this.bottomInsetVp) })
-    .backgroundColor(this.darkMode ? '#17171A' : '#FFFFFF')
+    .backgroundColor(this.darkMode ? '#CC17171A' : '#CCFFFFFF')
+    .systemMaterial(hermeshImmersiveMaterial(this.darkMode, uiMaterial.ImmersiveStyle.THICK, false, false))
     .border({ width: { top: 0.5 }, color: paletteForMode(this.darkMode).border })
   }
 }

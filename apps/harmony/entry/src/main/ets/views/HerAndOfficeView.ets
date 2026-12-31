@@ -11,7 +11,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
-import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
+import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -20,8 +20,10 @@ import {
   AgentLogoView,
   copyTextToClipboard,
   EnvironmentBadgeView,
+  hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
+  hermeshPointLightEffect,
   HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
@@ -2464,7 +2466,6 @@ export struct HerPane {
   private lastCapsuleTapMs: number = 0;
   private lastCapsuleSessionId: string = '';
   private capsuleJumpBannerTimer: number = -1;
-  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private activeDraftKey: string = 'her-main';
   private lastSavedDraftText: string = '';
   private firstChatIndex: number = 0;
@@ -2480,6 +2481,9 @@ export struct HerPane {
   private readingPlacesLoading: boolean = false;
 
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
+  @State private topInsetVp: number = AppStore.instance.topInsetVp;
+  @State private bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State private keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
 
@@ -2496,7 +2500,6 @@ export struct HerPane {
       }
     });
     try {
-      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch {
       // Best-effort keyboard avoid mode update
@@ -2541,7 +2544,13 @@ export struct HerPane {
       this.quotaItems = items;
       this.cardQuota = this.chatSource.latestQuota(items);
     });
+    this.topInsetVp = AppStore.instance.topInsetVp;
+    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     this.storeUnsub = AppStore.instance.subscribe(() => {
+      this.topInsetVp = AppStore.instance.topInsetVp;
+      this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+      this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
       this.bindHerEngine();
       this.restoreStoredHerDraft(false);
       this.consumePendingReveal();
@@ -2583,11 +2592,6 @@ export struct HerPane {
     if (this.capsuleJumpBannerTimer >= 0) {
       clearTimeout(this.capsuleJumpBannerTimer);
       this.capsuleJumpBannerTimer = -1;
-    }
-    try {
-      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
-    } catch {
-      // Best-effort restore
     }
     this.herUnsub?.();
     this.herUnsub = null;
@@ -4292,7 +4296,7 @@ export struct HerPane {
         }
         .width('100%')
         .constraintSize({ maxWidth: 520 })
-        .padding({ left: 20, right: 20, top: 56, bottom: 28 })
+        .padding({ left: 20, right: 20, top: this.topInsetVp + 56, bottom: Math.max(28, this.bottomInsetVp + 16) })
         .alignItems(HorizontalAlign.Center)
       }
       .align(Alignment.Top)
@@ -4303,7 +4307,7 @@ export struct HerPane {
         Row() {
           this.renderMenuButton()
         }
-        .padding({ left: 16, top: 8 })
+        .padding({ left: 16, top: this.topInsetVp + 8 })
       }
     }
     .width('100%')
@@ -4442,7 +4446,7 @@ export struct HerPane {
               }
               .width('100%')
               .height('100%')
-              .padding({ left: 24, right: 24, top: 120 })
+              .padding({ left: 24, right: 24, top: this.topInsetVp + 120 })
               .justifyContent(FlexAlign.Center)
               .alignItems(HorizontalAlign.Center)
             } else {
@@ -4458,7 +4462,7 @@ export struct HerPane {
               }
               .width('100%')
               .height('100%')
-              .padding({ left: 28, right: 28, top: 104 })
+              .padding({ left: 28, right: 28, top: this.topInsetVp + 104 })
               .justifyContent(FlexAlign.Center)
               .alignItems(HorizontalAlign.Center)
             }
@@ -4485,6 +4489,7 @@ export struct HerPane {
               .accessibilityText(L('Scroll to bottom'))
               .width(44).height(44).margin({ left: 16, right: 16, bottom: 12 })
               .backgroundColor(this.palette.brandAccent)
+              .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
               .onClick(() => {
                 this.followEnd = true;
                 this.resetScrollAway();
@@ -4525,7 +4530,7 @@ export struct HerPane {
               })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 12 })
+          .padding({ left: 16, right: 16, top: 10, bottom: this.keyboardHeightVp > 0 ? 12 : Math.max(12, this.bottomInsetVp) })
           .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
         } else {
           if (this.readingFile && !this.previewSheetOpen && this.previewBot === this.herState.botId && this.previewMachine === this.herState.machineId) {
@@ -4713,12 +4718,8 @@ export struct HerPane {
       .borderRadius(22)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 12,
-        color: this.palette.isDark ? '#38000000' : '#12000000',
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+      .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
       .justifyContent(FlexAlign.Center)
 
       if (AppStore.instance.attentionCount() > 0) {
@@ -4859,12 +4860,8 @@ export struct HerPane {
             .borderRadius(22)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
               AppStore.instance.closeSession();
@@ -4883,12 +4880,8 @@ export struct HerPane {
                 .height(44)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
-                .shadow({
-                  radius: 12,
-                  color: this.palette.isDark ? '#38000000' : '#12000000',
-                  offsetX: 0,
-                  offsetY: 3,
-                })
+                .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+                .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
                 .id('her-progress')
                 .accessibilityText(herL('Progress'))
                 .onClick(() => {
@@ -4929,12 +4922,8 @@ export struct HerPane {
             .height(44)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .onClick(() => {
               this.taskListOpen = false;
               this.moreMenuOpen = !this.moreMenuOpen;
@@ -4998,12 +4987,8 @@ export struct HerPane {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .margin({ top: -16 })
           } else {
             Row({ space: 7 }) {
@@ -5014,12 +4999,7 @@ export struct HerPane {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, false))
             .margin({ top: -16 })
           }
 
@@ -5052,13 +5032,13 @@ export struct HerPane {
       .width('100%')
     }
     .width('100%')
-    .padding({ bottom: 18 })
+    .padding({ top: this.topInsetVp, bottom: 18 })
     .hitTestBehavior(HitTestMode.Transparent)
     .linearGradient({
       direction: GradientDirection.Bottom,
       colors: [
         [this.palette.bg, 0.0],
-        [this.palette.bg, 0.72],
+        [this.palette.bg, 0.58],
         [transparentHexOf(this.palette.bg), 1.0],
       ],
     })
@@ -5178,7 +5158,7 @@ export struct HerPane {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 28, right: 28, top: 104 })
+    .padding({ left: 28, right: 28, top: this.topInsetVp + 116 })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
@@ -5327,6 +5307,7 @@ export struct HerPane {
     }
     .width('100%')
     .height('100%')
+    .autoAdjustScrollBarMargin(true)
     .padding({
       left: this.cardQuota === null && this.quotaItems.length > 0 && this.heldLeft ? QUOTA_LIST_INSET : 16,
       right: this.cardQuota === null && this.quotaItems.length > 0 && !this.heldLeft ? QUOTA_LIST_INSET : 16,
@@ -5342,6 +5323,7 @@ export struct HerPane {
     .bindSheet(this.fullMessage.length > 0, this.renderFullMessage(), {
       height: SheetSize.LARGE,
       showClose: false,
+      systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
       onDisappear: () => {
         this.fullMessage = '';
         this.fullMessageRow = null;
@@ -5379,6 +5361,12 @@ export struct HerPane {
   @Builder
   renderConversationHeader() {
       Column() {
+        // Explicit clearance for immersive status bar + floating HerAvatar/HerCapsule header so
+        // the very first message is never occluded when scrolled to the top.
+        Row()
+          .width('100%')
+          .height(this.topInsetVp + 128 + (this.capsuleJumpBanner.length > 0 ? 34 : 0))
+
         // Load earlier history trigger
         if (this.herState.hasMoreHistory) {
           Row() {
@@ -5444,7 +5432,6 @@ export struct HerPane {
 
       }
       .width('100%')
-      .padding({ top: 102 })
   }
 
   @Builder
@@ -7011,15 +6998,10 @@ export struct HerPane {
         .backgroundColor(this.palette.surface)
         .borderRadius(26)
         .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 18,
-          color: this.palette.isDark ? '#42000000' : '#16000000',
-          offsetX: 0,
-          offsetY: 4,
-        })
+        .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
       }
       .width('100%')
-      .padding({ left: 10, right: 10, bottom: 8 })
+      .padding({ left: 10, right: 10, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
     }
   }
 
@@ -7321,6 +7303,7 @@ export struct HerPane {
           .backgroundColor(this.palette.brandAccent)
           .enabled(this.canSendComposer())
           .opacity(this.canSendComposer() ? 1.0 : 0.4)
+          .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
             this.requestSendComposer();
@@ -7334,16 +7317,11 @@ export struct HerPane {
       .backgroundColor(this.palette.surface)
       .borderRadius(24)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 14,
-        color: this.palette.isDark ? '#3A000000' : '#14000000',
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
       .opacity(this.herState.statusPhase === 'noModel' ? 0.6 : 1.0)
     }
     .width('100%')
-    .padding({ left: 12, right: 12, bottom: 8 })
+    .padding({ left: 12, right: 12, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
   }
 
   // --- Floating `+` Attachment Popover (`Photos`, `Files`, `Connectors`) ---
@@ -7437,16 +7415,11 @@ export struct HerPane {
       }
       .width(200)
       .padding({ top: 6, bottom: 6 })
-      .margin({ left: 16, bottom: 58 })
+      .margin({ left: 16, bottom: this.keyboardHeightVp > 0 ? 58 : 58 + Math.max(0, this.bottomInsetVp - 8) })
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 22,
-        color: this.palette.isDark ? '#50000000' : '#20000000',
-        offsetX: 0,
-        offsetY: 6,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
     }
     .width('100%')
     .height('100%')
@@ -7596,17 +7569,12 @@ export struct HerPane {
       }
       .width('92%')
       .constraintSize({ maxWidth: 420 })
-      .margin({ top: 104 })
+      .margin({ top: this.topInsetVp + 104 })
       .padding({ bottom: 8 })
       .backgroundColor(this.palette.surface)
       .borderRadius(26)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.isDark ? '#50000000' : '#1F000000',
-        offsetX: 0,
-        offsetY: 8,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
     }
     .width('100%')
     .height('100%')
@@ -7819,16 +7787,11 @@ export struct HerPane {
       }
       .width(236)
       .padding({ top: 4, bottom: 4 })
-      .margin({ top: 58, right: 16 })
+      .margin({ top: this.topInsetVp + 58, right: 16 })
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.isDark ? '#54000000' : '#22000000',
-        offsetX: 0,
-        offsetY: 8,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
     }
     .width('100%')
     .height('100%')

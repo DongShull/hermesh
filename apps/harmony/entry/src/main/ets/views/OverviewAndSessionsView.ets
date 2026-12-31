@@ -4,13 +4,17 @@ import { SessionActions, SessionRowContextMenu, ArchiveConfirmModal, sessionDele
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
 
 import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
+import { uiMaterial } from '@kit.ArkUI';
 import { notificationManager } from '@kit.NotificationKit';
 import {
   ActivityBarView,
   AgentLogoView,
   EnvironmentBadgeView,
+  hermeshBarBlurOptions,
+  hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
+  hermeshPointLightEffect,
   HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
@@ -585,6 +589,8 @@ export struct DrawerSidebarView {
   @State showMetadata: boolean = false;
   @State nestSubtasks: boolean = true;
   @State showArchived: boolean = false;
+  @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
   @State viewMenuOpen: boolean = false;
   @State accountMenuOpen: boolean = false;
 
@@ -706,6 +712,8 @@ export struct DrawerSidebarView {
     this.sidebarExpanded = s.isSidebarExpanded();
     this.herUnreadCount = computeHerUnreadCount();
     this.attentionCount = s.attentionCount();
+    this.topInsetVp = s.topInsetVp;
+    this.bottomInsetVp = s.bottomInsetVp;
     const latestGroup: string = s.getPref('sessions.grouping', this.grouping);
     if (
       (latestGroup === 'status' ||
@@ -1200,7 +1208,7 @@ export struct DrawerSidebarView {
           }
         }
         .width('100%')
-        .padding({ left: 24, right: 16, top: 8, bottom: 14 })
+        .padding({ left: 24, right: 16, top: this.topInsetVp + 8, bottom: 14 })
 
         // Main virtualized scrollable navigation & sessions list (never bleeds behind pinned bottom footer)
         List({ space: 0 }) {
@@ -1484,7 +1492,7 @@ export struct DrawerSidebarView {
           }
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 10 })
+        .padding({ left: 16, right: 16, top: 8, bottom: Math.max(10, this.bottomInsetVp) })
         .backgroundColor(this.drawerBgHex())
       }
       .width('100%')
@@ -1504,7 +1512,7 @@ export struct DrawerSidebarView {
             this.renderViewOptionsPanel()
           }
           .margin({
-            top: this.sidebarExpanded ? 172 : 222,
+            top: this.topInsetVp + (this.sidebarExpanded ? 172 : 222),
             left: 16,
             right: 14,
           })
@@ -1526,7 +1534,7 @@ export struct DrawerSidebarView {
           Column() {
             this.renderAccountPopupMenu()
           }
-          .margin({ left: 16, bottom: 62 })
+          .margin({ left: 16, bottom: 62 + this.bottomInsetVp })
         }
         .width('100%')
         .height('100%')
@@ -2647,6 +2655,8 @@ export struct CompactRailView {
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
   @State herUnreadCount: number = computeHerUnreadCount();
   @State attentionCount: number = AppStore.instance.attentionCount();
+  @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
   @State accountMenuOpen: boolean = false;
   @State pickerAgentKey: string = '';
 
@@ -2692,6 +2702,8 @@ export struct CompactRailView {
     this.selectedSessionId = s.selectedSessionId;
     this.herUnreadCount = computeHerUnreadCount();
     this.attentionCount = s.attentionCount();
+    this.topInsetVp = s.topInsetVp;
+    this.bottomInsetVp = s.bottomInsetVp;
   }
 
   private handleExpandSidebar(): void {
@@ -3015,7 +3027,7 @@ export struct CompactRailView {
           }
         }
         .width('100%')
-        .padding({ top: 8, bottom: 12 })
+        .padding({ top: this.topInsetVp + 8, bottom: 12 })
         .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
@@ -3030,7 +3042,7 @@ export struct CompactRailView {
       .width(44)
       .height(44)
       .borderRadius(22)
-      .margin({ top: 6, bottom: 10 })
+      .margin({ top: 6, bottom: Math.max(10, this.bottomInsetVp) })
       .onClick(() => {
         AppStore.instance.dismissKeyboard();
         this.pickerAgentKey = '';
@@ -3293,6 +3305,8 @@ export struct OverviewPane {
   @State hideMenuButton: boolean =
     AppStore.instance.isSidebarExpanded() || AppStore.instance.isRailVisible();
   @State attentionCount: number = AppStore.instance.attentionCount();
+  @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
   @State notificationsAllowed: boolean = true;
   @State plusMenuOpen: boolean = false;
 
@@ -3399,6 +3413,8 @@ export struct OverviewPane {
     this.guideState = s.guideState;
     this.hideMenuButton = s.isSidebarExpanded() || s.isRailVisible();
     this.attentionCount = s.attentionCount();
+    this.topInsetVp = s.topInsetVp;
+    this.bottomInsetVp = s.bottomInsetVp;
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
     this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
@@ -4052,184 +4068,187 @@ export struct OverviewPane {
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Column() {
-        // Top Navigation Bar
-        Row() {
-          // Leading 44x44 Menu button (hidden when sidebar expanded or rail visible)
-          if (!this.hideMenuButton) {
-            Stack({ alignContent: Alignment.TopEnd }) {
-              Row() {
-                HermeshSymbol({
-                  name: 'sidebar.left',
-                  sizeVp: 18,
-                  color: this.palette.ink,
-                })
-              }
-              .width(44)
-              .height(44)
-              .borderRadius(22)
-              .backgroundColor(this.palette.surface)
-              .justifyContent(FlexAlign.Center)
+    Stack({ alignContent: Alignment.Top }) {
+      // Full-bleed edge-to-edge body (scrolls smoothly behind frosted top bar & bottom home indicator)
+      if (!this.world.loaded) {
+        Column({ space: 14 }) {
+          if (this.world.unreachableBanner !== null) {
+            Row() {
+              this.renderUnreachableNotice(this.world.unreachableBanner!)
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: this.topInsetVp + 68 })
+          }
 
-              if (this.attentionCount > 0) {
-                Row()
-                  .width(9)
-                  .height(9)
-                  .borderRadius(4.5)
-                  .backgroundColor(this.palette.indicatorOrange)
-                  .margin({ top: 2, right: 2 })
-              }
+          Column({ space: 12 }) {
+            LoadingProgress()
+              .width(28)
+              .height(28)
+              .color(this.palette.inkSecondary)
+            Text(L('Reading your machines…'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+      } else {
+        // Scrollable Overview sections in exact iOS OverviewView order
+        Scroll() {
+          Column({ space: 22 }) {
+            // 1. UnreachableNotice
+            if (this.world.unreachableBanner !== null) {
+              this.renderUnreachableNotice(this.world.unreachableBanner!)
+            }
+
+            // 2. Demo section when isDemo
+            if (this.isDemo) {
+              this.renderDemoCard()
+            }
+
+            // 3. Swipeable / stacked NeedsDeck
+            if (this.overviewNeeds().length > 0) {
+              this.renderNeedsDeck()
+            }
+
+            // 4. RunningTiles
+            if (this.runningTeam.length > 0) {
+              this.renderRunningTiles()
+            }
+
+            // 5. First dashed empty-sessions card
+            if (this.hasZeroSessionsYet()) {
+              this.renderFirstEmptySessionCard()
+            }
+
+            // 6. LinkMapView using ArkUI Canvas
+            this.renderLinkMapCard()
+
+            // 7. Recently Finished OR Through node-filtered sessions
+            if (this.currentLinkMap().pickedNodeId.length > 0) {
+              this.renderThroughNodeSection()
+            } else if (this.finishedTeam.length > 0) {
+              this.renderRecentlyFinishedSection()
+            }
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: this.topInsetVp + 68, bottom: this.bottomInsetVp + 38 })
+        }
+        .width('100%')
+        .height('100%')
+        .align(Alignment.Top)
+        .autoAdjustScrollBarMargin(true)
+      }
+
+      // Floating Immersive Top Navigation Bar (extends seamlessly behind status bar with native blur & glass buttons)
+      Row() {
+        // Leading 44x44 Menu button (hidden when sidebar expanded or rail visible)
+        if (!this.hideMenuButton) {
+          Stack({ alignContent: Alignment.TopEnd }) {
+            Row() {
+              HermeshSymbol({
+                name: 'sidebar.left',
+                sizeVp: 18,
+                color: this.palette.ink,
+              })
             }
             .width(44)
             .height(44)
-            .onClick(() => {
-              AppStore.instance.setDrawerOpen(true);
-            })
-          } else {
-            Row().width(44).height(44)
-          }
+            .borderRadius(22)
+            .backgroundColor(this.palette.surface)
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+            .justifyContent(FlexAlign.Center)
 
-          // Centered SyncLine (MovingMarkView / HermeshMarkView + text) when syncing/offline, else Overview title
-          if (this.syncText.length > 0) {
-            Row({ space: 7 }) {
-              if (this.syncOffline) {
-                Row() {
-                  HermeshMarkView({
-                    sizeVp: 15,
-                    mono: true,
-                    monoHex: this.palette.inkSecondary,
-                    isDark: this.palette.isDark,
-                  })
-                }
-                .opacity(0.45)
-              } else {
-                MovingMarkView({
+            if (this.attentionCount > 0) {
+              Row()
+                .width(9)
+                .height(9)
+                .borderRadius(4.5)
+                .backgroundColor(this.palette.indicatorOrange)
+                .margin({ top: 2, right: 2 })
+            }
+          }
+          .width(44)
+          .height(44)
+          .onClick(() => {
+            AppStore.instance.setDrawerOpen(true);
+          })
+        } else {
+          Row().width(44).height(44)
+        }
+
+        // Centered SyncLine (MovingMarkView / HermeshMarkView + text) when syncing/offline, else Overview title
+        if (this.syncText.length > 0) {
+          Row({ space: 7 }) {
+            if (this.syncOffline) {
+              Row() {
+                HermeshMarkView({
                   sizeVp: 15,
-                  motion: 'seq',
                   mono: true,
                   monoHex: this.palette.inkSecondary,
                   isDark: this.palette.isDark,
                 })
               }
-
-              Text(this.syncText)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Regular)
-                .fontColor(this.palette.inkSecondary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .opacity(0.45)
+            } else {
+              MovingMarkView({
+                sizeVp: 15,
+                motion: 'seq',
+                mono: true,
+                monoHex: this.palette.inkSecondary,
+                isDark: this.palette.isDark,
+              })
             }
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-            .padding({ left: 8, right: 8 })
-          } else {
-            Text(L('Overview'))
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
+
+            Text(this.syncText)
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Regular)
+              .fontColor(this.palette.inkSecondary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
           }
-
-          // Trailing 44x44 '+' menu button
-          Row() {
-            HermeshSymbol({
-              name: 'plus',
-              sizeVp: 19,
-              color: this.palette.ink,
-              strokeWidth: 2.0,
-            })
-          }
-          .width(44)
-          .height(44)
-          .borderRadius(22)
-          .backgroundColor(this.palette.surface)
+          .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
-          .onClick(() => {
-            this.plusMenuOpen = !this.plusMenuOpen;
+          .padding({ left: 8, right: 8 })
+        } else {
+          Text(L('Overview'))
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .textAlign(TextAlign.Center)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+
+        // Trailing 44x44 '+' menu button
+        Row() {
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 19,
+            color: this.palette.ink,
+            strokeWidth: 2.0,
           })
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-
-        // Gate on world.loaded matching OverviewView.swift:100-115
-        if (!this.world.loaded) {
-          Column({ space: 14 }) {
-            if (this.world.unreachableBanner !== null) {
-              Row() {
-                this.renderUnreachableNotice(this.world.unreachableBanner!)
-              }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 4 })
-            }
-
-            Column({ space: 12 }) {
-              LoadingProgress()
-                .width(28)
-                .height(28)
-                .color(this.palette.inkSecondary)
-              Text(L('Reading your machines…'))
-                .fontSize(13.5)
-                .fontColor(this.palette.inkSecondary)
-            }
-            .width('100%')
-            .layoutWeight(1)
-            .justifyContent(FlexAlign.Center)
-          }
-          .width('100%')
-          .layoutWeight(1)
-        } else {
-          // Scrollable Overview sections in exact iOS OverviewView order
-          Scroll() {
-            Column({ space: 22 }) {
-              // 1. UnreachableNotice
-              if (this.world.unreachableBanner !== null) {
-                this.renderUnreachableNotice(this.world.unreachableBanner!)
-              }
-
-              // 2. Demo section when isDemo
-              if (this.isDemo) {
-                this.renderDemoCard()
-              }
-
-              // 3. Swipeable / stacked NeedsDeck
-              if (this.overviewNeeds().length > 0) {
-                this.renderNeedsDeck()
-              }
-
-              // 4. RunningTiles
-              if (this.runningTeam.length > 0) {
-                this.renderRunningTiles()
-              }
-
-              // 5. First dashed empty-sessions card
-              if (this.hasZeroSessionsYet()) {
-                this.renderFirstEmptySessionCard()
-              }
-
-              // 6. LinkMapView using ArkUI Canvas
-              this.renderLinkMapCard()
-
-              // 7. Recently Finished OR Through node-filtered sessions
-              if (this.currentLinkMap().pickedNodeId.length > 0) {
-                this.renderThroughNodeSection()
-              } else if (this.finishedTeam.length > 0) {
-                this.renderRecentlyFinishedSection()
-              }
-            }
-            .width('100%')
-            .padding({ left: 16, right: 16, top: 6, bottom: 38 })
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .align(Alignment.Top)
-        }
+        .width(44)
+        .height(44)
+        .borderRadius(22)
+        .backgroundColor(this.palette.surface)
+        .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+        .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => {
+          this.plusMenuOpen = !this.plusMenuOpen;
+        })
       }
       .width('100%')
-      .height('100%')
+      .padding({ left: 16, right: 16, top: this.topInsetVp + 8, bottom: 10 })
+      .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+      .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
 
       // Trailing '+' Popover Menu with full-screen transparent outside-tap backdrop
       if (this.plusMenuOpen) {
@@ -4277,11 +4296,11 @@ export struct OverviewPane {
       })
     }
     .width(240)
-    .margin({ top: 58, right: 16 })
+    .margin({ top: this.topInsetVp + 58, right: 16 })
     .backgroundColor(this.palette.isDark ? '#242429' : '#FFFFFF')
     .borderRadius(16)
     .border({ width: 0.5, color: this.palette.border })
-    .shadow({ radius: 20, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 })
+    .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
   }
 
   @Builder

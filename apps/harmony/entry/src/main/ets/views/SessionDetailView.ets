@@ -6,7 +6,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -14,8 +14,11 @@ import {
   AgentLogoView,
   copyTextToClipboard,
   EnvironmentBadgeView,
+  hermeshBarBlurOptions,
+  hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
+  hermeshPointLightEffect,
   HermeshSegmentControl,
   HermeshSymbol,
   LIGHT_PALETTE,
@@ -1054,7 +1057,6 @@ export struct SessionDetailView {
   private deferredTailProjection: RichSessionDetailDto | null = null;
   private backgroundScrollStepId: string = '';
   private lastProviderVersionsStamp: string = '';
-  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private readonly closeSessionOverlay = (): boolean => {
     if (this.showingSide || this.sidePanelOpen) {
       this.showingSide = false;
@@ -1083,6 +1085,9 @@ export struct SessionDetailView {
   private readonly listScroller: ListScroller = new ListScroller();
   @State private hasQuotaItems: boolean = false;
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
+  @State private topInsetVp: number = AppStore.instance.topInsetVp;
+  @State private bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State private keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
 
@@ -1099,7 +1104,6 @@ export struct SessionDetailView {
     });
     AppStore.instance.sessionBackHandler = this.closeSessionOverlay;
     try {
-      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch {
       // Best-effort keyboard avoid mode update
@@ -1136,11 +1140,6 @@ export struct SessionDetailView {
     }
     if (AppStore.instance.sessionBackHandler === this.closeSessionOverlay) {
       AppStore.instance.sessionBackHandler = null;
-      try {
-        this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
-      } catch {
-        // Best-effort restore
-      }
     }
     clearTimeout(this.followTimer);
     if (this.thumbPreloadTimer >= 0) {
@@ -1717,6 +1716,9 @@ export struct SessionDetailView {
     this.railVisible = AppStore.instance.isRailVisible();
     this.attentionBadgeCount = AppStore.instance.attentionCount();
     this.isDemoMode = AppStore.instance.isDemo;
+    this.topInsetVp = AppStore.instance.topInsetVp;
+    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     if (this.sessionId.length > 0) {
       this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
     }
@@ -5671,11 +5673,8 @@ export struct SessionDetailView {
 
   @Builder
   mainSession() {
-    Stack() {
+    Stack({ alignContent: Alignment.Top }) {
       Column() {
-        // Top Bar (0 params, reads this.detail directly)
-        this.renderTopBar()
-
         if (this.detail === null) {
           Column({ space: 12 }) {
             MovingMarkView({
@@ -5689,9 +5688,10 @@ export struct SessionDetailView {
           }
           .width('100%')
           .layoutWeight(1)
+          .padding({ top: this.topInsetVp + 56 })
           .justifyContent(FlexAlign.Center)
         } else {
-          // Main Scrollable Transcript List (includes inline active spine, git capsule, queue, question & plan review)
+          // Main Scrollable Transcript List (scrolls smoothly behind the frosted floating top bar)
           Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
             this.renderTranscriptList()
             AgentQuotaStrip({ hasItems: $hasQuotaItems, palette: this.palette, heldLeft: this.heldLeft, aboveButton: !this.followEnd })
@@ -5712,6 +5712,7 @@ export struct SessionDetailView {
                 .height(44)
                 .padding(0)
                 .backgroundColor(this.palette.brandAccent)
+                .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
                 .margin({ left: 16, right: 16, bottom: 12 })
                 .onClick(() => {
                   this.scrollToTranscriptEnd(true);
@@ -5733,6 +5734,9 @@ export struct SessionDetailView {
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.bg)
+
+      // Floating Frosted Top Bar (extends behind status bar)
+      this.renderTopBar()
 
       // Anchored Top-Right More Action Menu Popover
       if (this.moreMenuOpen) {
@@ -5824,12 +5828,8 @@ export struct SessionDetailView {
           .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 6,
-            color: this.palette.isDark ? '#26000000' : '#0D000000',
-            offsetX: 0,
-            offsetY: 2,
-          })
+          .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+          .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
           .id('session-back')
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -5851,12 +5851,8 @@ export struct SessionDetailView {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 6,
-              color: this.palette.isDark ? '#26000000' : '#0D000000',
-              offsetX: 0,
-              offsetY: 2,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
 
             if (this.attentionBadgeCount > 0) {
               Row()
@@ -5906,12 +5902,8 @@ export struct SessionDetailView {
             .height(40)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 6,
-              color: this.palette.isDark ? '#26000000' : '#0D000000',
-              offsetX: 0,
-              offsetY: 2,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .id('session-side-panel-toggle')
             .accessibilityText(L('Show Side Panel'))
             .onClick(() => {
@@ -5938,12 +5930,8 @@ export struct SessionDetailView {
             .height(40)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 6,
-              color: this.palette.isDark ? '#26000000' : '#0D000000',
-              offsetX: 0,
-              offsetY: 2,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .id('session-more')
             .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
             .onClick(() => {
@@ -6005,19 +5993,16 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius(21)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 8,
-        color: this.palette.isDark ? '#28000000' : '#0E000000',
-        offsetX: 0,
-        offsetY: 2,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+      .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
       .onClick(() => {
         this.openSessionInfoSheet();
       })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-    .backgroundColor(this.palette.bg)
+    .padding({ left: 14, right: 14, top: this.topInsetVp + 6, bottom: 8 })
+    .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
   }
 
   @Builder
@@ -6152,17 +6137,12 @@ export struct SessionDetailView {
         }
         .constraintSize({ maxHeight: '82%' })
         .width(236)
-        .margin({ top: 54, right: 14 })
+        .margin({ top: this.topInsetVp + 54, right: 14 })
         .backgroundColor(this.palette.surface)
         .borderRadius(16)
         .clip(true)
         .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 28,
-          color: this.palette.isDark ? '#58000000' : '#26000000',
-          offsetX: 0,
-          offsetY: 10,
-        })
+        .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
       }
     }
     .width('100%')
@@ -6410,6 +6390,13 @@ export struct SessionDetailView {
   renderTranscriptList() {
     if (this.detail !== null) {
       List({ space: 13, scroller: this.listScroller }) {
+        // Top clearance for floating frosted top bar + status bar
+        ListItem() {
+          Row()
+            .width('100%')
+            .height(this.topInsetVp + 56)
+        }
+
         // Earlier history pagination button (expands local 24-step window first, then remote page)
         if (this.hasMoreVisibleOrRemoteEarlier()) {
           ListItem() {
@@ -10462,15 +10449,10 @@ export struct SessionDetailView {
           .backgroundColor(this.palette.surface)
           .borderRadius(24)
           .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 16,
-            color: this.palette.isDark ? '#38000000' : '#12000000',
-            offsetX: 0,
-            offsetY: 4,
-          })
+          .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, false))
         }
         .width('100%')
-        .margin({ left: 0, right: 0, top: 4, bottom: 8 })
+        .margin({ left: 0, right: 0, top: 4, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
         .padding({ left: 12, right: 12 })
         .alignItems(HorizontalAlign.Center)
       } else if (
@@ -10857,12 +10839,7 @@ export struct SessionDetailView {
           .backgroundColor(this.palette.surface)
           .borderRadius(24)
           .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 16,
-            color: this.palette.isDark ? '#38000000' : '#12000000',
-            offsetX: 0,
-            offsetY: 4,
-          })
+          .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
 
           if (this.isCollaborator()) {
             Text(
@@ -10881,7 +10858,7 @@ export struct SessionDetailView {
           }
         }
         .width('100%')
-        .padding({ left: 12, right: 12, top: 4, bottom: 8 })
+        .padding({ left: 12, right: 12, top: 4, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
         .alignItems(HorizontalAlign.Center)
       }
     }
