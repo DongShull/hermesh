@@ -433,6 +433,7 @@ export class AppStore {
   windowWidthVp: number = 390;
   topInsetVp: number = 36;
   bottomInsetVp: number = 24;
+  keyboardHeightVp: number = 0;
 
   // Navigation shell: Root + Route stack + Sheet host + Account Settings sheet + Drawer/Rail
   root: string = 'Her'; // 'Her' | 'Overview' | 'Sessions' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
@@ -726,6 +727,12 @@ export class AppStore {
   private updateSystemBars(): void {
     if (this.mainWindow === null) return;
     const ink = this.darkMode ? '#FFFFFF' : '#111111';
+    const bgHex = this.darkMode ? '#0B0B0D' : '#F2F2F7';
+    try {
+      this.mainWindow.setWindowBackgroundColor(bgHex);
+    } catch {
+      // Best-effort immersive window background sync
+    }
     try {
       this.mainWindow.setWindowSystemBarProperties({
         statusBarColor: '#00000000',
@@ -791,6 +798,13 @@ export class AppStore {
     this.windowWidthVp = widthVp > 0 ? widthVp : wide ? 800 : 390;
     this.topInsetVp = topVp;
     this.bottomInsetVp = bottomVp;
+    this.notify();
+  }
+
+  setKeyboardHeightVp(heightVp: number): void {
+    const next = heightVp > 0 ? Math.round(heightVp) : 0;
+    if (this.keyboardHeightVp === next) return;
+    this.keyboardHeightVp = next;
     this.notify();
   }
 

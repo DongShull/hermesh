@@ -3643,8 +3643,11 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     const listeners = new Map<string, Set<unknown>>();
     const mockWin = {
       setWindowLayoutFullScreen: () => Promise.resolve(),
+      setWindowBackgroundColor: () => {},
+      getUIContext: () => ({ px2vp: (v: number) => v / 3, setKeyboardAvoidMode: () => {} }),
       getWindowProperties: () => ({ windowRect: { width: 1080 } }),
-      getWindowAvoidArea: () => ({ topRect: { height: 108 }, bottomRect: { height: 60 } }),
+      getWindowAvoidArea: (t: number) =>
+        t === 3 ? { topRect: { height: 0 }, bottomRect: { height: 0 } } : { topRect: { height: 108 }, bottomRect: { height: 60 } },
       on(ev: string, cb: unknown) {
         events.push(`on:${ev}`);
         const s = listeners.get(ev) ?? new Set<unknown>();
@@ -3667,6 +3670,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
         if (attachedWin === w) attachedWin = null;
       },
       setLayoutMetrics() {},
+      setKeyboardHeightVp() {},
       notify() {},
     };
     let loadCb: ((err?: { code?: number; message?: string }) => void) | null = null;
@@ -3686,7 +3690,8 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       UIAbility: class {},
       AppStore: { instance: mockStore },
       display: { getDefaultDisplaySync: () => ({ densityPixels: 3 }) },
-      window: { AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_NAVIGATION_INDICATOR: 5 } },
+      KeyboardAvoidMode: { OFFSET: 0, RESIZE: 1 },
+      window: { AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_KEYBOARD: 3, TYPE_NAVIGATION_INDICATOR: 5 } },
     }) as {
       onWindowStageCreate(stage: unknown): void;
       onWindowStageDestroy(): void;
@@ -3702,13 +3707,16 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     assert.equal(attachedWin, mockWin);
     assert.equal(listeners.get("avoidAreaChange")?.size, 1);
     assert.equal(listeners.get("windowSizeChange")?.size, 1);
+    assert.equal(listeners.get("keyboardHeightChange")?.size, 1);
 
     ability.onWindowStageDestroy();
     assert.equal(attachedWin, null);
     assert.equal(listeners.get("avoidAreaChange")?.size, 0);
     assert.equal(listeners.get("windowSizeChange")?.size, 0);
+    assert.equal(listeners.get("keyboardHeightChange")?.size, 0);
     assert.ok(events.includes("off:avoidAreaChange"));
     assert.ok(events.includes("off:windowSizeChange"));
+    assert.ok(events.includes("off:keyboardHeightChange"));
     assert.ok(events.includes("detachWindow"));
   });
 
@@ -8771,6 +8779,73 @@ describe("P1 final infrastructure parity (P1-40/41/42)", () => {
       HuksHappy.HuksChallengeType.HUKS_CHALLENGE_TYPE_NONE,
     );
     assert.equal(generated[0]!.find((p) => p.tag === tags.HUKS_TAG_AUTH_TIMEOUT)?.value, 5);
+  });
+
+  test("UserIAM authentication includes FACE (ATL2 and 2D ATL1 fallback) alongside FINGERPRINT and PIN", async () => {
+    const script = stripTypeScriptTypes(
+      readEts("security/HuksSigner")
+        .replace(/^import[\s\S]*?;\s*$/gm, "")
+        .replace(/\bexport\s+(?=(?:async\s+)?function|const|class|interface|type)/g, ""),
+    );
+    const runProbe = async (faceAtl2Supported: boolean, faceAtl1Supported: boolean) => {
+      const captured: Array<{ authType: number[]; authTrustLevel: number; skipLockedBiometricAuth?: boolean }> = [];
+      const userAuth = {
+        UserAuthType: { PIN: 1, FACE: 2, FINGERPRINT: 4 },
+        AuthTrustLevel: { ATL1: 10000, ATL2: 20000 },
+        UserAuthResultCode: { SUCCESS: 12500000 },
+        getAvailableStatus(type: number, level: number) {
+          if (type === 2 && level === 20000 && !faceAtl2Supported) throw new Error("12500006");
+          if (type === 2 && level === 10000 && !faceAtl1Supported) throw new Error("12500005");
+        },
+        getUserAuthInstance(authParam: { authType: number[]; authTrustLevel: number; skipLockedBiometricAuth?: boolean }) {
+          const listener: { onResult?: (r: { result: number; token?: Uint8Array }) => void } = {};
+          return {
+            on(_event: string, cb: typeof listener) { listener.onResult = cb.onResult; },
+            off(_event: string) {},
+            start() {
+              captured.push({
+                authType: Array.from(authParam.authType),
+                authTrustLevel: authParam.authTrustLevel,
+                skipLockedBiometricAuth: authParam.skipLockedBiometricAuth,
+              });
+              listener.onResult?.({ result: 12500000, token: new Uint8Array([1, 2, 3]) });
+            },
+          };
+        },
+      };
+      const api = runInNewContext(script + "\n({ confirmLocalDeviceOwner })", {
+        DEBUG: false,
+        bytesToHex: (bytes: Uint8Array) => Buffer.from(bytes).toString("hex"),
+        keyId: () => "mock-key-id",
+        L: String,
+        fileIo: { accessSync: () => false },
+        util: {
+          TextDecoder: class { decodeToString(_b: Uint8Array) { return "{}"; } },
+          TextEncoder: class { encodeInto(s: string) { return new Uint8Array(Buffer.from(s)); } },
+        },
+        cryptoFramework: {
+          createRandom: () => ({ generateRandomSync: (n: number) => ({ data: crypto.randomBytes(n) }) }),
+        },
+        huks: {},
+        userAuth,
+      }) as { confirmLocalDeviceOwner(title: string): Promise<boolean> };
+      await api.confirmLocalDeviceOwner("Verify");
+      return captured[0]!;
+    };
+
+    const atl2Res = await runProbe(true, true);
+    assert.deepEqual(atl2Res.authType, [2, 4, 1]);
+    assert.equal(atl2Res.authTrustLevel, 20000);
+    assert.equal(atl2Res.skipLockedBiometricAuth, true);
+
+    const atl1Fallback = await runProbe(false, true);
+    assert.deepEqual(atl1Fallback.authType, [2, 4, 1]);
+    assert.equal(atl1Fallback.authTrustLevel, 10000);
+    assert.equal(atl1Fallback.skipLockedBiometricAuth, true);
+
+    const noFace = await runProbe(false, false);
+    assert.deepEqual(noFace.authType, [4, 1]);
+    assert.equal(noFace.authTrustLevel, 20000);
   });
 
   test("P1-40: silent signing batches never flash modal and firstSetup cancellation clears quietly", async () => {

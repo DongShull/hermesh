@@ -8,7 +8,7 @@ import { DEBUG } from '../../../../build/default/generated/profile/default/Build
 //   - Routes App Linking (`https://hermesh.io/{p,s,j}*`, `hermesh://`), notification tap & quick-reply, and E2E Want parameters
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want, contextConstant } from '@kit.AbilityKit';
-import { display, window } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AppStore, LaunchAutomationParams } from '../model/AppModel';
 import { bootstrapRuntime } from '../model/Bootstrap';
 import { RenderBridgeManager } from '../render/RenderEngines';
@@ -21,6 +21,7 @@ export default class EntryAbility extends UIAbility {
   private windowDestroyed: boolean = false;
   private avoidAreaListener: ((_data: window.AvoidAreaOptions) => void) | null = null;
   private windowSizeListener: ((_size: window.Size) => void) | null = null;
+  private keyboardHeightListener: ((_heightPx: number) => void) | null = null;
   private launchParams: LaunchAutomationParams = {
     autoDemo: false,
     e2eSetupRelay: '',
@@ -141,32 +142,64 @@ export default class EntryAbility extends UIAbility {
           this.mainWindow = win;
           try {
             AppStore.instance.attachWindow(win);
+            try {
+              win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+            } catch {
+              // Best-effort global RESIZE keyboard avoidance
+            }
+            const pxToVp = (px: number): number => {
+              if (px <= 0) return 0;
+              try {
+                const uiCtx = win.getUIContext();
+                if (uiCtx && typeof uiCtx.px2vp === 'function') {
+                  return uiCtx.px2vp(px);
+                }
+              } catch {
+                // Fallback to display density
+              }
+              const density = display.getDefaultDisplaySync().densityPixels || 3.0;
+              return px / density;
+            };
             const updateMetrics = (): void => {
               if (this.windowDestroyed || this.mainWindow !== win) {
                 return;
               }
               try {
                 const props = win.getWindowProperties();
-                const density = display.getDefaultDisplaySync().densityPixels || 3.0;
-                const widthVp = props.windowRect.width / density;
+                const widthVp = pxToVp(props.windowRect.width);
                 const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
                 const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-                const topVp = Math.max(24, Math.round(sysArea.topRect.height / density));
-                const botVp = Math.max(12, Math.round(navArea.bottomRect.height / density));
+                const kbArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD);
+                const topVp = Math.max(0, Math.round(pxToVp(sysArea.topRect.height)));
+                const rawBotPx = navArea.bottomRect.height > 0 ? navArea.bottomRect.height : sysArea.bottomRect.height;
+                const botVp = Math.max(0, Math.round(pxToVp(rawBotPx)));
+                const kbVp = Math.max(0, Math.round(pxToVp(kbArea.bottomRect.height)));
                 AppStore.instance.setLayoutMetrics(widthVp >= 600, topVp, botVp, widthVp);
+                AppStore.instance.setKeyboardHeightVp(kbVp);
               } catch {
                 AppStore.instance.setLayoutMetrics(false, 36, 20, 390);
               }
             };
-            this.avoidAreaListener = (_data: window.AvoidAreaOptions): void => {
+            this.avoidAreaListener = (data: window.AvoidAreaOptions): void => {
+              if (data && data.type === window.AvoidAreaType.TYPE_KEYBOARD && data.area && data.area.bottomRect) {
+                AppStore.instance.setKeyboardHeightVp(Math.max(0, Math.round(pxToVp(data.area.bottomRect.height))));
+                return;
+              }
               updateMetrics();
             };
             this.windowSizeListener = (_size: window.Size): void => {
               updateMetrics();
             };
+            this.keyboardHeightListener = (heightPx: number): void => {
+              if (this.windowDestroyed || this.mainWindow !== win) {
+                return;
+              }
+              AppStore.instance.setKeyboardHeightVp(Math.max(0, Math.round(pxToVp(heightPx))));
+            };
             win.setWindowLayoutFullScreen(true).then(updateMetrics).catch(updateMetrics);
             win.on('avoidAreaChange', this.avoidAreaListener);
             win.on('windowSizeChange', this.windowSizeListener);
+            win.on('keyboardHeightChange', this.keyboardHeightListener);
           } catch {
             // Fallback layout metrics remain active
           }
@@ -203,6 +236,7 @@ export default class EntryAbility extends UIAbility {
     if (win === null) {
       this.avoidAreaListener = null;
       this.windowSizeListener = null;
+      this.keyboardHeightListener = null;
       return;
     }
     if (this.avoidAreaListener !== null) {
@@ -220,6 +254,14 @@ export default class EntryAbility extends UIAbility {
         // Window may already be destroyed
       }
       this.windowSizeListener = null;
+    }
+    if (this.keyboardHeightListener !== null) {
+      try {
+        win.off('keyboardHeightChange', this.keyboardHeightListener);
+      } catch {
+        // Window may already be destroyed
+      }
+      this.keyboardHeightListener = null;
     }
   }
 
