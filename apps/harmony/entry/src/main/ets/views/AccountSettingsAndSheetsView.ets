@@ -10521,46 +10521,48 @@ struct ConnectAgentSheetPane {
               }
 
               Row({ space: 10 }) {
-                Row({ space: 8 }) {
-                  HermeshSymbol({
-                    name: 'doc.on.doc',
-                    sizeVp: 16,
-                    color: '#FFFFFF',
-                  })
-                  Text(L('Copy'))
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor('#FFFFFF')
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'doc.on.doc',
+                      sizeVp: 16,
+                      color: '#FFFFFF',
+                    })
+                    Text(L('Copy'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor('#FFFFFF')
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
                 }
                 .layoutWeight(1)
                 .height(46)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
                 .backgroundColor(this.palette.brandAccent)
-                .borderRadius(23)
                 .onClick(() => {
                   copyTextToClipboard(this.activeInstructionText());
                   AppStore.instance.showToast(L('Copied'));
                 })
 
-                Row({ space: 6 }) {
-                  HermeshSymbol({
-                    name: 'square.and.arrow.up',
-                    sizeVp: 16,
-                    color: this.palette.brandAccent,
-                  })
-                  Text(L('Send…'))
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'square.and.arrow.up',
+                      sizeVp: 16,
+                      color: this.palette.brandAccent,
+                    })
+                    Text(L('Send…'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
                 }
                 .layoutWeight(1)
                 .height(46)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
-                .borderRadius(23)
                 .onClick(() => {
                   AppStore.instance.shareText(this.activeInstructionText());
                 })

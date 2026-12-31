@@ -5919,7 +5919,7 @@ export struct UsageLimitsSheetView {
 
       // Sheet Top Bar: circular 30x30 'xmark' Close button + reactive Segmented [Limits | Usage] pill + 30x30 Refresh button
       Row({ space: 10 }) {
-        Row() {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 13.5,
@@ -5929,9 +5929,7 @@ export struct UsageLimitsSheetView {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.closeSheet();
@@ -5959,7 +5957,7 @@ export struct UsageLimitsSheetView {
           Blank()
         }
 
-        Row() {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'arrow.clockwise',
             sizeVp: 14,
@@ -5969,9 +5967,7 @@ export struct UsageLimitsSheetView {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .id('stats-refresh').accessibilityText(L('Refresh'))
         .onClick(() => {
           this.refreshCurrent();

@@ -4876,12 +4876,11 @@ export struct HerPane {
           Row({ space: 8 }) {
             if (!(this.sessionId.length > 0 && this.herState.awaitingConversation)) {
               Stack({ alignContent: Alignment.TopEnd }) {
-                Row() {
+                Button({ type: ButtonType.Circle, stateEffect: true }) {
                   HerEcgIconView({ sizeVp: 20, strokeHex: this.palette.ink })
                 }
                 .width(44)
                 .height(44)
-                .borderRadius(22)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
                 .shadow({
@@ -4890,7 +4889,13 @@ export struct HerPane {
                   offsetX: 0,
                   offsetY: 3,
                 })
-                .justifyContent(FlexAlign.Center)
+                .id('her-progress')
+                .accessibilityText(herL('Progress'))
+                .onClick(() => {
+                  this.taskListOpen = false;
+                  this.moreMenuOpen = false;
+                  AppStore.instance.pushRoute(createRouteEntry('Progress'));
+                })
 
                 if (this.progressDotKind().length > 0) {
                   Row()
@@ -4903,21 +4908,15 @@ export struct HerPane {
                         : this.palette.brandAccent
                     )
                     .margin({ top: 9, right: 8 })
+                    .hitTestBehavior(HitTestMode.None)
                 }
               }
               .width(44)
               .height(44)
-              .id('her-progress')
-              .accessibilityText(herL('Progress'))
-              .onClick(() => {
-                this.taskListOpen = false;
-                this.moreMenuOpen = false;
-                AppStore.instance.pushRoute(createRouteEntry('Progress'));
-              })
             }
 
             // More button (`44x44vp`)
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'ellipsis',
                 sizeVp: 18,
@@ -4928,7 +4927,6 @@ export struct HerPane {
             .accessibilityText(L('More'))
             .width(44)
             .height(44)
-            .borderRadius(22)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .shadow({
@@ -4937,7 +4935,6 @@ export struct HerPane {
               offsetX: 0,
               offsetY: 3,
             })
-            .justifyContent(FlexAlign.Center)
             .onClick(() => {
               this.taskListOpen = false;
               this.moreMenuOpen = !this.moreMenuOpen;
@@ -6935,23 +6932,25 @@ export struct HerPane {
 
           // Live Browser Takeover button when `canOpenLiveBrowser`
           if (this.herState.pendingApproval.canOpenLiveBrowser) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'globe',
-                sizeVp: 16,
-                color: this.palette.ink,
-              })
-              Text(herL('Open Remote Page'))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'globe',
+                  sizeVp: 16,
+                  color: this.palette.ink,
+                })
+                Text(herL('Open Remote Page'))
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .justifyContent(FlexAlign.Center)
             }
             .width('100%')
             .height(40)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .border({ width: 0.5, color: this.palette.border })
-            .justifyContent(FlexAlign.Center)
             .onClick(() => {
               const ap = this.herState.pendingApproval;
               if (ap === null) return;

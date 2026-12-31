@@ -5894,7 +5894,7 @@ export struct SessionDetailView {
           }
 
           if (this.sideWide && !this.sidePanelOpen) {
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'sidebar.right',
                 sizeVp: 18,
@@ -5904,8 +5904,6 @@ export struct SessionDetailView {
             }
             .width(40)
             .height(40)
-            .borderRadius(20)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .shadow({
@@ -5929,7 +5927,7 @@ export struct SessionDetailView {
               badgeColor: this.palette.brandAccent,
             },
           }) {
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'ellipsis',
                 sizeVp: 18,
@@ -5938,8 +5936,6 @@ export struct SessionDetailView {
             }
             .width(40)
             .height(40)
-            .borderRadius(20)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .shadow({

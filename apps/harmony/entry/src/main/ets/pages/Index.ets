@@ -1210,29 +1210,27 @@ struct Index {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      Text(L('Exit Demo'))
+      Button(L('Exit Demo'), { type: ButtonType.Normal, stateEffect: true })
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(paletteForMode(this.darkMode).accentText)
+        .backgroundColor(Color.Transparent)
+        .borderRadius(8)
         .padding({ left: 10, right: 10, top: 8, bottom: 8 })
         .onClick(() => {
           AppStore.instance.exitDemoMode(false);
         })
 
-      Row() {
-        Text(L('Connect My Computer'))
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
-      }
-      .height(34)
-      .padding({ left: 14, right: 14 })
-      .alignItems(VerticalAlign.Center)
-      .backgroundColor(paletteForMode(this.darkMode).brandAccent)
-      .borderRadius(17)
-      .onClick(() => {
-        AppStore.instance.exitDemoMode(true);
-      })
+      Button(L('Connect My Computer'), { type: ButtonType.Capsule, stateEffect: true })
+        .fontSize(13.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FFFFFF')
+        .height(34)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(paletteForMode(this.darkMode).brandAccent)
+        .onClick(() => {
+          AppStore.instance.exitDemoMode(true);
+        })
     }
     .width('100%')
     .padding({ left: 18, right: 18, top: 10, bottom: Math.max(10, this.bottomInsetVp) })
