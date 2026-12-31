@@ -9,6 +9,8 @@ import { MarkdownView } from '../render/MarkdownView';
 
 @Component
 export struct SideChatPanel {
+  @Prop keyboardOpen: boolean = false;
+  @Prop bottomInsetVp: number = 0;
   @Prop parentId: string = '';
   @Prop machineId: string = '';
   @Prop @Watch('syncParent') info: SideChatInfoDto;
@@ -638,6 +640,7 @@ export struct SideChatPanel {
           }
         }.width('100%').padding({ top: 14, bottom: 14 })
       }.layoutWeight(1).width('100%').align(Alignment.Top)
+      .onSizeChange(() => { if (this.atEnd) this.scroller.scrollEdge(Edge.Bottom); })
       .onWillScroll((offset: number) => { if (offset < 0) this.atEnd = false; })
       .onReachEnd(() => { this.atEnd = true; })
       if (this.retrying || this.problem) {
@@ -709,7 +712,7 @@ export struct SideChatPanel {
         }.enabled(!this.confirming && !this.isMachineOffline())
       }
     }
-    .id('side-chat').padding(16).backgroundColor(this.palette.bg).height('100%').width('100%')
+    .id('side-chat').padding({ left: 16, right: 16, top: 16, bottom: this.keyboardOpen ? 12 : this.bottomInsetVp + 12 }).backgroundColor(this.palette.bg).height('100%').width('100%')
 
       if (this.modelPickerOpen) {
         this.renderSideModelPickerModal()

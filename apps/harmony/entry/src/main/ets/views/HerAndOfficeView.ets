@@ -5550,7 +5550,7 @@ export struct HerPane {
         }
       }
       .width('100%')
-      .padding({ bottom: 18 })
+      .padding({ bottom: this.keyboardHeightVp > 0 ? 32 : 28 })
   }
 
   @Builder

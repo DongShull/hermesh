@@ -5609,6 +5609,7 @@ export struct SessionDetailView {
   @Builder
   sidePanel() {
     SideChatPanel({
+      keyboardOpen: this.keyboardHeightVp > 0, bottomInsetVp: this.bottomInsetVp,
       parentId: this.sessionId, machineId: this.effectiveMachineId(), info: this.sideInfo!,
       quoteVersion: this.sideQuoteVersion,
       palette: this.palette, mainStatus: this.detail?.session?.status ?? '',
@@ -6556,7 +6557,7 @@ export struct SessionDetailView {
       .padding({
         left: this.hasQuotaItems && this.heldLeft ? QUOTA_LIST_INSET : 18,
         right: this.hasQuotaItems && !this.heldLeft ? QUOTA_LIST_INSET : 18,
-        top: 10, bottom: 16,
+        top: 10, bottom: this.keyboardHeightVp > 0 ? 32 : 28,
       })
       .onScrollIndex((start: number, _end: number) => {
         this.noteInteraction();
