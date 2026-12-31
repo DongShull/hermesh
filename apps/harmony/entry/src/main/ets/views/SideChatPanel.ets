@@ -638,7 +638,7 @@ export struct SideChatPanel {
           } else {
             LoadingProgress().width(32)
           }
-        }.width('100%').padding({ top: 14, bottom: 14 })
+        }.width('100%').padding({ top: 14, bottom: this.keyboardOpen ? 32 : 28 })
       }.layoutWeight(1).width('100%').align(Alignment.Top)
       .onSizeChange(() => { if (this.atEnd) this.scroller.scrollEdge(Edge.Bottom); })
       .onWillScroll((offset: number) => { if (offset < 0) this.atEnd = false; })
