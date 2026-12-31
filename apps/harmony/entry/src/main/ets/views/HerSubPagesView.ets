@@ -5093,6 +5093,18 @@ struct HerFilesPageView {
               })
 
             if (this.versionBytes !== null) {
+              Text(L('Share'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+                .onClick(() => {
+                  const b = this.versionBytes;
+                  const f = this.selectedFile;
+                  if (b !== null && f !== null) {
+                    AppStore.instance.shareBytes(f.name, b);
+                  }
+                })
+
               Text(L('Save'))
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Medium)
@@ -5312,8 +5324,17 @@ struct HerConnectorTileView {
 @Component
 struct HerSettingsPageView {
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.loadAbilitySummaries();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State activeTab: string = AppStore.instance.getPref('herTab', 'work');
   @State searchOn: boolean | null = null;
@@ -6674,8 +6695,17 @@ struct HerThinkingChipsView {
 
 @Component
 struct HerModelPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.reloadModels();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State settings: HerModelsSettingsDto | null = null;
   @State loading: boolean = true;
@@ -8032,8 +8062,17 @@ struct HerModelChoicePageView {
 @Component
 struct HerProviderPageView {
   @Prop providerId: string = '';
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.loadProvider();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State providerRow: HerProviderRowDto | null = null;
   @State providerModels: Array<HerModelItemDto> = [];
@@ -8937,8 +8976,17 @@ struct HerMemoryPageView {
 
 @Component
 struct HerSkillsPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.reloadSkills();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State skillsView: HerSkillsViewDto | null = null;
   @State loading: boolean = true;
@@ -10478,8 +10526,17 @@ struct HerConnectorConnectModal {
 
 @Component
 struct HerConnectorsPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onConnectorsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastConnectorsRev: number = -1;
+
+  private onConnectorsRevChanged(): void {
+    const rev = this.herState.connectorsChangedRev ?? 0;
+    if (this.lastConnectorsRev >= 0 && rev !== this.lastConnectorsRev) {
+      this.reloadConnectors();
+    }
+    this.lastConnectorsRev = rev;
+  }
 
   @State data: HerConnectorsViewDto | null = null;
   @State loading: boolean = true;
@@ -11217,8 +11274,17 @@ struct HerConnectorGroupPageView {
 @Component
 struct HerConnectorDetailPageView {
   @Prop connectorName: string = '';
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onConnectorsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastConnectorsRev: number = -1;
+
+  private onConnectorsRevChanged(): void {
+    const rev = this.herState.connectorsChangedRev ?? 0;
+    if (this.lastConnectorsRev >= 0 && rev !== this.lastConnectorsRev) {
+      this.loadDetail();
+    }
+    this.lastConnectorsRev = rev;
+  }
 
   @State detail: HerConnectorDetailDto | null = null;
   @State checking: boolean = false;
@@ -13822,8 +13888,17 @@ struct HerChannelPlacePageView {
 
 @Component
 struct HerSearchPageView {
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.loadSearch();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State searchData: HerWebSearchDto | null = null;
   @State errorText: string = '';
@@ -14998,8 +15073,17 @@ struct HerLiveBrowserView {
 @Component
 struct HerBrowserPageView {
   @Prop route: AppRouteEntry = createRouteEntry('HerBrowser');
-  @Prop herState: HerMainStateDto = emptySubHerState();
+  @Prop @Watch('onSettingsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  private lastSettingsRev: number = -1;
+
+  private onSettingsRevChanged(): void {
+    const rev = this.herState.settingsChangedRev ?? 0;
+    if (this.lastSettingsRev >= 0 && rev !== this.lastSettingsRev) {
+      this.loadBrowser();
+    }
+    this.lastSettingsRev = rev;
+  }
 
   @State settings: HerBrowserSettingsDto | null = null;
   @State errorText: string = '';

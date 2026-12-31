@@ -15,8 +15,23 @@ import { AppStore } from '../model/AppModel';
 interface RowActionItemSpec {
   id: string;
   label: string;
+  subtitle?: string;
   icon: string;
   destructive: boolean;
+  disabled?: boolean;
+}
+
+interface ContinueOnTargetItem {
+  machineId: string;
+  name: string;
+  platform: string;
+  blockedReason: string;
+}
+
+interface ResolvedContinueOnMenu {
+  kind: string;
+  reason: string;
+  targets: Array<ContinueOnTargetItem>;
 }
 
 export function gitPushedTone(palette: HermeshPalette): string {
@@ -61,11 +76,15 @@ export struct SessionActions {
   onAction: (id: string) => void = () => {};
   onClose: () => void = () => {};
 
+  @State continueOnExpanded: boolean = false;
+
   aboutToAppear(): void {
+    this.continueOnExpanded = false;
     this.inspectCurrentRowGit();
   }
 
   private onActionRowChanged(): void {
+    this.continueOnExpanded = false;
     this.inspectCurrentRowGit();
   }
 
@@ -245,16 +264,85 @@ export struct SessionActions {
     }
   }
 
-  private rowPrimaryActionSpecs(row: SessionTreeRowDto): Array<RowActionItemSpec> {
+  private resolveContinueOnMenu(row: SessionTreeRowDto): ResolvedContinueOnMenu | null {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return null;
+    const state = eng.continueOnMenuState(row.sessionId);
+    const targets: Array<ContinueOnTargetItem> = [];
+    for (let i = 0; i < state.targetMachineIds.length; i++) {
+      const mid = state.targetMachineIds[i];
+      const m = AppStore.instance.world.machines.find((x) => x.machineId === mid);
+      const pre = eng.preflightSessionMigration(row.sessionId, mid);
+      targets.push({
+        machineId: mid,
+        name: m !== undefined ? m.name : mid,
+        platform: m?.platform ?? '',
+        blockedReason: pre.level === 'blocked' ? pre.reason : '',
+      });
+    }
+    return {
+      kind: state.kind,
+      reason: state.reason,
+      targets,
+    };
+  }
+
+  private rowPrimaryActionSpecs(
+    row: SessionTreeRowDto,
+    continueOn: ResolvedContinueOnMenu | null = null
+  ): Array<RowActionItemSpec> {
     const items: Array<RowActionItemSpec> = [];
     if (row.indentLevel === 0 && !row.isHer) {
-      const migSpec: RowActionItemSpec = {
-        id: 'migrate',
-        label: L('Continue On'),
-        icon: 'arrow.left.arrow.right',
-        destructive: false,
-      };
-      items.push(migSpec);
+      if (continueOn === null) {
+        items.push({
+          id: 'migrate',
+          label: L('Continue On'),
+          icon: 'arrow.left.arrow.right',
+          destructive: false,
+        });
+      } else if (continueOn.kind === 'targets') {
+        const targets = continueOn.targets;
+        if (targets.length === 1) {
+          const t = targets[0];
+          items.push({
+            id: `migrate:${t.machineId}`,
+            label: `${L('Continue On')} · ${t.name}`,
+            subtitle: t.blockedReason.length > 0 ? t.blockedReason : undefined,
+            icon: 'arrow.left.arrow.right',
+            destructive: false,
+            disabled: t.blockedReason.length > 0,
+          });
+        } else {
+          items.push({
+            id: targets.length > 1 ? 'migrate_expand' : 'migrate',
+            label: L('Continue On'),
+            icon: 'arrow.left.arrow.right',
+            destructive: false,
+          });
+          if (this.continueOnExpanded && targets.length > 1) {
+            for (let i = 0; i < targets.length; i++) {
+              const t = targets[i];
+              items.push({
+                id: `migrate:${t.machineId}`,
+                label: t.name,
+                subtitle: t.blockedReason.length > 0 ? t.blockedReason : undefined,
+                icon: t.platform.toLowerCase().includes('linux') ? 'desktopcomputer' : 'laptopcomputer',
+                destructive: false,
+                disabled: t.blockedReason.length > 0,
+              });
+            }
+          }
+        }
+      } else if (continueOn.kind === 'disabled') {
+        items.push({
+          id: 'migrate_disabled',
+          label: L('Continue On'),
+          subtitle: continueOn.reason.length > 0 ? continueOn.reason : L('Unavailable'),
+          icon: 'arrow.left.arrow.right',
+          destructive: false,
+          disabled: true,
+        });
+      }
     }
     if (row.status !== 'archived' && row.indentLevel === 0) {
       const pinSpec: RowActionItemSpec = {
@@ -664,7 +752,7 @@ export struct SessionActions {
           // Grouped primary actions card
           Column({ space: 0 }) {
             ForEach(
-              this.rowPrimaryActionSpecs(this.actionMenuRow),
+              this.rowPrimaryActionSpecs(this.actionMenuRow, this.resolveContinueOnMenu(this.actionMenuRow)),
               (spec: RowActionItemSpec, idx: number) => {
                 if (idx > 0) {
                   Row()
@@ -677,19 +765,50 @@ export struct SessionActions {
                   HermeshSymbol({
                     name: spec.icon,
                     sizeVp: 17,
-                    color: this.palette.ink,
+                    color: spec.disabled ? this.palette.inkTertiary : this.palette.ink,
                     strokeWidth: 1.85,
                   })
-                  Text(spec.label)
-                    .fontSize(15)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
+                  Column({ space: 2 }) {
+                    Text(spec.label)
+                      .fontSize(15)
+                      .fontColor(spec.disabled ? this.palette.inkTertiary : this.palette.ink)
+                    if (spec.subtitle !== undefined && spec.subtitle.length > 0) {
+                      Text(spec.subtitle)
+                        .fontSize(12)
+                        .fontColor(this.palette.inkTertiary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  if (spec.id === 'migrate_expand') {
+                    HermeshSymbol({
+                      name: this.continueOnExpanded ? 'chevron.down' : 'chevron.right',
+                      sizeVp: 12,
+                      color: this.palette.inkTertiary,
+                    })
+                  }
                 }
                 .width('100%')
-                .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-                .enabled(spec.id !== 'archive' || this.actionMenuRow?.status === 'archived' || this.actionMenuRow?.isArchivable === true)
+                .padding({
+                  left: spec.id.startsWith('migrate:') && this.continueOnExpanded ? 32 : 14,
+                  right: 14,
+                  top: 12,
+                  bottom: 12,
+                })
+                .enabled(
+                  !spec.disabled &&
+                    (spec.id !== 'archive' || this.actionMenuRow?.status === 'archived' || this.actionMenuRow?.isArchivable === true)
+                )
                 .onClick(() => {
-                  this.onAction(spec.id);
+                  if (spec.id === 'migrate_expand') {
+                    this.continueOnExpanded = !this.continueOnExpanded;
+                    return;
+                  }
+                  if (!spec.disabled) {
+                    this.onAction(spec.id);
+                  }
                 })
               },
               (spec: RowActionItemSpec, idx: number) => `act-${idx}-${spec.id}-${spec.label}`

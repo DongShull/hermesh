@@ -785,8 +785,12 @@ struct SessionActionHost {
   private handleRowActionSpecTap(actionId: string): void {
     const target = this.actionMenuRow;
     if (target === null) return;
-    if (actionId === 'migrate') {
-      this.openRowSheet('MigrateSession', target);
+    if (actionId === 'migrate' || actionId.startsWith('migrate:')) {
+      const targetMachineId = actionId.startsWith('migrate:') ? actionId.slice('migrate:'.length) : '';
+      this.actionMenuRow = null;
+      const s = createSheetEntry('MigrateSession', target.sessionId, targetMachineId);
+      s.sessionId = target.sessionId;
+      AppStore.instance.openSheet(s);
     } else if (actionId === 'pin') {
       this.toggleRowPin(target);
     } else if (actionId === 'rename') {
@@ -6302,10 +6306,12 @@ export struct NewSessionView {
 
         Row() {
           Text(
-            L(
-              'Projects on %@',
-              this.currentMachine() !== null ? this.currentMachine()!.name : this.machineId
-            )
+            this.currentMachine() !== null && !this.currentMachine()!.online && !this.currentMachine()!.local
+              ? `${L('Projects on %@', this.currentMachine()!.name)} · ${L('last known')}`
+              : L(
+                  'Projects on %@',
+                  this.currentMachine() !== null ? this.currentMachine()!.name : this.machineId
+                )
           )
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
@@ -6470,7 +6476,10 @@ export struct NewSessionView {
               )
               .onClick(() => {
                 this.activePicker = '';
-                AppStore.instance.openSheet(createSheetEntry('AddProject', '', this.machineId));
+                const s = createSheetEntry('AddProject', '', this.machineId);
+                s.extra = 'forSession';
+                s.flag = true;
+                AppStore.instance.openSheet(s);
               })
 
               Row()
@@ -6508,7 +6517,10 @@ export struct NewSessionView {
               )
               .onClick(() => {
                 this.activePicker = '';
-                AppStore.instance.openSheet(createSheetEntry('AddGroup', '', this.machineId));
+                const s = createSheetEntry('AddGroup', '', this.machineId);
+                s.extra = 'forSession';
+                s.flag = true;
+                AppStore.instance.openSheet(s);
               })
             }
             .width('100%')

@@ -410,6 +410,8 @@ export interface HerDelegatedTaskRowDto {
 
 export interface HerMainStateDto {
   missingMethods?: string[];
+  settingsChangedRev?: number;
+  connectorsChangedRev?: number;
   machineId: string;
   machineName: string;
   conversationId: string;
@@ -1797,6 +1799,8 @@ export class HerController {
   private convHandle: { rpc: RpcClient; close: () => void } | null = null;
   private envConnectionId: string = "";
   private convConnectionId: string = "";
+  private settingsChangedRev: number = 0;
+  private connectorsChangedRev: number = 0;
   private openedSessionId: string = "";
   private resumeEpoch: string = "";
   private noModelState: boolean = false;
@@ -2431,7 +2435,27 @@ export class HerController {
 
     handle.rpc.on("skills/changed", () => {
       if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
       void this.refreshKnownSkills();
+    });
+
+    handle.rpc.on("mcp/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.connectorsChangedRev++;
+      this.settingsChangedRev++;
+      this.emit();
+    });
+
+    handle.rpc.on("config/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
+      this.emit();
+    });
+
+    handle.rpc.on("browser/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
+      this.emit();
     });
 
     handle.rpc.on("browser/live_frame", (frame: BrowserLiveFrame) => {
@@ -2985,6 +3009,8 @@ export class HerController {
       availableMachines,
       hasHerMachine: herMachines.length > 0,
       missingMethods: [...this.missingMethods],
+      settingsChangedRev: this.settingsChangedRev,
+      connectorsChangedRev: this.connectorsChangedRev,
       statusPhase,
       statusDetail,
       convUp: this.convConnectionId !== "",

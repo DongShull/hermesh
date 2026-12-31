@@ -2461,6 +2461,7 @@ export struct HerPane {
   @State previewToolbarHidden: boolean = false;
   @State previewPlacePercent: number = 0;
   @State fullMessage: string = '';
+  @State fullMessageRow: HerConversationRowDto | null = null;
   @State expandedMessages: string[] = [];
   @State channelBackgroundOpen: string[] = [];
   @State private agentIndex: number = 0;
@@ -2709,6 +2710,7 @@ export struct HerPane {
     this.initialChatYOffset = 0;
     herScrollAnchors.delete(this.activeDraftKey);
     this.fullMessage = '';
+    this.fullMessageRow = null;
     this.expandedMessages = [];
     this.previewGeneration++;
     this.previewSheetOpen = false;
@@ -5237,10 +5239,83 @@ export struct HerPane {
     HerShimmerMask()
   }
 
+  private ownerSelectionMenu(row: HerConversationRowDto, sourceText: string, includeMark: boolean): EditMenuOptions {
+    const replyId = TextMenuItemId.of('her_owner_reply');
+    const markId = TextMenuItemId.of('her_owner_mark');
+    return {
+      onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
+        const extra: TextMenuItem[] = [{ id: replyId, content: L('Reply') }];
+        if (includeMark) {
+          extra.push({ id: markId, content: L('Mark') });
+        }
+        return [...extra, ...items];
+      },
+      onMenuItemClick: (item: TextMenuItem, range: TextRange): boolean => {
+        if (!item.id.equals(replyId) && !item.id.equals(markId)) return false;
+        const snippet = sourceText.slice(range.start ?? 0, range.end ?? sourceText.length).trim();
+        if (snippet.length > 0) {
+          if (item.id.equals(markId)) {
+            this.stageMarkQuoteForRow(row, snippet);
+          } else {
+            this.stageReplyQuoteForRow(row, snippet);
+          }
+          if (this.fullMessage.length > 0) {
+            this.fullMessage = '';
+            this.fullMessageRow = null;
+          }
+        }
+        return true;
+      },
+    };
+  }
+
+  private ownerMarkedWords(rowKey: string): Array<string> {
+    const words: Array<string> = [];
+    for (let i = 0; i < this.stagedQuotes.length; i++) {
+      const q = this.stagedQuotes[i];
+      if (q.mark && (q.ref === rowKey || q.text.length > 0)) {
+        if (q.text.trim().length > 0) words.push(q.text.trim());
+      }
+    }
+    return words;
+  }
+
+  private splitOwnerHighlights(text: string, rowKey: string): Array<HerSkillSegmentDto> {
+    const needles = this.ownerMarkedWords(rowKey);
+    if (needles.length === 0) return [];
+    const out: Array<HerSkillSegmentDto> = [];
+    let pos = 0;
+    while (pos < text.length) {
+      let bestIdx = -1;
+      let bestLen = 0;
+      for (let i = 0; i < needles.length; i++) {
+        const n = needles[i];
+        const idx = text.indexOf(n, pos);
+        if (idx >= 0 && (bestIdx < 0 || idx < bestIdx || (idx === bestIdx && n.length > bestLen))) {
+          bestIdx = idx;
+          bestLen = n.length;
+        }
+      }
+      if (bestIdx < 0 || bestLen <= 0) {
+        out.push({ text: text.slice(pos), skill: '' });
+        break;
+      }
+      if (bestIdx > pos) {
+        out.push({ text: text.slice(pos, bestIdx), skill: '' });
+      }
+      out.push({ text: text.slice(bestIdx, bestIdx + bestLen), skill: 'mark' });
+      pos = bestIdx + bestLen;
+    }
+    return out;
+  }
+
   @Builder
   renderFullMessage() {
     Column() {
-      Button(L('Done')).onClick(() => { this.fullMessage = ''; })
+      Button(L('Done')).onClick(() => {
+        this.fullMessage = '';
+        this.fullMessageRow = null;
+      })
       Scroll() {
         Text(this.fullMessage)
           .fontSize(15)
@@ -5248,6 +5323,11 @@ export struct HerPane {
           .fontColor(this.palette.ink)
           .wordBreak(WordBreak.BREAK_WORD)
           .copyOption(CopyOptions.LocalDevice)
+          .editMenuOptions(
+            this.fullMessageRow !== null
+              ? this.ownerSelectionMenu(this.fullMessageRow, this.fullMessage, false)
+              : undefined
+          )
           .width('100%')
       }
       .layoutWeight(1)
@@ -5296,7 +5376,10 @@ export struct HerPane {
     .bindSheet(this.fullMessage.length > 0, this.renderFullMessage(), {
       height: SheetSize.LARGE,
       showClose: false,
-      onDisappear: () => { this.fullMessage = ''; },
+      onDisappear: () => {
+        this.fullMessage = '';
+        this.fullMessageRow = null;
+      },
     })
     .onClick(() => { this.activeActionRowKey = ''; })
     .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
@@ -5730,8 +5813,10 @@ export struct HerPane {
       fadeColor: this.palette.bubble,
       foreground: this.palette.bubbleText,
       accent: '#E6FFFFFF',
+      menu: this.ownerSelectionMenu(entry.item, preview.length > 0 ? preview : text, true),
       onToggle: () => {
         if (preview.length > 0) {
+          this.fullMessageRow = entry.item;
           this.fullMessage = text;
           return;
         }
@@ -5742,6 +5827,15 @@ export struct HerPane {
     }) {
       if (preview.length > 0) {
         Span(preview)
+      } else if (this.splitOwnerHighlights(text, entry.item.key).length > 0) {
+        ForEach(this.splitOwnerHighlights(text, entry.item.key), (seg: HerSkillSegmentDto) => {
+          Span(seg.text)
+            .fontColor(seg.skill === 'mark' ? '#FEF08A' : this.palette.bubbleText)
+            .decoration({
+              type: seg.skill === 'mark' ? TextDecorationType.Underline : TextDecorationType.None,
+              color: '#FACC15',
+            })
+        })
       } else if (entry.item.channel === null && entry.item.segments.length > 0) {
         ForEach(entry.item.segments, (seg: HerSkillSegmentDto) => {
           Span(seg.text)
@@ -8559,6 +8653,17 @@ export struct HerPane {
             }
 
             if (this.previewLocalBytes !== null) {
+              Text(L('Share'))
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .onClick(() => {
+                  const b = this.previewLocalBytes;
+                  if (b !== null) {
+                    AppStore.instance.shareBytes(this.previewTitle, b);
+                  }
+                })
+
               Text(L('Save'))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)

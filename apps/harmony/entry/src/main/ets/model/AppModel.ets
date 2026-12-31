@@ -2267,8 +2267,9 @@ export class AppStore {
       if (this.phase === 'Ready') {
         try {
           await eng.lookupPairingCode(parsed.code);
-        } catch {
-          // Lookup best-effort before opening pairing sheet
+        } catch (err) {
+          this.showProblem(err instanceof Error ? err.message : String(err));
+          return;
         }
         this.openSheet(createSheetEntry('Pairing', parsed.code));
       } else {
@@ -2339,12 +2340,23 @@ export class AppStore {
       if (this.phase === 'Ready') return;
       const relay = await this.resolveCenterConnectUrl(this.pendingOAuthCenter);
       if (this.pendingOAuthResuming) {
+        const verifier = this.pendingOAuthVerifier;
+        this.pendingOAuthResuming = false;
+        this.pendingOAuthVerifier = '';
         try {
-          await eng.signInAccount(parsed.code, this.pendingOAuthVerifier);
+          await eng.signInAccount(parsed.code, verifier);
           this.phase = 'Ready';
           this.notify();
         } catch (err) {
-          this.showProblem(err instanceof Error ? err.message : String(err));
+          const msg = err instanceof Error ? err.message : String(err);
+          const lower = msg.toLowerCase();
+          if (lower.includes('another') || lower.includes('owner') || lower.includes('mismatch') || lower.includes('account')) {
+            this.showProblem(
+              L('This iPhone belongs to another Hermesh account. Sign in with that account, or choose Other Ways… to switch accounts.')
+            );
+          } else {
+            this.showProblem(msg);
+          }
         }
       } else {
         this.onboardingOAuthLinkCode = parsed.code;

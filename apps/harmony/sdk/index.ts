@@ -774,6 +774,7 @@ export interface AgentProviderDto {
   name: string;
   title: string;
   available: boolean;
+  disabled: boolean;
   loggedIn: boolean;
   version: string;
   models: string[];
@@ -1783,6 +1784,7 @@ function mapMachine(m: Machine): MachineDto {
     name: a.name,
     title: codingAgentTitle(a.name),
     available: a.available,
+    disabled: a.disabled === true,
     loggedIn: a.loggedIn,
     version: a.version,
     models: a.models.map((mod) => mod.id),

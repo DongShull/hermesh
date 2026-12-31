@@ -623,6 +623,7 @@ export struct MarkdownView {
   @Prop allowBring: boolean = false;
   onBring: (text: string) => void = () => {};
   @Prop allowAside: boolean = false;
+  @Prop allowQuote: boolean = true;
   onAskAside: (text: string) => void = () => {};
   onQuoteReply: (selectedText: string, annotate: boolean) => void = () => {};
   onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => void = () => {};
@@ -703,15 +704,11 @@ export struct MarkdownView {
     const self = this;
     const opts: EditMenuOptions = {
       onCreateMenu(menuItems: Array<TextMenuItem>): Array<TextMenuItem> {
-        const replyItem: TextMenuItem = {
-          id: replyId,
-          content: L('Reply'),
-        };
-        const markItem: TextMenuItem = {
-          id: markId,
-          content: L('Mark'),
-        };
-        const combined: Array<TextMenuItem> = [replyItem, markItem];
+        const combined: Array<TextMenuItem> = [];
+        if (self.allowQuote) {
+          combined.push({ id: replyId, content: L('Reply') });
+          combined.push({ id: markId, content: L('Mark') });
+        }
         if (self.allowBring) combined.push({ id: bringId, content: L('Take to Main Chat') });
         if (self.allowAside) combined.push({ id: asideId, content: L('Ask Aside') });
         for (let i = 0; i < menuItems.length; i++) {

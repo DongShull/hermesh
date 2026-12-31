@@ -72,6 +72,7 @@ export interface AgentProviderDto {
   name: string;
   title: string;
   available: boolean;
+  disabled: boolean;
   loggedIn: boolean;
   version: string;
   models: string[];
@@ -2484,6 +2485,8 @@ export interface HerDelegatedTaskRowDto {
 
 export interface HerMainStateDto {
   missingMethods?: string[];
+  settingsChangedRev?: number;
+  connectorsChangedRev?: number;
   machineId: string;
   machineName: string;
   conversationId: string;

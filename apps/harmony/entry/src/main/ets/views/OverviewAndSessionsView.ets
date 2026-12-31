@@ -2527,8 +2527,10 @@ export struct DrawerSidebarView {
       AppStore.instance.getEngine()?.interruptSession(row.machineId, row.sessionId)
         .catch((err: Error) => AppStore.instance.showToast(err.message));
     } else {
-      const kind = id === 'migrate' ? 'MigrateSession' : id === 'share' ? 'Publish' : 'Share';
-      const entry = createSheetEntry(kind, row.sessionId, kind === 'MigrateSession' ? '' : row.machineId);
+      const isMig = id === 'migrate' || id.startsWith('migrate:');
+      const targetMachineId = id.startsWith('migrate:') ? id.slice('migrate:'.length) : '';
+      const kind = isMig ? 'MigrateSession' : id === 'share' ? 'Publish' : 'Share';
+      const entry = createSheetEntry(kind, row.sessionId, isMig ? targetMachineId : row.machineId);
       entry.sessionId = row.sessionId;
       AppStore.instance.drawerOpen = false;
       AppStore.instance.openSheet(entry);

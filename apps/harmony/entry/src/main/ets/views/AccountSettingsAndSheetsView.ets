@@ -5756,26 +5756,48 @@ struct AddMachineSheetPane {
         .copyOption(CopyOptions.LocalDevice)
         .layoutWeight(1)
 
-      Row({ space: 5 }) {
-        HermeshSymbol({
-          name: 'doc.on.doc',
-          sizeVp: 13,
-          color: this.palette.ink,
+      Row({ space: 6 }) {
+        Row({ space: 5 }) {
+          HermeshSymbol({
+            name: 'doc.on.doc',
+            sizeVp: 13,
+            color: this.palette.ink,
+          })
+          Text(L('Copy'))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+        }
+        .height(30)
+        .padding({ left: 10, right: 12 })
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(15)
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          copyTextToClipboard(this.codeCardCopyValue(kind));
+          AppStore.instance.showToast(L('Copied'));
         })
-        Text(L('Copy'))
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
+
+        Row({ space: 4 }) {
+          HermeshSymbol({
+            name: 'square.and.arrow.up',
+            sizeVp: 13,
+            color: this.palette.brandAccent,
+          })
+          Text(L('Send…'))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+        }
+        .height(30)
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(15)
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          AppStore.instance.shareText(this.codeCardCopyValue(kind));
+        })
       }
-      .height(30)
-      .padding({ left: 10, right: 12 })
-      .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(15)
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        copyTextToClipboard(this.codeCardCopyValue(kind));
-        AppStore.instance.showToast(L('Copied'));
-      })
     }
     .width('100%')
     .padding(12)
@@ -8773,6 +8795,8 @@ struct GrantScopeSheetPane {
   @State availableTtlDays: Array<number> = [7, 30, 90];
   @State saving: boolean = false;
 
+  @State scanningMachines: boolean = false;
+
   aboutToAppear(): void {
     const eng = AppStore.instance.getEngine();
     const initial: GrantScopeEditorDto =
@@ -8784,6 +8808,25 @@ struct GrantScopeSheetPane {
     this.ttlDays = initial.ttlDays > 0 ? initial.ttlDays : 30;
     this.availableTtlDays =
       initial.availableTtlDays.length > 0 ? initial.availableTtlDays.slice() : [7, 30, 90];
+    this.scanUnlistedMachines();
+  }
+
+  private scanUnlistedMachines(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const toScan: Array<string> = [];
+    for (let i = 0; i < this.world.machines.length; i++) {
+      const m = this.world.machines[i];
+      if (m.online && m.agents.length === 0) {
+        toScan.push(m.machineId);
+      }
+    }
+    if (toScan.length === 0) return;
+    this.scanningMachines = true;
+    Promise.all(toScan.map((mid: string) => eng.checkMachineAgents(mid, false, false).catch(() => {})))
+      .finally(() => {
+        this.scanningMachines = false;
+      });
   }
 
   private grantLabel(): string {
@@ -8869,7 +8912,7 @@ struct GrantScopeSheetPane {
       const m = this.world.machines[i];
       for (let j = 0; j < m.agents.length; j++) {
         const ag = m.agents[j];
-        if (ag.available && seen[ag.name] !== true) {
+        if (ag.available && !ag.disabled && seen[ag.name] !== true) {
           seen[ag.name] = true;
         }
       }
@@ -9072,7 +9115,15 @@ struct GrantScopeSheetPane {
 
             if (!this.allAgents) {
               Column() {
-                if (this.listedCodingAgents().length === 0) {
+                if (this.scanningMachines && this.listedCodingAgents().length === 0) {
+                  Row({ space: 8 }) {
+                    LoadingProgress().width(16).height(16).color(this.palette.brandAccent)
+                    Text(L('Scanning your machines…'))
+                      .fontSize(13.5)
+                      .fontColor(this.palette.inkSecondary)
+                  }
+                  .padding(16)
+                } else if (this.listedCodingAgents().length === 0) {
                   Text(L('No coding agent found on your machines.'))
                     .fontSize(13.5)
                     .fontColor(this.palette.inkSecondary)
@@ -10625,27 +10676,52 @@ struct ConnectAgentSheetPane {
                 .alignItems(VerticalAlign.Center)
               }
 
-              Row({ space: 8 }) {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 16,
-                  color: '#FFFFFF',
+              Row({ space: 10 }) {
+                Row({ space: 8 }) {
+                  HermeshSymbol({
+                    name: 'doc.on.doc',
+                    sizeVp: 16,
+                    color: '#FFFFFF',
+                  })
+                  Text(L('Copy'))
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor('#FFFFFF')
+                }
+                .layoutWeight(1)
+                .height(46)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .backgroundColor(this.palette.brandAccent)
+                .borderRadius(23)
+                .onClick(() => {
+                  copyTextToClipboard(this.activeInstructionText());
+                  AppStore.instance.showToast(L('Copied'));
                 })
-                Text(L('Copy'))
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+
+                Row({ space: 6 }) {
+                  HermeshSymbol({
+                    name: 'square.and.arrow.up',
+                    sizeVp: 16,
+                    color: this.palette.brandAccent,
+                  })
+                  Text(L('Send…'))
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.brandAccent)
+                }
+                .layoutWeight(1)
+                .height(46)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .backgroundColor(this.palette.surface)
+                .border({ width: 0.5, color: this.palette.border })
+                .borderRadius(23)
+                .onClick(() => {
+                  AppStore.instance.shareText(this.activeInstructionText());
+                })
               }
               .width('100%')
-              .height(46)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .backgroundColor(this.palette.brandAccent)
-              .borderRadius(23)
-              .onClick(() => {
-                copyTextToClipboard(this.activeInstructionText());
-                AppStore.instance.showToast(L('Copied'));
-              })
             }
           }
         }

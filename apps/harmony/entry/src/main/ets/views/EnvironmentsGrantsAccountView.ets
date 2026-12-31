@@ -1714,21 +1714,38 @@ struct MachineDetailRouteView {
             .fontSize(13.5)
             .fontColor(this.palette.ink)
             .layoutWeight(1)
-          Row({ space: 4 }) {
-            HermeshSymbol({
-              name: 'doc.on.doc',
-              sizeVp: 13,
-              color: this.palette.brandAccent,
+          Row({ space: 12 }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'doc.on.doc',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Copy'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+            .onClick(() => {
+              copyTextToClipboard('hermeshd status');
+              AppStore.instance.showToast(L('Copied'));
             })
-            Text(L('Copy'))
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.brandAccent)
+
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'square.and.arrow.up',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Send…'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+            .onClick(() => {
+              AppStore.instance.shareText('hermeshd status');
+            })
           }
-          .onClick(() => {
-            copyTextToClipboard('hermeshd status');
-            AppStore.instance.showToast(L('Copied'));
-          })
         }
         .width('100%')
         .padding(12)
@@ -1830,21 +1847,38 @@ struct MachineDetailRouteView {
             .fontSize(12.5)
             .fontColor(this.palette.ink)
             .layoutWeight(1)
-          Row({ space: 4 }) {
-            HermeshSymbol({
-              name: 'doc.on.doc',
-              sizeVp: 13,
-              color: this.palette.brandAccent,
+          Row({ space: 12 }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'doc.on.doc',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Copy'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+            .onClick(() => {
+              copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
+              AppStore.instance.showToast(L('Copied'));
             })
-            Text(L('Copy'))
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.brandAccent)
+
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'square.and.arrow.up',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Send…'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+            .onClick(() => {
+              AppStore.instance.shareText(manualUpdateCommandForPlatform(this.mustMachine().platform));
+            })
           }
-          .onClick(() => {
-            copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
-            AppStore.instance.showToast(L('Copied'));
-          })
         }
         .width('100%')
         .padding(12)
@@ -2735,19 +2769,71 @@ struct HerProviderAction {
     return this.sessions.find((s: SessionCardDto) => s.sessionId === this.linkedId && s.status !== 'archived');
   }
 
+  private linkedSubtitle(): string {
+    const s = this.linked();
+    if (!s) return '';
+    if (s.status === 'waiting' || s.needsAttention) {
+      return L('Waiting for your confirmation in chat');
+    }
+    if (s.status === 'running') {
+      return L('Her is handling the installation…');
+    }
+    if (s.status === 'failed') {
+      return L('Her conversation ran into an issue');
+    }
+    return L('Her conversation ended · CLI not detected yet');
+  }
+
   build() {
-    Row({ space: 8 }) {
-      if (this.linked()) {
-        Button(L('View Chat')).fontSize(13).onClick(() => {
-          const session = this.linked();
-          if (session) AppStore.instance.openSession(session);
-        })
+    Column({ space: 6 }) {
+      Row({ space: 8 }) {
+        if (this.linked()) {
+          if (this.linked()!.status === 'waiting' || this.linked()!.needsAttention) {
+            Button(L('Confirm in Chat'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor('#E57C23')
+              .fontColor('#FFFFFF')
+              .onClick(() => {
+                const session = this.linked();
+                if (session) AppStore.instance.openSession(session);
+              })
+          } else {
+            Row({ space: 6 }) {
+              if (this.linked()!.status === 'running') {
+                LoadingProgress().width(14).height(14).color('#FFFFFF')
+              }
+              Text(L('View Chat')).fontSize(13).fontColor('#FFFFFF')
+            }
+            .height(34)
+            .padding({ left: 12, right: 12 })
+            .backgroundColor('#0A7AFF')
+            .borderRadius(17)
+            .onClick(() => {
+              const session = this.linked();
+              if (session) AppStore.instance.openSession(session);
+            })
+          }
+        }
+        if (!this.active()) {
+          Button(this.fix ? L('Ask Her to Fix') : L('Ask Her to Install'))
+            .fontSize(13).enabled(!this.busy).onClick(() => { this.start(); })
+        }
       }
-      if (!this.active()) {
-        Button(this.fix ? L('Ask Her to Fix') : L('Ask Her to Install'))
-          .fontSize(13).enabled(!this.busy).onClick(() => { this.start(); })
+      if (this.linkedSubtitle().length > 0) {
+        Text(this.linkedSubtitle())
+          .fontSize(11.5)
+          .fontColor(
+            this.linked()?.status === 'waiting' || this.linked()?.needsAttention
+              ? '#E57C23'
+              : this.linked()?.status === 'failed'
+                ? '#E5484D'
+                : '#8E8E93'
+          )
+          .maxLines(2)
       }
     }
+    .alignItems(HorizontalAlign.End)
   }
 }
 
@@ -2865,6 +2951,15 @@ struct ProvidersRouteView {
   private hasOperationsHistory(detail: MachineDetailDto | null): boolean {
     if (detail === null) return false;
     return detail.providerOperations.length > 0;
+  }
+
+  private activeHerInstallFor(agentName: string): SessionCardDto | null {
+    const key = 'her.install.' + AppStore.instance.world.status.ownerId + ':' + this.machineId + ':' + agentName;
+    const sid = AppStore.instance.getPref(key);
+    if (sid.length === 0) return null;
+    const found = this.world.sessions.find((s: SessionCardDto) => s.sessionId === sid && s.status !== 'archived');
+    if (found === undefined) return null;
+    return found.status === 'running' || found.status === 'waiting' || found.needsAttention ? found : null;
   }
 
   private openAgentDetail(providerName: string): void {
@@ -3252,9 +3347,30 @@ struct ProvidersRouteView {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1)
 
-                  Text(p.problemKind === 'app_without_cli' ? L('Needs CLI') : L('Cannot run'))
-                    .fontSize(13)
-                    .fontColor(this.palette.indicatorOrange)
+                  if (this.findMachine()?.canAskHer && this.activeHerInstallFor(p.name) !== null) {
+                    Text(
+                      this.activeHerInstallFor(p.name)!.status === 'waiting' ||
+                        this.activeHerInstallFor(p.name)!.needsAttention
+                        ? L('Confirm in Chat')
+                        : L('In Progress')
+                    )
+                      .fontSize(12.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(
+                        this.activeHerInstallFor(p.name)!.status === 'waiting' ||
+                          this.activeHerInstallFor(p.name)!.needsAttention
+                          ? this.palette.indicatorOrange
+                          : this.palette.brandAccent
+                      )
+                      .onClick(() => {
+                        const s = this.activeHerInstallFor(p.name);
+                        if (s !== null) AppStore.instance.openSession(s);
+                      })
+                  } else {
+                    Text(p.problemKind === 'app_without_cli' ? L('Needs CLI') : L('Cannot run'))
+                      .fontSize(13)
+                      .fontColor(this.palette.indicatorOrange)
+                  }
 
                   HermeshSymbol({
                     name: 'chevron.right',
@@ -3883,12 +3999,20 @@ struct MachineAgentRouteView {
       if (
         s.machineId === this.machineId &&
         s.agent === agentName &&
-        (s.status === 'running' || s.status === 'waiting_input')
+        (s.status === 'running' || s.status === 'waiting')
       ) {
         return true;
       }
     }
     return false;
+  }
+
+  private linkedInstallSession(): SessionCardDto | null {
+    const key = 'her.install.' + AppStore.instance.world.status.ownerId + ':' + this.machineId + ':' + this.providerId;
+    const sid = AppStore.instance.getPref(key);
+    if (sid.length === 0) return null;
+    const found = this.world.sessions.find((s: SessionCardDto) => s.sessionId === sid && s.status !== 'archived');
+    return found !== undefined ? found : null;
   }
 
   private submitProviderMaintenance(p: MachineProviderDetailDto, action: string): void {
@@ -4489,6 +4613,36 @@ struct MachineAgentRouteView {
           .backgroundColor(this.palette.surface)
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.borderSubtle })
+        }
+
+        // Linked Her Install Chat row when already installed
+        if (!this.mustProvider().disabled && this.mustProvider().available && this.linkedInstallSession() !== null) {
+          Row({ space: 10 }) {
+            HermeshSymbol({
+              name: 'bubble.left',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+            })
+            Text(L('Install Chat'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+            HermeshSymbol({
+              name: 'chevron.right',
+              sizeVp: 13.5,
+              color: this.palette.inkTertiary,
+            })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+          .backgroundColor(this.palette.surface)
+          .borderRadius(16)
+          .border({ width: 0.5, color: this.palette.borderSubtle })
+          .onClick(() => {
+            const s = this.linkedInstallSession();
+            if (s !== null) AppStore.instance.openSession(s);
+          })
         }
 
         // CLI Login Hint Card

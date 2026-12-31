@@ -10261,4 +10261,40 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.match(drawer, /Moving to “%@”…/);
     assert.match(drawer, /onDragEnter/);
   });
+
+  test("Audit medium-priority batch 2 (items 17-25): Continue On gating, quote gating & Her owner marks, mcp/config/browser live events, Her provider states, waiting update fix, forSession, disabled agents, deep link errors & system Share", () => {
+    const actions = readHarmony("entry/src/main/ets/views/SessionActions.ets");
+    assert.match(actions, /continueOnMenuState\(row\.sessionId\)/);
+    assert.match(actions, /migrate_expand/);
+
+    const md = readHarmony("entry/src/main/ets/render/MarkdownView.ets");
+    assert.match(md, /@Prop allowQuote: boolean = true;/);
+    const detail = readHarmony("entry/src/main/ets/views/SessionDetailView.ets");
+    assert.match(detail, /private canQuoteInSession\(\): boolean/);
+    assert.match(detail, /The message this replies to isn’t here anymore/);
+
+    const herCtrl = readHarmony("sdk/herController.ts");
+    assert.match(herCtrl, /handle\.rpc\.on\("mcp\/changed"/);
+    assert.match(herCtrl, /handle\.rpc\.on\("config\/changed"/);
+    assert.match(herCtrl, /handle\.rpc\.on\("browser\/changed"/);
+
+    const env = readHarmony("entry/src/main/ets/views/EnvironmentsGrantsAccountView.ets");
+    assert.match(env, /L\('Confirm in Chat'\)/);
+    assert.match(env, /L\('Install Chat'\)/);
+    assert.match(env, /s\.status === 'running' \|\| s\.status === 'waiting'/);
+    assert.match(env, /shareText\('hermeshd status'\)/);
+
+    const hub = readHarmony("entry/src/main/ets/views/SessionsHubAndNewView.ets");
+    assert.match(hub, /s\.extra = 'forSession';\s*s\.flag = true;/);
+    assert.match(hub, /L\('last known'\)/);
+
+    const sheets = readHarmony("entry/src/main/ets/views/AccountSettingsAndSheetsView.ets");
+    assert.match(sheets, /ag\.available && !ag\.disabled/);
+    assert.match(sheets, /Scanning your machines…/);
+    assert.match(sheets, /shareText\(this\.activeInstructionText\(\)\)/);
+
+    const appModel = readHarmony("entry/src/main/ets/model/AppModel.ets");
+    assert.match(appModel, /await eng\.lookupPairingCode\(parsed\.code\);\s*\} catch \(err\) \{\s*this\.showProblem/);
+    assert.match(appModel, /belongs to another Hermesh account/);
+  });
 });

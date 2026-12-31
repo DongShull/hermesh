@@ -2983,18 +2983,50 @@ export struct SessionDetailView {
     };
   }
 
+  private canQuoteInSession(): boolean {
+    if (this.isObserverOnly() || this.detail === null || this.detail.session === null) {
+      return false;
+    }
+    if (this.detail.session.status === 'archived') {
+      return false;
+    }
+    const mid = this.effectiveMachineId();
+    const m = AppStore.instance.world.machines.find((x: MachineDto) => x.machineId === mid);
+    if (m !== undefined && m.abilities.length > 0 && !m.abilities.includes('session_quotes')) {
+      return false;
+    }
+    return true;
+  }
+
   private userSelectionMenu(step: RichTranscriptStepDto): EditMenuOptions {
     const reply = TextMenuItemId.of('user_reply');
     const mark = TextMenuItemId.of('user_mark');
+    const aside = TextMenuItemId.of('user_aside');
     return {
       onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
-        if (this.isObserverOnly()) return items;
-        return [{ id: reply, content: L('Reply') }, { id: mark, content: L('Mark') }, ...items];
+        const out: TextMenuItem[] = [];
+        if (this.canQuoteInSession()) {
+          out.push({ id: reply, content: L('Reply') });
+          out.push({ id: mark, content: L('Mark') });
+        }
+        if (!this.showingSide && this.sideInfo !== null && !this.sideInfo.archived) {
+          out.push({ id: aside, content: L('Ask Aside') });
+        }
+        return [...out, ...items];
       },
       onMenuItemClick: (item: TextMenuItem, range: TextRange): boolean => {
-        if (!item.id.equals(mark) && !item.id.equals(reply)) return false;
+        if (!item.id.equals(mark) && !item.id.equals(reply) && !item.id.equals(aside)) return false;
         const text = step.text.slice(range.start ?? 0, range.end ?? step.text.length).trim();
-        if (text && !this.isObserverOnly()) this.handleQuoteSelection(step, text, item.id.equals(mark), step.isMine);
+        if (!text) return true;
+        if (item.id.equals(aside)) {
+          if (!this.showingSide && this.sideInfo !== null && !this.sideInfo.archived) {
+            this.askAside(step, text);
+          }
+          return true;
+        }
+        if (this.canQuoteInSession()) {
+          this.handleQuoteSelection(step, text, item.id.equals(mark), step.isMine);
+        }
         return true;
       },
     };
@@ -3039,6 +3071,8 @@ export struct SessionDetailView {
           this.flashedItemId = '';
         }
       }, 1800);
+    } else {
+      AppStore.instance.showToast(L('The message this replies to isn’t here anymore'));
     }
   }
 
@@ -6665,7 +6699,7 @@ export struct SessionDetailView {
   @Builder
   renderUserBubbleContextMenu(entry: RepeatItem<RichTranscriptStepDto>) {
     Column() {
-      if (!this.isObserverOnly() && entry.item.text.length > 0) {
+      if (this.canQuoteInSession() && entry.item.text.length > 0) {
         this.renderMoreMenuRow('arrowshape.turn.up.left', L('Reply'), '', false, () => {
           this.handleQuoteSelection(entry.item, entry.item.text, false, entry.item.isMine);
         })
@@ -6677,6 +6711,10 @@ export struct SessionDetailView {
         this.renderMoreMenuRow('pencil', L('Mark'), '', false, () => {
           this.handleQuoteSelection(entry.item, entry.item.text, true, entry.item.isMine);
         })
+      } else if (!this.showingSide && this.sideInfo && !this.sideInfo.archived && entry.item.text.length > 0) {
+        this.renderMoreMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
+          this.askAside(entry.item, entry.item.text);
+        })
       }
       if (entry.item.text.length > 0) {
         this.renderMoreMenuRow('doc.on.doc', L('Copy'), '', false, () => {
@@ -6687,6 +6725,7 @@ export struct SessionDetailView {
       if (
         !this.isSharedSession() &&
         entry.item.turn > 0 &&
+        !(this.detail?.session?.offlineQueued ?? false) &&
         this.detail?.session?.status !== 'archived' &&
         !(this.detail?.session?.isHer ?? false)
       ) {
@@ -6949,11 +6988,14 @@ export struct SessionDetailView {
         marks: this.markTexts(entry.item),
         flash: this.flashedItemId === entry.item.id ? this.flashedText : '',
         allowAside: !this.showingSide && this.sideInfo !== null && !this.sideInfo.archived,
+        allowQuote: this.canQuoteInSession(),
         onAskAside: (text: string) => { this.askAside(entry.item, text); },
         streaming: entry.item.streaming,
         palette: this.palette,
         onQuoteReply: (selectedText: string, annotate: boolean) => {
-          this.handleQuoteSelection(entry.item, selectedText, annotate, false);
+          if (this.canQuoteInSession()) {
+            this.handleQuoteSelection(entry.item, selectedText, annotate, false);
+          }
         },
         onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => {
           this.pushFileRoute(path, entry.item.runId, line ?? 0, endLine ?? 0);
@@ -13836,6 +13878,7 @@ export struct SessionFileRouteView {
               machineId: this.resolvedMachineId(),
               basePath: this.resolvedPath().slice(0, Math.max(0, this.resolvedPath().lastIndexOf('/'))),
               runId: this.route.turnId,
+              allowQuote: false,
               streaming: false,
               palette: this.palette,
               onOpenFileRef: (targetPath: string, ln: number | null, endLn?: number | null) => {
@@ -15181,6 +15224,7 @@ export struct SessionAttachmentRouteView {
               MarkdownView({
                 markdown: this.utf8Text,
                 streaming: false,
+                allowQuote: false,
                 palette: this.palette,
               })
             }

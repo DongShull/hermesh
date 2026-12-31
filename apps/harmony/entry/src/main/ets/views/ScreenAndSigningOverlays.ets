@@ -4607,27 +4607,53 @@ export struct PairingApprovalSheetView {
             this.runDemoFirstTaskNow();
           })
         } else {
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'doc.on.doc',
-                sizeVp: 16,
-                color: '#FFFFFF',
-                strokeWidth: 1.85,
-              })
-              Text(L('Copy'))
-                .fontSize(15.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'doc.on.doc',
+                  sizeVp: 16,
+                  color: '#FFFFFF',
+                  strokeWidth: 1.85,
+                })
+                Text(L('Copy'))
+                  .fontSize(15.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#FFFFFF')
+              }
             }
+            .layoutWeight(1)
+            .height(48)
+            .backgroundColor(this.palette.brandAccent)
+            .borderRadius(24)
+            .onClick(() => {
+              this.copyFirstTaskPromptNow();
+            })
+
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'square.and.arrow.up',
+                  sizeVp: 16,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 1.85,
+                })
+                Text(L('Send…'))
+                  .fontSize(15.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+            }
+            .layoutWeight(1)
+            .height(48)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .borderRadius(24)
+            .onClick(() => {
+              AppStore.instance.shareText(this.firstTaskPromptText());
+            })
           }
           .width('100%')
-          .height(48)
-          .backgroundColor(this.palette.brandAccent)
-          .borderRadius(24)
-          .onClick(() => {
-            this.copyFirstTaskPromptNow();
-          })
 
           Button(L('Done'))
             .width('100%')
