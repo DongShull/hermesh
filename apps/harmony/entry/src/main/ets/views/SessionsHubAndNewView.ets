@@ -2966,10 +2966,9 @@ export struct SessionsHubView {
                   GROUP_OPTIONS,
                   (opt: GroupOptionSpec, idx: number) => {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 14 })
                     }
                     Row() {
@@ -3017,10 +3016,9 @@ export struct SessionsHubView {
                   SORT_OPTIONS,
                   (opt: SortOptionSpec, idx: number) => {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 14 })
                     }
                     Row() {
@@ -3046,10 +3044,9 @@ export struct SessionsHubView {
                   (opt: SortOptionSpec, idx: number) => `srt-${idx}-${opt.id}-${this.sort}-${this.grouping}`
                 )
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
 
                 Row() {
                   Text(L('Newest First'))
@@ -3071,10 +3068,9 @@ export struct SessionsHubView {
                   this.setNewestFirst(true);
                 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 14 })
 
                 Row() {
@@ -3098,10 +3094,9 @@ export struct SessionsHubView {
                 })
 
                 if (AppStore.instance.hasCustomSessionOrder()) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
 
                   Row() {
                     Text(L('Reset Custom Order'))
@@ -3149,10 +3144,9 @@ export struct SessionsHubView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 8, bottom: 8 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 14 })
 
                 Row() {
@@ -6359,10 +6353,9 @@ export struct NewSessionView {
                 this.projectsOnCurrentMachine(),
                 (proj: ProjectDto, idx: number) => {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 46 })
                   }
                   Row({ space: 12 }) {
@@ -6414,10 +6407,9 @@ export struct NewSessionView {
               )
 
               if (this.projectsOnCurrentMachine().length > 0) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 46 })
               }
 
@@ -6493,10 +6485,9 @@ export struct NewSessionView {
                 AppStore.instance.openSheet(s);
               })
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 39 })
 
               Row({ space: 10 }) {
@@ -6605,10 +6596,9 @@ export struct NewSessionView {
                 this.environmentPickerMachines(),
                 (m: MachineDto, idx: number) => {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 58 })
                   }
                   Row({ space: 12 }) {
@@ -6760,10 +6750,9 @@ export struct NewSessionView {
                 this.catalog.projectGroupMembers,
                 (mem: ComposerProjectMemberDto, idx: number) => {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 46 })
                   }
                   Row({ space: 12 }) {
@@ -7040,10 +7029,9 @@ export struct NewSessionView {
                         sec.models,
                         (m: ComposerModelDto, idx: number) => {
                           if (idx > 0) {
-                            Row()
-                              .width('100%')
-                              .height(0.5)
-                              .backgroundColor(this.palette.separator)
+                            Divider()
+                              .strokeWidth(0.5)
+                              .color(this.palette.separator)
                               .margin({ left: 14 })
                           }
                           Row({ space: 8 }) {
@@ -7300,10 +7288,9 @@ export struct NewSessionView {
               })
 
               if (this.filteredGroupBranches().length > 0) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 38 })
               }
 
@@ -7318,10 +7305,9 @@ export struct NewSessionView {
                   this.filteredGroupBranches(),
                   (br: GroupBranchDto, idx: number) => {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 38 })
                     }
                     Row({ space: 10 }) {
@@ -7384,10 +7370,9 @@ export struct NewSessionView {
                 this.filteredSingleBranches(),
                 (br: BranchListItemDto, idx: number) => {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 38 })
                   }
                   Row({ space: 10 }) {
@@ -7579,10 +7564,9 @@ export struct NewSessionView {
                   RUNTIME_MODES,
                   (spec: RuntimeModeSpec, idx: number) => {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 40 })
                     }
                     Row({ space: 10 }) {
@@ -8477,10 +8461,9 @@ export struct SessionSearchSheetView {
         // Single-row essential filter bar: [Project, Agent, Status, (Environment), Include archived, Reset]
         this.renderFilterBar()
 
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
 
         // Recent searches strip when query is empty & no filters active
         if (!this.isSearching() && this.recentSearches.length > 0) {
@@ -9046,10 +9029,9 @@ export struct SessionSearchSheetView {
               this.facetOptionSpecs(),
               (opt: FacetOptionSpecDto, idx: number) => {
                 if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 14 })
                 }
                 Row({ space: 10 }) {
@@ -10109,20 +10091,18 @@ export struct ImportSessionsSheetView {
 
       if (!this.collapsedFolders.includes(f.path) && f.sessions.length > 0) {
         Column({ space: 0 }) {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ bottom: 4 })
 
           ForEach(
             f.sessions,
             (s: ImportableSessionItemDto, sIdx: number) => {
               if (sIdx > 0) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 38 })
               }
               this.renderImportableSessionRow(s, false)

@@ -697,10 +697,9 @@ struct MachinesListView {
                 (m: MachineDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 64 })
                     }
                     Row({ space: 12 }) {
@@ -1353,10 +1352,9 @@ struct MachineDetailRouteView {
             AppStore.instance.pushRoute(createRouteEntry('Providers', this.machineId, this.machineId));
           })
 
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 46 })
 
           Row({ space: 12 }) {
@@ -1389,10 +1387,9 @@ struct MachineDetailRouteView {
             }
           })
 
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 46 })
 
           Row({ space: 12 }) {
@@ -1505,10 +1502,9 @@ struct MachineDetailRouteView {
           })
 
           if (formatPlatformLabel(this.mustMachine().platform).length > 0) {
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
             Row() {
               Text(L('Operating System'))
@@ -1525,10 +1521,9 @@ struct MachineDetailRouteView {
           }
 
           if (this.mustMachine().version.length > 0) {
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
             Row({ space: 8 }) {
               Row({ space: 7 }) {
@@ -1585,10 +1580,9 @@ struct MachineDetailRouteView {
             .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           }
 
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 16 })
 
           Row({ space: 8 }) {
@@ -3173,10 +3167,9 @@ struct ProvidersRouteView {
             (p: MachineProviderDetailDto, idx: number) => {
               Column() {
                 if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 58 })
                 }
                 Row({ space: 12 }) {
@@ -3335,10 +3328,9 @@ struct ProvidersRouteView {
             (p: MachineProviderDetailDto, idx: number) => {
               Column() {
                 if (this.installedList(this.getDetail()).length > 0 || idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 58 })
                 }
                 Row({ space: 12 }) {
@@ -3405,10 +3397,9 @@ struct ProvidersRouteView {
                   this.troubledList(this.getDetail()).length > 0 ||
                   idx > 0
                 ) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 58 })
                 }
                 Row({ space: 12 }) {
@@ -3475,10 +3466,9 @@ struct ProvidersRouteView {
                 (agentId: string, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 58 })
                     }
                     this.renderNotInstalledRow(agentId)
@@ -3549,10 +3539,9 @@ struct ProvidersRouteView {
               AppStore.instance.pushRoute(createRouteEntry('ProviderHistory', this.machineId, this.machineId));
             })
 
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 46 })
           }
 
@@ -3822,10 +3811,9 @@ struct ProvidersRouteView {
           if (
             (this.findProvider(this.getDetail(), this.installConfirmAgent)?.account.length ?? 0) > 0
           ) {
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 14 })
             Row() {
               Text(L('Account'))
@@ -3841,10 +3829,9 @@ struct ProvidersRouteView {
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
           }
 
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 14 })
           Row({ space: 8 }) {
             Text(L('Package'))
@@ -4838,10 +4825,9 @@ struct MachineAgentRouteView {
               .bindMenu(this.renderModelMenu())
 
               if (providerHasEffortPicker(this.mustProvider())) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -4868,10 +4854,9 @@ struct MachineAgentRouteView {
               }
 
               if (this.mustProvider().name === 'codex') {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -4937,27 +4922,24 @@ struct MachineAgentRouteView {
                 L('Follow Default (%@)', this.defaultRouteLabel(this.findMachine()))
               )
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               this.renderProxyModeChoiceRow('direct', L('Always Direct'))
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               this.renderProxyModeChoiceRow('custom', L('Custom Proxy'))
 
               if (this.proxyMode === 'custom') {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -5023,10 +5005,9 @@ struct MachineAgentRouteView {
                 .constraintSize({ minHeight: 50 })
                 .padding({ left: 16, right: 16, top: 6, bottom: 6 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row() {
@@ -5045,10 +5026,9 @@ struct MachineAgentRouteView {
                 .padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
                 if (this.proxyAuth) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 16 })
 
                   Row({ space: 8 }) {
@@ -5072,10 +5052,9 @@ struct MachineAgentRouteView {
                   .constraintSize({ minHeight: 50 })
                   .padding({ left: 16, right: 16, top: 6, bottom: 6 })
 
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 16 })
 
                   Row({ space: 8 }) {
@@ -5103,10 +5082,9 @@ struct MachineAgentRouteView {
                   .padding({ left: 16, right: 16, top: 6, bottom: 6 })
                 }
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 // Bypass Chips
@@ -5177,10 +5155,9 @@ struct MachineAgentRouteView {
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Column() {
@@ -5386,10 +5363,9 @@ struct MachineAgentRouteView {
               .constraintSize({ minHeight: 50 })
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               if (needsUpdate(this.findMachine()?.methods, 'TestAgent', this.smokeError)) {
@@ -5568,10 +5544,9 @@ struct ProviderHistoryRouteView {
                 (p: ProviderOperationDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 60 })
                     }
                     Row({ space: 12 }) {
@@ -6280,10 +6255,9 @@ struct NetworkRouteView {
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
             if (this.mode === 'system') {
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               Row({ space: 8 }) {
@@ -6315,10 +6289,9 @@ struct NetworkRouteView {
             }
 
             if (this.mode === 'custom') {
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               Row({ space: 8 }) {
@@ -6348,10 +6321,9 @@ struct NetworkRouteView {
               .constraintSize({ minHeight: 50 })
               .padding({ left: 16, right: 16, top: 6, bottom: 6 })
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               Row() {
@@ -6370,10 +6342,9 @@ struct NetworkRouteView {
               .padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
               if (this.authOn) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -6397,10 +6368,9 @@ struct NetworkRouteView {
                 .constraintSize({ minHeight: 50 })
                 .padding({ left: 16, right: 16, top: 6, bottom: 6 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -6428,10 +6398,9 @@ struct NetworkRouteView {
                 .padding({ left: 16, right: 16, top: 6, bottom: 6 })
               }
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               // Bypass Chip Editor
@@ -6502,10 +6471,9 @@ struct NetworkRouteView {
               .width('100%')
               .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
                 .margin({ left: 16 })
 
               Column() {
@@ -6589,10 +6557,9 @@ struct NetworkRouteView {
                 (p: MachineProviderDetailDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 58 })
                     }
                     Row({ space: 12 }) {
@@ -6803,10 +6770,9 @@ struct NetworkRouteView {
               (agId: string, idx: number) => {
                 Column() {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 50 })
                   }
                   Row({ space: 10 }) {
@@ -7204,10 +7170,9 @@ struct ProjectsRouteView {
                   (p: ProjectDto, idx: number) => {
                     Column() {
                       if (idx > 0) {
-                        Row()
-                          .width('100%')
-                          .height(0.5)
-                          .backgroundColor(this.palette.separator)
+                        Divider()
+                          .strokeWidth(0.5)
+                          .color(this.palette.separator)
                           .margin({ left: 56 })
                       }
                       Row({ space: 12 }) {
@@ -7739,10 +7704,9 @@ struct ProjectDetailRouteView {
               }
             })
 
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
 
             Row({ space: 8 }) {
@@ -7874,10 +7838,9 @@ struct ProjectDetailRouteView {
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 16 })
 
           Row({ space: 8 }) {
@@ -7952,10 +7915,9 @@ struct ProjectDetailRouteView {
               (memberId: string, idx: number) => {
                 Column() {
                   if (idx > 0) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                       .margin({ left: 48 })
                   }
                   Row({ space: 10 }) {
@@ -8020,10 +7982,9 @@ struct ProjectDetailRouteView {
                 `gm-${memberId}-${this.isMemberOnByDefault(this.mustProject(), memberId)}-${this.mustProject().memberIds.length}-${this.defaultMemberCount(this.mustProject())}-${this.palette.isDark}`
             )
 
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
 
             Row({ space: 8 }) {
@@ -8138,10 +8099,9 @@ struct ProjectDetailRouteView {
             (repo: ProjectDto, idx: number) => {
               Column() {
                 if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 44 })
                 }
                 Row({ space: 10 }) {
@@ -8644,48 +8604,43 @@ struct StorageRouteView {
     return out;
   }
 
-  private cleanOrBusyWorktreePct(st: MachineStorageViewDto): string {
+  private storageBarValues(st: MachineStorageViewDto): Array<number> {
     const allWt: number = this.sumBytes(st.workspaces);
     const revWt: number = this.sumBytes(this.reviewOrUnverifiedWorkspaces());
     const cleanWt: number = Math.max(0, allWt - revWt);
     const cap: number = Math.max(st.diskTotalBytes, allWt + st.dataTotalBytes + st.diskFreeBytes, 1);
-    const pct: number = Math.min(82, Math.max(cleanWt > 0 ? 3.5 : 0, (cleanWt / cap) * 100));
-    return `${pct.toFixed(1)}%`;
-  }
-
-  private reviewWorktreePct(st: MachineStorageViewDto): string {
-    const allWt: number = this.sumBytes(st.workspaces);
-    const revWt: number = this.sumBytes(this.reviewOrUnverifiedWorkspaces());
-    const cap: number = Math.max(st.diskTotalBytes, allWt + st.dataTotalBytes + st.diskFreeBytes, 1);
-    const pct: number = Math.min(45, Math.max(revWt > 0 ? 3 : 0, (revWt / cap) * 100));
-    return `${pct.toFixed(1)}%`;
-  }
-
-  private dbPct(st: MachineStorageViewDto): string {
-    const wt: number = this.sumBytes(st.workspaces);
-    const cap: number = Math.max(st.diskTotalBytes, wt + st.dataTotalBytes + st.diskFreeBytes, 1);
     const dbBytes: number =
       st.databaseBytes > 0
         ? st.databaseBytes
         : Math.max(0, st.dataTotalBytes - st.blobsBytes - st.backupsAndLogsBytes);
-    const pct: number = Math.min(45, Math.max(dbBytes > 0 ? 3 : 0, (dbBytes / cap) * 100));
-    return `${pct.toFixed(1)}%`;
-  }
-
-  private cacheBlobsPct(st: MachineStorageViewDto): string {
-    const wt: number = this.sumBytes(st.workspaces);
-    const cap: number = Math.max(st.diskTotalBytes, wt + st.dataTotalBytes + st.diskFreeBytes, 1);
     const cacheBytes: number = st.blobsBytes + st.backupsAndLogsBytes;
-    const pct: number = Math.min(40, Math.max(cacheBytes > 0 ? 2.5 : 0, (cacheBytes / cap) * 100));
-    return `${pct.toFixed(1)}%`;
+    const otherBytes: number = Math.max(0, st.diskTotalBytes - allWt - st.dataTotalBytes - st.diskFreeBytes);
+    const values: Array<number> = [];
+    if (cleanWt > 0) values.push(Math.min(82, Math.max(3.5, (cleanWt / cap) * 100)));
+    if (revWt > 0) values.push(Math.min(45, Math.max(3, (revWt / cap) * 100)));
+    if (dbBytes > 0) values.push(Math.min(45, Math.max(3, (dbBytes / cap) * 100)));
+    if (cacheBytes > 0) values.push(Math.min(40, Math.max(2.5, (cacheBytes / cap) * 100)));
+    if (otherBytes > 0) values.push(Math.min(72, Math.max(0, (otherBytes / cap) * 100)));
+    return values.length > 0 ? values : [0];
   }
 
-  private otherDiskPct(st: MachineStorageViewDto): string {
-    const wt: number = this.sumBytes(st.workspaces);
-    const cap: number = Math.max(st.diskTotalBytes, wt + st.dataTotalBytes + st.diskFreeBytes, 1);
-    const other: number = Math.max(0, st.diskTotalBytes - wt - st.dataTotalBytes - st.diskFreeBytes);
-    const pct: number = Math.min(72, Math.max(0, (other / cap) * 100));
-    return `${pct.toFixed(1)}%`;
+  private storageBarColors(st: MachineStorageViewDto): Array<ResourceColor> {
+    const allWt: number = this.sumBytes(st.workspaces);
+    const revWt: number = this.sumBytes(this.reviewOrUnverifiedWorkspaces());
+    const cleanWt: number = Math.max(0, allWt - revWt);
+    const dbBytes: number =
+      st.databaseBytes > 0
+        ? st.databaseBytes
+        : Math.max(0, st.dataTotalBytes - st.blobsBytes - st.backupsAndLogsBytes);
+    const cacheBytes: number = st.blobsBytes + st.backupsAndLogsBytes;
+    const otherBytes: number = Math.max(0, st.diskTotalBytes - allWt - st.dataTotalBytes - st.diskFreeBytes);
+    const colors: Array<ResourceColor> = [];
+    if (cleanWt > 0) colors.push(this.palette.brandAccent);
+    if (revWt > 0) colors.push('#FF9500');
+    if (dbBytes > 0) colors.push('#5856D6');
+    if (cacheBytes > 0) colors.push('#0D9488');
+    if (otherBytes > 0) colors.push(this.palette.isDark ? '#475569' : '#CBD5E1');
+    return colors.length > 0 ? colors : [this.palette.surfaceElevated];
   }
 
   private findWorkspaceById(sessionId: string): MachineWorkspaceItemDto | null {
@@ -8844,51 +8799,19 @@ struct StorageRouteView {
             }
             .width('100%')
 
-            // Stacked Usage Bar
-            Row({ space: 1.5 }) {
-              if (
-                this.sumBytes(this.mustStorage().workspaces) >
-                this.sumBytes(this.reviewOrUnverifiedWorkspaces())
-              ) {
-                Row()
-                  .width(this.cleanOrBusyWorktreePct(this.mustStorage()))
-                  .height(10)
-                  .backgroundColor(this.palette.brandAccent)
-              }
-              if (this.sumBytes(this.reviewOrUnverifiedWorkspaces()) > 0) {
-                Row()
-                  .width(this.reviewWorktreePct(this.mustStorage()))
-                  .height(10)
-                  .backgroundColor('#FF9500')
-              }
-              if (
-                this.mustStorage().databaseBytes > 0 ||
-                this.mustStorage().dataTotalBytes >
-                  this.mustStorage().blobsBytes + this.mustStorage().backupsAndLogsBytes
-              ) {
-                Row()
-                  .width(this.dbPct(this.mustStorage()))
-                  .height(10)
-                  .backgroundColor('#5856D6')
-              }
-              if (
-                this.mustStorage().blobsBytes + this.mustStorage().backupsAndLogsBytes > 0
-              ) {
-                Row()
-                  .width(this.cacheBlobsPct(this.mustStorage()))
-                  .height(10)
-                  .backgroundColor('#0D9488')
-              }
-              Row()
-                .width(this.otherDiskPct(this.mustStorage()))
-                .height(10)
-                .backgroundColor(this.palette.isDark ? '#475569' : '#CBD5E1')
-            }
-            .width('100%')
-            .height(10)
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(5)
-            .clip(true)
+            // Stacked Usage Bar (native DataPanel Line)
+            DataPanel({
+              values: this.storageBarValues(this.mustStorage()),
+              max: 100,
+              type: DataPanelType.Line,
+            })
+              .width('100%')
+              .height(10)
+              .valueColors(this.storageBarColors(this.mustStorage()))
+              .trackBackgroundColor(this.palette.surfaceElevated)
+              .trackShadow({ radius: 0 })
+              .borderRadius(5)
+              .clip(true)
 
             Flex({ wrap: FlexWrap.Wrap }) {
               Row({ space: 5 }) {
@@ -9067,10 +8990,9 @@ struct StorageRouteView {
 
               // Clean Cache & Logs Row
               if (this.mustStorage().dataTotalBytes > 0) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
 
                 Row({ space: 8 }) {
@@ -9283,10 +9205,9 @@ struct StorageRouteView {
                 (w: MachineWorkspaceItemDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 16 })
                     }
                     Row({ space: 10 }) {
@@ -9711,10 +9632,9 @@ struct StorageRouteView {
               }
             })
 
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 14 })
           }
 
@@ -9734,10 +9654,9 @@ struct StorageRouteView {
             .width('100%')
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
 
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 14 })
           }
 
@@ -10159,10 +10078,9 @@ struct GrantsListRouteView {
                     (c: ClientGrantDto, idx: number) => {
                       Column() {
                         if (idx > 0) {
-                          Row()
-                            .width('100%')
-                            .height(0.5)
-                            .backgroundColor(this.palette.separator)
+                          Divider()
+                            .strokeWidth(0.5)
+                            .color(this.palette.separator)
                             .margin({ left: 64 })
                         }
                         this.renderGrantRow(c.grantId)
@@ -10278,10 +10196,9 @@ struct GrantsListRouteView {
                   this.mcpGrants(),
                   (c: ClientGrantDto) => {
                     Column() {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 64 })
                       this.renderGrantRow(c.grantId)
                     }
@@ -10737,16 +10654,14 @@ struct GrantDetailRouteView {
 
           Column() {
             this.renderFactRow(kitL('Projects'), this.projectsScopeValue(this.mustDetail()), false)
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
             this.renderFactRow(kitL('Machines'), this.machinesScopeValue(this.mustDetail()), false)
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
             this.renderFactRow(L('Coding agents'), this.agentsScopeValue(this.mustDetail()), false)
           }
@@ -10775,10 +10690,9 @@ struct GrantDetailRouteView {
               ),
               false
             )
-            Row()
-              .width('100%')
-              .height(0.5)
-              .backgroundColor(this.palette.separator)
+            Divider()
+              .strokeWidth(0.5)
+              .color(this.palette.separator)
               .margin({ left: 16 })
           }
 
@@ -10787,10 +10701,9 @@ struct GrantDetailRouteView {
             this.sessionsSummary(this.mustDetail().grant.clientId),
             false
           )
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 16 })
 
           this.renderFactRow(
@@ -10802,10 +10715,9 @@ struct GrantDetailRouteView {
                 : '—',
             false
           )
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
             .margin({ left: 16 })
 
           Row({ space: 8 }) {
@@ -10911,10 +10823,9 @@ struct GrantDetailRouteView {
                 (w: WakeItemDto, idx: number) => {
                   Column() {
                     if (idx > 0) {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                         .margin({ left: 46 })
                     }
                     Row({ space: 12 }) {

@@ -1059,10 +1059,9 @@ struct AccountSettingsRootPane {
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
 
               Row() {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
               }
               .width('100%')
               .padding({ left: 16 })
@@ -1176,10 +1175,9 @@ struct AccountSettingsRootPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: iconKey.length > 0 ? 50 : 16 })
@@ -1250,10 +1248,9 @@ struct AccountSettingsRootPane {
       .bindContextMenu(MachineMenuItems(m, false, false), ResponseType.LongPress)
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 64 })
@@ -1481,10 +1478,9 @@ struct AccountDetailRoutePane {
                       (this.world.status.connectAddress.length > 0 || this.world.status.mcpUrl.length > 0)
                     ) {
                       Row() {
-                        Row()
-                          .width('100%')
-                          .height(0.5)
-                          .backgroundColor(this.palette.separator)
+                        Divider()
+                          .strokeWidth(0.5)
+                          .color(this.palette.separator)
                       }
                       .width('100%')
                       .padding({ left: 16 })
@@ -1620,10 +1616,9 @@ struct AccountDetailRoutePane {
 
                   if (hostedAccountDeletionUrl(this.world.status).length > 0) {
                     Row() {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                     }
                     .width('100%')
 
@@ -1647,10 +1642,9 @@ struct AccountDetailRoutePane {
 
                   if (!this.world.status.removed) {
                     Row() {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
                     }
                     .width('100%')
 
@@ -1816,10 +1810,9 @@ struct AccountDetailRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -1881,10 +1874,9 @@ struct AccountDetailRoutePane {
       })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 16 })
@@ -2610,10 +2602,9 @@ struct SharingSettingsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -2701,10 +2692,9 @@ struct SharingSettingsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 58 })
@@ -3038,10 +3028,9 @@ struct TrustedDevicesRoutePane {
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 62 })
@@ -3743,10 +3732,9 @@ struct NotificationsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -4597,10 +4585,9 @@ struct NetworkDiagnosticsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 62 })
@@ -4690,10 +4677,9 @@ struct NetworkDiagnosticsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 60 })
@@ -5128,10 +5114,9 @@ struct TwoStepEraseRoutePane {
       .alignItems(HorizontalAlign.Start)
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 14 })
@@ -5245,10 +5230,9 @@ struct TwoStepEraseRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -7243,10 +7227,9 @@ struct AddProjectSheetPane {
                   .padding(14)
 
                   Row() {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                   }
                   .width('100%')
                   .padding({ left: 16 })
@@ -7287,10 +7270,9 @@ struct AddProjectSheetPane {
 
                 if (this.currentMachine()?.abilities.includes('project_groups') === true) {
                   Row() {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                   }
                   .width('100%')
                   .padding({ left: 50 })
@@ -7655,10 +7637,9 @@ struct AddProjectSheetPane {
       })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 52 })
@@ -7699,10 +7680,9 @@ struct AddProjectSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -8128,10 +8108,9 @@ struct AddProjectSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 52 })
@@ -8791,10 +8770,9 @@ struct AddProjectGroupSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -9309,10 +9287,9 @@ struct GrantScopeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -9364,10 +9341,9 @@ struct GrantScopeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -10262,10 +10238,9 @@ struct ClientWakeSheetPane {
         .padding({ left: 16, right: 16, top: 13, bottom: 13 })
 
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -10287,10 +10262,9 @@ struct ClientWakeSheetPane {
         .padding({ left: 16, right: 16, top: 13, bottom: 13 })
 
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -10375,10 +10349,9 @@ struct ClientWakeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })

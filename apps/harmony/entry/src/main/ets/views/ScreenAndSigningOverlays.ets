@@ -3922,10 +3922,9 @@ export struct PairingApprovalSheetView {
                   this.subPage = 'projects';
                 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
 
                 Row({ space: 8 }) {
                   HermeshSymbol({
@@ -3974,10 +3973,9 @@ export struct PairingApprovalSheetView {
                   this.openAgentsSubPage();
                 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
 
                 Column({ space: 8 }) {
                   Row({ space: 8 }) {
@@ -4222,10 +4220,9 @@ export struct PairingApprovalSheetView {
                           (proj: ProjectDto, pIdx: number) => {
                             Column({ space: 0 }) {
                               if (pIdx > 0) {
-                                Row()
-                                  .width('100%')
-                                  .height(0.5)
-                                  .backgroundColor(this.palette.separator)
+                                Divider()
+                                  .strokeWidth(0.5)
+                                  .color(this.palette.separator)
                               }
 
                               Row({ space: 12 }) {
@@ -4380,10 +4377,9 @@ export struct PairingApprovalSheetView {
                   (agId: string, aIdx: number) => {
                     Column({ space: 0 }) {
                       if (aIdx > 0) {
-                        Row()
-                          .width('100%')
-                          .height(0.5)
-                          .backgroundColor(this.palette.separator)
+                        Divider()
+                          .strokeWidth(0.5)
+                          .color(this.palette.separator)
                       }
 
                       Row({ space: 12 }) {

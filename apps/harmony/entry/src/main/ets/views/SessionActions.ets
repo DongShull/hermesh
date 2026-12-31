@@ -755,10 +755,9 @@ export struct SessionActions {
               this.rowPrimaryActionSpecs(this.actionMenuRow, this.resolveContinueOnMenu(this.actionMenuRow)),
               (spec: RowActionItemSpec, idx: number) => {
                 if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 42 })
                 }
                 Row({ space: 12 }) {
@@ -1085,10 +1084,9 @@ export struct ArchiveConfirmModal {
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
               .alignItems(HorizontalAlign.Start)
 
-              Row()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.palette.separator)
+              Divider()
+                .strokeWidth(0.5)
+                .color(this.palette.separator)
 
               Row({ space: 10 }) {
                 Column({ space: 2 }) {

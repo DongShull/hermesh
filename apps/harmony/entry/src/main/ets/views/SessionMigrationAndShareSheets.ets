@@ -4242,19 +4242,16 @@ export struct MigrateSessionSheetView {
 
         // Clamped 5%..92% visual progress bar while running
         Column({ space: 6 }) {
-          Stack({ alignContent: Alignment.Start }) {
-            Row()
-              .width('100%')
-              .height(8)
-              .borderRadius(4)
-              .backgroundColor(this.palette.surfaceElevated)
-            Row()
-              .width(`${this.clampedProgressPercent(this.progress)}%`)
-              .height(8)
-              .borderRadius(4)
-              .backgroundColor(this.palette.brandAccent)
-          }
-          .width('100%')
+          Progress({
+            value: this.clampedProgressPercent(this.progress),
+            total: 100,
+            type: ProgressType.Linear,
+          })
+            .width('100%')
+            .height(8)
+            .color(this.palette.brandAccent)
+            .backgroundColor(this.palette.surfaceElevated)
+            .style({ strokeWidth: 8 })
 
           if (this.progress.bytesTotal > 0) {
             Text(

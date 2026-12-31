@@ -8246,29 +8246,32 @@ export struct HerPane {
           this.herEnabledMachines(),
           (m: HerMachineOptionDto) => {
             Row({ space: 10 }) {
-              EnvironmentBadgeView({
-                platform: this.machinePlatformForId(m.machineId),
-                machineName: m.machineName,
-                online: m.online,
-                sizeVp: 20,
-                tiled: false,
-                showDot: true,
-                isDark: this.palette.isDark,
-              })
+              Badge({
+                count: m.unreadCount,
+                maxCount: 99,
+                position: BadgePosition.RightTop,
+                style: {
+                  color: '#FFFFFF',
+                  fontSize: 10.5,
+                  badgeSize: 16,
+                  badgeColor: this.palette.brandAccent,
+                },
+              }) {
+                EnvironmentBadgeView({
+                  platform: this.machinePlatformForId(m.machineId),
+                  machineName: m.machineName,
+                  online: m.online,
+                  sizeVp: 20,
+                  tiled: false,
+                  showDot: true,
+                  isDark: this.palette.isDark,
+                })
+              }
               Text(m.machineName)
                 .fontSize(14.5)
                 .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
-              if (m.unreadCount > 0) {
-                Text(`${m.unreadCount}`)
-                  .fontSize(11.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.palette.brandAccent)
-                  .borderRadius(10)
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              }
               if (m.machineId === this.herState.machineId) {
                 HermeshSymbol({
                   name: 'checkmark',

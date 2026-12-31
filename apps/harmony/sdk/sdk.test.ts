@@ -7529,7 +7529,7 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
 
   test("storage backup footer, environment unread badge, and source search above eight", () => {
     assert.ok(pages.includes("include it in this computer’s backups"));
-    assert.match(pages, /if \(m.unreadCount > 0\) \{\s*Text\(String\(m.unreadCount\)\)/);
+    assert.match(pages, /Badge\(\{\s*count: m\.unreadCount,/);
     assert.match(pages, /routineSources.length \+ this.viewData.sessionSources.length \+\s*\(this.viewData.conversationSource === null \? 0 : 1\) > 8/);
     const picker = methods(pages, ["matchingSources"]);
     picker.sourceQuery = "  teST ";
@@ -9721,7 +9721,7 @@ describe("Harmony P2 polish and boundary parity", () => {
 
     assert.doesNotMatch(sheets, /namesInAnyScript \?\? true/);
     assert.match(sheets, /private anyScriptNames\(\): boolean \{\s*return this\.currentMachine\(\)\?\.namesInAnyScript === true;/);
-    assert.match(sheets, /if \(this\.currentMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Row\(\) \{\s*Row\(\)\s*\.width\('100%'\)\s*\.height\(0\.5\)/);
+    assert.match(sheets, /if \(this\.currentMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Row\(\) \{\s*Divider\(\)\s*\.strokeWidth\(0\.5\)/);
     assert.match(sheets, /if \(!\(this\.currentMachine\(\)\?\.abilities\.includes\('project_group_root'\) === true\)\) \{\s*return;\s*\}/);
     assert.match(sheets, /this\.nestedReposCount >= 2 &&\s*this\.currentMachine\(\)\?\.abilities\.includes\('project_group_root'\) === true/);
     assert.match(sheets, /private reachAllLabels\(\): Array<string> \{[\s\S]*?grantsReaching\([\s\S]*?if \(reaching\[i\]\.all\) out\.push\(reaching\[i\]\.label\)/);

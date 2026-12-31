@@ -5819,13 +5819,6 @@ export struct SessionDetailView {
   // --- Top Bar, Collaborator Faces & Anchored Action Menu ---
 
   @Builder
-  unreadSideBadge() {
-    if (this.sideInfo?.unread && !this.showingSide) {
-      Row().width(10).height(10).borderRadius(5).backgroundColor(this.palette.brandAccent)
-    }
-  }
-
-  @Builder
   renderAgentIcon(agentIdOrName: string, sizeVp: number) {
     AgentLogoView({
       agentId: agentIdOrName,
@@ -5951,31 +5944,39 @@ export struct SessionDetailView {
             })
           }
 
-          Row() {
-            HermeshSymbol({
-              name: 'ellipsis',
-              sizeVp: 18,
-              color: this.palette.ink,
+          Badge({
+            value: '',
+            position: BadgePosition.RightTop,
+            style: {
+              badgeSize: this.sideInfo?.unread && !this.showingSide ? 10 : 0,
+              badgeColor: this.palette.brandAccent,
+            },
+          }) {
+            Row() {
+              HermeshSymbol({
+                name: 'ellipsis',
+                sizeVp: 18,
+                color: this.palette.ink,
+              })
+            }
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .shadow({
+              radius: 6,
+              color: this.palette.isDark ? '#26000000' : '#0D000000',
+              offsetX: 0,
+              offsetY: 2,
+            })
+            .id('session-more')
+            .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
+            .onClick(() => {
+              this.moreMenuOpen = !this.moreMenuOpen;
             })
           }
-          .width(40)
-          .height(40)
-          .borderRadius(20)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(this.palette.surface)
-          .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 6,
-            color: this.palette.isDark ? '#26000000' : '#0D000000',
-            offsetX: 0,
-            offsetY: 2,
-          })
-          .id('session-more')
-          .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
-          .overlay(this.unreadSideBadge(), { align: Alignment.TopEnd })
-          .onClick(() => {
-            this.moreMenuOpen = !this.moreMenuOpen;
-          })
         }
       }
       .width('100%')
@@ -7540,9 +7541,9 @@ export struct SessionDetailView {
   @Builder
   renderModelSwitchStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Row({ space: 10 }) {
-      Row()
-        .height(0.5)
-        .backgroundColor(this.palette.separator)
+      Divider()
+        .strokeWidth(0.5)
+        .color(this.palette.separator)
         .layoutWeight(1)
 
       Row({ space: 5 }) {
@@ -7579,9 +7580,9 @@ export struct SessionDetailView {
           .maxLines(1)
       }
 
-      Row()
-        .height(0.5)
-        .backgroundColor(this.palette.separator)
+      Divider()
+        .strokeWidth(0.5)
+        .color(this.palette.separator)
         .layoutWeight(1)
     }
     .width('100%')
@@ -7671,9 +7672,9 @@ export struct SessionDetailView {
   renderMigrationStep(entry: RepeatItem<RichTranscriptStepDto>) {
     Column({ space: 6 }) {
       Row({ space: 10 }) {
-        Row()
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
           .layoutWeight(1)
         Text(
           `${L(
@@ -7688,9 +7689,9 @@ export struct SessionDetailView {
         )
           .fontSize(11.5)
           .fontColor(this.palette.inkSecondary)
-        Row()
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
           .layoutWeight(1)
       }
       .width('100%')

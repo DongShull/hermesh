@@ -1261,11 +1261,20 @@ export struct DrawerSidebarView {
                     .fontSize(12.5)
                     .fontColor(this.palette.inkSecondary)
                 } else if (this.herUnreadCount > 0) {
-                  Row()
-                    .width(9)
-                    .height(9)
-                    .borderRadius(4.5)
-                    .backgroundColor(this.palette.brandAccent)
+                  Badge({
+                    count: this.herUnreadCount,
+                    maxCount: 99,
+                    position: BadgePosition.Right,
+                    style: {
+                      color: '#FFFFFF',
+                      fontSize: 11,
+                      badgeSize: 18,
+                      badgeColor: this.palette.brandAccent,
+                    },
+                  }) {
+                    Row().width(1).height(18)
+                  }
+                  .margin({ right: 18 })
                 }
               }
               .width('100%')
@@ -1712,7 +1721,7 @@ export struct DrawerSidebarView {
           })
 
           if (AppStore.instance.hasCustomSessionOrder()) {
-            Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+            Divider().strokeWidth(0.5).color(this.palette.border)
 
             Row() {
               Text(L('Reset Custom Order'))
@@ -1729,7 +1738,7 @@ export struct DrawerSidebarView {
           }
         }
 
-        Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+        Divider().strokeWidth(0.5).color(this.palette.border)
 
         // Show options (Metadata default false, Nest subtasks, Show Archived)
         Text(L('Show'))
@@ -2474,7 +2483,7 @@ export struct DrawerSidebarView {
         this.openUsageLimitsSheet();
       })
 
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+      Divider().strokeWidth(0.5).color(this.palette.border)
 
       Row({ space: 10 }) {
         Column({ space: 2 }) {
@@ -2913,18 +2922,27 @@ export struct CompactRailView {
               .width('100%')
             }
             Stack({ alignContent: Alignment.TopEnd }) {
-              Row() {
-                HerSmallCatView({ sizeVp: 20, strokeHex: this.palette.ink })
+              Badge({
+                value: '',
+                position: BadgePosition.RightTop,
+                style: {
+                  badgeSize: hasAnyHerMachine(this.world) && this.herUnreadCount > 0 ? 9 : 0,
+                  badgeColor: this.palette.brandAccent,
+                },
+              }) {
+                Row() {
+                  HerSmallCatView({ sizeVp: 20, strokeHex: this.palette.ink })
+                }
+                .width(48)
+                .height(48)
+                .borderRadius(14)
+                .backgroundColor(
+                  this.rootName === 'Her' && this.routeDepth === 0
+                    ? this.palette.surfaceElevated
+                    : 'transparent'
+                )
+                .justifyContent(FlexAlign.Center)
               }
-              .width(48)
-              .height(48)
-              .borderRadius(14)
-              .backgroundColor(
-                this.rootName === 'Her' && this.routeDepth === 0
-                  ? this.palette.surfaceElevated
-                  : 'transparent'
-              )
-              .justifyContent(FlexAlign.Center)
 
               if (!hasAnyHerMachine(this.world)) {
                 Row()
@@ -2932,13 +2950,6 @@ export struct CompactRailView {
                   .height(9)
                   .borderRadius(4.5)
                   .border({ width: 1.5, color: this.palette.inkTertiary })
-                  .margin({ top: 4, right: 4 })
-              } else if (this.herUnreadCount > 0) {
-                Row()
-                  .width(9)
-                  .height(9)
-                  .borderRadius(4.5)
-                  .backgroundColor(this.palette.brandAccent)
                   .margin({ top: 4, right: 4 })
               }
             }
@@ -3026,10 +3037,10 @@ export struct CompactRailView {
 
           // Active coding agent tiles with full-bleed 24x24 AgentLogoView & tight 27x27 brandAccent ring
           if (this.activeAgentGroups().length > 0) {
-            Row()
+            Divider()
               .width(28)
-              .height(1)
-              .backgroundColor(this.palette.border)
+              .strokeWidth(1)
+              .color(this.palette.border)
               .margin({ top: 4, bottom: 4 })
 
             ForEach(
@@ -3268,7 +3279,7 @@ export struct CompactRailView {
         this.openUsageLimitsSheet();
       })
 
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+      Divider().strokeWidth(0.5).color(this.palette.border)
 
       Row({ space: 10 }) {
         Column({ space: 2 }) {
@@ -4286,15 +4297,15 @@ export struct OverviewPane {
       this.renderPlusMenuItem('link', L('Connect an Agent…'), () => {
         this.openPlusMenuSheet('ConnectAgent');
       })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+      Divider().strokeWidth(0.5).color(this.palette.border)
       this.renderPlusMenuItem('desktopcomputer', L('Add Environment…'), () => {
         this.openPlusMenuSheet('AddMachine');
       })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+      Divider().strokeWidth(0.5).color(this.palette.border)
       this.renderPlusMenuItem('qrcode.viewfinder', L('Scan a Code…'), () => {
         this.openPlusMenuSheet('Scan');
       })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
+      Divider().strokeWidth(0.5).color(this.palette.border)
       this.renderPlusMenuItem('number', L('Enter a Pairing Code…'), () => {
         this.openPlusMenuSheet('EnterCode');
       })
@@ -5119,10 +5130,9 @@ export struct OverviewPane {
             (s: SessionCardDto, idx: number) => {
               Column() {
                 if (idx > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
                     .margin({ left: 16 })
                 }
                 this.renderOverviewSessionRow(s, true)
@@ -5159,10 +5169,9 @@ export struct OverviewPane {
           (s: SessionCardDto, idx: number) => {
             Column() {
               if (idx > 0) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ left: 16 })
               }
               this.renderOverviewSessionRow(s, false)
@@ -5171,10 +5180,9 @@ export struct OverviewPane {
           (s: SessionCardDto) => `fin-${s.sessionId}-${s.updatedAtSec}`
         )
 
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
 
         // See All -> push createRouteEntry('Sessions') styled in brandAccent
         Row() {
@@ -6160,20 +6168,18 @@ export struct UsageLimitsSheetView {
               .alignItems(VerticalAlign.Bottom)
 
               // indicatorOrange <= 20% low-quota bar
-              Row() {
-                Row()
-                  .width(`${Math.max(0, Math.min(100, bar.leftPercent))}%`)
-                  .height(6)
-                  .borderRadius(3)
-                  .backgroundColor(
-                    bar.low ? this.palette.indicatorOrange : hexWithAlpha(this.palette.ink, 0.4)
-                  )
-              }
-              .width('100%')
-              .height(6)
-              .borderRadius(3)
-              .backgroundColor(this.palette.surfaceElevated)
-              .clip(true)
+              Progress({
+                value: Math.max(0, Math.min(100, bar.leftPercent)),
+                total: 100,
+                type: ProgressType.Linear,
+              })
+                .width('100%')
+                .height(6)
+                .color(
+                  bar.low ? this.palette.indicatorOrange : hexWithAlpha(this.palette.ink, 0.4)
+                )
+                .backgroundColor(this.palette.surfaceElevated)
+                .style({ strokeWidth: 6 })
 
               Text(bar.resetLabel)
                 .fontSize(12)
@@ -6803,10 +6809,9 @@ export struct UsageLimitsSheetView {
                   this.pickedBucketForCard(isTokensCard)
                 ).length > 0
               ) {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
                   .margin({ top: 3, bottom: 3 })
 
                 ForEach(
@@ -6943,7 +6948,7 @@ export struct UsageLimitsSheetView {
           .width('100%')
         }
 
-        Row().width('100%').height(0.5).backgroundColor(this.palette.separator)
+        Divider().strokeWidth(0.5).color(this.palette.separator)
 
         // Facts row
         Row({ space: 8 }) {

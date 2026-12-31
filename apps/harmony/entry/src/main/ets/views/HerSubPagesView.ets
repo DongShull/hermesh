@@ -15787,25 +15787,32 @@ struct HerEnvironmentPageView {
                         Divider().color(this.palette.borderSubtle).strokeWidth(0.5).margin({ left: 14 })
                       }
                       Row({ space: 10 }) {
-                        EnvironmentBadgeView({
-                          platform: m.platform,
-                          machineName: m.machineName,
-                          online: m.online,
-                          sizeVp: 20,
-                          tiled: false,
-                          showDot: true,
-                          isDark: this.palette.isDark,
-                        })
+                        Badge({
+                          count: m.unreadCount,
+                          maxCount: 99,
+                          position: BadgePosition.RightTop,
+                          style: {
+                            color: '#FFFFFF',
+                            fontSize: 10.5,
+                            badgeSize: 16,
+                            badgeColor: this.palette.brandAccent,
+                          },
+                        }) {
+                          EnvironmentBadgeView({
+                            platform: m.platform,
+                            machineName: m.machineName,
+                            online: m.online,
+                            sizeVp: 20,
+                            tiled: false,
+                            showDot: true,
+                            isDark: this.palette.isDark,
+                          })
+                        }
                         Text(m.machineName)
                           .fontSize(15)
                           .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
                           .fontColor(this.palette.ink)
                           .layoutWeight(1)
-                        if (m.unreadCount > 0) {
-                          Text(String(m.unreadCount)).fontSize(12).fontColor('#FFFFFF')
-                            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                            .backgroundColor(this.palette.brandAccent).borderRadius(10)
-                        }
                         if (m.machineId === this.herState.machineId) {
                           HermeshSymbol({
                             name: 'checkmark',
@@ -16155,6 +16162,27 @@ struct HerStoragePageView {
     return this.usage.parts.filter((p: HerStoragePartDto) => p.bytes > 0);
   }
 
+  private storageBarValues(): Array<number> {
+    const parts: Array<HerStoragePartDto> = this.nonZeroParts().slice(0, 9);
+    if (parts.length === 0) return [0];
+    return parts.map((p: HerStoragePartDto) => Math.max(1, p.sharePercent));
+  }
+
+  private storageBarMax(): number {
+    const vals: Array<number> = this.storageBarValues();
+    let total: number = 0;
+    for (let i: number = 0; i < vals.length; i++) {
+      total += vals[i];
+    }
+    return Math.max(1, total);
+  }
+
+  private storageBarColors(): Array<ResourceColor> {
+    const parts: Array<HerStoragePartDto> = this.nonZeroParts().slice(0, 9);
+    if (parts.length === 0) return [this.palette.surfaceElevated];
+    return parts.map((p: HerStoragePartDto) => storageCategoryMeta(p.kind).color);
+  }
+
   build() {
     Column() {
       HerSubPageHeader({
@@ -16200,23 +16228,19 @@ struct HerStoragePageView {
     if (this.usage !== null) {
       Scroll() {
         Column({ space: 16 }) {
-          // Proportional Multi-Segment Bar
-          Row({ space: 2 }) {
-            ForEach(
-              this.nonZeroParts(),
-              (part: HerStoragePartDto) => {
-                Row()
-                  .layoutWeight(Math.max(1, part.sharePercent))
-                  .height(12)
-                  .backgroundColor(storageCategoryMeta(part.kind).color)
-              },
-              (part: HerStoragePartDto) => `sb-${part.kind}`
-            )
-          }
-          .width('100%')
-          .height(12)
-          .borderRadius(6)
-          .clip(true)
+          // Proportional Multi-Segment Bar (native DataPanel Line)
+          DataPanel({
+            values: this.storageBarValues(),
+            max: this.storageBarMax(),
+            type: DataPanelType.Line,
+          })
+            .width('100%')
+            .height(12)
+            .valueColors(this.storageBarColors())
+            .trackBackgroundColor(this.palette.surfaceElevated)
+            .trackShadow({ radius: 0 })
+            .borderRadius(6)
+            .clip(true)
 
           Text(herL('What It Holds · %@ in All', formatBytesHuman(this.usage.totalBytes)))
             .fontSize(13)
