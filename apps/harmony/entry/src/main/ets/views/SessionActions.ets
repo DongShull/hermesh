@@ -1,6 +1,6 @@
 import {
   AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE,
-  SharedGitDeliveryGlyphView,
+  NativeConfirmDialogHost, SharedGitDeliveryGlyphView,
 } from '../design/Theme';
 import {
   ArchiveCheckResultDto,
@@ -923,65 +923,48 @@ export struct ArchiveConfirmModal {
 
   build() {
     if (this.check !== null) {
-      Column() {
-        Column({ space: 14 }) {
-          this.renderSheetGrabber()
+      if (Math.max(this.childCount, this.check.childCount) > 0) {
+        NativeConfirmDialogHost({
+          title: this.archiveChildDialogTitle(
+            this.title,
+            Math.max(this.childCount, this.check.childCount)
+          ),
+          message: this.archiveChildDialogBody(
+            Math.max(this.childCount, this.check.childCount),
+            this.check.uncommittedTaskCount
+          ),
+          confirmLabel: L('Archive All'),
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.onConfirm([]);
+          },
+          onCancel: () => {
+            this.onClose();
+          },
+        })
+      } else if (this.check.localFiles.length === 0) {
+        NativeConfirmDialogHost({
+          title: L('Archive “%@”?', this.title),
+          message: L(
+            '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
+            this.check.uncommittedFiles
+          ),
+          confirmLabel: L('Archive'),
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.onConfirm([]);
+          },
+          onCancel: () => {
+            this.onClose();
+          },
+        })
+      } else {
+        Column() {
+          Column({ space: 14 }) {
+            this.renderSheetGrabber()
 
-          // Check childCount > 0 FIRST (matching iOS ArchiveDialogs.ask)
-          if (Math.max(this.childCount, this.check.childCount) > 0) {
-            Row() {
-              Text(
-                this.archiveChildDialogTitle(
-                  this.title,
-                  Math.max(this.childCount, this.check.childCount)
-                )
-              )
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.onClose();
-              })
-            }
-            .width('100%')
-
-            Text(
-              this.archiveChildDialogBody(
-                Math.max(this.childCount, this.check.childCount),
-                this.check.uncommittedTaskCount
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .width('100%')
-
-            Button(L('Archive All'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(22)
-              .onClick(() => {
-                this.onConfirm([]);
-              })
-          } else if (this.check.localFiles.length > 0) {
             Row() {
               Text(L('Archive “%@”?', this.title))
                 .fontSize(17)
@@ -1126,83 +1109,35 @@ export struct ArchiveConfirmModal {
               .onClick(() => {
                 this.onConfirm(this.alsoDeleteFiles ? this.check!.localFiles : []);
               })
-          } else {
-            Row() {
-              Text(L('Archive “%@”?', this.title))
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
 
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
+            Button(L('Cancel'))
+              .width('100%')
+              .height(42)
+              .fontSize(14)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.inkSecondary)
+              .borderRadius(21)
               .onClick(() => {
                 this.onClose();
               })
-            }
-            .width('100%')
-
-            Text(
-              L(
-                '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                this.check.uncommittedFiles
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .width('100%')
-
-            Button(L('Archive'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .borderRadius(22)
-              .onClick(() => {
-                this.onConfirm([]);
-              })
           }
-
-          Button(L('Cancel'))
-            .width('100%')
-            .height(42)
-            .fontSize(14)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.inkSecondary)
-            .borderRadius(21)
-            .onClick(() => {
-              this.onClose();
-            })
+          .width('100%')
+          .constraintSize({ maxWidth: 540 })
+          .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+          .backgroundColor(this.palette.bg)
+          .borderRadius({ topLeft: 26, topRight: 26 })
+          .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
+          .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
+          .onClick(() => {})
         }
         .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
+        .height('100%')
+        .backgroundColor('#52000000')
+        .justifyContent(FlexAlign.End)
+        .onClick(() => {
+          this.onClose();
+        })
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.onClose();
-      })
     }
   }
 

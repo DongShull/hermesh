@@ -19,6 +19,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForAgent,
   TrustedShieldGlyphView,
 } from '../design/Theme';
@@ -1899,173 +1900,88 @@ struct MachineDetailRouteView {
 
   @Builder
   renderUpdateConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
+    if (this.mustMachine().runningSessions > 0) {
+      NativeConfirmDialogHost({
+        title: L('%lld tasks are running on “%@”', this.mustMachine().runningSessions, this.mustMachine().name),
+        message: L(
+          '“Update When Idle” waits for active tasks to finish before restarting. “Interrupt and Update Now” stops active turns (keeping session history) and updates immediately.'
+        ),
+        confirmLabel: L('Update When Idle'),
+        secondaryConfirmLabel: L('Interrupt and Update Now'),
+        secondaryDestructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.runDaemonUpdate(true);
+        },
+        onSecondaryConfirm: () => {
+          this.runDaemonUpdate(false);
+        },
+        onCancel: () => {
           this.showUpdateConfirm = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(
-          this.mustMachine().runningSessions > 0
-            ? L('%lld tasks are running on “%@”', this.mustMachine().runningSessions, this.mustMachine().name)
-            : L('Update Hermesh on “%@”?', this.mustMachine().name)
-        )
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .fontFeature('"tnum" 1')
-          .textAlign(TextAlign.Center)
-
-        Text(
-          this.mustMachine().runningSessions > 0
-            ? L(
-                '“Update When Idle” waits for active tasks to finish before restarting. “Interrupt and Update Now” stops active turns (keeping session history) and updates immediately.'
-              )
-            : this.availableDaemonVersion(this.mustMachine(), this.getDetail()).length > 0
-              ? L(
-                  '“%@” will update to Hermesh %@ and restart briefly.',
-                  this.mustMachine().name,
-                  this.availableDaemonVersion(this.mustMachine(), this.getDetail())
-                )
-              : L('“%@” will update to the latest release and restart briefly.', this.mustMachine().name)
-        )
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        if (this.mustMachine().runningSessions > 0) {
-          Button(L('Update When Idle'))
-            .width('100%')
-            .height(44)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(14)
-            .onClick(() => {
-              this.runDaemonUpdate(true);
-            })
-          Button(L('Interrupt and Update Now'))
-            .width('100%')
-            .height(44)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.dangerSoft)
-            .fontColor(this.palette.danger)
-            .borderRadius(14)
-            .onClick(() => {
-              this.runDaemonUpdate(false);
-            })
-        } else {
-          Button(L('Update'))
-            .width('100%')
-            .height(44)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(14)
-            .onClick(() => {
-              this.runDaemonUpdate(false);
-            })
-        }
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(42)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .onClick(() => {
-            this.showUpdateConfirm = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+        },
+      })
+    } else {
+      NativeConfirmDialogHost({
+        title: L('Update Hermesh on “%@”?', this.mustMachine().name),
+        message: this.availableDaemonVersion(this.mustMachine(), this.getDetail()).length > 0
+          ? L(
+              '“%@” will update to Hermesh %@ and restart briefly.',
+              this.mustMachine().name,
+              this.availableDaemonVersion(this.mustMachine(), this.getDetail())
+            )
+          : L('“%@” will update to the latest release and restart briefly.', this.mustMachine().name),
+        confirmLabel: L('Update'),
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.runDaemonUpdate(false);
+        },
+        onCancel: () => {
+          this.showUpdateConfirm = false;
+        },
+      })
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
   renderRemoveConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
+    if (this.machineHasHerData(this.mustMachine(), this.getDetail()) && this.mustMachine().online) {
+      NativeConfirmDialogHost({
+        title: this.removeAlertTitle(this.mustMachine()),
+        message: this.removeAlertBody(this.mustMachine(), this.getDetail()),
+        confirmLabel: L('Remove, Keep Her’s Data'),
+        destructive: true,
+        secondaryConfirmLabel: L('Remove and Erase Her’s Data'),
+        secondaryDestructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.runRemoveEnvironment(false);
+        },
+        onSecondaryConfirm: () => {
+          this.runRemoveEnvironment(true);
+        },
+        onCancel: () => {
           this.showRemoveConfirm = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(this.removeAlertTitle(this.mustMachine()))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(this.removeAlertBody(this.mustMachine(), this.getDetail()))
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        if (this.machineHasHerData(this.mustMachine(), this.getDetail()) && this.mustMachine().online) {
-          Button(L('Remove, Keep Her’s Data'))
-            .width('100%')
-            .height(42)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.danger)
-            .borderRadius(10)
-            .onClick(() => {
-              this.runRemoveEnvironment(false);
-            })
-          Button(L('Remove and Erase Her’s Data'))
-            .width('100%')
-            .height(42)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.runRemoveEnvironment(true);
-            })
-        } else {
-          Button(L('Remove'))
-            .width('100%')
-            .height(42)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.runRemoveEnvironment(false);
-            })
-        }
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showRemoveConfirm = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
+        },
+      })
+    } else {
+      NativeConfirmDialogHost({
+        title: this.removeAlertTitle(this.mustMachine()),
+        message: this.removeAlertBody(this.mustMachine(), this.getDetail()),
+        confirmLabel: L('Remove'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.runRemoveEnvironment(false);
+        },
+        onCancel: () => {
+          this.showRemoveConfirm = false;
+        },
+      })
     }
-    .width('100%')
-    .height('100%')
   }
 }
 
@@ -2402,133 +2318,48 @@ struct EnvironmentHerRouteView {
 
   @Builder
   renderTurnOffDialog() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showTurnOffModal = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Turn off Her on “%@”?', this.mustMachine().name))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'Her stops there and can no longer use your computers. Kept, her data stays, and she carries on when you turn her on again. Erasing deletes her assistants, conversations, memory, routines, files, connectors and model logins on %@, and can’t be undone.',
-            this.mustMachine().name
-          )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(L('Turn Off, Keep Her Data'))
-          .width('100%')
-          .height(44)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
-          .borderRadius(14)
-          .onClick(() => {
-            this.disableHer(false, false);
-          })
-
-        Button(L('Turn Off and Erase Her Data'))
-          .width('100%')
-          .height(44)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(14)
-          .onClick(() => {
-            this.disableHer(true, false);
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(42)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .onClick(() => {
-            this.showTurnOffModal = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Turn off Her on “%@”?', this.mustMachine().name),
+      message: L(
+        'Her stops there and can no longer use your computers. Kept, her data stays, and she carries on when you turn her on again. Erasing deletes her assistants, conversations, memory, routines, files, connectors and model logins on %@, and can’t be undone.',
+        this.mustMachine().name
+      ),
+      confirmLabel: L('Turn Off, Keep Her Data'),
+      secondaryConfirmLabel: L('Turn Off and Erase Her Data'),
+      secondaryDestructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.disableHer(false, false);
+      },
+      onSecondaryConfirm: () => {
+        this.disableHer(true, false);
+      },
+      onCancel: () => {
+        this.showTurnOffModal = false;
+      },
+    })
   }
 
   @Builder
   renderEraseDialog() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showEraseModal = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Erase Her’s data on “%@”?', this.mustMachine().name))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'Her’s assistants, conversations, memory, routines, files, connectors and model logins on %@ are deleted. This can’t be undone.',
-            this.mustMachine().name
-          )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(L('Erase'))
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            this.disableHer(true, true);
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showEraseModal = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Erase Her’s data on “%@”?', this.mustMachine().name),
+      message: L(
+        'Her’s assistants, conversations, memory, routines, files, connectors and model logins on %@ are deleted. This can’t be undone.',
+        this.mustMachine().name
+      ),
+      confirmLabel: L('Erase'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.disableHer(true, true);
+      },
+      onCancel: () => {
+        this.showEraseModal = false;
+      },
+    })
   }
 }
 
@@ -7331,73 +7162,33 @@ struct ProjectsRouteView {
 
   @Builder
   renderRemoveModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.confirmRemoveProject = null;
-        })
-
-      Column({ space: 12 }) {
-        Text(
-          this.confirmRemoveProject!.isGroup
-            ? L('Remove project group “%@”?', this.confirmRemoveProject!.projectId)
-            : L('Remove project “%@”?', this.confirmRemoveProject!.projectId)
-        )
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          this.confirmRemoveProject!.isGroup
-            ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
-            : this.containingGroup(this.confirmRemoveProject!.projectId) !== null
-              ? L('The directory itself isn’t deleted.')
-              : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(L('Remove'))
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            const target: ProjectDto | null = this.confirmRemoveProject;
-            this.confirmRemoveProject = null;
-            const eng = AppStore.instance.getEngine();
-            if (eng !== null && target !== null) {
-              eng.removeProject(this.machineId, target.projectId).catch((e: Error) => {
-                AppStore.instance.showProblem(e.message);
-              });
-            }
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.confirmRemoveProject = null;
-          })
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: this.confirmRemoveProject!.isGroup
+        ? L('Remove project group “%@”?', this.confirmRemoveProject!.projectId)
+        : L('Remove project “%@”?', this.confirmRemoveProject!.projectId),
+      message: this.confirmRemoveProject!.isGroup
+        ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
+        : this.containingGroup(this.confirmRemoveProject!.projectId) !== null
+          ? L('The directory itself isn’t deleted.')
+          : L('The directory itself isn’t deleted; agents can no longer start sessions there.'),
+      confirmLabel: L('Remove'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        const target: ProjectDto | null = this.confirmRemoveProject;
+        this.confirmRemoveProject = null;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null && target !== null) {
+          eng.removeProject(this.machineId, target.projectId).catch((e: Error) => {
+            AppStore.instance.showProblem(e.message);
+          });
+        }
+      },
+      onCancel: () => {
+        this.confirmRemoveProject = null;
+      },
+    })
   }
 }
 
@@ -8158,78 +7949,38 @@ struct ProjectDetailRouteView {
 
   @Builder
   renderConfirmRemoveModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showConfirmRemove = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(
-          this.mustProject().isGroup
-            ? L('Remove project group “%@”?', this.mustProject().projectId)
-            : L('Remove project “%@”?', this.mustProject().projectId)
-        )
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          this.mustProject().isGroup
-            ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
-            : this.containingGroup(this.mustProject().projectId) !== null
-              ? L('The directory itself isn’t deleted.')
-              : L('The directory itself isn’t deleted; agents can no longer start sessions there.')
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(L('Remove'))
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            const targetId: string = this.projectId;
-            this.showConfirmRemove = false;
-            const eng = AppStore.instance.getEngine();
-            if (eng !== null) {
-              eng
-                .removeProject(this.machineId, targetId)
-                .then(() => {
-                  AppStore.instance.popRoute();
-                })
-                .catch((e: Error) => {
-                  AppStore.instance.showProblem(e.message);
-                });
-            }
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showConfirmRemove = false;
-          })
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: this.mustProject().isGroup
+        ? L('Remove project group “%@”?', this.mustProject().projectId)
+        : L('Remove project “%@”?', this.mustProject().projectId),
+      message: this.mustProject().isGroup
+        ? L('Its repositories stay projects of this environment, and the sessions it already has are kept.')
+        : this.containingGroup(this.mustProject().projectId) !== null
+          ? L('The directory itself isn’t deleted.')
+          : L('The directory itself isn’t deleted; agents can no longer start sessions there.'),
+      confirmLabel: L('Remove'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        const targetId: string = this.projectId;
+        this.showConfirmRemove = false;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null) {
+          eng
+            .removeProject(this.machineId, targetId)
+            .then(() => {
+              AppStore.instance.popRoute();
+            })
+            .catch((e: Error) => {
+              AppStore.instance.showProblem(e.message);
+            });
+        }
+      },
+      onCancel: () => {
+        this.showConfirmRemove = false;
+      },
+    })
   }
 }
 
@@ -9408,147 +9159,80 @@ struct StorageRouteView {
 
   @Builder
   renderCleanIdleModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
+    if (this.cleanWorkspaces().length > 0 && this.idleReviewWorkspaces().length > 0) {
+      NativeConfirmDialogHost({
+        title: L('Clean Up Idle Worktrees'),
+        message: this.cleanIdleModalBody(),
+        confirmLabel: L('Release Unmodified (%@)', formatBytesText(this.sumBytes(this.cleanWorkspaces()))),
+        secondaryConfirmLabel: L('Force Release All Idle (%@)', formatBytesText(this.sumBytes(this.idleWorkspaces()))),
+        secondaryDestructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
           this.showCleanIdleDialog = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Clean Up Idle Worktrees'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(this.cleanIdleModalBody())
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .fontFeature('"tnum" 1')
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        if (this.cleanWorkspaces().length > 0) {
-          Button(
-            L('Release Unmodified (%@)', formatBytesText(this.sumBytes(this.cleanWorkspaces())))
-          )
-            .width('100%')
-            .height(44)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(14)
-            .onClick(() => {
-              this.showCleanIdleDialog = false;
-              this.releaseTargets(this.cleanWorkspaces(), false, false);
-            })
-        }
-
-        if (this.idleReviewWorkspaces().length > 0) {
-          Button(
-            L('Force Release All Idle (%@)', formatBytesText(this.sumBytes(this.idleWorkspaces())))
-          )
-            .width('100%')
-            .height(44)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(14)
-            .onClick(() => {
-              this.showCleanIdleDialog = false;
-              this.releaseTargets(this.idleWorkspaces(), true, false);
-            })
-        }
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(42)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .onClick(() => {
-            this.showCleanIdleDialog = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+          this.releaseTargets(this.cleanWorkspaces(), false, false);
+        },
+        onSecondaryConfirm: () => {
+          this.showCleanIdleDialog = false;
+          this.releaseTargets(this.idleWorkspaces(), true, false);
+        },
+        onCancel: () => {
+          this.showCleanIdleDialog = false;
+        },
+      })
+    } else if (this.cleanWorkspaces().length > 0) {
+      NativeConfirmDialogHost({
+        title: L('Clean Up Idle Worktrees'),
+        message: this.cleanIdleModalBody(),
+        confirmLabel: L('Release Unmodified (%@)', formatBytesText(this.sumBytes(this.cleanWorkspaces()))),
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.showCleanIdleDialog = false;
+          this.releaseTargets(this.cleanWorkspaces(), false, false);
+        },
+        onCancel: () => {
+          this.showCleanIdleDialog = false;
+        },
+      })
+    } else {
+      NativeConfirmDialogHost({
+        title: L('Clean Up Idle Worktrees'),
+        message: this.cleanIdleModalBody(),
+        confirmLabel: L('Force Release All Idle (%@)', formatBytesText(this.sumBytes(this.idleWorkspaces()))),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.showCleanIdleDialog = false;
+          this.releaseTargets(this.idleWorkspaces(), true, false);
+        },
+        onCancel: () => {
+          this.showCleanIdleDialog = false;
+        },
+      })
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
   renderCleanCacheModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showCleanCacheDialog = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Clean Cache & Logs'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'Frees %@ of rotated logs, orphan attachment caches, migration backups, and free SQLite pages. All conversations, images, and Git branches stay intact.',
-            formatBytesText(this.mustStorage().dataReclaimableBytes)
-          )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .fontFeature('"tnum" 1')
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        Button(
-          L('Clean in Background (%@)', formatBytesText(this.mustStorage().dataReclaimableBytes))
-        )
-          .width('100%')
-          .height(44)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
-          .borderRadius(14)
-          .onClick(() => {
-            this.showCleanCacheDialog = false;
-            this.releaseTargets([], false, true);
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(42)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .onClick(() => {
-            this.showCleanCacheDialog = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Clean Cache & Logs'),
+      message: L(
+        'Frees %@ of rotated logs, orphan attachment caches, migration backups, and free SQLite pages. All conversations, images, and Git branches stay intact.',
+        formatBytesText(this.mustStorage().dataReclaimableBytes)
+      ),
+      confirmLabel: L('Clean in Background (%@)', formatBytesText(this.mustStorage().dataReclaimableBytes)),
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.showCleanCacheDialog = false;
+        this.releaseTargets([], false, true);
+      },
+      onCancel: () => {
+        this.showCleanCacheDialog = false;
+      },
+    })
   }
 
   @Builder
@@ -9779,152 +9463,70 @@ struct StorageRouteView {
 
   @Builder
   renderForceConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.forceConfirmWorkspace = null;
-        })
-
-      Column({ space: 12 }) {
-        Text(
-          this.forceConfirmWorkspace!.blockReason === 'unverified'
-            ? L(
-                'Delete unverified folder “%@”?',
-                this.forceConfirmWorkspace!.title.length > 0
-                  ? this.forceConfirmWorkspace!.title
-                  : this.forceConfirmWorkspace!.sessionId
-              )
-            : L(
-                'Force release “%@”?',
-                this.forceConfirmWorkspace!.title.length > 0
-                  ? this.forceConfirmWorkspace!.title
-                  : this.forceConfirmWorkspace!.sessionId
-              )
-        )
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          this.forceConfirmWorkspace!.blockReason === 'unverified'
-            ? L(
-                'This folder inside the managed worktrees directory cannot be matched to a Git worktree and will be permanently deleted.'
-              )
-            : L(
-                'Uncommitted changes or local ignored files inside this worktree can’t be recovered. Conversation and Git branch stay.'
-              )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        Button(
-          this.forceConfirmWorkspace!.blockReason === 'unverified'
-            ? L('Delete Directory (%@)', formatBytesText(this.forceConfirmWorkspace!.sizeBytes))
-            : L('Force Release (%@)', formatBytesText(this.forceConfirmWorkspace!.sizeBytes))
-        )
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            const target: MachineWorkspaceItemDto | null = this.forceConfirmWorkspace;
-            this.forceConfirmWorkspace = null;
-            if (target !== null) {
-              this.releaseTargets(
-                [target],
-                true,
-                false,
-                false,
-                target.blockReason === 'unverified'
-              );
-            }
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.forceConfirmWorkspace = null;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: this.forceConfirmWorkspace!.blockReason === 'unverified'
+        ? L(
+            'Delete unverified folder “%@”?',
+            this.forceConfirmWorkspace!.title.length > 0
+              ? this.forceConfirmWorkspace!.title
+              : this.forceConfirmWorkspace!.sessionId
+          )
+        : L(
+            'Force release “%@”?',
+            this.forceConfirmWorkspace!.title.length > 0
+              ? this.forceConfirmWorkspace!.title
+              : this.forceConfirmWorkspace!.sessionId
+          ),
+      message: this.forceConfirmWorkspace!.blockReason === 'unverified'
+        ? L(
+            'This folder inside the managed worktrees directory cannot be matched to a Git worktree and will be permanently deleted.'
+          )
+        : L(
+            'Uncommitted changes or local ignored files inside this worktree can’t be recovered. Conversation and Git branch stay.'
+          ),
+      confirmLabel: this.forceConfirmWorkspace!.blockReason === 'unverified'
+        ? L('Delete Directory (%@)', formatBytesText(this.forceConfirmWorkspace!.sizeBytes))
+        : L('Force Release (%@)', formatBytesText(this.forceConfirmWorkspace!.sizeBytes)),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        const target: MachineWorkspaceItemDto | null = this.forceConfirmWorkspace;
+        this.forceConfirmWorkspace = null;
+        if (target !== null) {
+          this.releaseTargets(
+            [target],
+            true,
+            false,
+            false,
+            target.blockReason === 'unverified'
+          );
+        }
+      },
+      onCancel: () => {
+        this.forceConfirmWorkspace = null;
+      },
+    })
   }
 
   @Builder
   renderBatchForceModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showBatchForceDialog = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Release %lld selected worktrees?', this.selectedItems().length))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'Selected worktrees include uncommitted changes, local files, or unverified folders that cannot be recovered. Conversations and Git branches stay.'
-          )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        Button(L('Release (%@)', formatBytesText(this.sumBytes(this.selectedItems()))))
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            this.commitBatchRelease();
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showBatchForceDialog = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Release %lld selected worktrees?', this.selectedItems().length),
+      message: L(
+        'Selected worktrees include uncommitted changes, local files, or unverified folders that cannot be recovered. Conversations and Git branches stay.'
+      ),
+      confirmLabel: L('Release (%@)', formatBytesText(this.sumBytes(this.selectedItems()))),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.commitBatchRelease();
+      },
+      onCancel: () => {
+        this.showBatchForceDialog = false;
+      },
+    })
   }
 }
 
@@ -10321,73 +9923,33 @@ struct GrantsListRouteView {
 
   @Builder
   renderMcpOffConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showConfirmMcpOff = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Turn Off MCP Connections?'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          this.mcpGrants().length === 0
-            ? L(
-                'Nothing will reach your computers by MCP any more, and no new MCP request will appear. CLI connections are not affected.'
-              )
-            : L(
-                'Nothing will reach your computers by MCP any more. %@ will be disconnected at once, and running sessions will stop. CLI connections are not affected. If you turn this on again, each MCP connection must be approved again.',
-                this.mcpGrantNamesList()
-              )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(
-          this.mcpGrants().length === 0 ? L('Turn Off') : L('Turn Off and Disconnect')
-        )
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            this.showConfirmMcpOff = false;
-            const eng = AppStore.instance.getEngine();
-            if (eng !== null) {
-              eng.setMcpAllowed(false).catch((e: Error) => {
-                AppStore.instance.showProblem(e.message);
-              });
-            }
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showConfirmMcpOff = false;
-          })
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Turn Off MCP Connections?'),
+      message: this.mcpGrants().length === 0
+        ? L(
+            'Nothing will reach your computers by MCP any more, and no new MCP request will appear. CLI connections are not affected.'
+          )
+        : L(
+            'Nothing will reach your computers by MCP any more. %@ will be disconnected at once, and running sessions will stop. CLI connections are not affected. If you turn this on again, each MCP connection must be approved again.',
+            this.mcpGrantNamesList()
+          ),
+      confirmLabel: this.mcpGrants().length === 0 ? L('Turn Off') : L('Turn Off and Disconnect'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.showConfirmMcpOff = false;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null) {
+          eng.setMcpAllowed(false).catch((e: Error) => {
+            AppStore.instance.showProblem(e.message);
+          });
+        }
+      },
+      onCancel: () => {
+        this.showConfirmMcpOff = false;
+      },
+    })
   }
 }
 
@@ -11019,72 +10581,34 @@ struct GrantDetailRouteView {
 
   @Builder
   renderDisconnectDialog() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.showDisconnectModal = false;
-        })
-
-      Column({ space: 12 }) {
-        Text(L('Disconnect “%@”?', this.displayLabel(this.mustDetail().grant.label)))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'Access will be revoked immediately and running sessions will stop. Past session history is kept. You will need to pair again to reconnect.'
-          )
-        )
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-
-        Button(L('Disconnect'))
-          .width('100%')
-          .height(42)
-          .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
-          .borderRadius(10)
-          .onClick(() => {
-            const gid: string = this.getDetail()?.grant.grantId ?? '';
-            this.showDisconnectModal = false;
-            const eng = AppStore.instance.getEngine();
-            if (eng !== null && gid.length > 0) {
-              eng
-                .revokeGrant(gid)
-                .then(() => {
-                  AppStore.instance.popRoute();
-                })
-                .catch((e: Error) => {
-                  AppStore.instance.showProblem(e.message);
-                });
-            }
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(40)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(10)
-          .onClick(() => {
-            this.showDisconnectModal = false;
-          })
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Disconnect “%@”?', this.displayLabel(this.mustDetail().grant.label)),
+      message: L(
+        'Access will be revoked immediately and running sessions will stop. Past session history is kept. You will need to pair again to reconnect.'
+      ),
+      confirmLabel: L('Disconnect'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        const gid: string = this.getDetail()?.grant.grantId ?? '';
+        this.showDisconnectModal = false;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null && gid.length > 0) {
+          eng
+            .revokeGrant(gid)
+            .then(() => {
+              AppStore.instance.popRoute();
+            })
+            .catch((e: Error) => {
+              AppStore.instance.showProblem(e.message);
+            });
+        }
+      },
+      onCancel: () => {
+        this.showDisconnectModal = false;
+      },
+    })
   }
 }
 

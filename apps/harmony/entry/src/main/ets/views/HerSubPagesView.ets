@@ -22,6 +22,7 @@ import {
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForAgent,
   rawfileIconForChannel,
   rawfileIconForConnector,
@@ -3357,71 +3358,28 @@ struct HerRoutineDetailPageView {
   @Builder
   renderConfirmModal() {
     if (this.detail !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.confirmAction = '';
-          })
-
-        Column({ space: 14 }) {
-          Text(
-            this.confirmAction === 'run'
-              ? herL('Run “%@” now?', this.detail.name)
-              : herL('Delete the scheduled task “%@”?', this.detail.name)
-          )
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-
-          Text(
-            this.confirmAction === 'run'
-              ? herL('It really does the task, as when its time comes.')
-              : herL('It won’t run again.')
-          )
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(40)
-              .fontSize(13.5)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(12)
-              .onClick(() => {
-                this.confirmAction = '';
-              })
-
-            Button(this.confirmAction === 'run' ? herL('Run Now') : L('Delete'))
-              .layoutWeight(1)
-              .height(40)
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.confirmAction === 'run' ? this.palette.brandAccent : this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(12)
-              .onClick(() => {
-                if (this.confirmAction === 'run') {
-                  this.runNow();
-                } else {
-                  this.removeRoutine();
-                }
-              })
+      NativeConfirmDialogHost({
+        title: this.confirmAction === 'run'
+          ? herL('Run “%@” now?', this.detail.name)
+          : herL('Delete the scheduled task “%@”?', this.detail.name),
+        message: this.confirmAction === 'run'
+          ? herL('It really does the task, as when its time comes.')
+          : herL('It won’t run again.'),
+        confirmLabel: this.confirmAction === 'run' ? herL('Run Now') : L('Delete'),
+        destructive: this.confirmAction !== 'run',
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          if (this.confirmAction === 'run') {
+            this.runNow();
+          } else {
+            this.removeRoutine();
           }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 380 })
-        .padding(20)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(18)
-      }
-      .width('100%')
-      .height('100%')
+        },
+        onCancel: () => {
+          this.confirmAction = '';
+        },
+      })
     }
   }
 }
@@ -3617,59 +3575,19 @@ struct HerRoutineRunPageView {
       .height('100%')
 
       if (this.confirmRetryOpen && this.detail !== null) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmRetryOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Run “%@” again?', this.detail.routineName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(herL('It really does the task, as when its time comes.'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(12)
-                .onClick(() => {
-                  this.confirmRetryOpen = false;
-                })
-
-              Button(herL('Run Again'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
-                .borderRadius(12)
-                .onClick(() => {
-                  this.retryFailedRoutine();
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+        NativeConfirmDialogHost({
+          title: herL('Run “%@” again?', this.detail.routineName),
+          message: herL('It really does the task, as when its time comes.'),
+          confirmLabel: herL('Run Again'),
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.retryFailedRoutine();
+          },
+          onCancel: () => {
+            this.confirmRetryOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -4406,7 +4324,6 @@ struct HerFilesPageView {
               this.query = v;
               this.reloadFiles();
             })
-          .alignItems(VerticalAlign.Center)
 
           Row({ space: 6 }) {
             this.renderFilterTab('all', L('All'))
@@ -5765,130 +5682,50 @@ struct HerSettingsPageView {
 
       // Full Access Confirmation Dialog
       if (this.fullAccessConfirmOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.fullAccessConfirmOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Give “%@” full access?', this.herState.botName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'It acts on %@ without asking you, and so do the agents and scheduled tasks it starts. Her reads web pages and messages from anyone, so turn this on only if you trust everything on that machine to it.',
-                this.herState.machineName
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(12)
-                .onClick(() => {
-                  this.fullAccessConfirmOpen = false;
-                })
-
-              Button(herL('Turn On Full Access'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(12)
-                .onClick(() => {
-                  this.fullAccessConfirmOpen = false;
-                  this.applyPermissionMode('bypass-permissions');
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 400 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(20)
-        }
-        .width('100%')
-        .height('100%')
+        NativeConfirmDialogHost({
+          title: herL('Give “%@” full access?', this.herState.botName),
+          message: herL(
+            'It acts on %@ without asking you, and so do the agents and scheduled tasks it starts. Her reads web pages and messages from anyone, so turn this on only if you trust everything on that machine to it.',
+            this.herState.machineName
+          ),
+          confirmLabel: herL('Turn On Full Access'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.fullAccessConfirmOpen = false;
+            this.applyPermissionMode('bypass-permissions');
+          },
+          onCancel: () => {
+            this.fullAccessConfirmOpen = false;
+          },
+        })
       }
 
       // Clear Conversation Confirmation Dialog
       if (this.clearConfirmOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.clearConfirmOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Clear your chat with “%@”?', this.herState.botName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'The chat history is cleared and the work it is doing stops. What it remembers, its files, scheduled tasks and settings stay.'
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(12)
-                .onClick(() => {
-                  this.clearConfirmOpen = false;
-                })
-
-              Button(L('Clear'))
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(12)
-                .onClick(() => {
-                  this.clearConfirmOpen = false;
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.clearConversation().then(() => {
-                      AppStore.instance.showToast(herL('Chat cleared'));
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Clear your chat with “%@”?', this.herState.botName),
+          message: herL(
+            'The chat history is cleared and the work it is doing stops. What it remembers, its files, scheduled tasks and settings stay.'
+          ),
+          confirmLabel: L('Clear'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.clearConfirmOpen = false;
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.clearConversation().then(() => {
+                AppStore.instance.showToast(herL('Chat cleared'));
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 400 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(20)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.clearConfirmOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -6968,191 +6805,74 @@ struct HerModelPageView {
       }
 
       if (this.confirmForgetChatGpt) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmForgetChatGpt = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Forget the ChatGPT account?'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'Her stops using the subscription on %@, and its sign-in is deleted there.',
-                this.herState.machineName
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmForgetChatGpt = false;
-                })
-              Button(herL('Forget Account'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmForgetChatGpt = false;
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.removeProviderAuth('chatgpt', false).then(() => {
-                      this.reloadModels();
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Forget the ChatGPT account?'),
+          message: herL(
+            'Her stops using the subscription on %@, and its sign-in is deleted there.',
+            this.herState.machineName
+          ),
+          confirmLabel: herL('Forget Account'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirmForgetChatGpt = false;
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.removeProviderAuth('chatgpt', false).then(() => {
+                this.reloadModels();
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmForgetChatGpt = false;
+          },
+        })
       }
 
       if (this.confirmDisconnectOpenCode) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmDisconnectOpenCode = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Disconnect OpenCode Go?'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'Her stops using the OpenCode Go subscription on %@, and its sign-in is deleted there.',
-                this.herState.machineName
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmDisconnectOpenCode = false;
-                })
-              Button(L('Disconnect'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmDisconnectOpenCode = false;
-                  this.stopOpenCodePolling();
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.removeProviderAuth('opencode', false).then(() => {
-                      this.reloadModels();
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Disconnect OpenCode Go?'),
+          message: herL(
+            'Her stops using the OpenCode Go subscription on %@, and its sign-in is deleted there.',
+            this.herState.machineName
+          ),
+          confirmLabel: L('Disconnect'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirmDisconnectOpenCode = false;
+            this.stopOpenCodePolling();
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.removeProviderAuth('opencode', false).then(() => {
+                this.reloadModels();
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmDisconnectOpenCode = false;
+          },
+        })
       }
 
       if (this.pendingThinking.length > 0) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.pendingThinking = '';
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Turn on thinking?'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(herL('For better results and faster responses, turning on thinking isn’t recommended.'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.pendingThinking = '';
-                })
-              Button(herL('Turn On Anyway'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  const lv = this.pendingThinking;
-                  this.pendingThinking = '';
-                  this.applyThinking(lv);
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
+        NativeConfirmDialogHost({
+          title: herL('Turn on thinking?'),
+          message: herL('For better results and faster responses, turning on thinking isn’t recommended.'),
+          confirmLabel: herL('Turn On Anyway'),
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            const lv = this.pendingThinking;
+            this.pendingThinking = '';
+            this.applyThinking(lv);
+          },
+          onCancel: () => {
+            this.pendingThinking = '';
+          },
+        })
       }
     }
     .width('100%')
@@ -7914,7 +7634,6 @@ struct HerModelChoicePageView {
             this.query = v;
             this.loadChoices();
           })
-        .alignItems(VerticalAlign.Center)
       }
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
@@ -8178,7 +7897,6 @@ struct HerProviderPageView {
               .onChange((v: string) => {
                 this.query = v;
               })
-            .alignItems(VerticalAlign.Center)
 
             this.renderProviderInfo()
 
@@ -8382,66 +8100,29 @@ struct HerProviderPageView {
       }
 
       if (this.confirmRemoveOpen && this.providerRow !== null) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmRemoveOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Remove %@?', this.providerRow.name))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(this.removeConfirmMessage(this.providerRow))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmRemoveOpen = false;
-                })
-              Button(L('Remove'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmRemoveOpen = false;
-                  const eng = AppStore.instance.getEngine();
-                  const pv = this.providerRow;
-                  if (eng !== null && pv !== null) {
-                    const pName: string = pv.name;
-                    eng.her.removeProviderAuth(this.providerId, pv.customHost.length > 0).then(() => {
-                      AppStore.instance.showToast(herL('Removed %@', pName));
-                      AppStore.instance.popRoute();
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Remove %@?', this.providerRow.name),
+          message: this.removeConfirmMessage(this.providerRow),
+          confirmLabel: L('Remove'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirmRemoveOpen = false;
+            const eng = AppStore.instance.getEngine();
+            const pv = this.providerRow;
+            if (eng !== null && pv !== null) {
+              const pName: string = pv.name;
+              eng.her.removeProviderAuth(this.providerId, pv.customHost.length > 0).then(() => {
+                AppStore.instance.showToast(herL('Removed %@', pName));
+                AppStore.instance.popRoute();
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmRemoveOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -8794,62 +8475,29 @@ struct HerMemoryPageView {
       .height('100%')
 
       if (this.confirmClearOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmClearOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Clear what “%@” remembers?', this.herState.botName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Text(herL('Its memory moves to the trash, and it stops remembering at once. The chat stays.'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmClearOpen = false;
-                })
-              Button(L('Clear'))
-                .layoutWeight(1)
-                .height(38)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmClearOpen = false;
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.clearMemory().then(() => {
-                      AppStore.instance.showToast(herL('Memory cleared'));
-                      this.loadMem();
-                    }).catch((err: Error) => {
-                      AppStore.instance.showToast(err.message);
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Clear what “%@” remembers?', this.herState.botName),
+          message: herL('Its memory moves to the trash, and it stops remembering at once. The chat stays.'),
+          confirmLabel: L('Clear'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirmClearOpen = false;
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.clearMemory().then(() => {
+                AppStore.instance.showToast(herL('Memory cleared'));
+                this.loadMem();
+              }).catch((err: Error) => {
+                AppStore.instance.showToast(err.message);
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(18)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmClearOpen = false;
+          },
+        })
       }
 
       if (this.pagePreviewTitle.length > 0) {
@@ -9597,70 +9245,31 @@ struct HerSkillDetailPageView {
       }
 
       if (this.confirmDeleteOpen && this.skillItem !== null) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmDeleteOpen = false;
-            })
-
-          Column({ space: 14 }) {
-            Text(herL('Delete %@?', this.skillItem.name))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'It moves to the Trash on %@, and new conversations no longer have it.',
-                this.herState.machineName
-              )
-            )
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmDeleteOpen = false;
-                })
-              Button(L('Delete'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmDeleteOpen = false;
-                  const eng = AppStore.instance.getEngine();
-                  const sName: string = this.skillItem?.name ?? '';
-                  if (eng !== null) {
-                    eng.her.removeSkill(this.skillDir).then(() => {
-                      AppStore.instance.showToast(herL('Deleted %@; it is in the Trash', sName));
-                      AppStore.instance.popRoute();
-                    });
-                  }
-                })
+        NativeConfirmDialogHost({
+          title: herL('Delete %@?', this.skillItem.name),
+          message: herL(
+            'It moves to the Trash on %@, and new conversations no longer have it.',
+            this.herState.machineName
+          ),
+          confirmLabel: L('Delete'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirmDeleteOpen = false;
+            const eng = AppStore.instance.getEngine();
+            const sName: string = this.skillItem?.name ?? '';
+            if (eng !== null) {
+              eng.her.removeSkill(this.skillDir).then(() => {
+                AppStore.instance.showToast(herL('Deleted %@; it is in the Trash', sName));
+                AppStore.instance.popRoute();
+              });
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmDeleteOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -10700,7 +10309,6 @@ struct HerConnectorsPageView {
             .onChange((v: string) => {
               this.query = v;
             })
-          .alignItems(VerticalAlign.Center)
         }
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
 
@@ -11654,66 +11262,30 @@ struct HerConnectorDetailPageView {
   @Builder
   renderDisconnectModal() {
     if (this.detail !== null && this.detail.connector !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.confirmDisconnect = false;
-          })
-
-        Column({ space: 14 }) {
-          Text(herL('Disconnect %@?', this.detail.connector.title))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Text(
-            herL(
-              'Her stops using it from her next step, and what was saved for it on %@ is deleted.',
-              this.herState.machineName
-            )
-          )
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmDisconnect = false;
-              })
-            Button(L('Disconnect'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(10)
-              .onClick(() => {
-                const cur = this.detail?.connector ?? null;
-                this.confirmDisconnect = false;
-                const eng = AppStore.instance.getEngine();
-                if (eng !== null && cur !== null) {
-                  eng.her.disconnectConnector(cur.name, cur.curatedId.length > 0).then(() => {
-                    AppStore.instance.popRoute();
-                  });
-                }
-              })
+      NativeConfirmDialogHost({
+        title: herL('Disconnect %@?', this.detail.connector.title),
+        message: herL(
+          'Her stops using it from her next step, and what was saved for it on %@ is deleted.',
+          this.herState.machineName
+        ),
+        confirmLabel: L('Disconnect'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          const cur = this.detail?.connector ?? null;
+          this.confirmDisconnect = false;
+          const eng = AppStore.instance.getEngine();
+          if (eng !== null && cur !== null) {
+            eng.her.disconnectConnector(cur.name, cur.curatedId.length > 0).then(() => {
+              AppStore.instance.popRoute();
+            });
           }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 380 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(18)
-      }
-      .width('100%')
-      .height('100%')
+        },
+        onCancel: () => {
+          this.confirmDisconnect = false;
+        },
+      })
     }
   }
 }
@@ -13427,69 +12999,31 @@ struct HerChannelAccountPageView {
   @Builder
   renderRemoveModal() {
     if (this.detail !== null && this.detail.account !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.confirmRemove = false;
-          })
-
-        Column({ space: 14 }) {
-          Text(herL('Disconnect %@?', channelInSentence(this.detail.account.kind)))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-
-          Text(
-            herL(
-              'Her stops replying in %@, and the app credentials are deleted from %@. Each place’s conversation is kept.',
-              channelInSentence(this.detail.account.kind),
-              this.herState.machineName
-            )
-          )
-            .fontSize(13.5)
-            .lineHeight(19)
-            .fontColor(this.palette.inkSecondary)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmRemove = false;
-              })
-            Button(L('Disconnect'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmRemove = false;
-                const eng = AppStore.instance.getEngine();
-                if (eng !== null) {
-                  eng.her.removeChannelAccount(this.accountId).then(() => {
-                    AppStore.instance.showToast(L('Disconnected'));
-                    AppStore.instance.popRoute();
-                  });
-                }
-              })
+      NativeConfirmDialogHost({
+        title: herL('Disconnect %@?', channelInSentence(this.detail.account.kind)),
+        message: herL(
+          'Her stops replying in %@, and the app credentials are deleted from %@. Each place’s conversation is kept.',
+          channelInSentence(this.detail.account.kind),
+          this.herState.machineName
+        ),
+        confirmLabel: L('Disconnect'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.confirmRemove = false;
+          const eng = AppStore.instance.getEngine();
+          if (eng !== null) {
+            eng.her.removeChannelAccount(this.accountId).then(() => {
+              AppStore.instance.showToast(L('Disconnected'));
+              AppStore.instance.popRoute();
+            });
           }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 380 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(18)
-      }
-      .width('100%')
-      .height('100%')
+        },
+        onCancel: () => {
+          this.confirmRemove = false;
+        },
+      })
     }
   }
 }
@@ -13748,65 +13282,29 @@ struct HerChannelPlacePageView {
   @Builder
   renderClearPlaceModal() {
     if (this.place !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.confirmClear = false;
-          })
-
-        Column({ space: 14 }) {
-          Text(herL('Clear the conversation in “%@”?', this.place.name))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-
-          Text(channelPlaceClearNote(this.place.isGroup, this.accountKind))
-            .fontSize(13.5)
-            .lineHeight(19)
-            .fontColor(this.palette.inkSecondary)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmClear = false;
-              })
-            Button(herL('Clear Conversation'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmClear = false;
-                const eng = AppStore.instance.getEngine();
-                if (eng !== null) {
-                  eng.her.clearChannelPlace(this.accountId, this.placeId).then(() => {
-                    AppStore.instance.showToast(herL('Cleared'));
-                    this.loadPlace();
-                  }).catch((err: Error) => {
-                    AppStore.instance.showToast(err.message);
-                  });
-                }
-              })
+      NativeConfirmDialogHost({
+        title: herL('Clear the conversation in “%@”?', this.place.name),
+        message: channelPlaceClearNote(this.place.isGroup, this.accountKind),
+        confirmLabel: herL('Clear Conversation'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.confirmClear = false;
+          const eng = AppStore.instance.getEngine();
+          if (eng !== null) {
+            eng.her.clearChannelPlace(this.accountId, this.placeId).then(() => {
+              AppStore.instance.showToast(herL('Cleared'));
+              this.loadPlace();
+            }).catch((err: Error) => {
+              AppStore.instance.showToast(err.message);
+            });
           }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 380 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(18)
-      }
-      .width('100%')
-      .height('100%')
+        },
+        onCancel: () => {
+          this.confirmClear = false;
+        },
+      })
     }
   }
 }
@@ -14378,60 +13876,22 @@ struct HerSearchPageView {
   @Builder
   renderRemoveKeyModal() {
     if (this.confirmRemoveTarget !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.confirmRemoveTarget = null;
-          })
-
-        Column({ space: 14 }) {
-          Text(herL('Remove the %@ key?', this.confirmRemoveTarget.name))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-
-          Text(
-            this.confirmRemoveTarget.needs === 'key'
-              ? herL('The key is deleted from the credential store, and searches skip this service.')
-              : herL('The key is deleted from the credential store, and searches go on with the free tier.')
-          )
-            .fontSize(13.5)
-            .lineHeight(19)
-            .fontColor(this.palette.inkSecondary)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmRemoveTarget = null;
-              })
-            Button(L('Remove'))
-              .layoutWeight(1)
-              .height(38)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmRemoveKey();
-              })
-          }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 380 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(18)
-      }
-      .width('100%')
-      .height('100%')
+      NativeConfirmDialogHost({
+        title: herL('Remove the %@ key?', this.confirmRemoveTarget.name),
+        message: this.confirmRemoveTarget.needs === 'key'
+          ? herL('The key is deleted from the credential store, and searches skip this service.')
+          : herL('The key is deleted from the credential store, and searches go on with the free tier.'),
+        confirmLabel: L('Remove'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.confirmRemoveKey();
+        },
+        onCancel: () => {
+          this.confirmRemoveTarget = null;
+        },
+      })
     }
   }
 }
@@ -15962,73 +15422,27 @@ struct HerEnvironmentPageView {
 
       // 3-Button Turn Off Her Confirmation Modal (Keep Data vs Erase Data vs Cancel)
       if (this.turnOffOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.turnOffOpen = false;
-            })
-
-          Column({ space: 12 }) {
-            Text(herL('Turn off Her on “%@”?', this.herState.machineName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-
-            Text(
-              herL(
-                'Her stops there and can no longer use your computers. Kept, her data stays, and she carries on when you turn her on again. Erasing deletes her assistants, conversations, memory, routines, files, connectors and model logins on %@, and can’t be undone.',
-                this.herState.machineName
-              )
-            )
-              .fontSize(13)
-              .lineHeight(18)
-              .fontColor(this.palette.inkSecondary)
-
-            Button(herL('Turn Off, Keep Her Data'))
-              .width('100%')
-              .height(40)
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(12)
-              .onClick(() => {
-                this.turnOffHer(false);
-              })
-
-            Button(herL('Turn Off and Erase Her Data'))
-              .width('100%')
-              .height(40)
-              .fontSize(14)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(12)
-              .onClick(() => {
-                this.turnOffHer(true);
-              })
-
-            Button(L('Cancel'))
-              .width('100%')
-              .height(38)
-              .fontSize(14)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(12)
-              .onClick(() => {
-                this.turnOffOpen = false;
-              })
-          }
-          .width('88%')
-          .constraintSize({ maxWidth: 400 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(20)
-        }
-        .width('100%')
-        .height('100%')
+        NativeConfirmDialogHost({
+          title: herL('Turn off Her on “%@”?', this.herState.machineName),
+          message: herL(
+            'Her stops there and can no longer use your computers. Kept, her data stays, and she carries on when you turn her on again. Erasing deletes her assistants, conversations, memory, routines, files, connectors and model logins on %@, and can’t be undone.',
+            this.herState.machineName
+          ),
+          confirmLabel: herL('Turn Off, Keep Her Data'),
+          secondaryConfirmLabel: herL('Turn Off and Erase Her Data'),
+          secondaryDestructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            this.turnOffHer(false);
+          },
+          onSecondaryConfirm: () => {
+            this.turnOffHer(true);
+          },
+          onCancel: () => {
+            this.turnOffOpen = false;
+          },
+        })
       }
     }
     .width('100%')

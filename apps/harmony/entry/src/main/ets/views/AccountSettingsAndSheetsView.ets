@@ -20,6 +20,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -1893,59 +1894,16 @@ struct AccountDetailRoutePane {
     onConfirm: () => void,
     onCancel: () => void
   ) {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          onCancel();
-        })
-
-      Column({ space: 14 }) {
-        Text(title)
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(body)
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              onCancel();
-            })
-          Button(confirmLabel)
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(destructive ? this.palette.danger : this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .onClick(() => {
-              onConfirm();
-            })
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: title,
+      message: body,
+      confirmLabel: confirmLabel,
+      cancelLabel: L('Cancel'),
+      destructive: destructive,
+      palette: this.palette,
+      onConfirm: onConfirm,
+      onCancel: onCancel,
+    })
   }
 }
 
@@ -2405,64 +2363,25 @@ struct SharingSettingsRoutePane {
 
       // Stop Sharing Confirmation Modal
       if (this.revokingShareIds.length > 0) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              if (!this.busyAction) {
-                this.revokingShareIds = [];
-                this.revokingPersonName = '';
-              }
-            })
-
-          Column({ space: 14 }) {
-            Text(L('Stop sharing with “%@”?', this.revokingPersonName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-            Text(L('They can no longer see this session, and what their devices saved of it is cleared.'))
-              .fontSize(13.5)
-              .lineHeight(19)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.revokingShareIds = [];
-                  this.revokingPersonName = '';
-                })
-              Button(L('Stop Sharing'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(21)
-                .enabled(!this.busyAction)
-                .onClick(() => {
-                  this.confirmRevokeShares();
-                })
+        NativeConfirmDialogHost({
+          title: L('Stop sharing with “%@”?', this.revokingPersonName),
+          message: L('They can no longer see this session, and what their devices saved of it is cleared.'),
+          confirmLabel: L('Stop Sharing'),
+          cancelLabel: L('Cancel'),
+          destructive: true,
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.busyAction) {
+              this.confirmRevokeShares();
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            if (!this.busyAction) {
+              this.revokingShareIds = [];
+              this.revokingPersonName = '';
+            }
+          },
+        })
       }
 
       // Leave Shared Session Confirmation Modal
@@ -2705,67 +2624,27 @@ struct SharingSettingsRoutePane {
 
   @Builder
   renderLeaveConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          if (!this.busyAction) {
-            this.leavingItem = null;
-          }
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Remove this share?'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'You can no longer see this session, and what this device saved of it is cleared. To see it again, %@ needs to invite you again.',
-            this.leavingItem !== null ? this.leavingItem.sharerName : ''
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.leavingItem = null;
-            })
-          Button(L('Remove'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .enabled(!this.busyAction)
-            .onClick(() => {
-              this.confirmLeaveSharedSession();
-            })
+    NativeConfirmDialogHost({
+      title: L('Remove this share?'),
+      message: L(
+        'You can no longer see this session, and what this device saved of it is cleared. To see it again, %@ needs to invite you again.',
+        this.leavingItem !== null ? this.leavingItem.sharerName : ''
+      ),
+      confirmLabel: L('Remove'),
+      cancelLabel: L('Cancel'),
+      destructive: true,
+      palette: this.palette,
+      onConfirm: () => {
+        if (!this.busyAction) {
+          this.confirmLeaveSharedSession();
         }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        if (!this.busyAction) {
+          this.leavingItem = null;
+        }
+      },
+    })
   }
 }
 
@@ -3040,66 +2919,26 @@ struct TrustedDevicesRoutePane {
 
   @Builder
   renderRemoveDeviceModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          if (!this.busyRemoving) {
-            this.removingDevice = null;
-          }
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Remove the trusted device “%@”?', this.removingDevice !== null ? this.removingDevice.label : ''))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'This device will immediately lose approval rights and its own machine will be removed. Machines and agents it previously approved will be re-signed by this iPhone so they keep working (requires Face ID).'
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.removingDevice = null;
-            })
-          Button(L('Remove'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .enabled(!this.busyRemoving)
-            .onClick(() => {
-              this.confirmRemoveDevice();
-            })
+    NativeConfirmDialogHost({
+      title: L('Remove the trusted device “%@”?', this.removingDevice !== null ? this.removingDevice.label : ''),
+      message: L(
+        'This device will immediately lose approval rights and its own machine will be removed. Machines and agents it previously approved will be re-signed by this iPhone so they keep working (requires Face ID).'
+      ),
+      confirmLabel: L('Remove'),
+      cancelLabel: L('Cancel'),
+      destructive: true,
+      palette: this.palette,
+      onConfirm: () => {
+        if (!this.busyRemoving) {
+          this.confirmRemoveDevice();
         }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 390 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        if (!this.busyRemoving) {
+          this.removingDevice = null;
+        }
+      },
+    })
   }
 }
 

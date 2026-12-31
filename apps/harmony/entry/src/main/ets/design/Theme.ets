@@ -1,6 +1,7 @@
 // Hermesh custom non-Material visual design palette (Light & Dark modes), haptic feedback,
 // clipboard helper, and unified vector icon & brand primitives matching iOS Components.swift.
 
+import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppStore } from '../model/AppModel';
 
@@ -1977,6 +1978,113 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.difference');
     default:
       return null;
+  }
+}
+
+export interface NativeConfirmDialogOptions {
+  title: string;
+  message?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  secondaryConfirmLabel?: string;
+  secondaryDestructive?: boolean;
+  onConfirm: () => void;
+  onSecondaryConfirm?: () => void;
+  onCancel?: () => void;
+}
+
+export function showNativeConfirmDialog(
+  uiContext: UIContext,
+  palette: HermeshPalette,
+  opts: NativeConfirmDialogOptions
+): void {
+  const buttons: Array<promptAction.Button> = [];
+  let cancelIdx: number = -1;
+  if (opts.cancelLabel !== undefined && opts.cancelLabel.length > 0) {
+    cancelIdx = buttons.length;
+    buttons.push({
+      text: opts.cancelLabel,
+      color: palette.inkSecondary,
+    });
+  }
+  const confirmIdx: number = buttons.length;
+  buttons.push({
+    text: opts.confirmLabel,
+    color: opts.destructive === true ? palette.danger : palette.brandAccent,
+  });
+  let secondaryIdx: number = -1;
+  if (opts.secondaryConfirmLabel !== undefined && opts.secondaryConfirmLabel.length > 0) {
+    secondaryIdx = buttons.length;
+    buttons.push({
+      text: opts.secondaryConfirmLabel,
+      color: opts.secondaryDestructive === true ? palette.danger : palette.brandAccent,
+    });
+  }
+  try {
+    uiContext.getPromptAction().showDialog({
+      title: opts.title,
+      message: opts.message ?? '',
+      buttons: buttons,
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index === confirmIdx) {
+        opts.onConfirm();
+      } else if (secondaryIdx >= 0 && res.index === secondaryIdx && opts.onSecondaryConfirm !== undefined) {
+        opts.onSecondaryConfirm();
+      } else if (res.index === cancelIdx || opts.onCancel !== undefined) {
+        if (opts.onCancel !== undefined) {
+          opts.onCancel();
+        }
+      }
+    }).catch(() => {
+      if (opts.onCancel !== undefined) {
+        opts.onCancel();
+      }
+    });
+  } catch {
+    if (opts.onCancel !== undefined) {
+      opts.onCancel();
+    }
+  }
+}
+
+@Component
+export struct NativeConfirmDialogHost {
+  @Prop title: string = '';
+  @Prop message: string = '';
+  @Prop confirmLabel: string = '';
+  @Prop cancelLabel: string = '';
+  @Prop destructive: boolean = false;
+  @Prop secondaryConfirmLabel: string = '';
+  @Prop secondaryDestructive: boolean = false;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  onConfirm: () => void = () => {};
+  onSecondaryConfirm: () => void = () => {};
+  onCancel: () => void = () => {};
+  private presented: boolean = false;
+
+  aboutToAppear(): void {
+    if (this.presented) return;
+    this.presented = true;
+    showNativeConfirmDialog(this.getUIContext(), this.palette, {
+      title: this.title,
+      message: this.message,
+      confirmLabel: this.confirmLabel,
+      cancelLabel: this.cancelLabel,
+      destructive: this.destructive,
+      secondaryConfirmLabel: this.secondaryConfirmLabel,
+      secondaryDestructive: this.secondaryDestructive,
+      onConfirm: this.onConfirm,
+      onSecondaryConfirm: this.onSecondaryConfirm,
+      onCancel: this.onCancel,
+    });
+  }
+
+  build() {
+    Column()
+      .width(0)
+      .height(0)
+      .hitTestBehavior(HitTestMode.None)
   }
 }
 

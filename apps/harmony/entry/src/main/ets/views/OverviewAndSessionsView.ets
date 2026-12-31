@@ -15,6 +15,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForChannel,
   rawfileIconForAgent,
   RunningWaveDotsView,
@@ -2610,64 +2611,21 @@ export struct DrawerSidebarView {
 
   @Builder
   renderDrawerDeleteConfirmModal(row: SessionTreeRowDto) {
-    Column() {
-      Column({ space: 12 }) {
-        Text(
-          row.isChannelPlace
-            ? L('Clear the conversation in “%@”?', row.title)
-            : L('Delete “%@”?', row.title)
-        )
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .width('100%')
-
-        Text(sessionDeleteMessage(row))
-          .fontSize(12.5)
-          .lineHeight(18)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
-
-        Row({ space: 8 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(13.5)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.inkSecondary)
-            .borderRadius(10)
-            .onClick(() => {
-              this.deleteConfirmRow = null;
-            })
-
-          Button(row.isChannelPlace ? L('Clear Conversation') : L('Delete'))
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(10)
-            .onClick(() => {
-              this.confirmDeleteSession(row);
-            })
-        }
-        .width('100%')
-      }
-      .width('90%')
-      .constraintSize({ maxWidth: 340 })
-      .padding(16)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#66000000')
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => {
-      this.deleteConfirmRow = null;
+    NativeConfirmDialogHost({
+      title: row.isChannelPlace
+        ? L('Clear the conversation in “%@”?', row.title)
+        : L('Delete “%@”?', row.title),
+      message: sessionDeleteMessage(row),
+      confirmLabel: row.isChannelPlace ? L('Clear Conversation') : L('Delete'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.confirmDeleteSession(row);
+      },
+      onCancel: () => {
+        this.deleteConfirmRow = null;
+      },
     })
   }
 }

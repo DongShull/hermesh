@@ -6,7 +6,16 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
-import { triggerHaptic, DARK_PALETTE, HermeshSymbol, MovingMarkView, paletteForMode } from '../design/Theme';
+import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
+import { HdsSnackBar, SnackBarIconType, SnackBarOperationType } from '@kit.UIDesignKit';
+import {
+  triggerHaptic,
+  DARK_PALETTE,
+  HermeshSymbol,
+  MovingMarkView,
+  NativeConfirmDialogHost,
+  paletteForMode,
+} from '../design/Theme';
 import {
   createEmptyWorldSnapshot,
   HerMainStateDto,
@@ -162,6 +171,8 @@ struct Index {
   private prevPhase: string = AppStore.instance.phase;
   private prevWideLayout: boolean = AppStore.instance.wideLayout;
   private prevWindowWidthVp: number = AppStore.instance.windowWidthVp;
+  private lastPresentedToast: UndoToastState | null = null;
+  private activeSnackBar: HdsSnackBar | null = null;
 
   aboutToAppear(): void {
     this.syncFromStore();
@@ -182,6 +193,73 @@ struct Index {
     if (this.onboardingRevealTimer >= 0) {
       clearTimeout(this.onboardingRevealTimer);
       this.onboardingRevealTimer = -1;
+    }
+    this.dismissActiveSnackBar();
+  }
+
+  private dismissActiveSnackBar(): void {
+    if (this.activeSnackBar !== null) {
+      try {
+        this.activeSnackBar.dismiss();
+      } catch {
+      }
+      this.activeSnackBar = null;
+    }
+  }
+
+  private presentNativeToast(nextToast: UndoToastState | null): void {
+    if (nextToast === this.lastPresentedToast) return;
+    this.dismissActiveSnackBar();
+    this.lastPresentedToast = nextToast;
+    if (nextToast === null) return;
+    const bottomOffsetVp: number = this.bottomInsetVp + (this.isDemo ? 68 : 20);
+    if (!nextToast.canUndo) {
+      try {
+        this.getUIContext().getPromptAction().showToast({
+          message: nextToast.message,
+          duration: 2400,
+          bottom: bottomOffsetVp,
+        });
+      } catch {
+      }
+      return;
+    }
+    try {
+      const uiCtx = this.getUIContext();
+      const bar = new HdsSnackBar(uiCtx);
+      const toastRef: UndoToastState = nextToast;
+      this.activeSnackBar = bar;
+      bar.show(
+        {
+          icon: $r('sys.symbol.info_circle'),
+          iconType: SnackBarIconType.SMALL,
+        },
+        {
+          content: toastRef.message,
+        },
+        {
+          operationType: SnackBarOperationType.TEXT_ONLY,
+          content: L('Undo'),
+          contentColor: ColorMetrics.resourceColor(paletteForMode(this.darkMode).accentText),
+          onContentClick: () => {
+            toastRef.onUndo();
+            AppStore.instance.dismissToast();
+          },
+        },
+        {
+          duration: 5000,
+          keyboardDownAvoidHeight: LengthMetrics.vp(bottomOffsetVp),
+        }
+      );
+    } catch {
+      try {
+        this.getUIContext().getPromptAction().showToast({
+          message: nextToast.message,
+          duration: 2400,
+          bottom: bottomOffsetVp,
+        });
+      } catch {
+      }
     }
   }
 
@@ -266,6 +344,7 @@ struct Index {
     this.joinMatch = s.joinMatchOverlay;
     this.activeScreen = s.activeScreen;
     this.toast = s.toast;
+    this.presentNativeToast(s.toast);
     this.problemAlert = s.problemAlert;
   }
 
@@ -445,11 +524,6 @@ struct Index {
         })
       }
 
-      // 5s Undo / 2.4s Info Toast
-      if (this.toast !== null) {
-        this.renderToastBar()
-      }
-
       // HUKS Hardware Signing Modal (hidden when silent root creation is running)
       if (this.signingBatch !== null && !(this.signingBusy && this.signingError.length === 0 &&
         (this.signingBatch.expected === true || AppStore.instance.e2eAllowNoPin))) {
@@ -469,9 +543,20 @@ struct Index {
         })
       }
 
-      // Global Problem Alert
+      // Global Problem Alert (native system dialog)
       if (this.problemAlert.length > 0) {
-        this.renderProblemAlert()
+        NativeConfirmDialogHost({
+          title: L('Something went wrong'),
+          message: this.problemAlert,
+          confirmLabel: L('OK'),
+          palette: paletteForMode(this.darkMode),
+          onConfirm: () => {
+            AppStore.instance.dismissProblem();
+          },
+          onCancel: () => {
+            AppStore.instance.dismissProblem();
+          },
+        })
       }
 
       // Smooth 0.9s ink veil fade when transitioning from Onboarding into Ready workspace
@@ -1153,89 +1238,5 @@ struct Index {
     .padding({ left: 18, right: 18, top: 10, bottom: Math.max(10, this.bottomInsetVp) })
     .backgroundColor(this.darkMode ? '#17171A' : '#FFFFFF')
     .border({ width: { top: 0.5 }, color: paletteForMode(this.darkMode).border })
-  }
-
-  @Builder
-  renderToastBar() {
-    if (this.toast !== null) {
-      Column() {
-        Blank()
-        Row({ space: 14 }) {
-          Text(this.toast!.message)
-            .fontSize(14.5)
-            .fontColor(paletteForMode(this.darkMode).ink)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.toast!.canUndo) {
-            Text(L('Undo'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(paletteForMode(this.darkMode).accentText)
-              .onClick(() => {
-                if (this.toast !== null) {
-                  this.toast.onUndo();
-                }
-                AppStore.instance.dismissToast();
-              })
-          }
-        }
-        .constraintSize({ maxWidth: 400 })
-        .padding({ left: 18, right: 18, top: 11, bottom: 11 })
-        .backgroundColor(this.darkMode ? '#242429' : '#FFFFFF')
-        .borderRadius(999)
-        .border({ width: 0.5, color: paletteForMode(this.darkMode).border })
-        .shadow({ radius: 20, color: '#24000000', offsetX: 0, offsetY: 6 })
-        .margin({ left: 24, right: 24, bottom: this.bottomInsetVp + (this.isDemo ? 68 : 20) })
-      }
-      .width('100%')
-      .height('100%')
-      .alignItems(HorizontalAlign.Center)
-      .hitTestBehavior(HitTestMode.Transparent)
-    }
-  }
-
-  @Builder
-  renderProblemAlert() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          AppStore.instance.dismissProblem();
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Something went wrong'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(paletteForMode(this.darkMode).ink)
-          .textAlign(TextAlign.Center)
-        Text(this.problemAlert)
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(paletteForMode(this.darkMode).inkSecondary)
-          .textAlign(TextAlign.Center)
-        Button(L('OK'))
-          .width('100%')
-          .height(42)
-          .backgroundColor(paletteForMode(this.darkMode).brandAccent)
-          .fontColor('#FFFFFF')
-          .fontWeight(FontWeight.Medium)
-          .borderRadius(21)
-          .onClick(() => {
-            AppStore.instance.dismissProblem();
-          })
-      }
-      .width('84%')
-      .constraintSize({ maxWidth: 300 })
-      .padding(20)
-      .backgroundColor(paletteForMode(this.darkMode).surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: paletteForMode(this.darkMode).border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: 10 })
-    }
-    .width('100%')
-    .height('100%')
   }
 }

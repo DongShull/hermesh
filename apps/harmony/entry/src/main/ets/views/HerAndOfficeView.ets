@@ -26,6 +26,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForConnector,
   SessionFileIconView,
   triggerHaptic,
@@ -7907,64 +7908,22 @@ export struct HerPane {
 
   @Builder
   renderHerDeleteModal() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.deleteConfirmOpen = false;
-        })
-
-      Column({ space: 14 }) {
-        Text(
-          this.boundIsChannelPlace()
-            ? L('Clear the conversation in “%@”?', this.boundSessionCard()?.title ?? '')
-            : L('Delete Session')
-        )
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .width('100%')
-
-        if (!this.boundIsChannelPlace()) {
-          Text(this.boundSessionCard()?.title ?? '')
-            .fontSize(14)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-        }
-
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(40)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .onClick(() => {
-              this.deleteConfirmOpen = false;
-            })
-          Button(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
-            .layoutWeight(1)
-            .height(40)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(12)
-            .onClick(() => {
-              this.confirmDeleteSession();
-            })
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 360 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: this.boundIsChannelPlace()
+        ? L('Clear the conversation in “%@”?', this.boundSessionCard()?.title ?? '')
+        : L('Delete Session'),
+      message: this.boundIsChannelPlace() ? '' : (this.boundSessionCard()?.title ?? ''),
+      confirmLabel: this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.confirmDeleteSession();
+      },
+      onCancel: () => {
+        this.deleteConfirmOpen = false;
+      },
+    })
   }
 
   @Builder
