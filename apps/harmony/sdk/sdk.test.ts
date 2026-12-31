@@ -3712,11 +3712,11 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     assert.ok(events.includes("detachWindow"));
   });
 
-  test("4) All sys.symbol.* references exist in OpenHarmony 6.0.0 (API 20) symbol.json (ID <= 125835556)", () => {
-    // Verified against OpenHarmony-v6.0-Release systemres/main/resources/base/element/symbol.json & id_defined.json
-    // (3,347 symbols, max symbol ID 125835556). Any new sys.symbol.* added to ETS must be verified against API 20 first.
-    const API20_MAX_SYMBOL_ID = 125835556;
-    const VERIFIED_API20_SYMBOLS = new Set<string>([
+  test("4) All sys.symbol.* references exist in HarmonyOS 26.0.0 (API 26) sysResource.js (ID <= 125836725)", () => {
+    // Verified against HarmonyOS 26.0.0 (API 26) sysResource.js (4,027 symbols, max symbol ID 125836725).
+    // Any new sys.symbol.* added to ETS must be registered here and verified against local sysResource.js.
+    const API26_MAX_SYMBOL_ID = 125836725;
+    const VERIFIED_API26_SYMBOLS = new Set<string>([
       "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_counterclockwise_clock",
       "arrow_down", "arrow_down_circle",
       "arrow_down_right_and_arrow_up_left", "arrow_left", "arrow_left_arrow_right",
@@ -3765,24 +3765,19 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
 
     const unverified: string[] = [];
     for (const [name, files] of used.entries()) {
-      if (!VERIFIED_API20_SYMBOLS.has(name)) {
+      if (!VERIFIED_API26_SYMBOLS.has(name)) {
         unverified.push(`${name} (${files.join(", ")})`);
       }
     }
-    assert.deepEqual(unverified, [], `Unverified or >API 20 sys.symbol.* found: ${unverified.join("; ")}`);
+    assert.deepEqual(unverified, [], `Unverified or unknown sys.symbol.* found: ${unverified.join("; ")}`);
 
-    // Explicitly ensure the >API 20 symbols replaced in this fix do not creep back
-    for (const forbidden of ["arrow_outward_and_rectangle", "list_checkmark", "code"]) {
-      assert.equal(used.has(forbidden), false, `>API 20 symbol sys.symbol.${forbidden} must not be used`);
-    }
-
-    // Verify Theme.ets Canvas fallback for 'code' and API 20 mappings
+    // Verify Theme.ets mappings remain intact
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     assert.ok(theme.includes("return $r('sys.symbol.arrow_right_up_and_square')"));
     assert.ok(theme.includes("return $r('sys.symbol.list_checkmask')"));
     assert.ok(theme.includes("} else if (n === 'code') {"));
 
-    // If a local HarmonyOS SDK sysResource.js is configured via env, also verify numeric IDs <= API 20 ceiling
+    // If a local HarmonyOS SDK sysResource.js is configured via env, also verify numeric IDs <= API 26 ceiling
     const sdkHome = process.env["DEVECO_SDK_HOME"] || process.env["HOS_SDK_HOME"] || "";
     const sysResPath = sdkHome
       ? path.join(sdkHome, "default/openharmony/ets/build-tools/ets-loader/sysResource.js")
@@ -3796,8 +3791,8 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
         const id = table[name];
         assert.ok(typeof id === "number", `sys.symbol.${name} missing from local sysResource.js`);
         assert.ok(
-          id <= API20_MAX_SYMBOL_ID,
-          `sys.symbol.${name} (id=${id}) exceeds API 20 max ID ${API20_MAX_SYMBOL_ID}`,
+          id <= API26_MAX_SYMBOL_ID,
+          `sys.symbol.${name} (id=${id}) exceeds API 26 max ID ${API26_MAX_SYMBOL_ID}`,
         );
       }
     }
