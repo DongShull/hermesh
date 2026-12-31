@@ -1,5 +1,12 @@
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
-import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage, gitPushedTone, gitMergedTone } from './SessionActions';
+import {
+  SessionActions,
+  SessionRowContextMenu,
+  ArchiveConfirmModal,
+  sessionDeleteMessage,
+  gitPushedTone,
+  gitMergedTone,
+} from './SessionActions';
 import { MachineMenuItems } from './EnvironmentsGrantsAccountView';
 // HarmonyOS NEXT ArkUI Stage Views for:
 //   1. SessionsHubView — grouped/sorted collapsible session tree with Her nesting, flush borderless rows,
@@ -24,6 +31,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForChannel,
   RunningWaveDotsView,
   RunningTitleView,
@@ -926,86 +934,21 @@ struct SessionActionHost {
   @Builder
   renderDeleteConfirmModal() {
     if (this.deleteConfirmRow !== null) {
-      Column() {
-        Column({ space: 14 }) {
-          this.renderSheetGrabber()
-
-          Row() {
-            Text(
-              this.deleteConfirmRow.isChannelPlace
-                ? L('Clear the conversation in “%@”?', this.deleteConfirmRow.title)
-                : L('Delete “%@”?', this.deleteConfirmRow.title)
-            )
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-
-            Row() {
-              HermeshSymbol({
-                name: 'xmark',
-                sizeVp: 13,
-                color: this.palette.inkSecondary,
-                strokeWidth: 2.1,
-              })
-            }
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .backgroundColor(this.palette.fill2)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.deleteConfirmRow = null;
-            })
-          }
-          .width('100%')
-
-          Text(sessionDeleteMessage(this.deleteConfirmRow))
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(21)
-              .onClick(() => {
-                this.deleteConfirmRow = null;
-              })
-
-            Button(this.deleteConfirmRow.isChannelPlace ? L('Clear Conversation') : L('Delete'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
-              .borderRadius(21)
-              .onClick(() => {
-                this.confirmDeleteFromModal();
-              })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor('#52000000')
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.deleteConfirmRow = null;
+      NativeConfirmDialogHost({
+        title: this.deleteConfirmRow.isChannelPlace
+          ? L('Clear the conversation in “%@”?', this.deleteConfirmRow.title)
+          : L('Delete “%@”?', this.deleteConfirmRow.title),
+        message: sessionDeleteMessage(this.deleteConfirmRow),
+        confirmLabel: this.deleteConfirmRow.isChannelPlace ? L('Clear Conversation') : L('Delete'),
+        destructive: true,
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.confirmDeleteFromModal();
+        },
+        onCancel: () => {
+          this.deleteConfirmRow = null;
+        },
       })
     }
   }
@@ -2637,10 +2580,12 @@ export struct SessionsHubView {
         .onClick(() => {
           this.handleRowTap(row);
         })
-        .gesture(
-          LongPressGesture().onAction(() => {
+        .bindContextMenu(
+          SessionRowContextMenu(row, this.palette, (id: string) => {
             this.actionMenuRow = row;
-          })
+            this.swipeAction = id;
+          }),
+          ResponseType.LongPress
         )
 
         if (this.nest && row.indentLevel === 0 && row.childCount > 0) {
@@ -8875,7 +8820,13 @@ export struct SessionSearchSheetView {
     .alignItems(VerticalAlign.Top)
     .padding({ left: 10, right: 10, top: 10, bottom: 10 })
     .borderRadius(12)
-    .gesture(LongPressGesture().onAction(() => { this.actionMenuRow = hit; }))
+    .bindContextMenu(
+      SessionRowContextMenu(hit, this.palette, (id: string) => {
+        this.actionMenuRow = hit;
+        this.swipeAction = id;
+      }),
+      ResponseType.LongPress
+    )
     .onClick(() => {
       this.openHit(hit);
     })

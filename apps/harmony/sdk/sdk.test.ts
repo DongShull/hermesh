@@ -6593,7 +6593,7 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
     }
 
     const hub = read("views/SessionsHubAndNewView.ets");
-    assert.match(hub, /LongPressGesture\(\).onAction.*this.actionMenuRow = hit/);
+    assert.match(hub, /bindContextMenu\(\s*SessionRowContextMenu\(hit,/);
     assert.ok(hub.includes("facetStatusCount"));
     assert.match(hub, /countArchivedSearchMatches\(\s*this\.query,[\s\S]*?this\.statusFilter/);
     const overview = read("views/OverviewAndSessionsView.ets");

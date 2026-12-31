@@ -1,5 +1,5 @@
 import { SheetPersonAvatar } from './SessionMigrationAndShareSheets';
-import { SessionActions, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
+import { SessionActions, SessionRowContextMenu, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
 // Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Canvas LinkMapView, Recently Finished / Through),
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
 
@@ -2148,10 +2148,12 @@ export struct DrawerSidebarView {
         .onClick(() => {
           this.openTreeRow(row);
         })
-        .gesture(
-          LongPressGesture().onAction(() => {
+        .bindContextMenu(
+          SessionRowContextMenu(row, this.palette, (id: string) => {
             this.actionMenuRow = row;
-          })
+            this.handleRowActionSpecTap(id);
+          }),
+          ResponseType.LongPress
         )
         .onMouse((event: MouseEvent) => {
           if (event.button === MouseButton.Right && event.action === MouseAction.Press) {

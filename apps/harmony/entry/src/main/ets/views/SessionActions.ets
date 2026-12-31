@@ -42,6 +42,165 @@ export function gitMergedTone(palette: HermeshPalette): string {
   return palette.isDark ? '#907EC0' : '#6E59A5';
 }
 
+function resolveContinueOnMenuForRow(row: SessionTreeRowDto): ResolvedContinueOnMenu | null {
+  const eng = AppStore.instance.getEngine();
+  if (eng === null) return null;
+  const state = eng.continueOnMenuState(row.sessionId);
+  const targets: Array<ContinueOnTargetItem> = [];
+  for (let i = 0; i < state.targetMachineIds.length; i++) {
+    const mid = state.targetMachineIds[i];
+    const m = AppStore.instance.world.machines.find((x) => x.machineId === mid);
+    const pre = eng.preflightSessionMigration(row.sessionId, mid);
+    targets.push({
+      machineId: mid,
+      name: m !== undefined ? m.name : mid,
+      platform: m?.platform ?? '',
+      blockedReason: pre !== null && pre.level === 'blocked' ? pre.reason : '',
+    });
+  }
+  return {
+    kind: state.kind,
+    reason: state.reason,
+    targets,
+  };
+}
+
+function buildContextMenuActionSpecs(row: SessionTreeRowDto): Array<RowActionItemSpec> {
+  const items: Array<RowActionItemSpec> = [];
+  const continueOn: ResolvedContinueOnMenu | null = resolveContinueOnMenuForRow(row);
+  if (row.indentLevel === 0 && !row.isHer) {
+    if (continueOn === null) {
+      items.push({
+        id: 'migrate',
+        label: L('Continue On'),
+        icon: 'arrow.left.arrow.right',
+        destructive: false,
+      });
+    } else if (continueOn.kind === 'targets') {
+      const targets = continueOn.targets;
+      if (targets.length === 0) {
+        items.push({
+          id: 'migrate',
+          label: L('Continue On'),
+          icon: 'arrow.left.arrow.right',
+          destructive: false,
+        });
+      } else {
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          items.push({
+            id: `migrate:${t.machineId}`,
+            label: `${L('Continue On')} · ${t.name}`,
+            subtitle: t.blockedReason.length > 0 ? t.blockedReason : undefined,
+            icon: 'arrow.left.arrow.right',
+            destructive: false,
+            disabled: t.blockedReason.length > 0,
+          });
+        }
+      }
+    } else if (continueOn.kind === 'disabled') {
+      items.push({
+        id: 'migrate_disabled',
+        label: L('Continue On'),
+        subtitle: continueOn.reason.length > 0 ? continueOn.reason : L('Unavailable'),
+        icon: 'arrow.left.arrow.right',
+        destructive: false,
+        disabled: true,
+      });
+    }
+  }
+  if (row.status !== 'archived' && row.indentLevel === 0) {
+    items.push({
+      id: 'pin',
+      label: row.pinned ? L('Unpin') : L('Pin'),
+      icon: row.pinned ? 'pin.slash' : 'pin',
+      destructive: false,
+    });
+  }
+  items.push({
+    id: 'rename',
+    label: L('Rename'),
+    icon: 'pencil',
+    destructive: false,
+  });
+  if (row.isActive) {
+    items.push({
+      id: 'interrupt',
+      label: L('Interrupt'),
+      icon: 'stop.circle',
+      destructive: false,
+    });
+  }
+  if (!row.isHer) {
+    if (row.canShare) {
+      items.push({
+        id: 'collaborate',
+        label: L('Invite to Collaborate'),
+        icon: 'person.badge.plus',
+        destructive: false,
+      });
+    }
+    if (row.canPublish) {
+      items.push({
+        id: 'share',
+        label: L('Share'),
+        icon: 'square.and.arrow.up',
+        destructive: false,
+      });
+    }
+  }
+  if (row.status === 'archived') {
+    items.push({
+      id: 'archive',
+      label: L('Unarchive'),
+      icon: 'tray.and.arrow.up',
+      destructive: false,
+    });
+  } else {
+    items.push({
+      id: 'archive',
+      label: !row.isArchivable && row.childCount > 0 ? L('Tasks are still running') : row.childCount > 0 ? L('Archive…') : L('Archive'),
+      icon: 'archivebox',
+      destructive: false,
+    });
+  }
+  return items;
+}
+
+@Builder
+export function SessionRowContextMenu(
+  row: SessionTreeRowDto,
+  palette: HermeshPalette,
+  onAction: (id: string) => void
+) {
+  Menu() {
+    ForEach(
+      buildContextMenuActionSpecs(row),
+      (spec: RowActionItemSpec) => {
+        MenuItem({
+          content: spec.label,
+          labelInfo: spec.subtitle ?? '',
+        })
+          .enabled(
+            !spec.disabled &&
+              (spec.id !== 'archive' || row.status === 'archived' || row.isArchivable === true)
+          )
+          .onClick(() => {
+            if (!spec.disabled) {
+              onAction(spec.id);
+            }
+          })
+      },
+      (spec: RowActionItemSpec) => `ctx-${row.sessionId}-${spec.id}-${spec.label}`
+    )
+    MenuItem({ content: L('Delete…') })
+      .contentFontColor(palette.danger)
+      .onClick(() => {
+        onAction('delete');
+      })
+  }
+}
+
 export function sessionDeleteMessage(row: SessionTreeRowDto): string {
   const parts: Array<string> = [];
   if (row.branch.length > 0) {
