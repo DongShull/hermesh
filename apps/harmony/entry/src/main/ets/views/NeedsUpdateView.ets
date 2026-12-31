@@ -1,4 +1,4 @@
-import { HermeshPalette, HermeshSymbol, LIGHT_PALETTE } from '../design/Theme';
+import { HermeshPalette, LIGHT_PALETTE } from '../design/Theme';
 import { L } from '../gen/hermesh_sdk';
 
 // Empty lists predate method discovery. Try the call and use the native RPC error in that case.
@@ -17,10 +17,10 @@ export struct NeedsUpdateView {
 
   build() {
     Column({ space: 12 }) {
-      Stack() {
-        HermeshSymbol({ name: 'arrow.down', sizeVp: 22, color: this.palette.inkSecondary })
-      }
-      .width(34).height(34).borderRadius(17).border({ width: 2, color: this.palette.inkSecondary })
+      SymbolGlyph($r('sys.symbol.arrow_down_circle'))
+        .fontSize(34)
+        .fontColor([this.palette.inkSecondary])
+        .fontWeight(FontWeight.Medium)
       Text(L('Hermesh Needs an Update')).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.ink)
       Text(L('Hermesh on %@ doesn’t have this yet. Update Hermesh there, and this page loads by itself.', this.machineName))
         .fontSize(14).fontColor(this.palette.inkSecondary).textAlign(TextAlign.Center)

@@ -3099,12 +3099,15 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
   test("Harmony native icons preserve button IDs and limit Canvas to custom symbols", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
-    for (const name of ["git.branch", "brain", "faceid", "globe", "server.rack", "terminal", "plusminus",
-      "keyboard.chevron.down", "arrow.up.arrow.down", "sparkles", "cursor.motion", "macwindow"]) {
+    for (const name of ["git.branch", "brain", "faceid", "terminal", "keyboard.chevron.down", "macwindow", "code"]) {
       assert.ok(renderer.includes(`n === '${name}'`), name);
       assert.ok(!theme.includes(`case '${name}':`), name);
     }
-    for (const name of ["chart.bar", "wifi.exclamationmark", "list.bullet.clipboard", "arrow.clockwise"]) {
+    for (const name of [
+      "person.crop.circle.fill", "clock.arrow.circlepath", "arrow.up.arrow.down", "globe",
+      "tray.and.arrow.up", "sparkles", "server.rack", "cursor.motion", "plusminus",
+      "chart.bar", "wifi.exclamationmark", "list.bullet.clipboard", "arrow.clockwise",
+    ]) {
       assert.ok(theme.includes(`case '${name}':`), name);
     }
     assert.match(theme, /SymbolGlyph\(\$r\('sys\.symbol\.checkmark_shield_fill'\)\)/);
@@ -3714,7 +3717,8 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     // (3,347 symbols, max symbol ID 125835556). Any new sys.symbol.* added to ETS must be verified against API 20 first.
     const API20_MAX_SYMBOL_ID = 125835556;
     const VERIFIED_API20_SYMBOLS = new Set<string>([
-      "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_down",
+      "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_counterclockwise_clock",
+      "arrow_down", "arrow_down_circle",
       "arrow_down_right_and_arrow_up_left", "arrow_left", "arrow_left_arrow_right",
       "arrow_right", "arrow_right_up_and_square", "arrow_up",
       "arrow_up_left_and_arrow_down_right", "arrow_up_right", "arrowshape_turn_up_left",
@@ -3722,26 +3726,28 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
       "book", "bookmark", "checkmark", "checkmark_circle", "checkmark_circle_fill",
       "checkmark_shield", "checkmark_shield_fill", "checkmark_square",
       "chevron_down", "chevron_left", "chevron_right", "chevron_up",
-      "clock", "cloud", "cloud_fill", "compass", "contrast", "delete_left",
-      "desktop", "display", "doc", "doc_text", "dot_radiowaves_left_and_right", "ellipsis_message", "envelope",
+      "clock", "cloud", "cloud_fill", "code_square", "compass", "contrast", "delete_left",
+      "desktop", "difference", "display", "doc", "doc_plaintext", "doc_text",
+      "dot_radiowaves_left_and_right", "ellipsis_message", "envelope",
       "exclamationmark_circle", "exclamationmark_circle_fill",
       "exclamationmark_triangle", "exclamationmark_triangle_fill",
-      "externaldrive", "eye", "eye_slash", "folder", "folder_fill", "funnel",
+      "externaldrive", "externaldrive_3", "eye", "eye_slash", "folder", "folder_fill", "funnel",
       "gauge_with_dots_needle_33percent", "gearshape",
       "hand_point_up_tap", "hand_raised_fingers_spread", "hash",
       "highlighter_line", "histogram", "icloud_slash", "inbox",
       "info_circle", "info_circle_fill", "key", "key_fill", "keyboard",
       "line_3_horizontal", "link", "list_checkmask", "lock", "lock_fill",
-      "magnifyingglass", "minus", "more", "open_sidebar", "paperclip",
-      "pause_circle_fill", "pc", "pc_and_phone_fill", "pencil_line",
+      "magnifyingglass", "minus", "more", "mouse", "open_sidebar", "paperclip",
+      "pause_circle_fill", "pc", "pc_and_phone_fill", "pdf_doc", "pencil_line",
       "person", "person_2", "person_2_fill", "person_badge_plus",
       "person_crop_circle_fill", "person_fill", "phone", "picture",
       "pin", "pin_fill", "pin_slash", "play_circle", "play_fill", "plus",
       "powercord", "puzzle", "qrcode", "questionmark_circle",
-      "rectangle_on_rectangle", "return_down_left", "security_shield", "share",
+      "rectangle_on_rectangle", "return_down_left", "security_shield", "share", "sort",
       "square", "square_and_pencil", "square_fill", "square_stack_3d",
-      "stop_circle", "text_clipboard", "touchid", "touchpad", "trash", "undo",
-      "waveform", "wifi", "wifi_badge_exclamationmark", "wifi_slash",
+      "stop_circle", "text_clipboard", "touchid", "touchpad", "trash", "undo", "upload",
+      "wand_and_stars", "waveform", "waveform_path_ecg_square", "wifi",
+      "wifi_badge_exclamationmark", "wifi_slash", "worldclock",
       "xmark", "xmark_circle_fill",
     ]);
 

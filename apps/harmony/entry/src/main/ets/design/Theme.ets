@@ -1241,76 +1241,17 @@ export struct TrustedShieldGlyphView {
 
 @Component
 export struct FolderBadgeIconView {
-  @Prop @Watch('redraw') sizeVp: number = 22;
-  @Prop @Watch('redraw') color: string = '#3D5BFF';
-  @Prop @Watch('redraw') badge: string = ''; // '' | 'git' | 'lock'
-  @Prop @Watch('redraw') cutoutHex: string = '#FFFFFF';
+  @Prop sizeVp: number = 22;
+  @Prop color: string = '#3D5BFF';
+  @Prop badge: string = ''; // '' | 'git' | 'lock'
+  @Prop cutoutHex: string = '#FFFFFF';
 
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawFolder();
-    }
+  private badgeContainerSize(): number {
+    return Math.max(10, Math.round(this.sizeVp * 0.48));
   }
 
-  private drawFolder(): void {
-    const s: number = Math.max(12, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    const k: number = s / 24.0;
-    this.ctx.scale(k, k);
-
-    this.ctx.fillStyle = this.color;
-    this.ctx.beginPath();
-    this.ctx.moveTo(3.0, 6.5);
-    this.ctx.quadraticCurveTo(3.0, 4.5, 5.0, 4.5);
-    this.ctx.lineTo(9.4, 4.5);
-    this.ctx.lineTo(11.4, 6.8);
-    this.ctx.lineTo(19.0, 6.8);
-    this.ctx.quadraticCurveTo(21.0, 6.8, 21.0, 8.8);
-    this.ctx.lineTo(21.0, 17.5);
-    this.ctx.quadraticCurveTo(21.0, 19.5, 19.0, 19.5);
-    this.ctx.lineTo(5.0, 19.5);
-    this.ctx.quadraticCurveTo(3.0, 19.5, 3.0, 17.5);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    if (this.badge.length > 0) {
-      this.ctx.fillStyle = this.cutoutHex;
-      this.ctx.beginPath();
-      this.ctx.arc(18.2, 17.2, 5.2, 0, Math.PI * 2);
-      this.ctx.fill();
-
-      this.ctx.strokeStyle = this.color;
-      this.ctx.fillStyle = this.color;
-      this.ctx.lineWidth = 1.5;
-      this.ctx.lineCap = 'round';
-      if (this.badge === 'lock') {
-        drawRoundedRectPath(this.ctx, 15.8, 17.0, 4.8, 3.6, 0.9);
-        this.ctx.fill();
-        this.ctx.beginPath();
-        this.ctx.arc(18.2, 17.0, 1.5, Math.PI, 0);
-        this.ctx.stroke();
-      } else {
-        // git branch mini glyph
-        this.ctx.beginPath();
-        this.ctx.moveTo(16.6, 14.8);
-        this.ctx.lineTo(16.6, 19.6);
-        this.ctx.moveTo(19.8, 15.6);
-        this.ctx.quadraticCurveTo(19.8, 17.5, 16.6, 17.8);
-        this.ctx.stroke();
-        this.ctx.beginPath();
-        this.ctx.arc(16.6, 14.8, 1.0, 0, Math.PI * 2);
-        this.ctx.arc(19.8, 15.6, 1.0, 0, Math.PI * 2);
-        this.ctx.arc(16.6, 19.6, 1.0, 0, Math.PI * 2);
-        this.ctx.fill();
-      }
-    }
-
-    this.ctx.restore();
+  private badgeGlyphSize(): number {
+    return Math.max(7, Math.round(this.sizeVp * 0.36));
   }
 
   build() {
@@ -1319,13 +1260,32 @@ export struct FolderBadgeIconView {
         .fontSize(this.sizeVp)
         .fontColor([this.color])
     } else {
-      Canvas(this.ctx)
-        .width(this.sizeVp)
-        .height(this.sizeVp)
-        .onReady(() => {
-          this.ready = true;
-          this.drawFolder();
-        })
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        SymbolGlyph($r('sys.symbol.folder_fill'))
+          .fontSize(this.sizeVp)
+          .fontColor([this.color])
+        Stack() {
+          if (this.badge === 'lock') {
+            SymbolGlyph($r('sys.symbol.lock_fill'))
+              .fontSize(this.badgeGlyphSize())
+              .fontColor([this.color])
+          } else {
+            SharedGitDeliveryGlyphView({
+              state: 'branch',
+              sizeVp: this.badgeGlyphSize(),
+              color: this.color,
+            })
+          }
+        }
+        .width(this.badgeContainerSize())
+        .height(this.badgeContainerSize())
+        .borderRadius(this.badgeContainerSize() / 2)
+        .backgroundColor(this.cutoutHex)
+        .alignContent(Alignment.Center)
+        .offset({ x: 2, y: 2 })
+      }
+      .width(this.sizeVp)
+      .height(this.sizeVp)
     }
   }
 }
@@ -1455,24 +1415,14 @@ export struct SharedGitDeliveryGlyphView {
   }
 }
 
-// --- SessionFileIconView: Extension-Aware 20x20 Vector File & Folder Icons (SessionFiles.swift:1020-1242) ---
+// --- SessionFileIconView: Extension-Aware Native SymbolGlyph File & Folder Icons ---
 
 @Component
 export struct SessionFileIconView {
-  @Prop @Watch('redraw') name: string = '';
-  @Prop @Watch('redraw') isDir: boolean = false;
-  @Prop @Watch('redraw') sizeVp: number = 18;
-  @Prop @Watch('redraw') isDark: boolean = false;
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawFileIcon();
-    }
-  }
+  @Prop name: string = '';
+  @Prop isDir: boolean = false;
+  @Prop sizeVp: number = 18;
+  @Prop isDark: boolean = false;
 
   private lowerName(): string {
     const clean: string = this.name.trim().toLowerCase();
@@ -1486,48 +1436,32 @@ export struct SessionFileIconView {
     return dotIdx >= 0 ? base.slice(dotIdx + 1) : '';
   }
 
-  private drawFileIcon(): void {
-    const s: number = Math.max(12, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    const k: number = s / 20.0;
-    this.ctx.scale(k, k);
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
+  private resolvedSymbol(): Resource {
+    if (this.isDir) {
+      return $r('sys.symbol.folder');
+    }
     const base: string = this.lowerName();
     const e: string = this.ext();
+    const isImg: boolean = e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'webp' || e === 'gif' || e === 'svg' || e === 'heic';
+    if (isImg) return $r('sys.symbol.picture');
+    if (e === 'pdf') return $r('sys.symbol.pdf_doc');
+    const isCode: boolean = e === 'ts' || e === 'tsx' || e === 'ets' || e === 'js' || e === 'jsx' || e === 'mjs' || e === 'swift' || e === 'kt' || e === 'py' || e === 'go' || e === 'rs' || e === 'c' || e === 'cpp' || e === 'h' || e === 'java' || e === 'html' || e === 'css';
+    if (isCode) return $r('sys.symbol.code_square');
+    const isConfig: boolean = e === 'json' || e === 'json5' || e === 'yaml' || e === 'yml' || e === 'toml' || e === 'xml';
+    const isShell: boolean = e === 'sh' || e === 'zsh' || e === 'bash' || base === 'makefile' || base === 'dockerfile';
+    if (isConfig || isShell) return $r('sys.symbol.doc_plaintext');
+    return $r('sys.symbol.doc_text');
+  }
 
+  private resolvedColor(): string {
+    const base: string = this.lowerName();
     if (this.isDir) {
       const isTestDir: boolean = base === 'test' || base === 'tests' || base === '__tests__' || base === 'spec';
-      const col: string = isTestDir
+      return isTestDir
         ? (this.isDark ? '#56C8D8' : '#0F8A9E')
         : (this.isDark ? '#6EA8FE' : '#356EE0');
-      this.ctx.fillStyle = col;
-      this.ctx.strokeStyle = col;
-      this.ctx.lineWidth = 1.5;
-
-      this.ctx.globalAlpha = this.isDark ? 0.22 : 0.14;
-      this.ctx.beginPath();
-      this.ctx.moveTo(2.4, 5.5);
-      this.ctx.quadraticCurveTo(2.4, 4.0, 3.9, 4.0);
-      this.ctx.lineTo(7.8, 4.0);
-      this.ctx.lineTo(9.4, 5.8);
-      this.ctx.lineTo(16.1, 5.8);
-      this.ctx.quadraticCurveTo(17.6, 5.8, 17.6, 7.3);
-      this.ctx.lineTo(17.6, 14.7);
-      this.ctx.quadraticCurveTo(17.6, 16.2, 16.1, 16.2);
-      this.ctx.lineTo(3.9, 16.2);
-      this.ctx.quadraticCurveTo(2.4, 16.2, 2.4, 14.7);
-      this.ctx.closePath();
-      this.ctx.fill();
-
-      this.ctx.globalAlpha = 1.0;
-      this.ctx.stroke();
-      this.ctx.restore();
-      return;
     }
-
+    const e: string = this.ext();
     const isImg: boolean = e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'webp' || e === 'gif' || e === 'svg' || e === 'heic';
     const isCode: boolean = e === 'ts' || e === 'tsx' || e === 'ets' || e === 'js' || e === 'jsx' || e === 'mjs' || e === 'swift' || e === 'kt' || e === 'py' || e === 'go' || e === 'rs' || e === 'c' || e === 'cpp' || e === 'h' || e === 'java' || e === 'html' || e === 'css';
     const isConfig: boolean = e === 'json' || e === 'json5' || e === 'yaml' || e === 'yml' || e === 'toml' || e === 'xml';
@@ -1536,127 +1470,21 @@ export struct SessionFileIconView {
     const isPdf: boolean = e === 'pdf';
     const isOffice: boolean = e === 'docx' || e === 'doc' || e === 'pptx' || e === 'xlsx' || e === 'xls' || e === 'csv';
 
-    let col: string = this.isDark ? '#98989F' : '#636366';
-    if (isImg) col = this.isDark ? '#5EEAD4' : '#0D9488';
-    else if (isCode) col = (e === 'swift' || e === 'rs' || e === 'html') ? (this.isDark ? '#FB923C' : '#D95D16') : (this.isDark ? '#78B8FF' : '#2E69C4');
-    else if (isConfig) col = this.isDark ? '#C084FC' : '#7E3AF2';
-    else if (isMd) col = this.isDark ? '#78B8FF' : '#2E69C4';
-    else if (isShell) col = this.isDark ? '#4ADE80' : '#16794B';
-    else if (isPdf) col = this.isDark ? '#F87171' : '#CF333D';
-    else if (isOffice) col = e === 'xlsx' || e === 'xls' || e === 'csv' ? (this.isDark ? '#4ADE80' : '#16794B') : (this.isDark ? '#78B8FF' : '#2E69C4');
-
-    this.ctx.strokeStyle = col;
-    this.ctx.fillStyle = col;
-    this.ctx.lineWidth = 1.45;
-
-    if (isImg) {
-      drawRoundedRectPath(this.ctx, 2.8, 3.2, 14.4, 13.6, 2.6);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(7.0, 7.4, 1.3, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.beginPath();
-      this.ctx.moveTo(3.6, 14.6);
-      this.ctx.lineTo(8.3, 10.2);
-      this.ctx.lineTo(11.4, 13.0);
-      this.ctx.lineTo(13.8, 10.8);
-      this.ctx.lineTo(16.5, 14.6);
-      this.ctx.stroke();
-    } else if (isCode) {
-      // Crisp < / > code brackets
-      this.ctx.lineWidth = 1.6;
-      this.ctx.beginPath();
-      this.ctx.moveTo(6.6, 6.5);
-      this.ctx.lineTo(3.2, 10.0);
-      this.ctx.lineTo(6.6, 13.5);
-      this.ctx.moveTo(13.4, 6.5);
-      this.ctx.lineTo(16.8, 10.0);
-      this.ctx.lineTo(13.4, 13.5);
-      this.ctx.moveTo(11.2, 5.2);
-      this.ctx.lineTo(8.8, 14.8);
-      this.ctx.stroke();
-    } else if (isConfig) {
-      // Curly braces { }
-      this.ctx.lineWidth = 1.55;
-      this.ctx.beginPath();
-      this.ctx.moveTo(7.4, 4.5);
-      this.ctx.quadraticCurveTo(5.4, 4.5, 5.4, 6.5);
-      this.ctx.lineTo(5.4, 8.6);
-      this.ctx.quadraticCurveTo(5.4, 10.0, 3.8, 10.0);
-      this.ctx.quadraticCurveTo(5.4, 10.0, 5.4, 11.4);
-      this.ctx.lineTo(5.4, 13.5);
-      this.ctx.quadraticCurveTo(5.4, 15.5, 7.4, 15.5);
-
-      this.ctx.moveTo(12.6, 4.5);
-      this.ctx.quadraticCurveTo(14.6, 4.5, 14.6, 6.5);
-      this.ctx.lineTo(14.6, 8.6);
-      this.ctx.quadraticCurveTo(14.6, 10.0, 16.2, 10.0);
-      this.ctx.quadraticCurveTo(14.6, 10.0, 14.6, 11.4);
-      this.ctx.lineTo(14.6, 13.5);
-      this.ctx.quadraticCurveTo(14.6, 15.5, 12.6, 15.5);
-      this.ctx.stroke();
-    } else if (isShell) {
-      drawRoundedRectPath(this.ctx, 2.6, 3.6, 14.8, 12.8, 2.5);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(5.8, 7.6);
-      this.ctx.lineTo(8.4, 10.0);
-      this.ctx.lineTo(5.8, 12.4);
-      this.ctx.moveTo(10.2, 12.4);
-      this.ctx.lineTo(13.8, 12.4);
-      this.ctx.stroke();
-    } else {
-      // Dog-eared document outline
-      this.ctx.beginPath();
-      this.ctx.moveTo(4.2, 2.6);
-      this.ctx.lineTo(11.8, 2.6);
-      this.ctx.lineTo(15.8, 6.6);
-      this.ctx.lineTo(15.8, 16.2);
-      this.ctx.quadraticCurveTo(15.8, 17.4, 14.6, 17.4);
-      this.ctx.lineTo(5.4, 17.4);
-      this.ctx.quadraticCurveTo(4.2, 17.4, 4.2, 16.2);
-      this.ctx.closePath();
-      this.ctx.stroke();
-
-      this.ctx.beginPath();
-      this.ctx.moveTo(11.6, 2.8);
-      this.ctx.lineTo(11.6, 6.8);
-      this.ctx.lineTo(15.6, 6.8);
-      this.ctx.stroke();
-
-      if (isMd) {
-        this.ctx.lineWidth = 1.25;
-        this.ctx.beginPath();
-        this.ctx.moveTo(6.8, 13.6);
-        this.ctx.lineTo(6.8, 9.8);
-        this.ctx.lineTo(8.6, 11.8);
-        this.ctx.lineTo(10.4, 9.8);
-        this.ctx.lineTo(10.4, 13.6);
-        this.ctx.moveTo(13.0, 9.8);
-        this.ctx.lineTo(13.0, 13.6);
-        this.ctx.stroke();
-      } else {
-        this.ctx.lineWidth = 1.25;
-        this.ctx.beginPath();
-        this.ctx.moveTo(7.0, 10.2);
-        this.ctx.lineTo(13.0, 10.2);
-        this.ctx.moveTo(7.0, 13.2);
-        this.ctx.lineTo(11.4, 13.2);
-        this.ctx.stroke();
-      }
-    }
-
-    this.ctx.restore();
+    if (isImg) return this.isDark ? '#5EEAD4' : '#0D9488';
+    if (isCode) return (e === 'swift' || e === 'rs' || e === 'html') ? (this.isDark ? '#FB923C' : '#D95D16') : (this.isDark ? '#78B8FF' : '#2E69C4');
+    if (isConfig) return this.isDark ? '#C084FC' : '#7E3AF2';
+    if (isMd) return this.isDark ? '#78B8FF' : '#2E69C4';
+    if (isShell) return this.isDark ? '#4ADE80' : '#16794B';
+    if (isPdf) return this.isDark ? '#F87171' : '#CF333D';
+    if (isOffice) return e === 'xlsx' || e === 'xls' || e === 'csv' ? (this.isDark ? '#4ADE80' : '#16794B') : (this.isDark ? '#78B8FF' : '#2E69C4');
+    return this.isDark ? '#98989F' : '#636366';
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawFileIcon();
-      })
+    SymbolGlyph(this.resolvedSymbol())
+      .fontSize(this.sizeVp)
+      .fontColor([this.resolvedColor()])
+      .fontWeight(FontWeight.Regular)
   }
 }
 
@@ -2024,6 +1852,7 @@ function resolveSystemSymbol(rawName: string): Resource | null {
     case 'person.badge.plus':
       return $r('sys.symbol.person_badge_plus');
     case 'person.crop.circle':
+    case 'person.crop.circle.fill':
       return $r('sys.symbol.person_crop_circle_fill');
     case 'delete.left':
     case 'backspace':
@@ -2127,6 +1956,25 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.exclamationmark_triangle');
     case 'exclamationmark.triangle.fill':
       return $r('sys.symbol.exclamationmark_triangle_fill');
+    case 'clock.arrow.circlepath':
+    case 'clock.badge.xmark':
+      return $r('sys.symbol.arrow_counterclockwise_clock');
+    case 'arrow.up.arrow.down':
+      return $r('sys.symbol.sort');
+    case 'globe':
+      return $r('sys.symbol.worldclock');
+    case 'tray.and.arrow.up':
+      return $r('sys.symbol.upload');
+    case 'sparkles':
+      return $r('sys.symbol.wand_and_stars');
+    case 'server.rack':
+    case 'server':
+      return $r('sys.symbol.externaldrive_3');
+    case 'cursor.motion':
+    case 'cursorarrow.motionlines':
+      return $r('sys.symbol.mouse');
+    case 'plusminus':
+      return $r('sys.symbol.difference');
     default:
       return null;
   }
@@ -2177,16 +2025,6 @@ export struct HermeshSymbol {
       ctx.moveTo(12.0, 9.4); ctx.lineTo(12.0, 13.0); ctx.lineTo(11.0, 13.0);
       ctx.moveTo(9.0, 15.4); ctx.quadraticCurveTo(12.0, 17.6, 15.0, 15.4);
       ctx.stroke();
-    } else if (n === 'globe') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(12.0, 12.0, 4.0, 8.6, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.6, 12.0); ctx.lineTo(20.4, 12.0);
-      ctx.stroke();
     } else if (n === 'brain') {
       ctx.beginPath();
       ctx.moveTo(12.0, 5.2); ctx.lineTo(12.0, 19.0);
@@ -2215,45 +2053,6 @@ export struct HermeshSymbol {
       ctx.moveTo(7.0, 7.8); ctx.lineTo(7.0, 16.2);
       ctx.moveTo(17.0, 10.2); ctx.quadraticCurveTo(17.0, 14.0, 7.0, 14.2);
       ctx.stroke();
-    } else if (n === 'arrow.up.arrow.down') {
-      ctx.beginPath();
-      ctx.moveTo(8.0, 18.5); ctx.lineTo(8.0, 5.5);
-      ctx.moveTo(4.8, 8.8); ctx.lineTo(8.0, 5.5); ctx.lineTo(11.2, 8.8);
-      ctx.moveTo(16.0, 5.5); ctx.lineTo(16.0, 18.5);
-      ctx.moveTo(12.8, 15.2); ctx.lineTo(16.0, 18.5); ctx.lineTo(19.2, 15.2);
-      ctx.stroke();
-    } else if (n === 'plusminus') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 4.8); ctx.lineTo(12.0, 13.2);
-      ctx.moveTo(7.8, 9.0); ctx.lineTo(16.2, 9.0);
-      ctx.moveTo(7.8, 18.0); ctx.lineTo(16.2, 18.0);
-      ctx.stroke();
-    } else if (n === 'server.rack' || n === 'server') {
-      drawRoundedRectPath(ctx, 4.0, 5.0, 16.0, 5.8, 1.8);
-      ctx.stroke();
-      drawRoundedRectPath(ctx, 4.0, 13.2, 16.0, 5.8, 1.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(7.4, 7.9, 1.0, 0, Math.PI * 2);
-      ctx.arc(7.4, 16.1, 1.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(13.5, 7.9); ctx.lineTo(16.8, 7.9);
-      ctx.moveTo(13.5, 16.1); ctx.lineTo(16.8, 16.1);
-      ctx.stroke();
-    } else if (n === 'tray.and.arrow.up') {
-      drawRoundedRectPath(ctx, 3.6, 6.0, 16.8, 13.0, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.8, 14.0); ctx.lineTo(8.6, 14.0);
-      ctx.quadraticCurveTo(9.4, 16.4, 12.0, 16.4);
-      ctx.quadraticCurveTo(14.6, 16.4, 15.4, 14.0);
-      ctx.lineTo(20.2, 14.0);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 12.2); ctx.lineTo(12.0, 4.2);
-      ctx.moveTo(9.2, 6.8); ctx.lineTo(12.0, 4.0); ctx.lineTo(14.8, 6.8);
-      ctx.stroke();
     } else if (n === 'macwindow' || n === 'browser') {
       drawRoundedRectPath(ctx, 3.4, 4.8, 17.2, 14.4, 2.6);
       ctx.stroke();
@@ -2264,26 +2063,6 @@ export struct HermeshSymbol {
       ctx.arc(6.4, 7.0, 0.8, 0, Math.PI * 2);
       ctx.arc(9.0, 7.0, 0.8, 0, Math.PI * 2);
       ctx.fill();
-    } else if (n === 'sparkles') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 3.6);
-      ctx.quadraticCurveTo(12.4, 10.6, 19.4, 11.2);
-      ctx.quadraticCurveTo(12.4, 11.8, 12.0, 18.8);
-      ctx.quadraticCurveTo(11.6, 11.8, 4.6, 11.2);
-      ctx.quadraticCurveTo(11.6, 10.6, 12.0, 3.6);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(18.2, 4.0); ctx.lineTo(18.2, 7.2);
-      ctx.moveTo(16.6, 5.6); ctx.lineTo(19.8, 5.6);
-      ctx.stroke();
-    } else if (n === 'clock.arrow.circlepath' || n === 'clock.badge.xmark') {
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 8.6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12.0, 7.2); ctx.lineTo(12.0, 12.2); ctx.lineTo(15.6, 14.4);
-      ctx.stroke();
     } else if (n === 'code') {
       ctx.beginPath();
       ctx.moveTo(8.0, 7.6); ctx.lineTo(3.8, 12.0); ctx.lineTo(8.0, 16.4);
@@ -2296,17 +2075,6 @@ export struct HermeshSymbol {
       ctx.beginPath();
       ctx.moveTo(7.2, 9.2); ctx.lineTo(10.2, 12.0); ctx.lineTo(7.2, 14.8);
       ctx.moveTo(12.2, 14.8); ctx.lineTo(16.4, 14.8);
-      ctx.stroke();
-    } else if (n === 'cursor.motion' || n === 'cursorarrow.motionlines') {
-      ctx.beginPath();
-      ctx.moveTo(6.5, 4.8);
-      ctx.lineTo(6.5, 17.6);
-      ctx.lineTo(10.2, 14.2);
-      ctx.lineTo(13.0, 19.4);
-      ctx.lineTo(15.2, 18.3);
-      ctx.lineTo(12.4, 13.2);
-      ctx.lineTo(17.2, 13.2);
-      ctx.closePath();
       ctx.stroke();
     } else if (n === 'keyboard.chevron.down') {
       const topY: number = 4.4;
