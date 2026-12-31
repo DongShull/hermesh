@@ -4633,11 +4633,6 @@ export struct HerPane {
         this.renderAiSharingConsentModal()
       }
 
-      // Mark / Annotation Note Modal
-      if (this.markSheetQuote !== null) {
-        this.renderMarkNoteModal()
-      }
-
       // Deliverable File Preview Modal (narrow screens; wide screens dock beside the conversation)
       if (this.previewSheetOpen && !this.wideLayout) {
         this.renderDeliverablePreviewModal()
@@ -4646,11 +4641,6 @@ export struct HerPane {
       // Her message images: swipe between them, Save to Photos and Share…
       if (this.inlineGalleryOpen) {
         this.renderInlineImageGallery()
-      }
-
-      // Rename Her Conversation Modal
-      if (this.renameModalOpen) {
-        this.renderHerRenameModal()
       }
 
       // Archive Her Conversation Confirm Modal
@@ -4680,6 +4670,16 @@ export struct HerPane {
       }
       .layoutWeight(1)
       .height('100%')
+      .bindSheet(this.renameModalOpen || this.markSheetQuote !== null, this.renderInputSheet(), {
+        preferType: SheetType.CENTER, height: SheetSize.FIT_CONTENT, showClose: false, dragBar: false,
+        backgroundColor: this.palette.surface,
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.renameModalOpen = false;
+          this.editingStagedQuoteIndex = -1;
+          this.markSheetQuote = null;
+          action.dismiss();
+        },
+      })
       .backgroundColor(this.palette.bg)
 
       if (this.wideLayout && this.previewSheetOpen) {
@@ -7798,16 +7798,20 @@ export struct HerPane {
   }
 
   @Builder
-  renderHerRenameModal() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.renameModalOpen = false;
-        })
+  renderInputSheet() {
+    Column() {
+      if (this.renameModalOpen) {
+        this.renderHerRenameModal()
+      } else if (this.markSheetQuote !== null) {
+        this.renderMarkNoteModal()
+      }
+    }
+    .width('100%')
+    .padding(20)
+  }
 
+  @Builder
+  renderHerRenameModal() {
       Column({ space: 14 }) {
         Text(L('Rename Session'))
           .fontSize(17)
@@ -7847,15 +7851,7 @@ export struct HerPane {
         }
         .width('100%')
       }
-      .width('86%')
-      .constraintSize({ maxWidth: 360 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      .width('100%')
   }
 
   @Builder
@@ -8371,16 +8367,6 @@ export struct HerPane {
   @Builder
   renderMarkNoteModal() {
     if (this.markSheetQuote !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.editingStagedQuoteIndex = -1;
-            this.markSheetQuote = null;
-          })
-
         Column({ space: 12 }) {
           Text(L('Mark'))
             .fontSize(17)
@@ -8462,21 +8448,7 @@ export struct HerPane {
           }
           .width('100%')
         }
-        .width('88%')
-        .constraintSize({ maxWidth: 400 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(20)
-        .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 24,
-          color: this.palette.isDark ? '#54000000' : '#22000000',
-          offsetX: 0,
-          offsetY: 8,
-        })
-      }
-      .width('100%')
-      .height('100%')
+        .width('100%')
     }
   }
 

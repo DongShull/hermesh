@@ -511,9 +511,9 @@ struct EnvRouteHeaderBar {
             color: this.palette.ink,
           })
         }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
+        .width(40)
+        .height(40)
+        .borderRadius(20)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Back'))
@@ -528,9 +528,9 @@ struct EnvRouteHeaderBar {
             color: this.palette.ink,
           })
         }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
+        .width(40)
+        .height(40)
+        .borderRadius(20)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Menu'))
@@ -541,7 +541,7 @@ struct EnvRouteHeaderBar {
 
       Column({ space: 2 }) {
         Text(this.title)
-          .fontSize(this.syncText.length > 0 ? 17 : 19)
+          .fontSize(16.5)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
           .maxLines(1)
@@ -566,9 +566,9 @@ struct EnvRouteHeaderBar {
             color: this.palette.ink,
           })
         }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
+        .width(40)
+        .height(40)
+        .borderRadius(20)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .opacity(this.trailingDisabled ? 0.4 : 1)
@@ -588,9 +588,9 @@ struct EnvRouteHeaderBar {
               color: '#FFFFFF',
             })
           }
-          .width(36)
-          .height(36)
-          .borderRadius(18)
+          .width(40)
+          .height(40)
+          .borderRadius(20)
           .backgroundColor(this.palette.brandAccent)
           .opacity(this.trailingDisabled ? 0.4 : 1)
           .enabled(!this.trailingDisabled)
@@ -620,7 +620,8 @@ struct EnvRouteHeaderBar {
       }
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .padding({ left: 16, right: 16, top: 8, bottom: 10 })
+    .backgroundColor(this.palette.bg)
     .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
   }
 }
