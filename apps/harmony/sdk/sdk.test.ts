@@ -10424,3 +10424,49 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.ok(formattedFail.body.length > 0 && formattedFail.body !== "raw 429 quota exceeded");
   });
 });
+
+describe("Harmony workspace layout and native navigation", () => {
+  const source = (file: string) => fs.readFileSync(path.join(etsRootDir, file), "utf8");
+
+  test("the workspace only reserves the gesture area when neither Demo nor RESIZE owns it", () => {
+    const model = source("model/AppModel.ets").replace("get workspaceBottomVp()", "private workspaceBottomVp()");
+    const state = methods(model, ["workspaceBottomVp"]);
+    state.bottomInsetVp = 34;
+    for (const demo of [false, true]) {
+      state.isDemo = demo;
+      for (const height of [0, 280, 340, 0]) {
+        state.keyboardHeightVp = height;
+        assert.equal(state.workspaceBottomVp(), demo || height > 0 ? 0 : 34);
+      }
+    }
+  });
+
+  test("native navigation preserves the shared prefix and replaces deep-linked tails", () => {
+    class PathInfo {
+      readonly name: string;
+      readonly depth: number;
+      constructor(name: string, depth: number) {
+        this.name = name;
+        this.depth = depth;
+      }
+    }
+    let entries: PathInfo[] = [];
+    const paths = {
+      getPathStack: () => entries.slice(),
+      setPathStack: (items: PathInfo[]) => { entries = items; },
+    };
+    const shell = methods(source("pages/Index.ets"), ["syncPaths"], { NavPathInfo: PathInfo });
+    const first = { kind: "Machines" };
+    const original = [first, { kind: "Machine" }];
+    shell.syncPaths(paths, [], original);
+    const root = entries[0];
+    const changed = [first, { kind: "Grants" }, { kind: "Grant" }];
+    shell.syncPaths(paths, original, changed);
+    assert.equal(entries[0], root);
+    assert.deepEqual(entries.map((e) => [e.name, e.depth]), [["Machines", 1], ["Grants", 2], ["Grant", 3]]);
+    shell.syncPaths(paths, changed, [first]);
+    assert.deepEqual(entries, [root]);
+    shell.syncPaths(paths, [first], []);
+    assert.equal(entries.length, 0);
+  });
+});
