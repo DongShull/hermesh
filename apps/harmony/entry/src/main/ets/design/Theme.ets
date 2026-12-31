@@ -1563,8 +1563,6 @@ export struct RunningTitleView {
   }
 }
 
-// --- RunningWaveDotsView: Continuous 1.2s 120-degree Sine-Wave 3-Dot Indicator ---
-
 // --- ActivityBarView: declarative sweeping activity bar (Overview running tile, 1.7s loop) ---
 
 @Component
@@ -1639,98 +1637,47 @@ export struct ActivityBarView {
 }
 
 @Component
-export struct RunningWaveDotsView {
-  @Prop @Watch('redraw') widthVp: number = 18;
-  @Prop @Watch('redraw') heightVp: number = 12;
-  @Prop @Watch('redraw') dotSizeVp: number = 3.8;
-  @Prop @Watch('redraw') color: string = '#FF9500';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private timerId: number = -1;
-  private phase: number = 0;
-  private backgroundPaused: boolean = false;
-  private storeUnsub: (() => void) | null = null;
-
-  aboutToAppear(): void {
-    this.backgroundPaused = AppStore.instance.isBackgrounded;
-    if (!this.backgroundPaused) this.startTimer();
-    this.storeUnsub = AppStore.instance.subscribe(() => {
-      const paused = AppStore.instance.isBackgrounded;
-      if (paused === this.backgroundPaused) return;
-      this.backgroundPaused = paused;
-      if (paused) this.stopTimer();
-      else this.startTimer();
-    });
-  }
-
-  aboutToDisappear(): void {
-    this.stopTimer();
-    if (this.storeUnsub !== null) {
-      this.storeUnsub();
-      this.storeUnsub = null;
-    }
-  }
-
-  private startTimer(): void {
-    this.stopTimer();
-    if (this.backgroundPaused) return;
-    this.timerId = setInterval(() => {
-      this.phase += 0.24;
-      if (this.phase > Math.PI * 200) {
-        this.phase = 0;
-      }
-      if (this.ready) {
-        this.drawDots();
-      }
-    }, 45);
-  }
-
-  private stopTimer(): void {
-    if (this.timerId !== -1) {
-      clearInterval(this.timerId);
-      this.timerId = -1;
-    }
-  }
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawDots();
-    }
-  }
-
-  private drawDots(): void {
-    const w: number = Math.max(12, this.widthVp);
-    const h: number = Math.max(8, this.heightVp);
-    const r: number = Math.max(1.4, this.dotSizeVp / 2.0);
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.save();
-    this.ctx.fillStyle = this.color;
-
-    const gap: number = (w - r * 2) / 2.0;
-    const cyBase: number = h / 2.0;
-    const amp: number = Math.min(2.4, (h - r * 2) * 0.45);
-    for (let i = 0; i < 3; i++) {
-      const ang: number = this.phase - (i * Math.PI * 2.0) / 3.0;
-      const dy: number = Math.sin(ang) * amp;
-      const alpha: number = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(ang));
-      this.ctx.globalAlpha = alpha;
-      this.ctx.beginPath();
-      this.ctx.arc(r + i * gap, cyBase + dy, r, 0, Math.PI * 2);
-      this.ctx.fill();
-    }
-    this.ctx.restore();
-  }
+struct RunningDot {
+  @Prop delayMs: number = 0;
+  @Prop diameter: number = 3.8;
+  @Prop amplitude: number = 2.4;
+  @Prop color: string = '#FF9500';
+  @State phase: number = -1;
 
   build() {
-    Canvas(this.ctx)
-      .width(this.widthVp)
-      .height(this.heightVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawDots();
+    Circle()
+      .width(this.diameter)
+      .height(this.diameter)
+      .fill(this.color)
+      .opacity(0.725 + 0.275 * this.phase)
+      .translate({ y: this.amplitude * this.phase })
+      .onAppear(() => {
+        this.getUIContext().animateTo({
+          duration: 600, delay: this.delayMs, iterations: -1, playMode: PlayMode.Alternate, curve: Curve.EaseInOut,
+        }, () => { this.phase = 1; });
       })
+  }
+}
+
+@Component
+export struct RunningWaveDotsView {
+  @Prop widthVp: number = 18;
+  @Prop heightVp: number = 12;
+  @Prop dotSizeVp: number = 3.8;
+  @Prop color: string = '#FF9500';
+
+  build() {
+    Row() {
+      ForEach([0, 1, 2], (index: number) => {
+        RunningDot({
+          delayMs: index * 400, color: this.color, diameter: this.dotSizeVp,
+          amplitude: Math.min(2.4, (this.heightVp - this.dotSizeVp) * 0.45),
+        })
+      })
+    }
+    .width(this.widthVp)
+    .height(this.heightVp)
+    .justifyContent(FlexAlign.SpaceBetween)
   }
 }
 
@@ -1909,6 +1856,13 @@ function resolveSystemSymbol(rawName: string): Resource | null {
       return $r('sys.symbol.delete_left');
     case 'return':
       return $r('sys.symbol.return_down_left');
+    case 'brain':
+      return $r('sys.symbol.AI_deep_thinking');
+    case 'code':
+      return $r('sys.symbol.code');
+    case 'browser':
+    case 'macwindow':
+      return $r('sys.symbol.website');
     case 'keyboard':
       return $r('sys.symbol.keyboard');
     case 'display':
@@ -2243,20 +2197,6 @@ export struct HermeshSymbol {
       ctx.moveTo(12.0, 9.4); ctx.lineTo(12.0, 13.0); ctx.lineTo(11.0, 13.0);
       ctx.moveTo(9.0, 15.4); ctx.quadraticCurveTo(12.0, 17.6, 15.0, 15.4);
       ctx.stroke();
-    } else if (n === 'brain') {
-      ctx.beginPath();
-      ctx.moveTo(12.0, 5.2); ctx.lineTo(12.0, 19.0);
-      ctx.moveTo(12.0, 6.0);
-      ctx.quadraticCurveTo(7.4, 4.6, 6.4, 8.6);
-      ctx.quadraticCurveTo(4.2, 10.6, 5.6, 14.0);
-      ctx.quadraticCurveTo(5.4, 18.4, 9.6, 18.8);
-      ctx.quadraticCurveTo(11.4, 19.0, 12.0, 17.8);
-      ctx.moveTo(12.0, 6.0);
-      ctx.quadraticCurveTo(16.6, 4.6, 17.6, 8.6);
-      ctx.quadraticCurveTo(19.8, 10.6, 18.4, 14.0);
-      ctx.quadraticCurveTo(18.6, 18.4, 14.4, 18.8);
-      ctx.quadraticCurveTo(12.6, 19.0, 12.0, 17.8);
-      ctx.stroke();
     } else if (n === 'git.branch' || n === 'arrow.triangle.branch') {
       ctx.beginPath();
       ctx.arc(7.0, 5.6, 2.2, 0, Math.PI * 2);
@@ -2271,39 +2211,12 @@ export struct HermeshSymbol {
       ctx.moveTo(7.0, 7.8); ctx.lineTo(7.0, 16.2);
       ctx.moveTo(17.0, 10.2); ctx.quadraticCurveTo(17.0, 14.0, 7.0, 14.2);
       ctx.stroke();
-    } else if (n === 'macwindow' || n === 'browser') {
-      drawRoundedRectPath(ctx, 3.4, 4.8, 17.2, 14.4, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(3.6, 9.2); ctx.lineTo(20.4, 9.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(6.4, 7.0, 0.8, 0, Math.PI * 2);
-      ctx.arc(9.0, 7.0, 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (n === 'code') {
-      ctx.beginPath();
-      ctx.moveTo(8.0, 7.6); ctx.lineTo(3.8, 12.0); ctx.lineTo(8.0, 16.4);
-      ctx.moveTo(16.0, 7.6); ctx.lineTo(20.2, 12.0); ctx.lineTo(16.0, 16.4);
-      ctx.moveTo(13.6, 6.0); ctx.lineTo(10.4, 18.0);
-      ctx.stroke();
     } else if (n === 'terminal') {
       drawRoundedRectPath(ctx, 3.6, 4.8, 16.8, 14.4, 2.6);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(7.2, 9.2); ctx.lineTo(10.2, 12.0); ctx.lineTo(7.2, 14.8);
       ctx.moveTo(12.2, 14.8); ctx.lineTo(16.4, 14.8);
-      ctx.stroke();
-    } else if (n === 'keyboard.chevron.down') {
-      const topY: number = 4.4;
-      drawRoundedRectPath(ctx, 3.2, topY, 17.6, 11.4, 2.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(6.6, topY + 3.6); ctx.lineTo(8.0, topY + 3.6);
-      ctx.moveTo(11.3, topY + 3.6); ctx.lineTo(12.7, topY + 3.6);
-      ctx.moveTo(16.0, topY + 3.6); ctx.lineTo(17.4, topY + 3.6);
-      ctx.moveTo(8.0, topY + 7.6); ctx.lineTo(16.0, topY + 7.6);
-      ctx.moveTo(9.2, 18.4); ctx.lineTo(12.0, 21.0); ctx.lineTo(14.8, 18.4);
       ctx.stroke();
     } else {
       // Clean fallback circle dot so unknown symbol names never look broken
@@ -2321,7 +2234,15 @@ export struct HermeshSymbol {
   }
 
   build() {
-    if (resolveSystemSymbol(this.name) !== null) {
+    if (this.name === 'keyboard.chevron.down') {
+      Column() {
+        SymbolGlyph($r('sys.symbol.keyboard')).fontSize(this.sizeVp * 0.78).fontColor([this.color])
+        SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(this.sizeVp * 0.42).fontColor([this.color])
+          .margin({ top: -this.sizeVp * 0.2 })
+      }
+      .width(this.sizeVp)
+      .height(this.sizeVp)
+    } else if (resolveSystemSymbol(this.name) !== null) {
       SymbolGlyph(resolveSystemSymbol(this.name)!)
         .fontSize(this.sizeVp)
         .renderingStrategy(this.hasCutout() ? SymbolRenderingStrategy.MULTIPLE_COLOR : SymbolRenderingStrategy.SINGLE)

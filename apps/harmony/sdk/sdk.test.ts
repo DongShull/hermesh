@@ -3099,11 +3099,12 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
   test("Harmony native icons preserve button IDs and limit Canvas to custom symbols", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
-    for (const name of ["git.branch", "brain", "faceid", "terminal", "keyboard.chevron.down", "macwindow", "code"]) {
+    for (const name of ["git.branch", "faceid", "terminal"]) {
       assert.ok(renderer.includes(`n === '${name}'`), name);
       assert.ok(!theme.includes(`case '${name}':`), name);
     }
     for (const name of [
+      "brain", "macwindow", "browser", "code",
       "person.crop.circle.fill", "clock.arrow.circlepath", "arrow.up.arrow.down", "globe",
       "tray.and.arrow.up", "sparkles", "server.rack", "cursor.motion", "plusminus",
       "chart.bar", "wifi.exclamationmark", "list.bullet.clipboard", "arrow.clockwise",
@@ -3725,6 +3726,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     // Any new sys.symbol.* added to ETS must be registered here and verified against local sysResource.js.
     const API26_MAX_SYMBOL_ID = 125836725;
     const VERIFIED_API26_SYMBOLS = new Set<string>([
+      "AI_deep_thinking", "code", "website",
       "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_counterclockwise_clock",
       "arrow_down", "arrow_down_circle",
       "arrow_down_right_and_arrow_up_left", "arrow_left", "arrow_left_arrow_right",
