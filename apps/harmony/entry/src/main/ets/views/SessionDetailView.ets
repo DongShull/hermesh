@@ -524,47 +524,23 @@ struct VectorChoiceIndicator {
 
   build() {
     if (this.multiSelect) {
-      if (this.selected) {
-        Stack({ alignContent: Alignment.Center }) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 11.5,
-            color: '#FFFFFF',
-            strokeWidth: 2.4,
-          })
-        }
+      Checkbox()
+        .select(this.selected)
+        .shape(CheckBoxShape.ROUNDED_SQUARE)
+        .selectedColor(this.accentHex)
+        .unselectedColor(this.borderHex)
         .width(18)
         .height(18)
-        .borderRadius(5)
-        .backgroundColor(this.accentHex)
-      } else {
-        Row()
-          .width(18)
-          .height(18)
-          .borderRadius(5)
-          .border({ width: 1.5, color: this.borderHex })
-      }
+        .margin(0)
+        .hitTestBehavior(HitTestMode.None)
     } else {
-      if (this.selected) {
-        Stack({ alignContent: Alignment.Center }) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 11,
-            color: '#FFFFFF',
-            strokeWidth: 2.4,
-          })
-        }
+      Radio({ value: 'choice', group: '' })
+        .checked(this.selected)
+        .radioStyle({ checkedBackgroundColor: this.accentHex })
         .width(18)
         .height(18)
-        .borderRadius(9)
-        .backgroundColor(this.accentHex)
-      } else {
-        Row()
-          .width(18)
-          .height(18)
-          .borderRadius(9)
-          .border({ width: 1.5, color: this.borderHex })
-      }
+        .margin(0)
+        .hitTestBehavior(HitTestMode.None)
     }
   }
 }
@@ -12701,45 +12677,21 @@ export struct SessionDetailView {
             .borderRadius(10)
           }
 
-          // Vector Search Bar
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'magnifyingglass',
-              sizeVp: 15,
-              color: this.palette.inkTertiary,
+          // Native Search Bar
+          Search({ value: this.modelSearchQuery, placeholder: L('Search') })
+            .width('100%')
+            .height(36)
+            .margin(0)
+            .textFont({ size: 13.5 })
+            .placeholderFont({ size: 13.5 })
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkTertiary)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.modelSearchQuery = v;
             })
-            TextInput({ text: this.modelSearchQuery, placeholder: L('Search') })
-              .layoutWeight(1)
-              .height(36)
-              .fontSize(13.5)
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.inkTertiary)
-              .backgroundColor(Color.Transparent)
-              .padding({ left: 0, right: 0 })
-              .onChange((v: string) => {
-                this.modelSearchQuery = v;
-              })
-            if (this.modelSearchQuery.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark.circle.fill',
-                  sizeVp: 15,
-                  color: this.palette.inkTertiary,
-                })
-              }
-              .width(26)
-              .height(26)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.modelSearchQuery = '';
-              })
-            }
-          }
-          .width('100%')
-          .padding({ left: 11, right: 8 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(12)
-          .border({ width: 0.5, color: this.palette.border })
 
           // Concentric Segmented Reasoning Effort Track
           if (this.currentReasoningChoices().length > 0) {
@@ -14530,49 +14482,20 @@ export struct SessionFolderRouteView {
         .padding({ left: 4, right: 4 })
 
         if (this.shouldShowFilterBar()) {
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'magnifyingglass',
-              sizeVp: 15,
-              color: this.palette.inkTertiary,
-              strokeWidth: 1.9,
+          Search({ value: this.filterQuery, placeholder: L('Filter files') })
+            .width('100%')
+            .height(36)
+            .margin(0)
+            .textFont({ size: 14 })
+            .placeholderFont({ size: 14 })
+            .placeholderColor(this.palette.inkTertiary)
+            .fontColor(this.palette.ink)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.filterQuery = v;
             })
-
-            TextInput({ text: this.filterQuery, placeholder: L('Filter files') })
-              .layoutWeight(1)
-              .height(36)
-              .padding({ left: 0, right: 0 })
-              .fontSize(14)
-              .placeholderFont({ size: 14 })
-              .placeholderColor(this.palette.inkTertiary)
-              .fontColor(this.palette.ink)
-              .backgroundColor(Color.Transparent)
-              .onChange((v: string) => {
-                this.filterQuery = v;
-              })
-
-            if (this.filterQuery.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark.circle.fill',
-                  sizeVp: 16,
-                  color: this.palette.inkTertiary,
-                })
-              }
-              .width(30)
-              .height(30)
-              .justifyContent(FlexAlign.Center)
-              .onClick(() => {
-                this.filterQuery = '';
-              })
-            }
-          }
-          .width('100%')
-          .padding({ left: 12, right: 6 })
-          .alignItems(VerticalAlign.Center)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(12)
-          .border({ width: 0.5, color: this.palette.border })
         }
 
         if (this.folderView !== null && this.folderView.folderGone) {

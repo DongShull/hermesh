@@ -3221,49 +3221,21 @@ export struct SessionChangesSheetView {
       .alignItems(VerticalAlign.Center)
 
       if (this.activeUnfilteredEntries().length > 0 || this.query.length > 0) {
-        Row({ space: 6 }) {
-          HermeshSymbol({
-            name: 'magnifyingglass',
-            sizeVp: 15,
-            color: this.palette.inkTertiary,
+        Search({ value: this.query, placeholder: L('Filter changed files…') })
+          .width('100%')
+          .height(36)
+          .margin(0)
+          .textFont({ size: 13.5 })
+          .placeholderFont({ size: 13.5 })
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(10)
+          .border({ width: 0.5, color: this.palette.border })
+          .onChange((v: string) => {
+            // Client-side in-memory filtering on every keystroke (no GetDiff re-fetch)
+            this.query = v;
           })
-
-          TextInput({ text: this.query, placeholder: L('Filter changed files…') })
-            .layoutWeight(1)
-            .height(34)
-            .fontSize(13.5)
-            .fontColor(this.palette.ink)
-            .placeholderColor(this.palette.inkTertiary)
-            .backgroundColor('transparent')
-            .padding({ left: 2, right: 4 })
-            .onChange((v: string) => {
-              // Client-side in-memory filtering on every keystroke (no GetDiff re-fetch)
-              this.query = v;
-            })
-
-          if (this.query.length > 0) {
-            Row() {
-              HermeshSymbol({
-                name: 'xmark.circle.fill',
-                sizeVp: 16,
-                color: this.palette.inkTertiary,
-              })
-            }
-            .width(24)
-            .height(24)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.query = '';
-            })
-          }
-        }
-        .width('100%')
-        .height(34)
-        .padding({ left: 11, right: 8 })
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(10)
-        .border({ width: 0.5, color: this.palette.border })
       }
     }
     .width('100%')

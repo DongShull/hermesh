@@ -3219,24 +3219,13 @@ struct AppearanceRoutePane {
         .fontWeight(this.currentMode === tag ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(this.palette.ink)
 
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.currentMode === tag) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 12.5,
-            color: '#FFFFFF',
-            strokeWidth: 2.3,
-          })
-        }
-      }
-      .width(22)
-      .height(22)
-      .borderRadius(11)
-      .backgroundColor(this.currentMode === tag ? this.palette.brandAccent : 'transparent')
-      .border({
-        width: 1.5,
-        color: this.currentMode === tag ? this.palette.brandAccent : this.palette.inkTertiary,
-      })
+      Radio({ value: tag, group: 'appearance-mode' })
+        .checked(this.currentMode === tag)
+        .radioStyle({ checkedBackgroundColor: this.palette.brandAccent })
+        .width(20)
+        .height(20)
+        .margin(0)
+        .hitTestBehavior(HitTestMode.None)
     }
     .layoutWeight(1)
     .alignItems(HorizontalAlign.Center)
@@ -8691,24 +8680,15 @@ struct AddProjectGroupSheetPane {
     Column() {
       Column({ space: 10 }) {
         Row({ space: 12 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            if (cand.selected) {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 12,
-                color: '#FFFFFF',
-                strokeWidth: 2.3,
-              })
-            }
-          }
-          .width(22)
-          .height(22)
-          .borderRadius(11)
-          .backgroundColor(cand.selected ? this.palette.brandAccent : 'transparent')
-          .border({
-            width: 1.5,
-            color: cand.selected ? this.palette.brandAccent : this.palette.inkTertiary,
-          })
+          Checkbox()
+            .select(cand.selected)
+            .shape(CheckBoxShape.CIRCLE)
+            .selectedColor(this.palette.brandAccent)
+            .unselectedColor(this.palette.inkTertiary)
+            .width(20)
+            .height(20)
+            .margin(0)
+            .hitTestBehavior(HitTestMode.None)
 
           FolderBadgeIconView({
             sizeVp: 22,
@@ -9233,28 +9213,15 @@ struct GrantScopeSheetPane {
   renderProjectCheckRow(p: ProjectDto, showDivider: boolean) {
     Column() {
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isProjectChecked(`${p.machineId}/${p.projectId}`)) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 12,
-              color: '#FFFFFF',
-              strokeWidth: 2.3,
-            })
-          }
-        }
-        .width(22)
-        .height(22)
-        .borderRadius(11)
-        .backgroundColor(
-          this.isProjectChecked(`${p.machineId}/${p.projectId}`) ? this.palette.brandAccent : 'transparent'
-        )
-        .border({
-          width: 1.5,
-          color: this.isProjectChecked(`${p.machineId}/${p.projectId}`)
-            ? this.palette.brandAccent
-            : this.palette.inkTertiary,
-        })
+        Checkbox()
+          .select(this.isProjectChecked(`${p.machineId}/${p.projectId}`))
+          .shape(CheckBoxShape.CIRCLE)
+          .selectedColor(this.palette.brandAccent)
+          .unselectedColor(this.palette.inkTertiary)
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
 
         FolderBadgeIconView({
           sizeVp: 20,
@@ -9302,24 +9269,15 @@ struct GrantScopeSheetPane {
   renderAgentCheckRow(ag: string, showDivider: boolean) {
     Column() {
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isAgentChecked(ag)) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 12,
-              color: '#FFFFFF',
-              strokeWidth: 2.3,
-            })
-          }
-        }
-        .width(22)
-        .height(22)
-        .borderRadius(11)
-        .backgroundColor(this.isAgentChecked(ag) ? this.palette.brandAccent : 'transparent')
-        .border({
-          width: 1.5,
-          color: this.isAgentChecked(ag) ? this.palette.brandAccent : this.palette.inkTertiary,
-        })
+        Checkbox()
+          .select(this.isAgentChecked(ag))
+          .shape(CheckBoxShape.CIRCLE)
+          .selectedColor(this.palette.brandAccent)
+          .unselectedColor(this.palette.inkTertiary)
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
 
         AgentLogoView({
           agentId: ag,

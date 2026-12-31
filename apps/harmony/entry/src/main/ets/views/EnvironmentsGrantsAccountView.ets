@@ -9212,25 +9212,16 @@ struct StorageRouteView {
                     }
                     Row({ space: 10 }) {
                       if (this.selectMode) {
-                        if (this.selectedIds.includes(w.sessionId)) {
-                          Stack({ alignContent: Alignment.Center }) {
-                            HermeshSymbol({
-                              name: 'checkmark.circle.fill',
-                              sizeVp: 21,
-                              color: this.palette.brandAccent,
-                            })
-                          }
-                          .width(22)
-                          .height(22)
+                        Checkbox()
+                          .select(this.selectedIds.includes(w.sessionId))
+                          .shape(CheckBoxShape.CIRCLE)
+                          .selectedColor(this.palette.brandAccent)
+                          .unselectedColor(this.palette.inkTertiary)
+                          .width(20)
+                          .height(20)
+                          .margin(0)
                           .opacity(w.blockReason === 'busy' ? 0.3 : 1)
-                        } else {
-                          Row()
-                            .width(21)
-                            .height(21)
-                            .borderRadius(10.5)
-                            .border({ width: 1.5, color: this.palette.inkTertiary })
-                            .opacity(w.blockReason === 'busy' ? 0.3 : 1)
-                        }
+                          .hitTestBehavior(HitTestMode.None)
                       }
 
                       Column({ space: 3 }) {

@@ -747,11 +747,14 @@ export struct SideChatPanel {
         }
         .width('100%')
 
-        TextInput({ text: this.modelSearchQuery, placeholder: L('Search models…') })
+        Search({ value: this.modelSearchQuery, placeholder: L('Search models…') })
           .width('100%')
           .height(38)
-          .fontSize(13.5)
+          .margin(0)
+          .textFont({ size: 13.5 })
+          .placeholderFont({ size: 13.5 })
           .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(10)
           .onChange((v: string) => {

@@ -6868,46 +6868,20 @@ export struct NewSessionView {
         .padding({ left: 4, right: 2 })
 
         // Search input bar
-        Row({ space: 8 }) {
-          HermeshSymbol({
-            name: 'magnifyingglass',
-            sizeVp: 15,
-            color: this.palette.inkSecondary,
-            strokeWidth: 1.85,
+        Search({ value: this.modelQuery, placeholder: L('Search models or Agents') })
+          .width('100%')
+          .height(38)
+          .margin(0)
+          .textFont({ size: 14 })
+          .placeholderFont({ size: 14 })
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(12)
+          .border({ width: 0.5, color: this.palette.borderSubtle })
+          .onChange((v: string) => {
+            this.modelQuery = v;
           })
-
-          TextInput({ text: this.modelQuery, placeholder: L('Search models or Agents') })
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .backgroundColor('transparent')
-            .padding({ left: 0, right: 0 })
-            .onChange((v: string) => {
-              this.modelQuery = v;
-            })
-
-          if (this.modelQuery.length > 0) {
-            Row() {
-              HermeshSymbol({
-                name: 'xmark.circle.fill',
-                sizeVp: 16,
-                color: this.palette.inkTertiary,
-              })
-            }
-            .width(24)
-            .height(24)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.modelQuery = '';
-            })
-          }
-        }
-        .width('100%')
-        .padding({ left: 12, right: 8 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.borderSubtle })
 
         // Concentric Segmented Capsule Track (`ThinkingSlider`: surfaceElevated track padding(3) borderRadius(11) + elevated surface active thumb with shadow)
         if (this.modelQuery.trim().length === 0 && this.activeReasoningChoices().length > 1) {
@@ -7206,46 +7180,20 @@ export struct NewSessionView {
         }
 
         // Branch search bar
-        Row({ space: 8 }) {
-          HermeshSymbol({
-            name: 'magnifyingglass',
-            sizeVp: 15,
-            color: this.palette.inkSecondary,
-            strokeWidth: 1.85,
+        Search({ value: this.branchQuery, placeholder: L('Search branches') })
+          .width('100%')
+          .height(38)
+          .margin(0)
+          .textFont({ size: 14 })
+          .placeholderFont({ size: 14 })
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(12)
+          .border({ width: 0.5, color: this.palette.borderSubtle })
+          .onChange((v: string) => {
+            this.branchQuery = v;
           })
-
-          TextInput({ text: this.branchQuery, placeholder: L('Search branches') })
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .backgroundColor('transparent')
-            .padding({ left: 0, right: 0 })
-            .onChange((v: string) => {
-              this.branchQuery = v;
-            })
-
-          if (this.branchQuery.length > 0) {
-            Row() {
-              HermeshSymbol({
-                name: 'xmark.circle.fill',
-                sizeVp: 16,
-                color: this.palette.inkTertiary,
-              })
-            }
-            .width(24)
-            .height(24)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.branchQuery = '';
-            })
-          }
-        }
-        .width('100%')
-        .padding({ left: 12, right: 8 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.borderSubtle })
 
         Scroll() {
           Column({ space: 0 }) {
@@ -8398,53 +8346,25 @@ export struct SessionSearchSheetView {
 
         // Search bar + Cancel button
         Row({ space: 10 }) {
-          Row({ space: 7 }) {
-            HermeshSymbol({
-              name: 'magnifyingglass',
-              sizeVp: 15,
-              color: this.palette.inkSecondary,
-              strokeWidth: 1.85,
+          Search({ value: this.query, placeholder: L('Search sessions') })
+            .defaultFocus(true)
+            .layoutWeight(1)
+            .height(38)
+            .margin(0)
+            .textFont({ size: 14.5 })
+            .placeholderFont({ size: 14.5 })
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkTertiary)
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(19)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.onQueryTyped(v);
             })
-
-            TextInput({ text: this.query, placeholder: L('Search sessions') })
-              .defaultFocus(true)
-              .enterKeyType(EnterKeyType.Search)
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .backgroundColor('transparent')
-              .padding({ left: 0, right: 0 })
-              .onChange((v: string) => {
-                this.onQueryTyped(v);
-              })
-              .onSubmit(() => {
-                this.rememberQuery(this.query);
-                this.runSearchImmediate();
-              })
-
-            if (this.query.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark.circle.fill',
-                  sizeVp: 16,
-                  color: this.palette.inkTertiary,
-                })
-              }
-              .width(26)
-              .height(26)
-              .justifyContent(FlexAlign.Center)
-              .accessibilityText(L('Clear'))
-              .onClick(() => {
-                this.onQueryTyped('');
-              })
-            }
-          }
-          .layoutWeight(1)
-          .padding({ left: 12, right: 6 })
-          .borderRadius(19)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.border })
+            .onSubmit((_v: string) => {
+              this.rememberQuery(this.query);
+              this.runSearchImmediate();
+            })
 
           Text(L('Cancel'))
             .fontSize(14.5)
@@ -9744,46 +9664,20 @@ export struct ImportSessionsSheetView {
 
       // Search input + Auto-import switch
       Column({ space: 8 }) {
-        Row({ space: 8 }) {
-          HermeshSymbol({
-            name: 'magnifyingglass',
-            sizeVp: 15,
-            color: this.palette.inkSecondary,
-            strokeWidth: 1.85,
+        Search({ value: this.query, placeholder: L('Search sessions') })
+          .width('100%')
+          .height(38)
+          .margin(0)
+          .textFont({ size: 13.5 })
+          .placeholderFont({ size: 13.5 })
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(12)
+          .border({ width: 0.5, color: this.palette.borderSubtle })
+          .onChange((v: string) => {
+            this.onQueryChanged(v);
           })
-
-          TextInput({ text: this.query, placeholder: L('Search sessions') })
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(13.5)
-            .fontColor(this.palette.ink)
-            .backgroundColor('transparent')
-            .padding({ left: 0, right: 0 })
-            .onChange((v: string) => {
-              this.onQueryChanged(v);
-            })
-
-          if (this.query.length > 0) {
-            Row() {
-              HermeshSymbol({
-                name: 'xmark.circle.fill',
-                sizeVp: 16,
-                color: this.palette.inkTertiary,
-              })
-            }
-            .width(24)
-            .height(24)
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.onQueryChanged('');
-            })
-          }
-        }
-        .width('100%')
-        .padding({ left: 12, right: 8 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.borderSubtle })
 
         Row() {
           Text(`${L('Auto')} · ${L('Sync')}`)
@@ -9996,40 +9890,38 @@ export struct ImportSessionsSheetView {
           .borderRadius(10)
           .backgroundColor(this.palette.successSoft)
           .justifyContent(FlexAlign.Center)
-        } else {
+        } else if (this.isFolderPartiallySelected(f)) {
           Row() {
-            if (this.isFolderFullySelected(f)) {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 12,
-                color: '#FFFFFF',
-                strokeWidth: 2.4,
-              })
-            } else if (this.isFolderPartiallySelected(f)) {
-              HermeshSymbol({
-                name: 'minus',
-                sizeVp: 12,
-                color: '#FFFFFF',
-                strokeWidth: 2.4,
-              })
-            }
+            HermeshSymbol({
+              name: 'minus',
+              sizeVp: 12,
+              color: '#FFFFFF',
+              strokeWidth: 2.4,
+            })
           }
           .width(20)
           .height(20)
           .borderRadius(6)
-          .backgroundColor(
-            this.isFolderFullySelected(f) || this.isFolderPartiallySelected(f)
-              ? this.palette.brandAccent
-              : 'transparent'
-          )
-          .border({
-            width: 1.25,
-            color:
-              this.isFolderFullySelected(f) || this.isFolderPartiallySelected(f)
-                ? this.palette.brandAccent
-                : this.palette.border,
-          })
+          .backgroundColor(this.palette.brandAccent)
+          .border({ width: 1.25, color: this.palette.brandAccent })
           .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            this.toggleFolderCheck(f);
+          })
+        } else {
+          Stack({ alignContent: Alignment.Center }) {
+            Checkbox()
+              .select(this.isFolderFullySelected(f))
+              .shape(CheckBoxShape.ROUNDED_SQUARE)
+              .selectedColor(this.palette.brandAccent)
+              .unselectedColor(this.palette.border)
+              .width(20)
+              .height(20)
+              .margin(0)
+              .hitTestBehavior(HitTestMode.None)
+          }
+          .width(20)
+          .height(20)
           .onClick(() => {
             this.toggleFolderCheck(f);
           })
@@ -10140,25 +10032,15 @@ export struct ImportSessionsSheetView {
         .backgroundColor(this.palette.successSoft)
         .justifyContent(FlexAlign.Center)
       } else {
-        Row() {
-          if (this.selectedNativeIds.includes(s.nativeId)) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 11.5,
-              color: '#FFFFFF',
-              strokeWidth: 2.4,
-            })
-          }
-        }
-        .width(20)
-        .height(20)
-        .borderRadius(6)
-        .backgroundColor(this.selectedNativeIds.includes(s.nativeId) ? this.palette.brandAccent : 'transparent')
-        .border({
-          width: 1.25,
-          color: this.selectedNativeIds.includes(s.nativeId) ? this.palette.brandAccent : this.palette.border,
-        })
-        .justifyContent(FlexAlign.Center)
+        Checkbox()
+          .select(this.selectedNativeIds.includes(s.nativeId))
+          .shape(CheckBoxShape.ROUNDED_SQUARE)
+          .selectedColor(this.palette.brandAccent)
+          .unselectedColor(this.palette.border)
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
       }
 
       Column({ space: 2 }) {

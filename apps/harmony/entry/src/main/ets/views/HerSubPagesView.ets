@@ -4388,50 +4388,24 @@ struct HerFilesPageView {
 
         // Search + 3 Tabs (`All` | `Documents` | `Media`) + Active Source Filter Chip
         Column({ space: 8 }) {
-          Row({ space: 6 }) {
-            HermeshSymbol({
-              name: 'magnifyingglass',
-              sizeVp: 15,
-              color: this.palette.inkTertiary,
+          Search({
+            value: this.query,
+            placeholder: herL('Search names, or what Her said'),
+          })
+            .width('100%')
+            .height(38)
+            .margin(0)
+            .textFont({ size: 14 })
+            .placeholderFont({ size: 14 })
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkTertiary)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.query = v;
+              this.reloadFiles();
             })
-            TextInput({
-              text: this.query,
-              placeholder: herL('Search names, or what Her said'),
-            })
-              .layoutWeight(1)
-              .height(36)
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .backgroundColor('transparent')
-              .padding({ left: 2, right: 2 })
-              .onChange((v: string) => {
-                this.query = v;
-                this.reloadFiles();
-              })
-            if (this.query.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark.circle.fill',
-                  sizeVp: 16,
-                  color: this.palette.inkTertiary,
-                })
-              }
-              .width(26)
-              .height(26)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .onClick(() => {
-                this.query = '';
-                this.reloadFiles();
-              })
-            }
-          }
-          .width('100%')
-          .height(38)
-          .padding({ left: 12, right: 8 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(12)
-          .border({ width: 0.5, color: this.palette.border })
           .alignItems(VerticalAlign.Center)
 
           Row({ space: 6 }) {
@@ -4854,7 +4828,16 @@ struct HerFilesPageView {
 
           if (this.viewData.routineSources.length + this.viewData.sessionSources.length +
             (this.viewData.conversationSource === null ? 0 : 1) > 8) {
-            TextInput({ text: this.sourceQuery, placeholder: herL('Search routines') })
+            Search({ value: this.sourceQuery, placeholder: herL('Search routines') })
+              .width('100%')
+              .height(38)
+              .margin(0)
+              .textFont({ size: 14 })
+              .placeholderFont({ size: 14 })
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.inkTertiary)
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(12)
               .onChange((value: string) => { this.sourceQuery = value; })
           }
           Scroll() {
@@ -7913,50 +7896,24 @@ struct HerModelChoicePageView {
       })
 
       Column() {
-        Row({ space: 6 }) {
-          HermeshSymbol({
-            name: 'magnifyingglass',
-            sizeVp: 15,
-            color: this.palette.inkTertiary,
+        Search({
+          value: this.query,
+          placeholder: herL('Search Models'),
+        })
+          .width('100%')
+          .height(38)
+          .margin(0)
+          .textFont({ size: 14 })
+          .placeholderFont({ size: 14 })
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .backgroundColor(this.palette.surface)
+          .borderRadius(12)
+          .border({ width: 0.5, color: this.palette.border })
+          .onChange((v: string) => {
+            this.query = v;
+            this.loadChoices();
           })
-          TextInput({
-            text: this.query,
-            placeholder: herL('Search Models'),
-          })
-            .layoutWeight(1)
-            .height(36)
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .backgroundColor('transparent')
-            .padding({ left: 2, right: 2 })
-            .onChange((v: string) => {
-              this.query = v;
-              this.loadChoices();
-            })
-          if (this.query.length > 0) {
-            Row() {
-              HermeshSymbol({
-                name: 'xmark.circle.fill',
-                sizeVp: 16,
-                color: this.palette.inkTertiary,
-              })
-            }
-            .width(26)
-            .height(26)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => {
-              this.query = '';
-              this.loadChoices();
-            })
-          }
-        }
-        .width('100%')
-        .height(38)
-        .padding({ left: 12, right: 8 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.border })
         .alignItems(VerticalAlign.Center)
       }
       .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -8204,48 +8161,23 @@ struct HerProviderPageView {
 
         Scroll() {
           Column({ space: 14 }) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'magnifyingglass',
-                sizeVp: 15,
-                color: this.palette.inkTertiary,
+            Search({
+              value: this.query,
+              placeholder: herL('Search Models'),
+            })
+              .width('100%')
+              .height(38)
+              .margin(0)
+              .textFont({ size: 14 })
+              .placeholderFont({ size: 14 })
+              .fontColor(this.palette.ink)
+              .placeholderColor(this.palette.inkTertiary)
+              .backgroundColor(this.palette.surface)
+              .borderRadius(12)
+              .border({ width: 0.5, color: this.palette.border })
+              .onChange((v: string) => {
+                this.query = v;
               })
-              TextInput({
-                text: this.query,
-                placeholder: herL('Search Models'),
-              })
-                .layoutWeight(1)
-                .height(36)
-                .fontSize(14)
-                .fontColor(this.palette.ink)
-                .backgroundColor('transparent')
-                .padding({ left: 2, right: 2 })
-                .onChange((v: string) => {
-                  this.query = v;
-                })
-              if (this.query.length > 0) {
-                Row() {
-                  HermeshSymbol({
-                    name: 'xmark.circle.fill',
-                    sizeVp: 16,
-                    color: this.palette.inkTertiary,
-                  })
-                }
-                .width(26)
-                .height(26)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .onClick(() => {
-                  this.query = '';
-                })
-              }
-            }
-            .width('100%')
-            .height(38)
-            .padding({ left: 12, right: 8 })
-            .backgroundColor(this.palette.surface)
-            .borderRadius(12)
-            .border({ width: 0.5, color: this.palette.border })
             .alignItems(VerticalAlign.Center)
 
             this.renderProviderInfo()
@@ -10751,48 +10683,23 @@ struct HerConnectorsPageView {
         })
 
         Column() {
-          Row({ space: 6 }) {
-            HermeshSymbol({
-              name: 'magnifyingglass',
-              sizeVp: 15,
-              color: this.palette.inkTertiary,
+          Search({
+            value: this.query,
+            placeholder: L('Search'),
+          })
+            .width('100%')
+            .height(38)
+            .margin(0)
+            .textFont({ size: 14 })
+            .placeholderFont({ size: 14 })
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.inkTertiary)
+            .backgroundColor(this.palette.surface)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.border })
+            .onChange((v: string) => {
+              this.query = v;
             })
-            TextInput({
-              text: this.query,
-              placeholder: L('Search'),
-            })
-              .layoutWeight(1)
-              .height(36)
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .backgroundColor('transparent')
-              .padding({ left: 2, right: 2 })
-              .onChange((v: string) => {
-                this.query = v;
-              })
-            if (this.query.length > 0) {
-              Row() {
-                HermeshSymbol({
-                  name: 'xmark.circle.fill',
-                  sizeVp: 16,
-                  color: this.palette.inkTertiary,
-                })
-              }
-              .width(26)
-              .height(26)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .onClick(() => {
-                this.query = '';
-              })
-            }
-          }
-          .width('100%')
-          .height(38)
-          .padding({ left: 12, right: 8 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(12)
-          .border({ width: 0.5, color: this.palette.border })
           .alignItems(VerticalAlign.Center)
         }
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
