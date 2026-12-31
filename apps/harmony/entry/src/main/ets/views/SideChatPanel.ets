@@ -534,8 +534,7 @@ export struct SideChatPanel {
   }
 
   build() {
-    Stack() {
-      Column({ space: 10 }) {
+    Column({ space: 10 }) {
       Row({ space: 8 }) {
         Column() {
           Text(L('Side Chat')).fontWeight(FontWeight.Bold).fontSize(19).fontColor(this.palette.ink)
@@ -713,26 +712,13 @@ export struct SideChatPanel {
       }
     }
     .id('side-chat').padding({ left: 16, right: 16, top: 16, bottom: this.keyboardOpen ? 12 : this.bottomInsetVp + 12 }).backgroundColor(this.palette.bg).height('100%').width('100%')
-
-      if (this.modelPickerOpen) {
-        this.renderSideModelPickerModal()
-      }
-    }
-    .width('100%')
-    .height('100%')
+    .bindSheet($$this.modelPickerOpen, this.renderSideModelPickerModal(), {
+      height: '74%', dragBar: true, showClose: false, backgroundColor: this.palette.surface,
+    })
   }
 
   @Builder
   renderSideModelPickerModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.modelPickerOpen = false;
-        })
-
       Column({ space: 10 }) {
         Row({ space: 8 }) {
           Text(L('Model'))
@@ -881,16 +867,9 @@ export struct SideChatPanel {
         .layoutWeight(1)
         .width('100%')
       }
-      .width('92%')
-      .constraintSize({ maxWidth: 420 })
-      .height('74%')
+      .width('100%')
+      .height('100%')
       .padding(16)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder

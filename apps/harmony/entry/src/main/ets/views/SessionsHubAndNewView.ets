@@ -4890,20 +4890,6 @@ export struct NewSessionView {
       .width('100%')
       .height('100%')
 
-      if (this.activePicker === 'project') {
-        this.renderProjectPickerModal()
-      } else if (this.activePicker === 'environment' || this.activePicker === 'her_environment') {
-        this.renderEnvironmentPickerModal()
-      } else if (this.activePicker === 'group_repos' && this.catalog?.canGroupSubset) {
-        this.renderGroupReposModal()
-      } else if (this.activePicker === 'model') {
-        this.renderModelPickerModal()
-      } else if (this.activePicker === 'branch') {
-        this.renderBranchPickerModal()
-      } else if (this.activePicker === 'attach') {
-        this.renderAttachPickerModal()
-      }
-
       if (this.showHerConsentModal) {
         this.renderHerAiConsentModal()
       }
@@ -4911,6 +4897,16 @@ export struct NewSessionView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.bg)
+    .bindSheet(this.activePicker.length > 0, this.renderPicker(), {
+      height: SheetSize.FIT_CONTENT,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.palette.bg,
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.activePicker = '';
+        action.dismiss();
+      },
+    })
     }
   }
 
@@ -6259,11 +6255,28 @@ export struct NewSessionView {
   }
 
   @Builder
-  renderProjectPickerModal() {
+  renderPicker() {
     Column() {
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
+      if (this.activePicker === 'project') {
+        this.renderProjectPickerModal()
+      } else if (this.activePicker === 'environment' || this.activePicker === 'her_environment') {
+        this.renderEnvironmentPickerModal()
+      } else if (this.activePicker === 'group_repos' && this.catalog?.canGroupSubset) {
+        this.renderGroupReposModal()
+      } else if (this.activePicker === 'model') {
+        this.renderModelPickerModal()
+      } else if (this.activePicker === 'branch') {
+        this.renderBranchPickerModal()
+      } else if (this.activePicker === 'attach') {
+        this.renderAttachPickerModal()
+      }
+    }
+    .width('100%')
+  }
 
+  @Builder
+  renderProjectPickerModal() {
+    Column({ space: 12 }) {
         Row() {
           Text(
             this.currentMachine() !== null && !this.currentMachine()!.online && !this.currentMachine()!.local
@@ -6495,28 +6508,12 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder
   renderEnvironmentPickerModal() {
-    Column() {
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
+    Column({ space: 12 }) {
         Row() {
           Text(L('Environment'))
             .fontSize(17)
@@ -6648,28 +6645,12 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder
   renderGroupReposModal() {
-    Column() {
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
+    Column({ space: 12 }) {
         Row() {
           Text(L('Repositories in This Session'))
             .fontSize(17)
@@ -6773,28 +6754,12 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder
   renderModelPickerModal() {
-    Column() {
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
+    Column({ space: 12 }) {
         Row() {
           Text(L('Model'))
             .fontSize(17)
@@ -7006,28 +6971,12 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder
   renderBranchPickerModal() {
-    Column() {
-      Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
+    Column({ space: 12 }) {
         Row() {
           Text(this.useWorktree ? L('Base branch') : L('Branch to work on'))
             .fontSize(17)
@@ -7331,28 +7280,12 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder
   renderAttachPickerModal() {
-    Column() {
-      Column({ space: 14 }) {
-        this.renderSheetGrabber()
-
+    Column({ space: 14 }) {
         Row() {
           Text(L('Add Photos or Files'))
             .fontSize(17)
@@ -7510,20 +7443,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-      .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-      .onClick(() => {})
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#52000000')
-    .justifyContent(FlexAlign.End)
-    .onClick(() => {
-      this.activePicker = '';
-    })
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
   }
 
   @Builder

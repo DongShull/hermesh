@@ -5751,15 +5751,6 @@ export struct SessionDetailView {
         this.renderSessionGitPopoverModal()
       }
 
-      // Mid-Session Model & Reasoning Effort Picker Modal
-      if (this.modelSheetOpen) {
-        this.renderModelPickerModal()
-      }
-
-      // Inline Rename / Archive / Delete / Remove Share Modals
-      if (this.renameModalOpen) {
-        this.renderRenameSessionModal()
-      }
       if (this.archiveModalOpen) {
         ArchiveConfirmModal({
           title: this.sessionTitle(), check: this.archiveCheck, palette: this.palette,
@@ -5775,29 +5766,58 @@ export struct SessionDetailView {
           },
         })
       }
-      if (this.deleteModalOpen) {
-        this.renderDeleteConfirmModal()
-      }
-      if (this.removeShareModalOpen) {
-        this.renderRemoveShareConfirmModal()
-      }
+    }
+    .width('100%')
+    .height('100%')
+    .bindSheet(this.modelSheetOpen || this.renameModalOpen || this.deleteModalOpen || this.removeShareModalOpen ||
+      (this.bgSheetOpen && this.detail !== null) || this.markModalOpen || this.rewindModalOpen || this.attachSheetOpen,
+      this.renderSessionSheet(), {
+        height: SheetSize.FIT_CONTENT, dragBar: true, showClose: false,
+        backgroundColor: this.modelSheetOpen || this.bgSheetOpen ? this.palette.bg : this.palette.surface,
+        onWillDismiss: (action: DismissSheetAction) => {
+          if ((this.rewindModalOpen && this.rewindBusy) ||
+            ((this.renameModalOpen || this.deleteModalOpen || this.removeShareModalOpen) && this.actionModalBusy)) return;
+          if (this.modelSheetOpen) this.pendingProviderSwitch = null;
+          if (this.bgSheetOpen) {
+            this.confirmStopAllBg = false;
+            this.selectedBgTaskId = '';
+          }
+          this.modelSheetOpen = false;
+          this.renameModalOpen = false;
+          this.deleteModalOpen = false;
+          this.removeShareModalOpen = false;
+          this.bgSheetOpen = false;
+          this.markModalOpen = false;
+          this.rewindModalOpen = false;
+          this.attachSheetOpen = false;
+          action.dismiss();
+        },
+      })
+  }
 
-      // Background Tasks, Mark Note, Rewind/Fork, Shell & Attach/Permission Modals
-      if (this.bgSheetOpen && this.detail !== null) {
+  @Builder
+  renderSessionSheet() {
+    Column() {
+      if (this.modelSheetOpen) {
+        this.renderModelPickerModal()
+      } else if (this.renameModalOpen) {
+        this.renderRenameSessionModal()
+      } else if (this.deleteModalOpen) {
+        this.renderDeleteConfirmModal()
+      } else if (this.removeShareModalOpen) {
+        this.renderRemoveShareConfirmModal()
+      } else if (this.bgSheetOpen) {
         this.renderBackgroundTasksSheet()
-      }
-      if (this.markModalOpen) {
+      } else if (this.markModalOpen) {
         this.renderMarkNoteModal()
-      }
-      if (this.rewindModalOpen) {
+      } else if (this.rewindModalOpen) {
         this.renderRewindForkModal()
-      }
-      if (this.attachSheetOpen) {
+      } else if (this.attachSheetOpen) {
         this.renderAttachAndModeModal()
       }
     }
     .width('100%')
-    .height('100%')
+    .padding({ left: 16, right: 16, top: 10, bottom: 22 })
   }
 
   // --- Top Bar, Collaborator Faces & Anchored Action Menu ---
@@ -11062,18 +11082,6 @@ export struct SessionDetailView {
     }
   }
 
-  // --- Shared Sub-Sheet Grabber & Circular Close Button ---
-
-  @Builder
-  renderSheetGrabber() {
-    Row()
-      .width(36)
-      .height(4)
-      .borderRadius(2)
-      .backgroundColor(this.palette.fill3)
-      .alignSelf(ItemAlign.Center)
-  }
-
   @Builder
   renderSheetCloseButton(action: () => void) {
     Row() {
@@ -11230,17 +11238,7 @@ export struct SessionDetailView {
 
   @Builder
   renderBackgroundTasksSheet() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          this.confirmStopAllBg = false;
-          this.selectedBgTaskId = '';
-          this.bgSheetOpen = false;
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         if (this.selectedBackgroundTask() !== null) {
           // Dark #0A0B0F terminal output detail view for selected background task
           Row({ space: 8 }) {
@@ -11468,27 +11466,11 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
   renderMarkNoteModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          this.markModalOpen = false;
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           this.renderSheetCloseButton(() => {
             this.markModalOpen = false;
@@ -11551,29 +11533,11 @@ export struct SessionDetailView {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
   renderRewindForkModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.rewindBusy) {
-            this.rewindModalOpen = false;
-          }
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           Text(L('Rewind to Here?'))
             .fontSize(17)
@@ -11758,14 +11722,6 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
@@ -11809,15 +11765,7 @@ export struct SessionDetailView {
 
   @Builder
   renderAttachAndModeModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          this.attachSheetOpen = false;
-        })
-
       Column({ space: 14 }) {
-        this.renderSheetGrabber()
-
         Row() {
           Text(L('Add Photos or Files'))
             .fontSize(16)
@@ -11959,14 +11907,6 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(22, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   private filteredCatalogProviders(): Array<ComposerProviderDto> {
@@ -12508,16 +12448,7 @@ export struct SessionDetailView {
 
   @Builder
   renderModelPickerModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          this.pendingProviderSwitch = null;
-          this.modelSheetOpen = false;
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           if (this.detail !== null && this.detail.session !== null) {
             EnvironmentBadgeView({
@@ -12771,29 +12702,11 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
   renderRenameSessionModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.actionModalBusy) {
-            this.renameModalOpen = false;
-          }
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           this.renderSheetCloseButton(() => {
             if (!this.actionModalBusy) {
@@ -12833,29 +12746,11 @@ export struct SessionDetailView {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
   renderDeleteConfirmModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.actionModalBusy) {
-            this.deleteModalOpen = false;
-          }
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           Text(L('Delete…'))
             .fontSize(17)
@@ -12902,30 +12797,11 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 
   @Builder
   renderRemoveShareConfirmModal() {
-    Column() {
-      Blank()
-        .onClick(() => {
-          if (!this.actionModalBusy) {
-            this.removeShareModalOpen = false;
-          }
-        })
-
       Column({ space: 12 }) {
-        this.renderSheetGrabber()
-
         Row({ space: 8 }) {
           Text(L('Remove This Share…'))
             .fontSize(17)
@@ -12972,15 +12848,6 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius({ topLeft: 26, topRight: 26 })
-      .border({ width: { top: 0.5 }, color: this.palette.border })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('rgba(0,0,0,0.42)')
   }
 }
 
