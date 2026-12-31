@@ -4264,7 +4264,12 @@ export struct OverviewPane {
       })
       Divider().strokeWidth(0.5).color(this.palette.border)
       this.renderPlusMenuItem('qrcode.viewfinder', L('Scan a Code…'), () => {
-        this.openPlusMenuSheet('Scan');
+        this.plusMenuOpen = false;
+        if (AppStore.instance.isDemo) {
+          AppStore.instance.openSheet(createSheetEntry('Scan'));
+        } else {
+          AppStore.instance.scanAndRouteQr();
+        }
       })
       Divider().strokeWidth(0.5).color(this.palette.border)
       this.renderPlusMenuItem('number', L('Enter a Pairing Code…'), () => {

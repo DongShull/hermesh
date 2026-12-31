@@ -5344,7 +5344,7 @@ struct AddMachineSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -5354,8 +5354,8 @@ struct AddMachineSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.closeSheet();
         })
@@ -5848,7 +5848,7 @@ struct ScanPairingQrSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -5858,8 +5858,8 @@ struct ScanPairingQrSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.closeSheet();
         })
@@ -6016,7 +6016,7 @@ struct AddTrustedDeviceSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -6026,8 +6026,8 @@ struct AddTrustedDeviceSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.closeSheet();
         })

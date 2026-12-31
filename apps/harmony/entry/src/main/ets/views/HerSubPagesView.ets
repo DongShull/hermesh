@@ -3874,42 +3874,73 @@ struct HerFileBadgeView {
     versions: [],
   };
 
-  build() {
-    Column() {
-      Column({ space: 3 }) {
-        Row()
-          .width('100%')
-          .height(2)
-          .borderRadius(1)
-          .backgroundColor(fileBadgeStyleFor(this.item).stripe)
-        Row()
-          .width('100%')
-          .height(2)
-          .borderRadius(1)
-          .backgroundColor(fileBadgeStyleFor(this.item).stripe)
-        Row()
-          .width('70%')
-          .height(2)
-          .borderRadius(1)
-          .backgroundColor(fileBadgeStyleFor(this.item).stripe)
-      }
-      .width('100%')
-      .padding({ left: 8, right: 8, top: 8 })
-      .alignItems(HorizontalAlign.Start)
+  private badgeSymbol(): Resource {
+    const ext: string = this.item.name.includes('.') ? (this.item.name.split('.').pop() ?? '').trim().toLowerCase() : '';
+    const kind: string = this.item.kind.trim().toLowerCase();
+    if (ext === 'pdf' || kind === 'pdf') {
+      return $r('sys.symbol.pdf_doc');
+    }
+    if (
+      this.item.isMedia ||
+      kind === 'image' ||
+      kind === 'video' ||
+      kind === 'audio' ||
+      ext === 'png' ||
+      ext === 'jpg' ||
+      ext === 'jpeg' ||
+      ext === 'webp' ||
+      ext === 'gif' ||
+      ext === 'svg' ||
+      ext === 'heic'
+    ) {
+      return $r('sys.symbol.picture');
+    }
+    const codeExts: Array<string> = [
+      'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'rs', 'go', 'swift', 'kt', 'ets',
+      'java', 'c', 'cpp', 'h', 'hpp', 'json', 'yaml', 'yml', 'toml', 'sh', 'sql', 'html', 'css',
+    ];
+    if (kind === 'code' || codeExts.includes(ext)) {
+      return $r('sys.symbol.code_square');
+    }
+    if (
+      kind === 'doc' ||
+      kind === 'sheet' ||
+      kind === 'slide' ||
+      this.item.isDocx ||
+      this.item.isPptx ||
+      this.item.isLiveWorkbook ||
+      ext === 'doc' ||
+      ext === 'docx' ||
+      ext === 'xls' ||
+      ext === 'xlsx' ||
+      ext === 'ppt' ||
+      ext === 'pptx' ||
+      ext === 'csv'
+    ) {
+      return $r('sys.symbol.doc_text');
+    }
+    return $r('sys.symbol.doc_plaintext');
+  }
 
-      Blank()
+  build() {
+    Column({ space: 2 }) {
+      SymbolGlyph(this.badgeSymbol())
+        .fontSize(17)
+        .fontColor([fileBadgeStyleFor(this.item).fg])
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
 
       Text(fileBadgeStyleFor(this.item).label)
-        .fontSize(8.5)
+        .fontSize(8)
         .fontWeight(FontWeight.Bold)
         .fontColor(fileBadgeStyleFor(this.item).fg)
         .maxLines(1)
-        .padding({ bottom: 5 })
     }
     .width(38)
     .height(44)
+    .padding({ top: 5, bottom: 4, left: 2, right: 2 })
     .borderRadius(8)
     .backgroundColor(fileBadgeStyleFor(this.item).bg)
+    .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
 }
