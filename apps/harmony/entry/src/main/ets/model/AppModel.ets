@@ -967,6 +967,24 @@ export class AppStore {
       this.dropSessionOnMachine(id, section.key, section.title);
       return;
     }
+    if (section.grouping === 'pinned' && !source.pinned) {
+      const eng = this.getEngine();
+      if (eng !== null) {
+        eng.setSessionPinned(source.machineId, id, true).catch(() => {});
+      }
+      const ordered = section.rows
+        .filter((r: SessionTreeRowDto) => !r.indentLevel && r.sessionId !== id)
+        .map((r: SessionTreeRowDto) => r.sessionId);
+      const slot = target.length > 0 && ordered.includes(target) ? ordered.indexOf(target) : 0;
+      ordered.splice(slot, 0, id);
+      const orders = this.sessionOrders();
+      const rest = (orders[section.id] ?? []).filter((sid: string) => !ordered.includes(sid));
+      orders[section.id] = ordered.concat(rest);
+      this.setPref('session.order.' + this.world.status.ownerId, JSON.stringify(orders));
+      triggerHaptic('confirm');
+      this.notify();
+      return;
+    }
     const ordered = section.rows.filter((r: SessionTreeRowDto) => !r.indentLevel).map((r: SessionTreeRowDto) => r.sessionId);
     if (!ordered.includes(id) || !ordered.includes(target) || section.grouping === 'archived') return;
     const slot = ordered.indexOf(target);

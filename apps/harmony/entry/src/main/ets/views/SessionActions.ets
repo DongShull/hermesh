@@ -2,7 +2,14 @@ import {
   AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE,
   SharedGitDeliveryGlyphView,
 } from '../design/Theme';
-import { ArchiveCheckResultDto, currentLanguage, L, SessionTreeRowDto } from '../gen/hermesh_sdk';
+import {
+  ArchiveCheckResultDto,
+  currentLanguage,
+  L,
+  SessionGitMemberDto,
+  SessionPullRequestDto,
+  SessionTreeRowDto,
+} from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
 
 interface RowActionItemSpec {
@@ -47,10 +54,28 @@ export function sessionDeleteMessage(row: SessionTreeRowDto): string {
 
 @Component
 export struct SessionActions {
-  @Prop actionMenuRow: SessionTreeRowDto | null = null;
+  @Prop @Watch('onActionRowChanged') actionMenuRow: SessionTreeRowDto | null = null;
+  @Prop searchExcerpt: string = '';
+  @Prop searchExcerptLabel: string = '';
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   onAction: (id: string) => void = () => {};
   onClose: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.inspectCurrentRowGit();
+  }
+
+  private onActionRowChanged(): void {
+    this.inspectCurrentRowGit();
+  }
+
+  private inspectCurrentRowGit(): void {
+    const row = this.actionMenuRow;
+    const eng = AppStore.instance.getEngine();
+    if (row !== null && eng !== null && !row.isHer && row.sessionId.length > 0) {
+      eng.inspectSessionsGit([row.sessionId], false).catch(() => {});
+    }
+  }
 
   private isRowRunning(row: SessionTreeRowDto): boolean {
     return (
@@ -67,7 +92,10 @@ export struct SessionActions {
     return (
       row.branch.length > 0 ||
       row.gitMarkKind.length > 0 ||
+      row.gitState.length > 0 ||
       row.gitPrNumber > 0 ||
+      row.pullRequests.length > 0 ||
+      row.gitMembers.length > 0 ||
       row.filesChanged > 0 ||
       row.insertions > 0 ||
       row.deletions > 0
@@ -78,10 +106,10 @@ export struct SessionActions {
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
       return 'merged';
     }
-    if (row.gitMarkKind === 'pr' || row.gitMarkKind === 'pushed') {
+    if (row.gitMarkKind === 'pr' || row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
       return 'pr_open';
     }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
+    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
       return 'dirty';
     }
     return 'branch';
@@ -93,10 +121,10 @@ export struct SessionActions {
       if (row.gitPrState === 'draft' || row.gitPrState === 'closed') return this.palette.inkSecondary;
       return gitPushedTone(this.palette);
     }
-    if (row.gitMarkKind === 'pushed') {
+    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
       return gitPushedTone(this.palette);
     }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
+    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
       return this.palette.gitDirty;
     }
     return this.palette.inkSecondary;
@@ -106,10 +134,10 @@ export struct SessionActions {
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
       return this.palette.isDark ? '#1F907EC0' : '#146E59A5';
     }
-    if (row.gitMarkKind === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
+    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
       return this.palette.isDark ? '#1F70A365' : '#142F7D4A';
     }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
+    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
       return this.palette.isDark ? '#1FE29D46' : '#14B56812';
     }
     return this.palette.surfaceElevated;
@@ -119,10 +147,10 @@ export struct SessionActions {
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
       return this.palette.isDark ? '#38907EC0' : '#2E6E59A5';
     }
-    if (row.gitMarkKind === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
+    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
       return this.palette.isDark ? '#3870A365' : '#2E2F7D4A';
     }
-    if (row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
+    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
       return this.palette.isDark ? '#38E29D46' : '#2EB56812';
     }
     return this.palette.borderSubtle;
@@ -141,7 +169,11 @@ export struct SessionActions {
       }
       return `PR #${row.gitPrNumber} · Open`;
     }
-    if (row.gitMarkKind === 'pushed') {
+    if (row.gitState === 'unpushed') {
+      const n = Math.max(1, row.gitCommitsAhead);
+      return n === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', n);
+    }
+    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
       return L('Committed & pushed');
     }
     if (row.filesChanged > 0) {
@@ -153,6 +185,39 @@ export struct SessionActions {
       return L('Changes');
     }
     return L('No code changes');
+  }
+
+  private memberStateLabel(m: SessionGitMemberDto): string {
+    if (m.pullRequests.length > 0) {
+      const pr = m.pullRequests[0];
+      const suffix = m.pullRequests.length > 1 ? ` +${m.pullRequests.length - 1}` : '';
+      return `PR #${pr.number}${suffix}`;
+    }
+    if (m.state === 'dirty' || m.dirtyFiles > 0) {
+      return m.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, m.dirtyFiles));
+    }
+    if (m.state === 'unpushed' || m.commitsAhead > 0) {
+      const n = Math.max(1, m.commitsAhead);
+      return n === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', n);
+    }
+    if (m.state === 'pushed') return L('Committed & pushed');
+    if (m.state === 'merged') return L('Merged');
+    return L('No code changes');
+  }
+
+  private memberStateColor(m: SessionGitMemberDto): string {
+    if (m.pullRequests.length > 0) {
+      const st = m.pullRequests[0].state;
+      if (st === 'merged') return gitMergedTone(this.palette);
+      if (st === 'draft' || st === 'closed') return this.palette.inkSecondary;
+      return gitPushedTone(this.palette);
+    }
+    if (m.state === 'merged') return gitMergedTone(this.palette);
+    if (m.state === 'pushed') return gitPushedTone(this.palette);
+    if (m.state === 'dirty' || m.state === 'unpushed' || m.dirtyFiles > 0 || m.commitsAhead > 0) {
+      return this.palette.gitDirty;
+    }
+    return this.palette.inkSecondary;
   }
 
   private diffBlockColor(block: string): string {
@@ -330,6 +395,29 @@ export struct SessionActions {
             .width('100%')
             .alignItems(VerticalAlign.Top)
 
+            if (this.searchExcerpt.trim().length > 0) {
+              Column({ space: 3 }) {
+                if (this.searchExcerptLabel.trim().length > 0) {
+                  Text(this.searchExcerptLabel)
+                    .fontSize(11)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.palette.inkSecondary)
+                }
+                Text(this.searchExcerpt.trim())
+                  .fontSize(12.5)
+                  .lineHeight(17)
+                  .fontColor(this.palette.ink)
+                  .maxLines(3)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(10)
+              .border({ width: 0.5, color: this.palette.borderSubtle })
+              .alignItems(HorizontalAlign.Start)
+            }
+
             if (this.hasRowGitPreview(this.actionMenuRow)) {
               Column({ space: 7 }) {
                 Row({ space: 6 }) {
@@ -408,7 +496,12 @@ export struct SessionActions {
                       strokeWidth: 1.8,
                     })
 
-                    Text(this.actionMenuRow.branch)
+                    Text(
+                      this.actionMenuRow.gitTargetRef.length > 0 &&
+                        this.actionMenuRow.gitTargetRef !== this.actionMenuRow.branch
+                        ? `${this.actionMenuRow.branch} → ${this.actionMenuRow.gitTargetRef}`
+                        : this.actionMenuRow.branch
+                    )
                       .fontFamily('monospace')
                       .fontSize(11.5)
                       .fontColor(this.palette.ink)
@@ -438,6 +531,119 @@ export struct SessionActions {
                     .onClick(() => {
                       this.copyActionRowBranch();
                     })
+                  }
+                  .width('100%')
+                }
+
+                if (this.actionMenuRow.headCommit.length > 0) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'checkmark.circle',
+                      sizeVp: 12,
+                      color: this.palette.inkSecondary,
+                    })
+                    Text(
+                      this.actionMenuRow.headSubject.length > 0
+                        ? this.actionMenuRow.headSubject
+                        : this.actionMenuRow.headCommit.slice(0, 8)
+                    )
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                    Text(this.actionMenuRow.headCommit.slice(0, 8))
+                      .fontFamily('monospace')
+                      .fontSize(11)
+                      .fontColor(this.palette.inkTertiary)
+                  }
+                  .width('100%')
+                }
+
+                if (
+                  this.actionMenuRow.pullRequests.length > 1 ||
+                  (this.actionMenuRow.pullRequests.length === 1 &&
+                    (this.actionMenuRow.filesChanged > 0 || this.actionMenuRow.gitState === 'unpushed'))
+                ) {
+                  Column({ space: 4 }) {
+                    ForEach(
+                      this.actionMenuRow.pullRequests,
+                      (pr: SessionPullRequestDto) => {
+                        Row({ space: 6 }) {
+                          SharedGitDeliveryGlyphView({
+                            state: pr.state === 'merged' ? 'merged' : 'pr_open',
+                            sizeVp: 12.5,
+                            color: pr.state === 'merged'
+                              ? gitMergedTone(this.palette)
+                              : pr.state === 'draft' || pr.state === 'closed'
+                                ? this.palette.inkSecondary
+                                : gitPushedTone(this.palette),
+                            isDark: this.palette.isDark,
+                          })
+                          Text(`PR #${pr.number}${pr.state.length > 0 ? ` · ${pr.state}` : ''}`)
+                            .fontSize(12)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (/^https?:\/\//i.test(pr.url)) {
+                            HermeshSymbol({
+                              name: 'arrow.up.right',
+                              sizeVp: 11,
+                              color: this.palette.inkSecondary,
+                              strokeWidth: 2.0,
+                            })
+                          }
+                        }
+                        .width('100%')
+                        .padding({ top: 3, bottom: 3 })
+                        .onClick(() => {
+                          if (/^https?:\/\//i.test(pr.url)) {
+                            AppStore.instance.openExternalUrl(pr.url);
+                          }
+                        })
+                      },
+                      (pr: SessionPullRequestDto) => `act-pr-${pr.number}-${pr.state}`
+                    )
+                  }
+                  .width('100%')
+                }
+
+                if (this.actionMenuRow.gitMembers.length > 0) {
+                  Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
+                  Column({ space: 4 }) {
+                    ForEach(
+                      this.actionMenuRow.gitMembers,
+                      (gm: SessionGitMemberDto) => {
+                        Row({ space: 6 }) {
+                          Text(gm.projectId)
+                            .fontSize(11.5)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.palette.ink)
+                            .maxLines(1)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            .layoutWeight(1)
+                          Text(this.memberStateLabel(gm))
+                            .fontSize(11)
+                            .fontColor(this.memberStateColor(gm))
+                          if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                            HermeshSymbol({
+                              name: 'arrow.up.right',
+                              sizeVp: 10.5,
+                              color: this.memberStateColor(gm),
+                              strokeWidth: 2.0,
+                            })
+                          }
+                        }
+                        .width('100%')
+                        .padding({ top: 2, bottom: 2 })
+                        .onClick(() => {
+                          if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                            AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                          }
+                        })
+                      },
+                      (gm: SessionGitMemberDto) => `act-gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+                    )
                   }
                   .width('100%')
                 }

@@ -29,6 +29,7 @@ import {
   archiveToastText,
   AttachmentRefDto,
   BackgroundTaskDto,
+  CheckpointDiffStatDto,
   base64Decode,
   buildSidePanelTab,
   closeSidePanelTab,
@@ -50,6 +51,7 @@ import {
   isRetryingConnectionNotice,
   shouldShowStepWait,
   SessionConnectionFactsDto,
+  SessionGitMemberDto,
   agoText,
   assetMimeType,
   gitCompareUrl,
@@ -909,6 +911,7 @@ export struct SessionDetailView {
   @Prop machineId: string = '';
   @Prop @Watch('onSessionPropChanged') sessionId: string = '';
   @Prop showBackButton: boolean = true;
+  @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State detail: RichSessionDetailDto | null = null;
@@ -952,8 +955,14 @@ export struct SessionDetailView {
   @State selectedEffort: string = '';
   @State maxRuntimeMode: string = '';
   @State modelSheetOpen: boolean = false;
+  @State modelSheetContinuing: boolean = false;
   @State modelSearchQuery: string = '';
   @State pendingProviderSwitch: PendingCrossProviderSwitch | null = null;
+  @State rewindAttachments: Array<AttachmentRefDto> = [];
+  @State rewindDiffStat: CheckpointDiffStatDto | null = null;
+  @State rewindDiffLoading: boolean = false;
+  private bgScrollAnchorStepId: string = '';
+  private bgScrollAnchorOffset: number = 0;
 
   // Persistent composer draft state & image thumbnails
   @State composerText: string = '';
@@ -1220,8 +1229,14 @@ export struct SessionDetailView {
     this.deleteModalOpen = false;
     this.removeShareModalOpen = false;
     this.modelSheetOpen = false;
+    this.modelSheetContinuing = false;
     this.modelSearchQuery = '';
     this.pendingProviderSwitch = null;
+    this.rewindAttachments = [];
+    this.rewindDiffStat = null;
+    this.rewindDiffLoading = false;
+    this.bgScrollAnchorStepId = '';
+    this.bgScrollAnchorOffset = 0;
     this.attachSheetOpen = false;
     this.markModalOpen = false;
     this.rewindModalOpen = false;
@@ -1529,6 +1544,26 @@ export struct SessionDetailView {
     return md.providers
       .map((p) => `${p.name}:${p.version}:${p.managedVersion}:${p.available ? 1 : 0}:${p.disabled ? 1 : 0}`)
       .join('|');
+  }
+
+  private onBackgroundEpochChanged(): void {
+    if (AppStore.instance.isBackgrounded) {
+      if (!this.followEnd && this.firstVisibleStepId.length > 0) {
+        this.bgScrollAnchorStepId = this.firstVisibleStepId;
+        this.bgScrollAnchorOffset = this.anchorOffset(this.firstVisibleStepId);
+      } else {
+        this.bgScrollAnchorStepId = '';
+        this.bgScrollAnchorOffset = 0;
+      }
+      return;
+    }
+    if (!this.followEnd && this.bgScrollAnchorStepId.length > 0) {
+      const id = this.bgScrollAnchorStepId;
+      const off = this.bgScrollAnchorOffset;
+      this.bgScrollAnchorStepId = '';
+      this.bgScrollAnchorOffset = 0;
+      this.restoreStepScrollAnchor(id, off);
+    }
   }
 
   private anchorOffset(stepId: string): number {
@@ -3249,24 +3284,73 @@ export struct SessionDetailView {
 
   // --- Rewind & Fork From Turn ---
 
-  private openRewindForTurn(step: RichTranscriptStepDto): void {
-    this.noteInteraction();
+  private rewindableUserTurns(): Array<RichTranscriptStepDto> {
+    const out: Array<RichTranscriptStepDto> = [];
+    if (this.detail === null) return out;
+    for (let i = this.detail.steps.length - 1; i >= 0; i--) {
+      const st = this.detail.steps[i];
+      if (st.kind === 'user' && st.turn > 0) {
+        out.push(st);
+      }
+    }
+    return out;
+  }
+
+  private checkpointForTurn(turn: number): string {
     let cpId = '';
     if (this.detail !== null) {
       const cps = this.detail.checkpoints;
       for (let i = cps.length - 1; i >= 0; i--) {
-        if (cps[i].turn < step.turn || (cps[i].turn === step.turn && cpId.length === 0)) {
+        if (cps[i].turn < turn || (cps[i].turn === turn && cpId.length === 0)) {
           cpId = cps[i].checkpointId;
-          if (cps[i].turn < step.turn) {
+          if (cps[i].turn < turn) {
             break;
           }
         }
       }
     }
+    return cpId;
+  }
+
+  private async loadRewindCheckpointStat(cpId: string): Promise<void> {
+    this.rewindDiffStat = null;
+    if (cpId.length === 0) {
+      this.rewindDiffLoading = false;
+      return;
+    }
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.rewindDiffLoading = true;
+    try {
+      const stat = await eng.getCheckpointDiffStat(this.effectiveMachineId(), this.sessionId, cpId);
+      if (this.rewindCheckpointId === cpId) {
+        this.rewindDiffStat = stat;
+        if (stat.filesChanged === 0 && this.rewindMode !== 'conversation_only') {
+          this.rewindMode = 'conversation_only';
+        }
+      }
+    } catch {
+      // Best-effort stat lookup
+    } finally {
+      if (this.rewindCheckpointId === cpId) {
+        this.rewindDiffLoading = false;
+      }
+    }
+  }
+
+  private selectRewindTurnStep(step: RichTranscriptStepDto): void {
+    const cpId = this.checkpointForTurn(step.turn);
     this.rewindTurnOrdinal = step.turn;
     this.rewindPromptText = step.text;
+    this.rewindAttachments = step.attachments.slice();
     this.rewindCheckpointId = cpId;
     this.rewindMode = cpId.length > 0 ? 'conversation_and_code' : 'conversation_only';
+    void this.loadRewindCheckpointStat(cpId);
+  }
+
+  private openRewindForTurn(step: RichTranscriptStepDto): void {
+    this.noteInteraction();
+    this.selectRewindTurnStep(step);
     this.rewindModalOpen = true;
   }
 
@@ -3283,8 +3367,10 @@ export struct SessionDetailView {
         this.rewindCheckpointId,
         this.rewindMode
       );
-      if (this.rewindMode !== 'code_only' && this.rewindPromptText.trim().length > 0) {
+      if (this.rewindMode !== 'code_only' && (this.rewindPromptText.trim().length > 0 || this.rewindAttachments.length > 0)) {
         this.composerText = this.rewindPromptText;
+        this.draftAttachments = this.rewindAttachments.slice();
+        this.hydrateMissingThumbs(this.draftAttachments);
         this.persistDraftToStore();
       }
       this.rewindModalOpen = false;
@@ -3295,7 +3381,11 @@ export struct SessionDetailView {
     }
   }
 
-  private async executeForkFromTurn(turn: number, restorePrompt: string): Promise<void> {
+  private async executeForkFromTurn(
+    turn: number,
+    restorePrompt: string,
+    restoreAttachments: Array<AttachmentRefDto> = []
+  ): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.rewindBusy) {
       return;
@@ -3306,12 +3396,12 @@ export struct SessionDetailView {
       const newId = await eng.forkFromTurn(mid, this.sessionId, turn, '');
       this.rewindModalOpen = false;
       if (newId.length > 0) {
-        if (restorePrompt.trim().length > 0) {
+        if (restorePrompt.trim().length > 0 || restoreAttachments.length > 0) {
           const forkedDraft: ComposerDraftDto = {
             text: restorePrompt,
             planMode: false,
             quotes: [],
-            attachments: [],
+            attachments: restoreAttachments.slice(),
           };
           AppStore.instance.saveComposerDraft(newId, forkedDraft);
         }
@@ -3920,8 +4010,10 @@ export struct SessionDetailView {
     this.selectedModelSlug = modelSlug;
     this.selectedEffort = effort;
     this.pendingProviderSwitch = null;
+    const wasContinuing: boolean = this.modelSheetContinuing;
     if (closeModal) {
       this.modelSheetOpen = false;
+      this.modelSheetContinuing = false;
     }
     const eng = AppStore.instance.getEngine();
     if (eng !== null && this.sessionId.length > 0 && !(this.detail?.shareInfo.isSharedWithMe ?? false)) {
@@ -3935,6 +4027,9 @@ export struct SessionDetailView {
           effort.length > 0 ? effort : undefined,
           undefined
         );
+        if (wasContinuing) {
+          this.handleRetrySessionFailure();
+        }
       } catch (err) {
         AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
       }
@@ -4152,6 +4247,17 @@ export struct SessionDetailView {
         this.proposalBusyId = '';
         this.sendingMessage = false;
       }
+      return;
+    }
+    if (text === '/rewind' && !this.isSharedSession() && this.detail?.session?.status !== 'archived' && !(this.detail?.session?.isHer ?? false)) {
+      const turns = this.rewindableUserTurns();
+      this.composerText = '';
+      this.persistDraftToStore();
+      if (turns.length === 0) {
+        AppStore.instance.showToast(L('Nothing to rewind yet'));
+        return;
+      }
+      this.openRewindForTurn(turns[0]);
       return;
     }
     const aside = sideCommand(text);
@@ -5493,6 +5599,10 @@ export struct SessionDetailView {
       quoteVersion: this.sideQuoteVersion,
       palette: this.palette, mainStatus: this.detail?.session?.status ?? '',
       bring: (step: RichTranscriptStepDto, text: string) => { this.bringToMain(step, text); },
+      jumpToMainQuote: (itemId: string, text: string) => {
+        if (!this.sideWide) this.showingSide = false;
+        this.scrollToQuotedItem(itemId, text);
+      },
       openFile: (path: string, line: number, end: number) => {
         if (!this.sideWide) this.showingSide = false;
         this.pushFileRoute(path, '', line, end);
@@ -6085,6 +6195,69 @@ export struct SessionDetailView {
               this.pushFolderRoute('');
             })
 
+            if (this.detail.session.gitMembers.length > 0) {
+              Divider()
+                .color(this.palette.borderSubtle)
+                .strokeWidth(0.5)
+              Column({ space: 6 }) {
+                ForEach(
+                  this.detail.session.gitMembers,
+                  (gm: SessionGitMemberDto) => {
+                    Row({ space: 6 }) {
+                      Text(gm.projectId)
+                        .fontSize(12.5)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      Text(
+                        gm.pullRequests.length > 0
+                          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
+                          : gm.state === 'dirty' || gm.dirtyFiles > 0
+                            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
+                            : gm.state === 'unpushed' || gm.commitsAhead > 0
+                              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
+                              : gm.state === 'pushed'
+                                ? L('Committed & pushed')
+                                : gm.state === 'merged'
+                                  ? L('Merged')
+                                  : L('No code changes')
+                      )
+                        .fontSize(11.5)
+                        .fontColor(
+                          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
+                            ? this.palette.gitDirty
+                            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
+                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              : gm.state === 'pushed' || gm.pullRequests.length > 0
+                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                : this.palette.inkSecondary
+                        )
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        HermeshSymbol({
+                          name: 'arrow.up.right',
+                          sizeVp: 11,
+                          color: this.palette.inkSecondary,
+                          strokeWidth: 2.0,
+                        })
+                      }
+                    }
+                    .width('100%')
+                    .padding({ top: 3, bottom: 3 })
+                    .onClick(() => {
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        this.gitPopoverOpen = false;
+                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                      }
+                    })
+                  },
+                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+                )
+              }
+              .width('100%')
+            }
+
             if (this.sessionHasChanges(this.detail.session)) {
               this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
                 this.openSessionChangesSheet(0);
@@ -6524,7 +6697,7 @@ export struct SessionDetailView {
           this.openRewindForTurn(entry.item);
         })
         this.renderMoreMenuRow('git.branch', L('Fork from Here'), '', false, () => {
-          this.executeForkFromTurn(entry.item.turn, entry.item.text);
+          this.executeForkFromTurn(entry.item.turn, entry.item.text, entry.item.attachments);
         })
       }
     }
@@ -8176,6 +8349,28 @@ export struct SessionDetailView {
                 .onClick(() => {
                   this.handleRetrySessionFailure();
                 })
+
+                if (
+                  this.detail.sessionFailure.kind === 'quota' ||
+                  this.detail.sessionFailure.kind === 'rate_limit' ||
+                  this.detail.sessionFailure.kind === 'model' ||
+                  this.detail.sessionFailure.kind === 'provider' ||
+                  this.detail.sessionFailure.kind === 'unavailable'
+                ) {
+                  Text(
+                    this.detail.sessionFailure.kind === 'quota'
+                      ? L('Try another Agent')
+                      : L('Try another model')
+                  )
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.inkSecondary)
+                    .onClick(() => {
+                      this.modelSheetContinuing = true;
+                      this.modelSearchQuery = '';
+                      this.modelSheetOpen = true;
+                    })
+                }
               }
             }
             .padding({ top: 3 })
@@ -8234,6 +8429,69 @@ export struct SessionDetailView {
                 .backgroundColor(this.palette.fill2)
                 .borderRadius(999)
             }
+            if (this.detail.session.gitMembers.length > 0) {
+              Divider()
+                .color(this.palette.borderSubtle)
+                .strokeWidth(0.5)
+              Column({ space: 6 }) {
+                ForEach(
+                  this.detail.session.gitMembers,
+                  (gm: SessionGitMemberDto) => {
+                    Row({ space: 6 }) {
+                      Text(gm.projectId)
+                        .fontSize(12.5)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      Text(
+                        gm.pullRequests.length > 0
+                          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
+                          : gm.state === 'dirty' || gm.dirtyFiles > 0
+                            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
+                            : gm.state === 'unpushed' || gm.commitsAhead > 0
+                              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
+                              : gm.state === 'pushed'
+                                ? L('Committed & pushed')
+                                : gm.state === 'merged'
+                                  ? L('Merged')
+                                  : L('No code changes')
+                      )
+                        .fontSize(11.5)
+                        .fontColor(
+                          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
+                            ? this.palette.gitDirty
+                            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
+                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              : gm.state === 'pushed' || gm.pullRequests.length > 0
+                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                : this.palette.inkSecondary
+                        )
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        HermeshSymbol({
+                          name: 'arrow.up.right',
+                          sizeVp: 11,
+                          color: this.palette.inkSecondary,
+                          strokeWidth: 2.0,
+                        })
+                      }
+                    }
+                    .width('100%')
+                    .padding({ top: 3, bottom: 3 })
+                    .onClick(() => {
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        this.gitPopoverOpen = false;
+                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                      }
+                    })
+                  },
+                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+                )
+              }
+              .width('100%')
+            }
+
             if (this.sessionHasChanges(this.detail.session)) {
               Row()
                 .width(6)
@@ -11374,6 +11632,36 @@ export struct SessionDetailView {
         }
         .width('100%')
 
+        if (this.rewindableUserTurns().length > 1) {
+          Scroll() {
+            Row({ space: 6 }) {
+              ForEach(
+                this.rewindableUserTurns(),
+                (turnStep: RichTranscriptStepDto) => {
+                  Text(`#${turnStep.turn}`)
+                    .fontSize(12)
+                    .fontWeight(this.rewindTurnOrdinal === turnStep.turn ? FontWeight.Bold : FontWeight.Medium)
+                    .fontColor(this.rewindTurnOrdinal === turnStep.turn ? '#FFFFFF' : this.palette.ink)
+                    .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                    .backgroundColor(
+                      this.rewindTurnOrdinal === turnStep.turn
+                        ? this.palette.brandAccent
+                        : this.palette.surfaceElevated
+                    )
+                    .borderRadius(12)
+                    .onClick(() => {
+                      this.selectRewindTurnStep(turnStep);
+                    })
+                },
+                (turnStep: RichTranscriptStepDto) => `rwturn-${turnStep.id}-${turnStep.turn}`
+              )
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .width('100%')
+        }
+
         if (this.rewindPromptText.length > 0) {
           Text(`#${this.rewindTurnOrdinal} · ${this.rewindPromptText}`)
             .fontSize(13)
@@ -11387,24 +11675,45 @@ export struct SessionDetailView {
         }
 
         if (this.rewindCheckpointId.length > 0) {
-          Column({ space: 8 }) {
-            this.renderRewindOptionRow(
-              'conversation_and_code',
-              L('Code and Conversation'),
-              L('Restore workspace files to before this message and rewind later turns.')
+          if (this.rewindDiffLoading) {
+            Row({ space: 6 }) {
+              LoadingProgress().width(13).height(13).color(this.palette.inkSecondary)
+              Text(L('Checking file changes…'))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .width('100%')
+          } else if (this.rewindDiffStat !== null) {
+            Text(
+              this.rewindDiffStat.filesChanged === 0
+                ? L('No file changes since this message.')
+                : `${this.rewindDiffStat.filesChanged === 1 ? L('1 file changed') : L('%lld files changed', this.rewindDiffStat.filesChanged)} (+${this.rewindDiffStat.insertions} −${this.rewindDiffStat.deletions})`
             )
-            this.renderRewindOptionRow(
-              'conversation_only',
-              L('Conversation Only'),
-              L('Keep current workspace files untouched and rewind later turns.')
-            )
-            this.renderRewindOptionRow(
-              'code_only',
-              L('Code Only'),
-              L('Restore workspace files to before this message while keeping the conversation.')
-            )
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
           }
-          .width('100%')
+
+          if (this.rewindDiffStat === null || this.rewindDiffStat.filesChanged > 0) {
+            Column({ space: 8 }) {
+              this.renderRewindOptionRow(
+                'conversation_and_code',
+                L('Code and Conversation'),
+                L('Restore workspace files to before this message and rewind later turns.')
+              )
+              this.renderRewindOptionRow(
+                'conversation_only',
+                L('Conversation Only'),
+                L('Keep current workspace files untouched and rewind later turns.')
+              )
+              this.renderRewindOptionRow(
+                'code_only',
+                L('Code Only'),
+                L('Restore workspace files to before this message while keeping the conversation.')
+              )
+            }
+            .width('100%')
+          }
         } else {
           // Non-Git folder explanation
           Row({ space: 10 }) {
@@ -11430,6 +11739,35 @@ export struct SessionDetailView {
           .border({ width: 0.5, color: this.palette.borderSubtle })
         }
 
+        if (
+          this.isSessionRunning() ||
+          (this.detail?.backgroundTasks ?? []).some((t: BackgroundTaskDto) => t.status === 'running') ||
+          (this.composerText.trim().length > 0 && this.rewindMode !== 'code_only')
+        ) {
+          Column({ space: 4 }) {
+            if (this.isSessionRunning()) {
+              Text(L('Its turn in progress is interrupted first.'))
+                .fontSize(12)
+                .fontColor(this.palette.indicatorOrange)
+            }
+            if ((this.detail?.backgroundTasks ?? []).some((t: BackgroundTaskDto) => t.status === 'running')) {
+              Text(L('Running background tasks will be stopped.'))
+                .fontSize(12)
+                .fontColor(this.palette.indicatorOrange)
+            }
+            if (this.composerText.trim().length > 0 && this.rewindMode !== 'code_only') {
+              Text(L('Your unsent draft will be replaced.'))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+            }
+          }
+          .width('100%')
+          .padding(10)
+          .backgroundColor(this.palette.warningSoft)
+          .borderRadius(10)
+          .alignItems(HorizontalAlign.Start)
+        }
+
         Row({ space: 10 }) {
           Button(L('Fork from Here'))
             .layoutWeight(1)
@@ -11440,7 +11778,7 @@ export struct SessionDetailView {
             .borderRadius(12)
             .enabled(!this.rewindBusy)
             .onClick(() => {
-              this.executeForkFromTurn(this.rewindTurnOrdinal, this.rewindPromptText);
+              this.executeForkFromTurn(this.rewindTurnOrdinal, this.rewindPromptText, this.rewindAttachments);
             })
 
           Button(
@@ -11913,6 +12251,69 @@ export struct SessionDetailView {
               }
               .width('100%')
               .padding({ top: 2, bottom: 2 })
+            }
+
+            if (this.detail.session.gitMembers.length > 0) {
+              Divider()
+                .color(this.palette.borderSubtle)
+                .strokeWidth(0.5)
+              Column({ space: 6 }) {
+                ForEach(
+                  this.detail.session.gitMembers,
+                  (gm: SessionGitMemberDto) => {
+                    Row({ space: 6 }) {
+                      Text(gm.projectId)
+                        .fontSize(12.5)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                      Text(
+                        gm.pullRequests.length > 0
+                          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
+                          : gm.state === 'dirty' || gm.dirtyFiles > 0
+                            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
+                            : gm.state === 'unpushed' || gm.commitsAhead > 0
+                              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
+                              : gm.state === 'pushed'
+                                ? L('Committed & pushed')
+                                : gm.state === 'merged'
+                                  ? L('Merged')
+                                  : L('No code changes')
+                      )
+                        .fontSize(11.5)
+                        .fontColor(
+                          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
+                            ? this.palette.gitDirty
+                            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
+                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              : gm.state === 'pushed' || gm.pullRequests.length > 0
+                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                : this.palette.inkSecondary
+                        )
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        HermeshSymbol({
+                          name: 'arrow.up.right',
+                          sizeVp: 11,
+                          color: this.palette.inkSecondary,
+                          strokeWidth: 2.0,
+                        })
+                      }
+                    }
+                    .width('100%')
+                    .padding({ top: 3, bottom: 3 })
+                    .onClick(() => {
+                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                        this.gitPopoverOpen = false;
+                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                      }
+                    })
+                  },
+                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+                )
+              }
+              .width('100%')
             }
 
             if (this.sessionHasChanges(this.detail.session)) {

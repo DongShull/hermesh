@@ -385,6 +385,19 @@ export interface SessionPullRequestDto {
   url: string;
 }
 
+export interface SessionGitMemberDto {
+  projectId: string;
+  branch: string;
+  targetRef: string;
+  state: string;
+  dirtyFiles: number;
+  commitsAhead: number;
+  headCommit: string;
+  headSubject: string;
+  repoUrl: string;
+  pullRequests: SessionPullRequestDto[];
+}
+
 export interface SessionTreeRowDto {
   sharedPeople: number;
   published: boolean;
@@ -437,7 +450,10 @@ export interface SessionTreeRowDto {
   canPublish: boolean;
   headCommit: string;
   headSubject: string;
+  gitTargetRef: string;
+  gitCommitsAhead: number;
   gitMemberCount: number;
+  gitMembers: SessionGitMemberDto[];
 }
 
 export interface SessionSectionDto {
@@ -610,7 +626,29 @@ function buildSessionTreeRow(
     canPublish: canPublish(world.published, s, world.status?.selfHosted === true),
     headCommit: s.gitStatus?.headCommit ?? "",
     headSubject: s.gitStatus?.headSubject ?? "",
+    gitTargetRef: s.gitStatus?.targetRef ?? "",
+    gitCommitsAhead: s.gitStatus?.commitsAhead ?? 0,
     gitMemberCount: s.gitStatus?.members.length ?? 0,
+    gitMembers: (s.gitStatus?.members ?? []).map((m) => {
+      const ms = m.status;
+      const mPrs = ms ? sessionPullRequests(ms) : [];
+      return {
+        projectId: m.projectId,
+        branch: ms?.branch ?? "",
+        targetRef: ms?.targetRef ?? "",
+        state: mapGitStateValue(ms?.state),
+        dirtyFiles: ms?.dirtyFiles ?? 0,
+        commitsAhead: ms?.commitsAhead ?? 0,
+        headCommit: ms?.headCommit ?? "",
+        headSubject: ms?.headSubject ?? "",
+        repoUrl: ms?.repoUrl ?? "",
+        pullRequests: mPrs.map((pr) => ({
+          number: pr.number,
+          state: mapPullRequestState(pr.state),
+          url: pr.url,
+        })),
+      };
+    }),
   };
 }
 

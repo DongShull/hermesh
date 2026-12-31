@@ -997,6 +997,19 @@ export interface SessionPullRequestDto {
   url: string;
 }
 
+export interface SessionGitMemberDto {
+  projectId: string;
+  branch: string;
+  targetRef: string;
+  state: string;
+  dirtyFiles: number;
+  commitsAhead: number;
+  headCommit: string;
+  headSubject: string;
+  repoUrl: string;
+  pullRequests: SessionPullRequestDto[];
+}
+
 export interface SessionTreeRowDto {
   sharedPeople: number;
   published: boolean;
@@ -1049,7 +1062,10 @@ export interface SessionTreeRowDto {
   canPublish: boolean;
   headCommit: string;
   headSubject: string;
+  gitTargetRef: string;
+  gitCommitsAhead: number;
   gitMemberCount: number;
+  gitMembers: SessionGitMemberDto[];
 }
 
 export interface SessionSectionDto {
@@ -3349,6 +3365,16 @@ export interface SideModelDto {
   instanceId: string;
   model: string;
   label: string;
+  reasoningEffort?: string;
+  efforts?: string[];
+  providerName?: string;
+  agent?: string;
+}
+
+export interface CheckpointDiffStatDto {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
 }
 
 export interface SideChatInfoDto {
@@ -3654,6 +3680,11 @@ export declare class HermeshEngine {
   setSessionArchived(machineId: string, sessionId: string, archived: boolean): Promise<void>;
   deleteSession(machineId: string, sessionId: string): Promise<void>;
   loadSessionDiff(machineId: string, sessionId: string): Promise<DiffFile[]>;
+  getCheckpointDiffStat(
+    machineId: string,
+    sessionId: string,
+    checkpointId: string
+  ): Promise<CheckpointDiffStatDto>;
   listWorkspaceFiles(machineId: string, sessionId: string, dir?: string): Promise<FileEntryDto[]>;
   readWorkspaceFile(machineId: string, sessionId: string, path: string): Promise<FileContentDto>;
   rollbackToCheckpoint(

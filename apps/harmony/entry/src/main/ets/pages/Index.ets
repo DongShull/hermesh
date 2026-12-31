@@ -781,6 +781,7 @@ struct Index {
               showBackButton: this.root !== 'Session',
               world: this.world,
               backgroundEpoch: this.backgroundEpoch,
+              wideLayout: this.wideLayout,
               palette: paletteForMode(this.darkMode),
             })
           } else {
@@ -788,6 +789,7 @@ struct Index {
               machineId: this.selectedMachineId,
               sessionId: sid,
               showBackButton: this.root !== 'Session',
+              backgroundEpoch: this.backgroundEpoch,
               palette: paletteForMode(this.darkMode),
             })
           }
@@ -802,6 +804,7 @@ struct Index {
         showBackButton: false,
         world: this.world,
         backgroundEpoch: this.backgroundEpoch,
+        wideLayout: this.wideLayout,
         palette: paletteForMode(this.darkMode),
       })
     } else if (this.root === 'NewSession') {
@@ -858,6 +861,7 @@ struct Index {
           showBackButton: true,
           world: this.world,
           backgroundEpoch: this.backgroundEpoch,
+          wideLayout: this.wideLayout,
           palette: paletteForMode(this.darkMode),
         })
       } else {
@@ -865,6 +869,7 @@ struct Index {
           machineId: route.machineId,
           sessionId: route.sessionId.length > 0 ? route.sessionId : route.id,
           showBackButton: true,
+          backgroundEpoch: this.backgroundEpoch,
           palette: paletteForMode(this.darkMode),
         })
       }

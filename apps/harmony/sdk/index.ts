@@ -2564,6 +2564,16 @@ export interface SideModelDto {
   instanceId: string;
   model: string;
   label: string;
+  reasoningEffort?: string;
+  efforts?: string[];
+  providerName?: string;
+  agent?: string;
+}
+
+export interface CheckpointDiffStatDto {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
 }
 
 export interface SideChatInfoDto {
@@ -4164,8 +4174,31 @@ export class HermeshEngine {
     const providers = this.cachedProvidersByMachine.get(parent.machineId) ?? [];
     const agent = providers.find((p) => p.instanceId === (parent.modelSelection?.instanceId || parent.agent));
     if (archived ? !turns : ready && agent && !agent.capabilities?.sideChat) return null;
-    const models = providers.filter((p) => p.enabled && p.capabilities?.sideChat).flatMap((p) =>
-      p.models.map((m) => ({ instanceId: p.instanceId, model: m.slug, label: m.name || m.slug })));
+    const project = this.worldState.projects.find(
+      (p) => p.machineId === parent.machineId && p.projectId === parent.projectId,
+    );
+    const allowedAgents = project?.agents ?? [];
+    const models = providers
+      .filter((p) => p.enabled && p.capabilities?.sideChat && (allowedAgents.length === 0 || allowedAgents.includes(p.instanceId)))
+      .flatMap((p) =>
+        p.models.map((m) => {
+          const rDesc = m.optionDescriptors.find((d) => d.role === "reasoning" && d.choices.length > 0);
+          const efforts = (rDesc?.choices ?? []).map((c) => c.id);
+          const defaultEffort =
+            rDesc?.currentValue?.kind.case === "stringValue"
+              ? rDesc.currentValue.kind.value
+              : (rDesc?.choices.find((c) => c.isDefault)?.id ?? efforts[0] ?? "");
+          return {
+            instanceId: p.instanceId,
+            model: m.slug,
+            label: m.name || m.slug,
+            reasoningEffort: defaultEffort || undefined,
+            efforts,
+            providerName: p.displayName || codingAgentTitle(p.instanceId),
+            agent: p.driver || p.instanceId,
+          };
+        }),
+      );
     return { ready, archived, turns, id: parent.sideChat?.sessionId ?? "", unread: sideChatUnread(parent.sideChat), models };
   }
 
@@ -4472,12 +4505,26 @@ export class HermeshEngine {
         side: q.side === true,
       }),
     );
+    const sideModelOptions: Record<string, ReturnType<typeof create<typeof OptionValueSchema>>> = {};
+    if (sideModel?.reasoningEffort && sideModel.reasoningEffort.length > 0) {
+      sideModelOptions.reasoning_effort = create(OptionValueSchema, {
+        kind: { case: "stringValue", value: sideModel.reasoningEffort },
+      });
+    }
     await this.client.dispatchMessage({
       machineId,
       sessionId,
       text,
       attachments: protoAtts,
-      ...(sideModel ? { modelSelection: { instanceId: sideModel.instanceId, model: sideModel.model } } : {}),
+      ...(sideModel
+        ? {
+            modelSelection: {
+              instanceId: sideModel.instanceId,
+              model: sideModel.model,
+              ...(Object.keys(sideModelOptions).length > 0 ? { options: sideModelOptions } : {}),
+            },
+          }
+        : {}),
       quotes: protoQuotes,
       interactionMode: parseInteractionModeString(interactionMode),
       runtimeMode: parseRuntimeModeString(runtimeMode),
@@ -5075,6 +5122,24 @@ export class HermeshEngine {
   async loadSessionDiff(machineId: string, sessionId: string): Promise<DiffFile[]> {
     const res = await this.client.getDiff({ machineId, sessionId });
     return parseUnifiedDiff(res.diff);
+  }
+
+  async getCheckpointDiffStat(
+    machineId: string,
+    sessionId: string,
+    checkpointId: string,
+  ): Promise<CheckpointDiffStatDto> {
+    const res = await this.client.getDiff({
+      machineId,
+      sessionId,
+      checkpointId,
+      statOnly: true,
+    });
+    return {
+      filesChanged: res.stat?.filesChanged ?? 0,
+      insertions: res.stat?.insertions ?? 0,
+      deletions: res.stat?.deletions ?? 0,
+    };
   }
 
   async listWorkspaceFiles(machineId: string, sessionId: string, dir: string = ""): Promise<FileEntryDto[]> {

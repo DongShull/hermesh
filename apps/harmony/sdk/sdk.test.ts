@@ -10229,4 +10229,36 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.match(herView, /eng\.checkSessionArchive\(mid, sid\)/);
     assert.match(herView, /ArchiveConfirmModal\(\{/);
   });
+
+  test("Audit medium-priority batch 1 (items 9-16): wide Her reader, bg scroll anchor, side chat model/effort, rewind/fork, failure recovery, multi-repo git, drag/migration rows", () => {
+    const herView = readHarmony("entry/src/main/ets/views/HerAndOfficeView.ets");
+    assert.match(herView, /this\.wideLayout && this\.previewSheetOpen/);
+    assert.match(herView, /her-reading-side-pane/);
+
+    const detail = readHarmony("entry/src/main/ets/views/SessionDetailView.ets");
+    assert.match(detail, /onBackgroundEpochChanged/);
+    assert.match(detail, /text === '\/rewind'/);
+    assert.match(detail, /getCheckpointDiffStat/);
+    assert.match(detail, /Try another Agent/);
+    assert.match(detail, /this\.detail\.session\.gitMembers\.length > 0/);
+    assert.match(detail, /jumpToMainQuote:/);
+
+    const side = readHarmony("entry/src/main/ets/views/SideChatPanel.ets");
+    assert.match(side, /renderSideModelPickerModal/);
+    assert.match(side, /this\.sideIsWorking\(\) && this\.sideId\.length > 0/);
+    assert.match(side, /this\.jumpToMainQuote\(q\.itemId, q\.text\)/);
+
+    const actions = readHarmony("entry/src/main/ets/views/SessionActions.ets");
+    assert.match(actions, /inspectSessionsGit\(\[row\.sessionId\]/);
+    assert.match(actions, /this\.searchExcerpt\.trim\(\)\.length > 0/);
+    assert.match(actions, /this\.actionMenuRow\.gitMembers\.length > 0/);
+
+    const appModel = readHarmony("entry/src/main/ets/model/AppModel.ets");
+    assert.match(appModel, /if \(section\.grouping === 'pinned' && !source\.pinned\)/);
+
+    const drawer = readHarmony("entry/src/main/ets/views/OverviewAndSessionsView.ets");
+    assert.match(drawer, /incomingMigrationsFor\(item\.section\.key\)/);
+    assert.match(drawer, /Moving to “%@”…/);
+    assert.match(drawer, /onDragEnter/);
+  });
 });

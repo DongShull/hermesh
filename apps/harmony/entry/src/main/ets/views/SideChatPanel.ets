@@ -1,8 +1,8 @@
 // The side session owns its transcript and draft, independently of the session underneath.
-import { copyTextToClipboard, HermeshPalette, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
+import { AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
 import {
   AttachmentRefDto, L, MessageQuoteDto, RichSessionDetailDto, RichTranscriptStepDto,
-  SideChatInfoDto, SideModelDto, StreamHandle,
+  SideChatInfoDto, SideModelDto, StreamHandle, ToolCallDetailDto,
 } from '../gen/hermesh_sdk';
 import { AppStore } from '../model/AppModel';
 import { MarkdownView } from '../render/MarkdownView';
@@ -17,6 +17,7 @@ export struct SideChatPanel {
   @Prop mainStatus: string = '';
   close: () => void = () => {};
   bring: (step: RichTranscriptStepDto, text: string) => void = () => {};
+  jumpToMainQuote: (itemId: string, text: string) => void = () => {};
   openFile: (path: string, line: number, end: number) => void = () => {};
   openAttachment: (att: AttachmentRefDto) => void = () => {};
   @State detail: RichSessionDetailDto | null = null;
@@ -24,8 +25,11 @@ export struct SideChatPanel {
   @State files: Array<AttachmentRefDto> = [];
   @State quotes: Array<MessageQuoteDto> = [];
   @State model: SideModelDto | undefined = undefined;
+  @State modelPickerOpen: boolean = false;
+  @State modelSearchQuery: string = '';
   @State confirming: boolean = false;
   @State busy: boolean = false;
+  @State sendingCount: number = 0;
   @State problem: string = '';
   @State retrying: boolean = false;
   @State sideId: string = '';
@@ -120,9 +124,18 @@ export struct SideChatPanel {
     return this.sideId.length > 0 ? L('Ask more…') : L('Ask something…');
   }
 
-  private pickModel(model: SideModelDto): void {
+  private pickModel(model: SideModelDto, effort?: string): void {
     const was = this.model?.instanceId ?? '';
-    this.model = model;
+    const nextModel: SideModelDto = {
+      instanceId: model.instanceId,
+      model: model.model,
+      label: model.label,
+      reasoningEffort: effort !== undefined ? effort : model.reasoningEffort,
+      efforts: model.efforts,
+      providerName: model.providerName,
+      agent: model.agent,
+    };
+    this.model = nextModel;
     if (
       model.instanceId !== was &&
       this.detail !== null && this.detail.session !== null &&
@@ -132,9 +145,45 @@ export struct SideChatPanel {
     }
   }
 
+  private sideModelButtonLabel(): string {
+    if (!this.model) return L('Model');
+    const eff = (this.model.reasoningEffort ?? '').trim();
+    return eff.length > 0 ? `${this.model.label} · ${eff}` : this.model.label;
+  }
+
+  private filteredSideModels(): Array<SideModelDto> {
+    const q = this.modelSearchQuery.trim().toLowerCase();
+    if (q.length === 0) return this.info.models;
+    const out: Array<SideModelDto> = [];
+    for (let i = 0; i < this.info.models.length; i++) {
+      const m = this.info.models[i];
+      if (
+        m.label.toLowerCase().includes(q) ||
+        m.model.toLowerCase().includes(q) ||
+        (m.providerName ?? m.instanceId).toLowerCase().includes(q)
+      ) {
+        out.push(m);
+      }
+    }
+    return out;
+  }
+
+  private sideProviderIds(models: Array<SideModelDto>): Array<string> {
+    const ids: Array<string> = [];
+    for (let i = 0; i < models.length; i++) {
+      const pid = models[i].instanceId;
+      if (!ids.includes(pid)) ids.push(pid);
+    }
+    return ids;
+  }
+
+  private sideModelsForProvider(models: Array<SideModelDto>, providerId: string): Array<SideModelDto> {
+    return models.filter((m: SideModelDto) => m.instanceId === providerId);
+  }
+
   private sideIsWorking(): boolean {
     const status = this.detail?.session?.status ?? '';
-    return status === 'running' || status === 'preparing' || status === 'queued';
+    return status === 'running' || status === 'preparing' || status === 'queued' || this.sendingCount > 0;
   }
 
   private toggleStepExpanded(stepId: string): void {
@@ -231,11 +280,16 @@ export struct SideChatPanel {
 
   private async act(action: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (!eng || this.busy) return;
+    if (!eng) return;
+    if (action !== 'send' && this.busy) return;
     const id = this.sideId;
     if (id === this.parentId) return;
     this.problem = '';
-    this.busy = true;
+    if (action === 'send') {
+      this.sendingCount++;
+    } else {
+      this.busy = true;
+    }
     const sentDraft = this.draft;
     const sentQuotes = this.quotes.slice();
     const sentFiles = this.files.slice();
@@ -298,7 +352,11 @@ export struct SideChatPanel {
       this.problem = err instanceof Error ? err.message : L('Something went wrong');
       triggerHaptic('error');
     } finally {
-      this.busy = false;
+      if (action === 'send') {
+        this.sendingCount = Math.max(0, this.sendingCount - 1);
+      } else {
+        this.busy = false;
+      }
     }
   }
 
@@ -307,7 +365,28 @@ export struct SideChatPanel {
     if (step.kind === 'user') {
       Column({ space: 4 }) {
         ForEach(step.quotes, (q: MessageQuoteDto) => {
-          Text(q.text).fontSize(12).fontColor(this.palette.inkSecondary).maxLines(3)
+          Row({ space: 6 }) {
+            Column()
+              .width(2.5)
+              .borderRadius(1.5)
+              .alignSelf(ItemAlign.Stretch)
+              .backgroundColor(q.mark ? (this.palette.isDark ? '#FFC400' : '#E8A000') : this.palette.brandAccent)
+            Text(q.text)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .backgroundColor(this.palette.surface)
+          .borderRadius(8)
+          .onClick(() => {
+            if (q.itemId.length > 0) {
+              this.jumpToMainQuote(q.itemId, q.text);
+            }
+          })
         })
         ForEach(step.attachments, (file: AttachmentRefDto) => {
           Row({ space: 5 }) {
@@ -343,24 +422,98 @@ export struct SideChatPanel {
         },
       })
     } else if (step.stepSummary.length > 0) {
-      Column({ space: 4 }) {
-        Text(step.stepSummary)
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .onClick(() => {
-            this.toggleStepExpanded(step.id);
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          if (step.runningToolCount > 0) {
+            LoadingProgress().width(13).height(13).color(this.palette.brandAccent)
+          } else {
+            HermeshSymbol({
+              name: step.kind === 'tool_group' ? 'terminal' : 'checkmark.circle',
+              sizeVp: 13.5,
+              color: this.palette.inkSecondary,
+            })
+          }
+          Text(step.stepSummary)
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          HermeshSymbol({
+            name: this.expandedStepIds.includes(step.id) ? 'chevron.down' : 'chevron.right',
+            sizeVp: 11,
+            color: this.palette.inkTertiary,
           })
-        if (this.expandedStepIds.includes(step.id) && step.text.trim().length > 0) {
-          Text(step.text)
-            .fontSize(12)
-            .fontFamily('monospace')
-            .fontColor(this.palette.inkSecondary)
-            .padding(8)
-            .backgroundColor(this.palette.surface)
-            .borderRadius(10)
-            .copyOption(CopyOptions.LocalDevice)
+        }
+        .width('100%')
+        .onClick(() => {
+          this.toggleStepExpanded(step.id);
+        })
+        if (this.expandedStepIds.includes(step.id)) {
+          if (step.toolCalls.length > 0) {
+            Column({ space: 6 }) {
+              ForEach(step.toolCalls, (tc: ToolCallDetailDto) => {
+                Column({ space: 3 }) {
+                  Row({ space: 6 }) {
+                    Text(tc.toolName || tc.summary)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .layoutWeight(1)
+                    if (tc.durationText.length > 0) {
+                      Text(tc.durationText)
+                        .fontFamily('monospace')
+                        .fontSize(11)
+                        .fontColor(this.palette.inkTertiary)
+                    }
+                  }
+                  .width('100%')
+                  if (tc.inputSummary.length > 0) {
+                    Text(tc.inputSummary)
+                      .fontFamily('monospace')
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(3)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                  if (tc.output.trim().length > 0) {
+                    Text(tc.output.trim())
+                      .fontFamily('monospace')
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(6)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .copyOption(CopyOptions.LocalDevice)
+                  }
+                }
+                .width('100%')
+                .padding(8)
+                .backgroundColor(this.palette.bg)
+                .borderRadius(8)
+                .alignItems(HorizontalAlign.Start)
+              }, (tc: ToolCallDetailDto) => `stc-${tc.callId}-${tc.status}`)
+            }
+            .width('100%')
+          } else if (step.text.trim().length > 0) {
+            Text(step.text)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.palette.inkSecondary)
+              .padding(8)
+              .width('100%')
+              .backgroundColor(this.palette.bg)
+              .borderRadius(8)
+              .copyOption(CopyOptions.LocalDevice)
+          }
         }
       }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+      .backgroundColor(this.palette.surface)
+      .borderRadius(12)
+      .border({ width: 0.5, color: this.palette.borderSubtle })
       .alignItems(HorizontalAlign.Start)
     }
     if ((step.kind === 'agent' || step.kind === 'user') && !step.streaming && step.text.trim()) {
@@ -377,7 +530,8 @@ export struct SideChatPanel {
   }
 
   build() {
-    Column({ space: 10 }) {
+    Stack() {
+      Column({ space: 10 }) {
       Row({ space: 8 }) {
         Column() {
           Text(L('Side Chat')).fontWeight(FontWeight.Bold).fontSize(19).fontColor(this.palette.ink)
@@ -522,9 +676,26 @@ export struct SideChatPanel {
             .id('side-input').maxLines(6).fontColor(this.palette.ink).backgroundColor(this.palette.surface)
             .onChange((text: string) => { this.draft = text; this.persist(); })
           Row({ space: 8 }) {
-            Text(this.model?.label ?? L('Model')).id('side-model').maxLines(1).layoutWeight(1)
-              .fontColor(this.palette.brandAccent).bindMenu(this.modelMenu())
-            if (this.detail?.session?.status === 'running') {
+            Row({ space: 4 }) {
+              Text(this.sideModelButtonLabel())
+                .id('side-model')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+              HermeshSymbol({
+                name: 'chevron.down',
+                sizeVp: 10.5,
+                color: this.palette.brandAccent,
+              })
+            }
+            .layoutWeight(1)
+            .onClick(() => {
+              this.modelSearchQuery = '';
+              this.modelPickerOpen = true;
+            })
+            if (this.sideIsWorking() && this.sideId.length > 0) {
               Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
             }
             Button({ type: ButtonType.Circle }) {
@@ -537,6 +708,181 @@ export struct SideChatPanel {
       }
     }
     .id('side-chat').padding(16).backgroundColor(this.palette.bg).height('100%').width('100%')
+
+      if (this.modelPickerOpen) {
+        this.renderSideModelPickerModal()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  renderSideModelPickerModal() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.modelPickerOpen = false;
+        })
+
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          Text(L('Model'))
+            .fontSize(16.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
+          Text(L('Done'))
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+            .onClick(() => {
+              this.modelPickerOpen = false;
+            })
+        }
+        .width('100%')
+
+        TextInput({ text: this.modelSearchQuery, placeholder: L('Search models…') })
+          .width('100%')
+          .height(38)
+          .fontSize(13.5)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.surfaceElevated)
+          .borderRadius(10)
+          .onChange((v: string) => {
+            this.modelSearchQuery = v;
+          })
+
+        Scroll() {
+          Column({ space: 10 }) {
+            Row({ space: 8 }) {
+              Text(L('Default'))
+                .fontSize(14)
+                .fontWeight(this.model === undefined ? FontWeight.Bold : FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (this.model === undefined) {
+                HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+              }
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .backgroundColor(this.model === undefined ? this.palette.brandAccentSoft : this.palette.fill)
+            .borderRadius(12)
+            .onClick(() => {
+              this.model = undefined;
+              this.modelPickerOpen = false;
+            })
+
+            ForEach(
+              this.sideProviderIds(this.filteredSideModels()),
+              (pid: string) => {
+                Column({ space: 6 }) {
+                  Row({ space: 6 }) {
+                    AgentLogoView({
+                      agentId: pid,
+                      sizeVp: 16,
+                      isDark: this.palette.isDark,
+                    })
+                    Text(
+                      this.sideModelsForProvider(this.filteredSideModels(), pid)[0]?.providerName ?? pid
+                    )
+                      .fontSize(12.5)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.palette.inkSecondary)
+                  }
+                  .width('100%')
+
+                  ForEach(
+                    this.sideModelsForProvider(this.filteredSideModels(), pid),
+                    (m: SideModelDto) => {
+                      Column({ space: 6 }) {
+                        Row({ space: 8 }) {
+                          Text(m.label)
+                            .fontSize(13.5)
+                            .fontWeight(
+                              this.model?.instanceId === m.instanceId && this.model?.model === m.model
+                                ? FontWeight.Bold
+                                : FontWeight.Medium
+                            )
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (this.model?.instanceId === m.instanceId && this.model?.model === m.model) {
+                            HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+                          }
+                        }
+                        .width('100%')
+                        .onClick(() => {
+                          this.pickModel(m);
+                          if ((m.efforts ?? []).length === 0) {
+                            this.modelPickerOpen = false;
+                          }
+                        })
+
+                        if (
+                          this.model?.instanceId === m.instanceId &&
+                          this.model?.model === m.model &&
+                          (m.efforts ?? []).length > 0
+                        ) {
+                          Flex({ wrap: FlexWrap.Wrap }) {
+                            ForEach(m.efforts ?? [], (eff: string) => {
+                              Text(eff)
+                                .fontSize(11.5)
+                                .fontWeight(this.model?.reasoningEffort === eff ? FontWeight.Bold : FontWeight.Medium)
+                                .fontColor(this.model?.reasoningEffort === eff ? '#FFFFFF' : this.palette.ink)
+                                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                                .margin({ right: 6, bottom: 4 })
+                                .backgroundColor(
+                                  this.model?.reasoningEffort === eff
+                                    ? this.palette.brandAccent
+                                    : this.palette.surfaceElevated
+                                )
+                                .borderRadius(12)
+                                .onClick(() => {
+                                  this.pickModel(m, eff);
+                                })
+                            }, (eff: string) => `seff-${m.instanceId}-${m.model}-${eff}`)
+                          }
+                          .width('100%')
+                        }
+                      }
+                      .width('100%')
+                      .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                      .backgroundColor(
+                        this.model?.instanceId === m.instanceId && this.model?.model === m.model
+                          ? this.palette.brandAccentSoft
+                          : this.palette.fill
+                      )
+                      .borderRadius(12)
+                    },
+                    (m: SideModelDto) => `sm-${m.instanceId}-${m.model}-${this.model?.reasoningEffort ?? ''}`
+                  )
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Start)
+              },
+              (pid: string) => `sp-${pid}`
+            )
+          }
+          .width('100%')
+        }
+        .align(Alignment.Top)
+        .layoutWeight(1)
+        .width('100%')
+      }
+      .width('92%')
+      .constraintSize({ maxWidth: 420 })
+      .height('74%')
+      .padding(16)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(18)
+      .border({ width: 0.5, color: this.palette.border })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -546,16 +892,6 @@ export struct SideChatPanel {
         MenuItem({ content: L('Turn into a Session') }).id('side-promote').onClick(() => { this.act('fork'); })
       }
       MenuItem({ content: L('Clear Side Chat') }).id('side-clear').onClick(() => { this.confirming = true; })
-    }
-  }
-
-  @Builder
-  modelMenu() {
-    Menu() {
-      MenuItem({ content: L('Default') }).onClick(() => { this.model = undefined; })
-      ForEach(this.info.models, (model: SideModelDto) => {
-        MenuItem({ content: model.label }).onClick(() => { this.pickModel(model); })
-      })
     }
   }
 }

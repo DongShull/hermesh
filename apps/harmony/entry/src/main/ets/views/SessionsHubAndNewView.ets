@@ -89,6 +89,7 @@ import {
   createRouteEntry,
   createSheetEntry,
   PickedLocalFileDto,
+  SessionMigrationJobState,
 } from '../model/AppModel';
 
 interface GroupOptionSpec {
@@ -2031,13 +2032,27 @@ export struct SessionsHubView {
               }
               .height(36)
               .bindContextMenu(MachineMenuItems(m, true, true), ResponseType.LongPress)
+              .onDragEnter(() => {
+                if (this.draggedSession.length > 0) {
+                  this.updateDragHover(`pill:${m.machineId}`, m.machineId);
+                }
+              })
+              .onDragLeave(() => {
+                this.clearDragHover(`pill:${m.machineId}`);
+              })
               .onDrop(() => {
                 this.dropOnMachine(m);
               })
               .padding({ left: 12, right: 13 })
               .borderRadius(18)
+              .border({
+                width: this.dragHoverKey === `pill:${m.machineId}` ? 1.5 : 0,
+                color: this.dragHoverBlocked ? this.palette.indicatorOrange : this.palette.brandAccent,
+              })
               .backgroundColor(
-                this.machineFilter === m.machineId
+                this.dragHoverKey === `pill:${m.machineId}`
+                  ? (this.dragHoverBlocked ? this.palette.warningSoft : this.palette.brandAccentSoft)
+                  : this.machineFilter === m.machineId
                   ? this.palette.surfaceElevated
                   : this.machineCapsuleOffline(m)
                     ? this.palette.fill2
@@ -2189,7 +2204,19 @@ export struct SessionsHubView {
           (item: HubFlatItem) => {
             if (item.kind === 'secHeader') {
               ListItem() {
-                this.renderSectionHeader(item.section)
+                Column({ space: 2 }) {
+                  this.renderSectionHeader(item.section)
+                  if (item.section.grouping === 'machine' && !this.isSectionCollapsed(item.section.id)) {
+                    ForEach(
+                      AppStore.instance.incomingMigrationsFor(item.section.key),
+                      (job: SessionMigrationJobState) => {
+                        this.renderIncomingMigrationRow(job)
+                      },
+                      (job: SessionMigrationJobState) => `hmig-${job.sourceSessionId}-${job.phase}-${job.progressPercent}`
+                    )
+                  }
+                }
+                .width('100%')
               }
             } else if (item.kind === 'secEmpty') {
               ListItem() {
@@ -2251,10 +2278,73 @@ export struct SessionsHubView {
   }
 
   private draggedSession: string = '';
+  @State dragHoverKey: string = '';
+  @State dragHoverBlocked: boolean = false;
+
+  private updateDragHover(key: string, targetMachineId: string = ''): void {
+    this.dragHoverKey = key;
+    if (targetMachineId.length > 0 && this.draggedSession.length > 0) {
+      const eng = AppStore.instance.getEngine();
+      const pre = eng !== null ? eng.preflightSessionMigration(this.draggedSession, targetMachineId) : null;
+      this.dragHoverBlocked = pre !== null && pre.level === 'blocked';
+    } else {
+      this.dragHoverBlocked = false;
+    }
+  }
+
+  private clearDragHover(key: string): void {
+    if (this.dragHoverKey === key) {
+      this.dragHoverKey = '';
+      this.dragHoverBlocked = false;
+    }
+  }
+
+  private rowMigrationJob(sessionId: string): SessionMigrationJobState | null {
+    const job = AppStore.instance.migrationJobFor(sessionId);
+    if (job === null || job.phase === 'completed' || job.phase === 'cancelled') return null;
+    return job;
+  }
+
+  private migrationSourceTitle(sessionId: string): string {
+    const found = this.world.sessions.find((s: SessionCardDto) => s.sessionId === sessionId);
+    return found !== undefined && found.title.length > 0 ? found.title : L('Session');
+  }
+
+  @Builder
+  renderIncomingMigrationRow(job: SessionMigrationJobState) {
+    Row({ space: 8 }) {
+      LoadingProgress()
+        .width(14)
+        .height(14)
+        .color(this.palette.brandAccent)
+      Column({ space: 2 }) {
+        Text(this.migrationSourceTitle(job.sourceSessionId))
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(
+          job.progressPercent > 0
+            ? `${L('Moving here…')} ${Math.round(job.progressPercent)}%`
+            : L('Moving here…')
+        )
+          .fontSize(11.5)
+          .fontColor(this.palette.brandAccent)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding({ left: 26, right: 16, top: 8, bottom: 8 })
+    .opacity(0.85)
+  }
 
   private dropRow(sec: SessionSectionDto, target: string): void {
     AppStore.instance.dropSession(this.draggedSession, sec, target);
     this.draggedSession = '';
+    this.dragHoverKey = '';
+    this.dragHoverBlocked = false;
     this.refreshSections();
   }
 
@@ -2262,6 +2352,8 @@ export struct SessionsHubView {
     if (this.draggedSession.length === 0) return;
     AppStore.instance.dropSessionOnMachine(this.draggedSession, m.machineId, m.name);
     this.draggedSession = '';
+    this.dragHoverKey = '';
+    this.dragHoverBlocked = false;
     this.refreshSections();
   }
 
@@ -2342,6 +2434,24 @@ export struct SessionsHubView {
       }
     }
     .width('100%')
+    .backgroundColor(
+      this.dragHoverKey === `sec:${sec.id}`
+        ? (this.dragHoverBlocked ? this.palette.warningSoft : this.palette.brandAccentSoft)
+        : Color.Transparent
+    )
+    .borderRadius(12)
+    .border({
+      width: this.dragHoverKey === `sec:${sec.id}` ? 1.2 : 0,
+      color: this.dragHoverBlocked ? this.palette.indicatorOrange : this.palette.brandAccent,
+    })
+    .onDragEnter(() => {
+      if (this.draggedSession.length > 0 && (sec.grouping === 'machine' || sec.grouping === 'pinned')) {
+        this.updateDragHover(`sec:${sec.id}`, sec.grouping === 'machine' ? sec.key : '');
+      }
+    })
+    .onDragLeave(() => {
+      this.clearDragHover(`sec:${sec.id}`);
+    })
     .onDrop(() => {
       this.dropRow(sec, '');
     })
@@ -2459,8 +2569,23 @@ export struct SessionsHubView {
           }
           .width('100%')
 
-          // Line 2 (shown when Metadata is enabled): (HerSmallCatView on Her rows) + subtitle + time
-          if (this.showMetadata) {
+          // Line 2 (shown when Metadata is enabled or migrating)
+          if (this.rowMigrationJob(row.sessionId) !== null) {
+            Text(
+              this.rowMigrationJob(row.sessionId)!.phase === 'failed'
+                ? L('Move failed')
+                : L('Moving to “%@”…', this.rowMigrationJob(row.sessionId)!.targetMachineName)
+            )
+              .fontSize(12)
+              .fontColor(
+                this.rowMigrationJob(row.sessionId)!.phase === 'failed'
+                  ? this.palette.danger
+                  : this.palette.brandAccent
+              )
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          } else if (this.showMetadata) {
             Row({ space: 8 }) {
               Row({ space: 5 }) {
                 if (row.isHer) {
@@ -2540,6 +2665,11 @@ export struct SessionsHubView {
       left: row.indentLevel > 0 ? 28 : 10,
       right: 10,
     })
+    .opacity(this.rowMigrationJob(row.sessionId) !== null && this.rowMigrationJob(row.sessionId)!.phase !== 'failed' ? 0.58 : 1.0)
+    .border({
+      width: { top: this.dragHoverKey === `row:${sec.id}:${row.sessionId}` ? 2 : 0 },
+      color: this.palette.brandAccent,
+    })
     .draggable(!row.indentLevel && row.status !== 'archived')
     .onDragStart((): DragItemInfo => {
       this.draggedSession = row.sessionId;
@@ -2547,6 +2677,16 @@ export struct SessionsHubView {
     })
     .onDragEnd(() => {
       this.draggedSession = '';
+      this.dragHoverKey = '';
+      this.dragHoverBlocked = false;
+    })
+    .onDragEnter(() => {
+      if (this.draggedSession.length > 0 && this.draggedSession !== row.sessionId) {
+        this.updateDragHover(`row:${sec.id}:${row.sessionId}`);
+      }
+    })
+    .onDragLeave(() => {
+      this.clearDragHover(`row:${sec.id}:${row.sessionId}`);
     })
     .onDrop(() => {
       this.dropRow(sec, row.sessionId);

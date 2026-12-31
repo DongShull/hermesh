@@ -964,6 +964,7 @@ struct HerSecureCardView {
   @Prop machineName: string = '';
   @Prop @Watch('onConvOnlineChanged') convOnline: boolean = true;
   @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
+  @Prop wideLayout: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State fieldValues: Record<string, string> = {};
@@ -2403,6 +2404,7 @@ export struct HerPane {
   @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @State @Watch('onHerStateChanged') herState: HerMainStateDto = AppStore.instance.herState;
   @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
+  @Prop wideLayout: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State turningOnMachineId: string = '';
@@ -4424,7 +4426,8 @@ export struct HerPane {
 
   @Builder
   renderMainConversationStage() {
-    Stack({ alignContent: Alignment.Top }) {
+    Row({ space: 0 }) {
+      Stack({ alignContent: Alignment.Top }) {
       Column() {
         Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
           // Conversation Body or Status Gate
@@ -4652,8 +4655,8 @@ export struct HerPane {
         this.renderMarkNoteModal()
       }
 
-      // Deliverable File Preview Modal
-      if (this.previewSheetOpen) {
+      // Deliverable File Preview Modal (narrow screens; wide screens dock beside the conversation)
+      if (this.previewSheetOpen && !this.wideLayout) {
         this.renderDeliverablePreviewModal()
       }
 
@@ -4693,6 +4696,26 @@ export struct HerPane {
       // Delete Her Conversation Confirm Modal
       if (this.deleteConfirmOpen) {
         this.renderHerDeleteModal()
+      }
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .backgroundColor(this.palette.bg)
+
+      if (this.wideLayout && this.previewSheetOpen) {
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .color(this.palette.border)
+          .height('100%')
+        Column() {
+          this.renderDeliverablePreviewBody(true)
+        }
+        .id('her-reading-side-pane')
+        .width('44%')
+        .constraintSize({ minWidth: 340, maxWidth: 520 })
+        .height('100%')
+        .backgroundColor(this.palette.surface)
       }
     }
     .width('100%')
@@ -8489,7 +8512,24 @@ export struct HerPane {
           this.closePreview(true);
         })
 
-      Column({ space: this.previewToolbarHidden ? 0 : 12 }) {
+      Column() {
+        this.renderDeliverablePreviewBody(false)
+      }
+      .width('92%')
+      .constraintSize({ maxWidth: 600 })
+      .height('80%')
+      .backgroundColor(this.palette.surface)
+      .borderRadius(20)
+      .border({ width: 0.5, color: this.palette.border })
+      .clip(true)
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  renderDeliverablePreviewBody(isSidePane: boolean) {
+    Column({ space: this.previewToolbarHidden ? 0 : 12 }) {
         if (!this.previewToolbarHidden) {
           Row({ space: 10 }) {
             Text(this.previewTitle)
@@ -8600,16 +8640,9 @@ export struct HerPane {
         .layoutWeight(1)
         .width('100%')
       }
-      .width('92%')
-      .constraintSize({ maxWidth: 600 })
-      .height('80%')
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      .width('100%')
+      .height('100%')
+      .padding(isSidePane ? 16 : 18)
   }
 
   @Builder
