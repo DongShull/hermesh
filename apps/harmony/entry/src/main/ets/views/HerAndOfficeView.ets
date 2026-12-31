@@ -6905,7 +6905,9 @@ export struct HerPane {
               palette: this.palette,
               compact: true,
               onSelect: (idx: number) => {
-                const ids = this.herApprovalScopeIds(this.herState.pendingApproval!);
+                const ap = this.herState.pendingApproval;
+                if (ap === null) return;
+                const ids = this.herApprovalScopeIds(ap);
                 if (idx >= 0 && idx < ids.length) {
                   this.approvalScope = ids[idx];
                 }
@@ -7021,14 +7023,14 @@ export struct HerPane {
     }
   }
 
-  private herApprovalScopeIds(ap: HerPendingApprovalDto): Array<string> {
+  private herApprovalScopeIds(ap: HerApprovalCardDto): Array<string> {
     const ids: Array<string> = ['once'];
     if (ap.canAlwaysAllow) ids.push('always');
     if (ap.canFullAccess && !AppStore.instance.isDemo) ids.push('fullAccess');
     return ids;
   }
 
-  private herApprovalScopeLabels(ap: HerPendingApprovalDto): Array<string> {
+  private herApprovalScopeLabels(ap: HerApprovalCardDto): Array<string> {
     const labels: Array<string> = [L('Once')];
     if (ap.canAlwaysAllow) labels.push(L('Always'));
     if (ap.canFullAccess && !AppStore.instance.isDemo) labels.push(L('Full Access'));
