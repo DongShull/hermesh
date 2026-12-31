@@ -203,23 +203,47 @@ export function isDeviceScreenLockEnrolled(): boolean {
 function promptUserIamToken(challenge: Uint8Array, title: string): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
     try {
-      const authTypes: Array<userAuth.UserAuthType> = [userAuth.UserAuthType.PIN];
+      const atl2: userAuth.AuthTrustLevel = userAuth.AuthTrustLevel.ATL2;
+      const atl1: userAuth.AuthTrustLevel =
+        userAuth.AuthTrustLevel.ATL1 !== undefined ? userAuth.AuthTrustLevel.ATL1 : atl2;
+      const authTypes: Array<userAuth.UserAuthType> = [];
+      let trustLevel: userAuth.AuthTrustLevel = atl2;
+
+      // Prefer checking Face first (both ATL2 for 3D/strong face and ATL1 fallback for 2D face devices)
+      // so devices with enrolled Face unlock are never restricted to Fingerprint-only.
+      let faceAvailable = false;
       try {
-        userAuth.getAvailableStatus(userAuth.UserAuthType.FINGERPRINT, userAuth.AuthTrustLevel.ATL2);
+        userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, atl2);
+        faceAvailable = true;
+      } catch {
+        if (atl1 !== atl2) {
+          try {
+            userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, atl1);
+            faceAvailable = true;
+            trustLevel = atl1;
+          } catch {
+            // Face not enrolled or unavailable on this device
+          }
+        }
+      }
+      if (faceAvailable) {
+        authTypes.push(userAuth.UserAuthType.FACE);
+      }
+
+      try {
+        userAuth.getAvailableStatus(userAuth.UserAuthType.FINGERPRINT, trustLevel);
         authTypes.push(userAuth.UserAuthType.FINGERPRINT);
       } catch {
         // Fingerprint not enrolled on this device
       }
-      try {
-        userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, userAuth.AuthTrustLevel.ATL2);
-        authTypes.push(userAuth.UserAuthType.FACE);
-      } catch {
-        // Face not enrolled on this device
-      }
+
+      authTypes.push(userAuth.UserAuthType.PIN);
+
       const authParam: userAuth.AuthParam = {
         challenge: challenge,
         authType: authTypes,
-        authTrustLevel: userAuth.AuthTrustLevel.ATL2,
+        authTrustLevel: trustLevel,
+        skipLockedBiometricAuth: true,
       };
       const widgetParam: userAuth.WidgetParam = {
         title: title,
