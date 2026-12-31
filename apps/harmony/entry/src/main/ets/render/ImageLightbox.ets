@@ -164,7 +164,19 @@ export struct ImageLightbox {
       )
       Text(this.dimensions).fontSize(13).fontColor(Color.White)
       Row({ space: 8 }) {
-        Button(L('Save')).onClick(() => { this.save(); })
+        SaveButton({
+          icon: SaveIconStyle.FULL_FILLED,
+          text: SaveDescription.SAVE_IMAGE,
+        })
+          .height(40)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .borderRadius(20)
+          .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+            if (result === SaveButtonOnClickResult.SUCCESS) {
+              void this.save();
+            }
+          })
         Button(L('Share…')).onClick(() => {
           if (this.bytes) AppStore.instance.shareBytes(this.name(), this.bytes);
         })
