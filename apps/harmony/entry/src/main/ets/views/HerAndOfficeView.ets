@@ -2482,7 +2482,7 @@ export struct HerPane {
 
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   @State private topInsetVp: number = AppStore.instance.topInsetVp;
-  @State private bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State private bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State private keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
@@ -2545,11 +2545,11 @@ export struct HerPane {
       this.cardQuota = this.chatSource.latestQuota(items);
     });
     this.topInsetVp = AppStore.instance.topInsetVp;
-    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
     this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     this.storeUnsub = AppStore.instance.subscribe(() => {
       this.topInsetVp = AppStore.instance.topInsetVp;
-      this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+      this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
       this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
       this.bindHerEngine();
       this.restoreStoredHerDraft(false);
@@ -8133,7 +8133,7 @@ export struct HerPane {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding(20)
+      .padding({ left: 20, right: 20, top: 20, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 24, topRight: 24 })
     }
@@ -8291,7 +8291,7 @@ export struct HerPane {
       }
       .width('100%')
       .constraintSize({ maxWidth: 560 })
-      .padding(20)
+      .padding({ left: 20, right: 20, top: 20, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 24, topRight: 24 })
     }

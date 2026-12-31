@@ -435,6 +435,11 @@ export class AppStore {
   bottomInsetVp: number = 24;
   keyboardHeightVp: number = 0;
 
+  // RESIZE and the persistent Demo bar each move the workspace above the gesture area.
+  get workspaceBottomVp(): number {
+    return this.isDemo || this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp;
+  }
+
   // Navigation shell: Root + Route stack + Sheet host + Account Settings sheet + Drawer/Rail
   root: string = 'Her'; // 'Her' | 'Overview' | 'Sessions' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
   activeTab: string = 'Her'; // kept in sync with root for compatibility

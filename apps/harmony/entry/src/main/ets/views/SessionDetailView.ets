@@ -1086,7 +1086,7 @@ export struct SessionDetailView {
   @State private hasQuotaItems: boolean = false;
   @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
   @State private topInsetVp: number = AppStore.instance.topInsetVp;
-  @State private bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State private bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State private keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
   private alive: boolean = false;
   private gripUnsub: (() => void) | null = null;
@@ -1717,7 +1717,7 @@ export struct SessionDetailView {
     this.attentionBadgeCount = AppStore.instance.attentionCount();
     this.isDemoMode = AppStore.instance.isDemo;
     this.topInsetVp = AppStore.instance.topInsetVp;
-    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
     this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     if (this.sessionId.length > 0) {
       this.pendingMigrationPref = AppStore.instance.getPref(`pendingMigration.${this.sessionId}`, '');
@@ -5143,9 +5143,11 @@ export struct SessionDetailView {
               Column() {
                 this.renderWideSidePanelBody()
               }.layoutWeight(1).width('100%')
+              .safeAreaPadding({ bottom: this.activeSideTab()?.kind === 'side' ? 0 : this.bottomInsetVp })
             }
             .width('100%')
             .height('100%')
+            .safeAreaPadding({ top: this.topInsetVp })
             .backgroundColor(this.palette.bg)
 
             if (this.sidePanelNewMenuOpen) {
@@ -11466,7 +11468,7 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -11549,7 +11551,7 @@ export struct SessionDetailView {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -11756,7 +11758,7 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -11957,7 +11959,7 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 22 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(22, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -12769,7 +12771,7 @@ export struct SessionDetailView {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -12831,7 +12833,7 @@ export struct SessionDetailView {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -12900,7 +12902,7 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })
@@ -12970,7 +12972,7 @@ export struct SessionDetailView {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 10, bottom: 20 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.surface)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5 }, color: this.palette.border })

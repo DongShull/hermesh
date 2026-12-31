@@ -632,6 +632,7 @@ class HubFlatDataSource implements IDataSource {
 
 @Component
 struct SessionActionHost {
+  @Consume workspaceBottomVp: number;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @Link actionMenuRow: SessionTreeRowDto | null;
   @Link checkingArchiveId: string;
@@ -916,7 +917,7 @@ struct SessionActionHost {
         }
         .width('100%')
         .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.workspaceBottomVp + 12) })
         .backgroundColor(this.palette.bg)
         .borderRadius({ topLeft: 26, topRight: 26 })
         .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -1029,7 +1030,7 @@ export struct SessionsHubView {
   @State syncOffline: boolean = AppStore.instance.syncOffline;
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
-  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
   private unsubscribe: (() => void) | null = null;
@@ -1280,7 +1281,7 @@ export struct SessionsHubView {
     this.networkOffline = AppStore.instance.isNetworkOffline();
     this.selectedSessionId = AppStore.instance.selectedSessionId;
     this.topInsetVp = AppStore.instance.topInsetVp;
-    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
     this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     if (this.machineFilter.length > 0 && !this.hasMachineInWorld(this.machineFilter)) {
       this.machineFilter = '';
@@ -3139,7 +3140,7 @@ export struct SessionsHubView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -3213,7 +3214,7 @@ export struct NewSessionView {
   @State showHerConsentModal: boolean = false;
   @State planMode: boolean = false;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
-  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
   // '' | 'project' | 'environment' | 'her_environment' | 'group_repos' | 'model' | 'branch' | 'attach'
@@ -3248,11 +3249,11 @@ export struct NewSessionView {
     this.restoreNewDraft();
     this.initializeTargetFromStore();
     this.topInsetVp = AppStore.instance.topInsetVp;
-    this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+    this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
     this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
     this.unsubscribe = AppStore.instance.subscribe(() => {
       this.topInsetVp = AppStore.instance.topInsetVp;
-      this.bottomInsetVp = AppStore.instance.bottomInsetVp;
+      this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
       this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
       const sig = this.computeStoreTargetSig();
       if (sig !== this.lastTargetSig) {
@@ -6494,7 +6495,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -6647,7 +6648,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -6772,7 +6773,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -7005,7 +7006,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -7330,7 +7331,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -7509,7 +7510,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -7597,7 +7598,7 @@ export struct NewSessionView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .borderRadius({ topLeft: 26, topRight: 26 })
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })

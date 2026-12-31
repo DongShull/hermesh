@@ -135,6 +135,7 @@ struct Index {
   @State wideLayout: boolean = AppStore.instance.wideLayout;
   @State windowWidthVp: number = AppStore.instance.windowWidthVp;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @Provide workspaceBottomVp: number = AppStore.instance.workspaceBottomVp;
   @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
   @State keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
 
@@ -327,6 +328,7 @@ struct Index {
     this.windowWidthVp = s.windowWidthVp;
     this.topInsetVp = s.topInsetVp;
     this.bottomInsetVp = s.bottomInsetVp;
+    this.workspaceBottomVp = s.workspaceBottomVp;
     this.keyboardHeightVp = s.keyboardHeightVp;
     this.root = s.root;
     this.selectedSessionId = s.selectedSessionId;
@@ -488,13 +490,10 @@ struct Index {
       } else if (this.phase === 'Failed') {
         this.renderBootFailure()
       } else if (this.phase === 'Onboarding') {
-        Column() {
-          OnboardingView({ palette: DARK_PALETTE })
-        }
-        .width('100%')
-        .height('100%')
-        .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
-        .backgroundColor('#09090B')
+        OnboardingView({
+          palette: DARK_PALETTE, topInsetVp: this.topInsetVp,
+          bottomInsetVp: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp,
+        })
       } else if (this.guideState === 'on' && !this.isDemo) {
         Column() {
           PostSetupGuideView({
@@ -865,7 +864,8 @@ struct Index {
             }
             .width('100%')
             .height('100%')
-            .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+            .safeAreaPadding({ top: this.topInsetVp, bottom: this.workspaceBottomVp })
+            .backgroundColor(paletteForMode(this.darkMode).bg)
           }
         },
         (r: AppRouteEntry) =>
@@ -932,7 +932,8 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .safeAreaPadding({ top: this.topInsetVp, bottom: this.workspaceBottomVp })
+      .backgroundColor(paletteForMode(this.darkMode).bg)
     } else if (this.root === 'Grants') {
       Column() {
         EnvironmentsGrantsRouteView({
@@ -946,7 +947,8 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding({ top: this.topInsetVp, bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .safeAreaPadding({ top: this.topInsetVp, bottom: this.workspaceBottomVp })
+      .backgroundColor(paletteForMode(this.darkMode).bg)
     } else {
       OverviewPane({
         world: this.world,
@@ -1069,7 +1071,7 @@ struct Index {
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
       .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
       .clip(true)
-      .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .safeAreaPadding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     }
     .width('100%')
     .height('100%')
@@ -1201,7 +1203,7 @@ struct Index {
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
       .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
       .clip(true)
-      .padding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .safeAreaPadding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
     }
     .width('100%')
     .height('100%')

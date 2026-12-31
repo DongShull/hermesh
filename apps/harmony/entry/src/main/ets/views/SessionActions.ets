@@ -228,6 +228,7 @@ export function sessionDeleteMessage(row: SessionTreeRowDto): string {
 
 @Component
 export struct SessionActions {
+  @Consume workspaceBottomVp: number;
   @Prop @Watch('onActionRowChanged') actionMenuRow: SessionTreeRowDto | null = null;
   @Prop searchExcerpt: string = '';
   @Prop searchExcerptLabel: string = '';
@@ -1003,7 +1004,7 @@ export struct SessionActions {
         }
         .width('100%')
         .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+        .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.workspaceBottomVp + 12) })
         .backgroundColor(this.palette.bg)
         .borderRadius({ topLeft: 26, topRight: 26 })
         .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
@@ -1024,6 +1025,7 @@ export struct SessionActions {
 
 @Component
 export struct ArchiveConfirmModal {
+  @Consume workspaceBottomVp: number;
   @Prop title: string = '';
   @Prop childCount: number = 0;
   @Prop check: ArchiveCheckResultDto | null = null;
@@ -1282,7 +1284,7 @@ export struct ArchiveConfirmModal {
           }
           .width('100%')
           .constraintSize({ maxWidth: 540 })
-          .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+          .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.workspaceBottomVp + 12) })
           .backgroundColor(this.palette.bg)
           .borderRadius({ topLeft: 26, topRight: 26 })
           .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })

@@ -590,7 +590,7 @@ export struct DrawerSidebarView {
   @State nestSubtasks: boolean = true;
   @State showArchived: boolean = false;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
-  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State viewMenuOpen: boolean = false;
   @State accountMenuOpen: boolean = false;
 
@@ -713,7 +713,7 @@ export struct DrawerSidebarView {
     this.herUnreadCount = computeHerUnreadCount();
     this.attentionCount = s.attentionCount();
     this.topInsetVp = s.topInsetVp;
-    this.bottomInsetVp = s.bottomInsetVp;
+    this.bottomInsetVp = s.workspaceBottomVp;
     const latestGroup: string = s.getPref('sessions.grouping', this.grouping);
     if (
       (latestGroup === 'status' ||
@@ -2656,7 +2656,7 @@ export struct CompactRailView {
   @State herUnreadCount: number = computeHerUnreadCount();
   @State attentionCount: number = AppStore.instance.attentionCount();
   @State topInsetVp: number = AppStore.instance.topInsetVp;
-  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State accountMenuOpen: boolean = false;
   @State pickerAgentKey: string = '';
 
@@ -2703,7 +2703,7 @@ export struct CompactRailView {
     this.herUnreadCount = computeHerUnreadCount();
     this.attentionCount = s.attentionCount();
     this.topInsetVp = s.topInsetVp;
-    this.bottomInsetVp = s.bottomInsetVp;
+    this.bottomInsetVp = s.workspaceBottomVp;
   }
 
   private handleExpandSidebar(): void {
@@ -3306,7 +3306,7 @@ export struct OverviewPane {
     AppStore.instance.isSidebarExpanded() || AppStore.instance.isRailVisible();
   @State attentionCount: number = AppStore.instance.attentionCount();
   @State topInsetVp: number = AppStore.instance.topInsetVp;
-  @State bottomInsetVp: number = AppStore.instance.bottomInsetVp;
+  @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State notificationsAllowed: boolean = true;
   @State plusMenuOpen: boolean = false;
 
@@ -3414,7 +3414,7 @@ export struct OverviewPane {
     this.hideMenuButton = s.isSidebarExpanded() || s.isRailVisible();
     this.attentionCount = s.attentionCount();
     this.topInsetVp = s.topInsetVp;
-    this.bottomInsetVp = s.bottomInsetVp;
+    this.bottomInsetVp = s.workspaceBottomVp;
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
     this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;

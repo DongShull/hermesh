@@ -661,6 +661,8 @@ struct InkJoinDiagramCardView {
 
 @Component
 export struct OnboardingView {
+  @Prop topInsetVp: number = 0;
+  @Prop bottomInsetVp: number = 0;
   @Prop palette: HermeshPalette = DARK_PALETTE;
 
   @State world: WorldSnapshotDto = AppStore.instance.world;
@@ -1274,23 +1276,28 @@ export struct OnboardingView {
     Stack({ alignContent: Alignment.Top }) {
       InkAuroraBackgroundView({ spot: this.auroraSpot() })
 
-      if (this.step === 'welcome') {
-        this.renderWelcomeStep()
-      } else if (this.step === 'install') {
-        this.renderInstallStep()
-      } else if (this.step === 'own_server') {
-        this.renderOwnServerStep()
-      } else if (this.step === 'key') {
-        this.renderKeyStep()
-      } else if (this.step === 'join') {
-        this.renderJoinStep()
-      } else if (this.step === 'digits') {
-        this.renderDigitsStep()
-      } else if (this.step === 'notifications') {
-        this.renderNotificationsStep()
-      } else {
-        this.renderJoinedStep()
+      Stack({ alignContent: Alignment.Top }) {
+        if (this.step === 'welcome') {
+          this.renderWelcomeStep()
+        } else if (this.step === 'install') {
+          this.renderInstallStep()
+        } else if (this.step === 'own_server') {
+          this.renderOwnServerStep()
+        } else if (this.step === 'key') {
+          this.renderKeyStep()
+        } else if (this.step === 'join') {
+          this.renderJoinStep()
+        } else if (this.step === 'digits') {
+          this.renderDigitsStep()
+        } else if (this.step === 'notifications') {
+          this.renderNotificationsStep()
+        } else {
+          this.renderJoinedStep()
+        }
       }
+      .width('100%')
+      .height('100%')
+      .safeAreaPadding({ top: this.topInsetVp, bottom: this.bottomInsetVp })
 
       if (this.otherWaysOpen) {
         this.renderOtherWaysSheet()
@@ -1768,7 +1775,7 @@ export struct OnboardingView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 560 })
-      .padding({ left: 16, right: 16, top: 18, bottom: 28 })
+      .padding({ left: 16, right: 16, top: 18, bottom: Math.max(28, this.bottomInsetVp + 12) })
       .backgroundColor(INK_SHEET_BG)
       .borderRadius({ topLeft: 28, topRight: 28 })
       .border({ width: 0.5, color: INK_HAIRLINE })
