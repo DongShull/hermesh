@@ -3785,7 +3785,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     assert.ok(theme.includes("return $r('sys.symbol.arrow_right_up_and_square')"));
     assert.ok(theme.includes("return $r('sys.symbol.list_checkmask')"));
-    assert.ok(theme.includes("} else if (n === 'code') {"));
+    assert.ok(theme.includes("return $r('sys.symbol.code')"));
 
     // If a local HarmonyOS SDK sysResource.js is configured via env, also verify numeric IDs <= API 26 ceiling
     const sdkHome = process.env["DEVECO_SDK_HOME"] || process.env["HOS_SDK_HOME"] || "";

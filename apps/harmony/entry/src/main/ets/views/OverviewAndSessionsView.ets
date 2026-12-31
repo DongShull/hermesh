@@ -6935,6 +6935,13 @@ export struct UsageLimitsSheetView {
   }
 
   @Builder
+  skeletonBlock(w: number, h: number, radius: number, bottom: number) {
+    Row().width(w).height(h).borderRadius(radius)
+      .backgroundColor($r('sys.color.comp_background_tertiary'))
+      .margin({ bottom: bottom })
+  }
+
+  @Builder
   renderMeasureSkeleton(isTokensCard: boolean) {
     Column({ space: 8 }) {
       Row() {
@@ -6949,23 +6956,13 @@ export struct UsageLimitsSheetView {
 
       Column({ space: 14 }) {
         Row({ space: 8 }) {
-          Row()
-            .width(120)
-            .height(40)
-            .borderRadius(8)
-            .backgroundColor(this.palette.surfaceElevated)
-          Row()
-            .width(64)
-            .height(14)
-            .borderRadius(5)
-            .backgroundColor(this.palette.surfaceElevated)
-            .margin({ bottom: 8 })
+          this.skeletonBlock(120, 40, 8, 0)
+          this.skeletonBlock(64, 14, 5, 8)
         }
         .alignItems(VerticalAlign.Bottom)
 
         Row({ space: 8 }) {
-          Row().width(140).height(20).borderRadius(6)
-            .backgroundColor(this.palette.surfaceElevated)
+          this.skeletonBlock(140, 20, 6, 0)
         }
         .width('100%')
 
@@ -6979,7 +6976,7 @@ export struct UsageLimitsSheetView {
                   .width('100%')
                   .height(12 + ((i * 17) % 48))
                   .borderRadius(this.usageRange === 'week' ? 5 : 3)
-                  .backgroundColor(this.palette.surfaceElevated)
+                  .backgroundColor($r('sys.color.comp_background_tertiary'))
               }
               .layoutWeight(1)
               .height(72)
@@ -6995,10 +6992,8 @@ export struct UsageLimitsSheetView {
             [0, 1, 2],
             (i: number) => {
               Column({ space: 4 }) {
-                Row().width(48).height(10).borderRadius(4)
-                  .backgroundColor(this.palette.surfaceElevated)
-                Row().width(64).height(14).borderRadius(4)
-                  .backgroundColor(this.palette.surfaceElevated)
+                this.skeletonBlock(48, 10, 4, 0)
+                this.skeletonBlock(64, 14, 4, 0)
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
@@ -7042,7 +7037,7 @@ export struct UsageLimitsSheetView {
                     .layoutWeight(1)
                     .aspectRatio(1)
                     .borderRadius(2.5)
-                    .backgroundColor(this.palette.surfaceElevated)
+                    .backgroundColor($r('sys.color.comp_background_tertiary'))
                 },
                 (col: number) => `skel-cell-${row}-${col}`
               )

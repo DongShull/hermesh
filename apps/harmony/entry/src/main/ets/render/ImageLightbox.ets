@@ -119,6 +119,13 @@ export struct ImageLightbox {
       Row({ space: 12 }) {
         Text(this.name()).fontColor(Color.White).maxLines(1).layoutWeight(1)
         Text(`${this.index + 1} / ${this.items.length}`).fontColor(Color.White)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.eye')).fontSize(19).fontColor([Color.White])
+        }
+        .width(40).height(40).accessibilityText(L('Preview')).enabled(this.picture !== null)
+        .onClick(() => {
+          if (this.bytes) AppStore.instance.previewBytes(this.name(), this.bytes, '');
+        })
         Button(L('Done')).onClick(() => this.close())
       }.padding({ left: 16, right: 16 })
       Swiper() {
@@ -185,6 +192,8 @@ export struct ImageLightbox {
           AppStore.instance.showToast(L('Copied'));
         })
       }.enabled(this.picture !== null)
-    }.width('100%').height('100%').backgroundColor(Color.Black).padding({ top: 24, bottom: 24 })
+    }.width('100%').height('100%').backgroundColor(Color.Black).padding({
+      top: Math.max(24, AppStore.instance.topInsetVp + 8), bottom: Math.max(24, AppStore.instance.bottomInsetVp + 12),
+    })
   }
 }
