@@ -375,6 +375,7 @@ export interface SessionListOptionsDto {
   nest: boolean;
   showArchived: boolean;
   machineFilter?: string;
+  projectMachines?: Record<string, string>;
 }
 
 export type SessionRowStatusKind = "running" | "waiting" | "idle" | "failed" | "archived" | "unknown";
@@ -417,6 +418,8 @@ export interface SessionTreeRowDto {
   status: SessionRowStatusKind;
   isHer: boolean;
   isChannelPlace: boolean;
+  channelKind: string;
+  titleGenerating: boolean;
   providerSessionRef: string;
   offlineQueued: boolean;
   unread: boolean;
@@ -587,6 +590,8 @@ function buildSessionTreeRow(
     sharedPeople: new Set(world.sharing?.shares.filter((x) => x.sessionId === s.sessionId).map((x) => x.person?.ownerId)).size,
     published: !!pageOf(world.published, s.sessionId),
     isChannelPlace: isChannelPlace(s),
+    channelKind: s.herSource?.channel ?? "",
+    titleGenerating: s.titleGenerating === true,
     providerSessionRef: s.providerSessionRef ?? "",
     offlineQueued: s.offlineQueued === true,
     unread: opts.unreadIds.has(s.sessionId),
@@ -744,6 +749,7 @@ export function projectSessionSections(
     const slice = sliceSectionSessions(sec.sessions, sec.grouping, limit, selectedSessionId, allTrees);
     const target = sectionNewTarget(sec, {
       machineFilter: filterMid || undefined,
+      projectMachines: opts.projectMachines,
       projects: listedProjects(world.projects),
       machines: world.machines,
     });

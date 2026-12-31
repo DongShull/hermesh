@@ -247,6 +247,7 @@ export interface SessionCardDto {
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
+  createdAs: string;
   currentTool: string;
   turnStartedAtSec: number;
   unread: boolean;
@@ -982,6 +983,7 @@ export interface SessionListOptionsDto {
   nest: boolean;
   showArchived: boolean;
   machineFilter?: string;
+  projectMachines?: Record<string, string>;
 }
 
 export interface SessionSearchFilterDto {
@@ -1030,6 +1032,8 @@ export interface SessionTreeRowDto {
   status: string;
   isHer: boolean;
   isChannelPlace: boolean;
+  channelKind: string;
+  titleGenerating: boolean;
   providerSessionRef: string;
   offlineQueued: boolean;
   unread: boolean;

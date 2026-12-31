@@ -15,6 +15,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  rawfileIconForChannel,
   rawfileIconForAgent,
   RunningWaveDotsView,
   RunningTitleView,
@@ -2023,7 +2024,12 @@ export struct DrawerSidebarView {
       Stack({ alignContent: this.showMetadata ? Alignment.TopEnd : Alignment.End }) {
         Column({ space: 2 }) {
           Row({ space: 8 }) {
-            if (row.isHer && !this.showMetadata) {
+            if (row.channelKind.length > 0 && rawfileIconForChannel(row.channelKind).length > 0 && !this.showMetadata) {
+              Image($rawfile(rawfileIconForChannel(row.channelKind)))
+                .width(row.indentLevel > 0 ? 17 : 19)
+                .height(row.indentLevel > 0 ? 17 : 19)
+                .objectFit(ImageFit.Contain)
+            } else if (row.isHer && !this.showMetadata) {
               HerSmallCatView({
                 sizeVp: row.indentLevel > 0 ? 17 : 19,
                 strokeHex:
@@ -2031,7 +2037,7 @@ export struct DrawerSidebarView {
               })
             }
 
-            if (row.status === 'running') {
+            if (row.status === 'running' || row.titleGenerating) {
               RunningTitleView({ title: row.title, titleSize: row.indentLevel > 0 ? 14 : 15, ink: this.palette.ink,
                 accent: this.palette.brandAccent }).layoutWeight(1)
             } else {
@@ -2103,7 +2109,12 @@ export struct DrawerSidebarView {
               .width('100%')
           } else if (this.showMetadata) {
             Row({ space: 6 }) {
-              if (row.isHer) {
+              if (row.channelKind.length > 0 && rawfileIconForChannel(row.channelKind).length > 0) {
+                Image($rawfile(rawfileIconForChannel(row.channelKind)))
+                  .width(13.5)
+                  .height(13.5)
+                  .objectFit(ImageFit.Contain)
+              } else if (row.isHer) {
                 HerSmallCatView({
                   sizeVp: 13.5,
                   strokeHex: this.palette.inkSecondary,

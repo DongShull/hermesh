@@ -6,9 +6,10 @@
 // callers only provide two low-level platform crypto primitives (X25519 scalar multiplication + AES-128-GCM
 // decrypt), backed by @kit.CryptoArchitectureKit on HarmonyOS and node:crypto in unit tests.
 
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary } from "@bufbuild/protobuf";
 import { PairingKind } from "@hermesh/proto/identity";
-import { FailureKind, NoticeSchema, type Notice, type Question } from "@hermesh/proto/session";
+import { FailureKind, FailureSchema, NoticeSchema, type Notice, type Question } from "@hermesh/proto/session";
+import { failureAdvice } from "@hermesh/core/text";
 import { concatBytes, hkdfExpandSha256, hkdfExtractSha256, sha256, utf8Bytes } from "./sha256.ts";
 import { sessionsL as L, joinSentences } from "./strings.ts";
 
@@ -512,10 +513,14 @@ export function formatNoticeContent(n: Notice, herEnvironments: number = 1): For
     case "failure": {
       const failed = L("Failed");
       const reason = failureReasonTitle(n.failure);
+      const advice =
+        n.failure !== FailureKind.UNSPECIFIED
+          ? failureAdvice(create(FailureSchema, { kind: n.failure, message: n.failureMessage }))
+          : "";
       const msg = noticeExcerpt(n.failureMessage, 240);
       c.title = reason === failed ? failed : `${failed} · ${reason}`;
       c.subtitle = n.title;
-      c.body = msg.length > 0 ? msg : L("Open the session for details.");
+      c.body = advice.length > 0 ? advice : msg.length > 0 ? msg : L("Open the session for details.");
       break;
     }
     case "turn_done": {

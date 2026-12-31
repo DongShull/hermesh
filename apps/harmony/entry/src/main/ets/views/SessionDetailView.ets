@@ -12681,6 +12681,24 @@ export struct SessionDetailView {
           .border({ width: 0.5, color: this.palette.border })
           .alignItems(HorizontalAlign.Start)
         } else {
+          if (this.detail?.session !== null && !this.isSessionMachineOnline(this.detail!.session!)) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'wifi.slash',
+                sizeVp: 14,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('%@ is offline: these are the models last read there', this.detail!.session!.machineName))
+                .fontSize(12.5)
+                .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+            .backgroundColor(this.palette.fill)
+            .borderRadius(10)
+          }
+
           // Vector Search Bar
           Row({ space: 8 }) {
             HermeshSymbol({
@@ -12804,7 +12822,11 @@ export struct SessionDetailView {
                         sizeVp: 16,
                         isDark: this.palette.isDark,
                       })
-                      Text(prov.displayName.length > 0 ? prov.displayName : codingAgentTitle(prov.instanceId))
+                      Text(
+                        !prov.authenticated
+                          ? `${prov.displayName.length > 0 ? prov.displayName : codingAgentTitle(prov.instanceId)} · ${L('Signed out')}`
+                          : (prov.displayName.length > 0 ? prov.displayName : codingAgentTitle(prov.instanceId))
+                      )
                         .fontSize(12)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(this.palette.inkSecondary)

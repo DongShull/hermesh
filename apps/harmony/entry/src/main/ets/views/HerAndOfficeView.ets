@@ -87,6 +87,7 @@ import {
 import { CollapsibleBubbleText } from '../render/CollapsibleBubbleText';
 import { MarkdownView } from '../render/MarkdownView';
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
+import { fastHighlightFallback, HighlightToken } from '../render/RenderEngines';
 import { readBinaryFile, writeBinaryFileAtomic } from '../security/HuksSigner';
 
 function herTimerClock(totalSeconds: number): string {
@@ -4135,8 +4136,8 @@ export struct HerPane {
   renderPreviewCodeLines() {
     Column() {
       ForEach(
-        this.previewCodeText.split('\n'),
-        (line: string, idx: number) => {
+        fastHighlightFallback(this.previewCodeText, this.palette.isDark).lines,
+        (tokens: Array<HighlightToken>, idx: number) => {
           Row({ space: 0 }) {
             Text(`${idx + 1}`)
               .width(44)
@@ -4150,19 +4151,29 @@ export struct HerPane {
               .width(0.5)
               .alignSelf(ItemAlign.Stretch)
               .backgroundColor(this.palette.borderSubtle)
-            Text(line.length > 0 ? line : ' ')
+            Text() {
+              if (tokens.length === 0) {
+                Span(' ')
+              } else {
+                ForEach(tokens, (tok: HighlightToken) => {
+                  Span(tok.text)
+                    .fontColor(tok.color)
+                    .fontWeight(tok.bold ? FontWeight.Bold : FontWeight.Regular)
+                    .fontStyle(tok.italic ? FontStyle.Italic : FontStyle.Normal)
+                })
+              }
+            }
               .padding({ left: 10, right: 14, top: 1, bottom: 1 })
               .fontFamily('monospace')
               .fontSize(12.5)
               .lineHeight(19)
-              .fontColor(this.palette.ink)
               .copyOption(CopyOptions.LocalDevice)
               .layoutWeight(1)
           }
           .constraintSize({ minWidth: '100%' })
           .alignItems(VerticalAlign.Top)
         },
-        (line: string, idx: number) => `pcl-${idx}`
+        (_tokens: Array<HighlightToken>, idx: number) => `pcl-${idx}-${this.palette.isDark}`
       )
     }
     .width('100%')
@@ -8224,7 +8235,9 @@ export struct HerPane {
         .border({ width: 0.5, color: this.palette.border })
         .onClick(() => {
           this.connectorsSheetOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
+          const r = createRouteEntry('HerConnectors');
+          r.extra = 'add_custom';
+          AppStore.instance.pushRoute(r);
         })
 
         Row({ space: 8 }) {
@@ -8246,7 +8259,9 @@ export struct HerPane {
         .border({ width: 0.5, color: this.palette.border })
         .onClick(() => {
           this.connectorsSheetOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
+          const r = createRouteEntry('HerConnectors');
+          r.extra = 'add_custom';
+          AppStore.instance.pushRoute(r);
         })
       }
       .width('100%')

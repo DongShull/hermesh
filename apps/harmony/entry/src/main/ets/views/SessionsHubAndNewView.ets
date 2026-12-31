@@ -23,6 +23,7 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  rawfileIconForChannel,
   RunningWaveDotsView,
   RunningTitleView,
   SharedGitDeliveryGlyphView,
@@ -2525,14 +2526,19 @@ export struct SessionsHubView {
         Column({ space: 2 }) {
           // Line 1: (HerSmallCatView in 1-line mode), title (regular weight; unread dot signals unread), proposals pill, status/git mark
           Row({ space: 8 }) {
-            if (row.isHer && !this.showMetadata) {
+            if (row.channelKind.length > 0 && rawfileIconForChannel(row.channelKind).length > 0 && !this.showMetadata) {
+              Image($rawfile(rawfileIconForChannel(row.channelKind)))
+                .width(row.indentLevel > 0 ? 17 : 19)
+                .height(row.indentLevel > 0 ? 17 : 19)
+                .objectFit(ImageFit.Contain)
+            } else if (row.isHer && !this.showMetadata) {
               HerSmallCatView({
                 sizeVp: row.indentLevel > 0 ? 17 : 19,
                 strokeHex: this.palette.inkSecondary,
               })
             }
 
-            if (row.status === 'running') {
+            if (row.status === 'running' || row.titleGenerating) {
               RunningTitleView({ title: row.title, titleSize: row.indentLevel > 0 ? 14 : 15, ink: this.palette.ink,
                 accent: this.palette.brandAccent }).layoutWeight(1)
             } else {
@@ -2592,7 +2598,12 @@ export struct SessionsHubView {
           } else if (this.showMetadata) {
             Row({ space: 8 }) {
               Row({ space: 5 }) {
-                if (row.isHer) {
+                if (row.channelKind.length > 0 && rawfileIconForChannel(row.channelKind).length > 0) {
+                  Image($rawfile(rawfileIconForChannel(row.channelKind)))
+                    .width(14)
+                    .height(14)
+                    .objectFit(ImageFit.Contain)
+                } else if (row.isHer) {
                   HerSmallCatView({
                     sizeVp: 14,
                     strokeHex: this.palette.inkSecondary,
@@ -3325,7 +3336,7 @@ export struct NewSessionView {
 
   private computeStoreTargetSig(): string {
     const s = AppStore.instance;
-    return `${s.newSessionTargetMachineId}|${s.newSessionTargetProjectId}|${s.newSessionTargetAgent}|${s.newSessionRoleIsHer}`;
+    return `${s.newSessionSeq}|${s.newSessionTargetMachineId}|${s.newSessionTargetProjectId}|${s.newSessionTargetAgent}|${s.newSessionRoleIsHer}`;
   }
 
   private restoreNewDraft(): void {

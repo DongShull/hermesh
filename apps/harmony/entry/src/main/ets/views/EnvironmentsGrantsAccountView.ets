@@ -947,8 +947,14 @@ struct MachineDetailRouteView {
       detail !== null && detail.availableUpdateVersion.length > 0
         ? detail.availableUpdateVersion
         : m.availableUpdateVersion;
-    if (avail.length === 0) return false;
-    return isNewerReleaseVersion(avail, m.version);
+    if (avail.length > 0) {
+      return isNewerReleaseVersion(avail, m.version);
+    }
+    const appVer: string = AppStore.instance.world.status.version;
+    if (appVer.length > 0 && m.version.length > 0) {
+      return isNewerReleaseVersion(appVer, m.version);
+    }
+    return false;
   }
 
   private canRemoteUpdateDaemon(m: MachineDto, detail: MachineDetailDto | null): boolean {
@@ -3043,6 +3049,7 @@ struct ProvidersRouteView {
 
   private networkSummary(m: MachineDto, detail: MachineDetailDto | null): string {
     if (!m.online) return '—';
+    if (needsUpdate(m.methods, 'TestNetworkProxy')) return L('Needs Update');
     const exCount: number = this.countProxyExceptions(detail);
     const tail: string = exCount > 0 ? ` · ${L('%lld exceptions', exCount)}` : '';
     if (m.proxyMode === 'direct') return `${L('Direct')}${tail}`;
@@ -4911,7 +4918,11 @@ struct MachineAgentRouteView {
         }
 
         // Per-Provider Proxy Override Inset-Grouped Section
-        if (!this.mustProvider().disabled && this.mustProvider().available) {
+        if (
+          !this.mustProvider().disabled &&
+          this.mustProvider().available &&
+          !needsUpdate(this.findMachine()?.methods, 'TestNetworkProxy')
+        ) {
           Column({ space: 8 }) {
             Text(L('Network'))
               .fontSize(12.5)
@@ -8069,6 +8080,8 @@ struct ProjectDetailRouteView {
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(14)
+          .enabled(this.machineOnline())
+          .opacity(this.machineOnline() ? 1.0 : 0.45)
           .onClick(() => {
             this.showConfirmRemove = true;
           })
@@ -10078,10 +10091,17 @@ struct GrantsListRouteView {
       return L('All computers · Doesn’t expire');
     }
     let lastSec: number = c.lastSeenSec;
+    const botNames: Array<string> = [];
     for (let i = 0; i < this.world.sessions.length; i++) {
       const s: SessionCardDto = this.world.sessions[i];
-      if (s.createdBy === c.clientId && s.updatedAtSec > lastSec) {
-        lastSec = s.updatedAtSec;
+      if (s.createdBy === c.clientId) {
+        if (s.updatedAtSec > lastSec) {
+          lastSec = s.updatedAtSec;
+        }
+        const bot: string = (s.createdAs ?? '').trim();
+        if (bot.length > 0 && !botNames.includes(bot) && botNames.length < 2) {
+          botNames.push(bot);
+        }
       }
     }
     const usedPart: string =
@@ -10090,7 +10110,8 @@ struct GrantsListRouteView {
       c.daysLeft <= 7
         ? L('ends in %lld days', c.daysLeft)
         : L('%lld days left', c.daysLeft);
-    return `${usedPart} · ${expPart}`;
+    const prefix: string = botNames.length > 0 && c.policy === 'custodial' ? `${botNames.join(', ')} · ` : '';
+    return `${prefix}${usedPart} · ${expPart}`;
   }
 
   build() {

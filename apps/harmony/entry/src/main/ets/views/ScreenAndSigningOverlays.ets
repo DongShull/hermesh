@@ -1743,6 +1743,17 @@ export struct ScreenControlOverlay {
       );
       return;
     }
+    if (text.length > 8 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+      if (utf8ByteLength(text) > CLIPBOARD_MAX_BYTES) {
+        this.flashPill(L('Too much text to paste'));
+        return;
+      }
+      this.sendFrame(
+        FRAME_KIND_INPUT,
+        encodeScreenClipboard(text, this.pasteModeForRemote(), this.nextInputOrder(), ++this.keySeq)
+      );
+      return;
+    }
     this.sendFrame(FRAME_KIND_INPUT, this.textFrame(text, true));
   }
 
@@ -3341,10 +3352,12 @@ export struct PairingApprovalSheetView {
         AppStore.instance.closeSheet();
         return;
       }
-      if (guide) {
+      if (p.kind === 'machine' || guide) {
         const match = AppStore.instance.joinMatchOverlay;
         this.joiningDigits = approval.matchCode || match?.digits || '';
-        if (match && match.digits === this.joiningDigits) AppStore.instance.dismissJoinMatchOverlay();
+        if (match && (this.joiningDigits.length === 0 || match.digits === this.joiningDigits)) {
+          AppStore.instance.dismissJoinMatchOverlay();
+        }
       }
       if (p.kind === 'client') {
         this.knownGrantIdsBeforeApproval = beforeGrantIds;

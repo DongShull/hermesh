@@ -3843,7 +3843,7 @@ struct NetworkDiagnosticsRoutePane {
   private heroPresentation(): DiagnosticPresentation {
     const st = this.world.status;
     const m = this.primaryMachine();
-    if (!st.relayConnected && st.relayPhase === 'offline') {
+    if (AppStore.instance.isNetworkOffline() || (!st.relayConnected && st.relayPhase === 'offline')) {
       return {
         symbol: 'wifi.slash',
         statusSymbol: 'exclamationmark.triangle.fill',
@@ -4136,26 +4136,54 @@ struct NetworkDiagnosticsRoutePane {
     };
   }
 
+  private displayMachinesForDiag(): Array<MachineDto> {
+    if (this.machineId.length > 0) {
+      const only = this.world.machines.filter((m: MachineDto) => m.machineId === this.machineId);
+      if (only.length > 0) return only;
+    }
+    return this.world.machines;
+  }
+
+  private networkKindDisplayLabel(kind: string): string {
+    if (kind === 'offline') return L('Offline');
+    if (kind === 'wifi+cell') return `${L('Wi-Fi')} + ${L('Cellular')}`;
+    if (kind === 'wifi') return L('Wi-Fi');
+    if (kind === 'cell') return L('Cellular');
+    return '';
+  }
+
   private thisDevicePresentation(): DiagnosticPresentation {
+    const netKind: string = AppStore.instance.networkKind;
     const isOffline: boolean =
-      !this.world.status.relayConnected && this.world.status.relayPhase === 'offline';
+      AppStore.instance.isNetworkOffline() ||
+      (!this.world.status.relayConnected && this.world.status.relayPhase === 'offline');
     const curDev: DeviceDto | null = this.findCurrentDevice();
     const rawLabel: string = curDev !== null ? curDev.label.trim() : '';
     const hasDistinctLabel: boolean =
       rawLabel.length > 0 && rawLabel !== L('This phone') && rawLabel !== L('This iPhone');
-    const subText: string = isOffline
-      ? hasDistinctLabel
-        ? `${rawLabel} · ${L('No network')}`
-        : L('No network')
-      : hasDistinctLabel
-        ? rawLabel
-        : 'HarmonyOS';
+    const netLabel: string = this.networkKindDisplayLabel(netKind);
+    const subParts: Array<string> = [];
+    if (hasDistinctLabel) subParts.push(rawLabel);
+    if (isOffline) {
+      subParts.push(L('No network'));
+    } else if (netLabel.length > 0) {
+      subParts.push(netLabel);
+    } else if (!hasDistinctLabel) {
+      subParts.push('HarmonyOS');
+    }
+    const sym: string = isOffline
+      ? 'wifi.slash'
+      : netKind.includes('wifi')
+        ? 'wifi'
+        : netKind === 'cell'
+          ? 'waveform'
+          : 'iphone';
     const info: DiagnosticPresentation = {
-      symbol: 'iphone',
+      symbol: sym,
       statusSymbol: isOffline ? 'exclamationmark.triangle.fill' : 'checkmark.circle.fill',
       title: L('This phone'),
-      subtitle: subText,
-      badge: isOffline ? L('No network') : L('Healthy'),
+      subtitle: subParts.join(' · '),
+      badge: isOffline ? L('No network') : (netLabel.length > 0 ? netLabel : L('Healthy')),
       colorHex: isOffline ? this.palette.warning : this.palette.success,
       softBgHex: isOffline ? this.palette.warningSoft : this.palette.successSoft,
       iconColorHex: isOffline ? this.palette.danger : this.palette.brandAccent,
@@ -4235,7 +4263,7 @@ struct NetworkDiagnosticsRoutePane {
           .alignItems(HorizontalAlign.Start)
 
           // 3. Machines Tunnels
-          if (this.world.machines.length > 0) {
+          if (this.displayMachinesForDiag().length > 0) {
             Column({ space: 6 }) {
               Text(L('Machines'))
                 .fontSize(12.5)
@@ -4245,12 +4273,12 @@ struct NetworkDiagnosticsRoutePane {
 
               Column() {
                 ForEach(
-                  this.world.machines,
+                  this.displayMachinesForDiag(),
                   (m: MachineDto, idx: number) => {
-                    this.renderMachineDiagRow(m, idx < this.world.machines.length - 1)
+                    this.renderMachineDiagRow(m, idx < this.displayMachinesForDiag().length - 1)
                   },
                   (m: MachineDto, idx: number) =>
-                    `diag-m-${idx}-${this.world.machines.length}-${m.machineId}-${m.name}-${m.platform}-${m.online}-${m.tunnelPhase}-${m.tunnelPath}-${m.tunnelRttMs}-${m.tunnelLastError}-${m.unreachableError}-${this.isTrustedDeviceMachine(m.machineId)}`
+                    `diag-m-${idx}-${this.displayMachinesForDiag().length}-${m.machineId}-${m.name}-${m.platform}-${m.online}-${m.tunnelPhase}-${m.tunnelPath}-${m.tunnelRttMs}-${m.tunnelLastError}-${m.unreachableError}-${this.isTrustedDeviceMachine(m.machineId)}`
                 )
               }
               .width('100%')
@@ -10674,6 +10702,44 @@ struct ConnectAgentSheetPane {
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center)
+              }
+
+              if (
+                this.connectMethod === 'cli' &&
+                this.selectedAgentId === 'claude'
+              ) {
+                Row({ space: 6 }) {
+                  Text(L('In claude.ai or the Claude mobile app?'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                  Text(L('Use MCP'))
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.brandAccent)
+                    .onClick(() => {
+                      this.connectMethod = 'mcp';
+                    })
+                }
+                .width('100%')
+              } else if (
+                this.connectMethod === 'mcp' &&
+                (this.selectedAgentId === 'claude' ||
+                  this.selectedAgentId === 'grok' ||
+                  this.selectedAgentId === 'muse')
+              ) {
+                Row({ space: 6 }) {
+                  Text(L('Can it run shell commands?'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                  Text(L('Use the CLI'))
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.brandAccent)
+                    .onClick(() => {
+                      this.connectMethod = 'cli';
+                    })
+                }
+                .width('100%')
               }
 
               Row({ space: 10 }) {

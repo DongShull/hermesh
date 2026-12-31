@@ -3348,7 +3348,7 @@ export struct PostSetupGuideView {
   }
 
   private isSessionActive(s: SessionCardDto): boolean {
-    return s.status === 'running';
+    return s.status === 'running' || s.status === 'waiting';
   }
 
   private primaryMachineId(): string {

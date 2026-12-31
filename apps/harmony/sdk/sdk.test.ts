@@ -10297,4 +10297,52 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.match(appModel, /await eng\.lookupPairingCode\(parsed\.code\);\s*\} catch \(err\) \{\s*this\.showProblem/);
     assert.match(appModel, /belongs to another Hermesh account/);
   });
+
+  test("Audit low-priority parity fixes (items 26-30): Her code highlight/cleared guard/custom connector, channel icon & titleGenerating, model offline/signed-out, diag network kind, notice failureAdvice, env/guide/screen polish", () => {
+    const herView = readHarmony("entry/src/main/ets/views/HerAndOfficeView.ets");
+    assert.match(herView, /fastHighlightFallback\(this\.previewCodeText/);
+    assert.match(herView, /r\.extra = 'add_custom'/);
+
+    const subPages = readHarmony("entry/src/main/ets/views/HerSubPagesView.ets");
+    assert.match(subPages, /fastHighlightFallback\(this\.versionPreviewCodeText/);
+    assert.match(subPages, /!this\.deliverableFromClearedConversation\(this\.selectedFile\)/);
+    assert.match(subPages, /autoOpenCustom: this\.route\.extra === 'add_custom'/);
+
+    const drawer = readHarmony("entry/src/main/ets/views/OverviewAndSessionsView.ets");
+    assert.match(drawer, /rawfileIconForChannel\(row\.channelKind\)/);
+    assert.match(drawer, /row\.status === 'running' \|\| row\.titleGenerating/);
+
+    const detail = readHarmony("entry/src/main/ets/views/SessionDetailView.ets");
+    assert.match(detail, /these are the models last read there/);
+    assert.match(detail, /L\('Signed out'\)/);
+
+    const sheets = readHarmony("entry/src/main/ets/views/AccountSettingsAndSheetsView.ets");
+    assert.match(sheets, /networkKindDisplayLabel/);
+    assert.match(sheets, /displayMachinesForDiag/);
+    assert.match(sheets, /L\('Use MCP'\)/);
+    assert.match(sheets, /L\('Use the CLI'\)/);
+
+    const env = readHarmony("entry/src/main/ets/views/EnvironmentsGrantsAccountView.ets");
+    assert.match(env, /!needsUpdate\(this\.findMachine\(\)\?\.methods, 'TestNetworkProxy'\)/);
+    assert.match(env, /s\.createdAs/);
+    assert.match(env, /\.enabled\(this\.machineOnline\(\)\)/);
+
+    const onboarding = readHarmony("entry/src/main/ets/views/OnboardingView.ets");
+    assert.match(onboarding, /return s\.status === 'running' \|\| s\.status === 'waiting';/);
+
+    const screen = readHarmony("entry/src/main/ets/views/ScreenAndSigningOverlays.ets");
+    assert.match(screen, /if \(p\.kind === 'machine' \|\| guide\)/);
+    assert.match(screen, /encodeScreenClipboard\(text, this\.pasteModeForRemote\(\)/);
+
+    const formattedFail = formatNoticeContent(
+      create(NoticeSchema, {
+        kind: "failure",
+        sessionId: "s1",
+        title: "Build",
+        failure: FailureKind.QUOTA,
+        failureMessage: "raw 429 quota exceeded",
+      }),
+    );
+    assert.ok(formattedFail.body.length > 0 && formattedFail.body !== "raw 429 quota exceeded");
+  });
 });

@@ -121,6 +121,7 @@ import {
   PickedLocalFileDto,
 } from '../model/AppModel';
 import { MarkdownView } from '../render/MarkdownView';
+import { fastHighlightFallback, HighlightToken } from '../render/RenderEngines';
 import { readBinaryFile } from '../security/HuksSigner';
 import { HerAvatarView } from './HerAndOfficeView';
 
@@ -5012,8 +5013,8 @@ struct HerFilesPageView {
   renderVersionPreviewCode() {
     Column() {
       ForEach(
-        this.versionPreviewCodeText.split('\n'),
-        (line: string, idx: number) => {
+        fastHighlightFallback(this.versionPreviewCodeText, this.palette.isDark).lines,
+        (tokens: Array<HighlightToken>, idx: number) => {
           Row({ space: 0 }) {
             Text(`${idx + 1}`)
               .width(44)
@@ -5027,19 +5028,29 @@ struct HerFilesPageView {
               .width(0.5)
               .alignSelf(ItemAlign.Stretch)
               .backgroundColor(this.palette.borderSubtle)
-            Text(line.length > 0 ? line : ' ')
+            Text() {
+              if (tokens.length === 0) {
+                Span(' ')
+              } else {
+                ForEach(tokens, (tok: HighlightToken) => {
+                  Span(tok.text)
+                    .fontColor(tok.color)
+                    .fontWeight(tok.bold ? FontWeight.Bold : FontWeight.Regular)
+                    .fontStyle(tok.italic ? FontStyle.Italic : FontStyle.Normal)
+                })
+              }
+            }
               .padding({ left: 10, right: 14, top: 1, bottom: 1 })
               .fontFamily('monospace')
               .fontSize(12.5)
               .lineHeight(19)
-              .fontColor(this.palette.ink)
               .copyOption(CopyOptions.LocalDevice)
               .layoutWeight(1)
           }
           .constraintSize({ minWidth: '100%' })
           .alignItems(VerticalAlign.Top)
         },
-        (line: string, idx: number) => `vpc-${idx}`
+        (_tokens: Array<HighlightToken>, idx: number) => `vpc-${idx}-${this.palette.isDark}`
       )
     }
     .width('100%')
@@ -5068,14 +5079,16 @@ struct HerFilesPageView {
               .maxLines(1)
               .layoutWeight(1)
 
-            Text(herL('Show in Conversation'))
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.accentText)
-              .onClick(() => {
-                const f = this.selectedFile;
-                if (f !== null) this.showDeliverableInConversation(f, this.selectedVersionIdx);
-              })
+            if (!this.deliverableFromClearedConversation(this.selectedFile)) {
+              Text(herL('Show in Conversation'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+                .onClick(() => {
+                  const f = this.selectedFile;
+                  if (f !== null) this.showDeliverableInConversation(f, this.selectedVersionIdx);
+                })
+            }
 
             Text(L('Reply'))
               .fontSize(13.5)
@@ -10526,6 +10539,7 @@ struct HerConnectorConnectModal {
 
 @Component
 struct HerConnectorsPageView {
+  @Prop autoOpenCustom: boolean = false;
   @Prop @Watch('onConnectorsRevChanged') herState: HerMainStateDto = emptySubHerState();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   private lastConnectorsRev: number = -1;
@@ -10552,6 +10566,14 @@ struct HerConnectorsPageView {
 
   aboutToAppear(): void {
     this.reloadConnectors();
+    if (this.autoOpenCustom) {
+      this.connectName = '';
+      this.connectTitle = '';
+      this.connectUrl = '';
+      this.connectTokenUrl = '';
+      this.connectCurated = false;
+      this.connectOpen = true;
+    }
   }
 
   private isConnectorsOffline(): boolean {
@@ -16569,6 +16591,7 @@ export struct HerRouteDispatcherView {
         })
       } else if (this.route.kind === 'HerConnectors') {
         HerConnectorsPageView({
+          autoOpenCustom: this.route.extra === 'add_custom',
           herState: this.herState,
           palette: this.palette,
         })

@@ -937,6 +937,7 @@ export interface SessionCardDto {
   providerSessionRef: string;
   offlineQueued: boolean;
   createdBy: string;
+  createdAs: string;
   currentTool: string;
   turnStartedAtSec: number;
   unread: boolean;
@@ -1998,6 +1999,7 @@ function mapSession(
     providerSessionRef: s.providerSessionRef ?? "",
     offlineQueued: s.offlineQueued === true,
     createdBy: s.createdBy ?? "",
+    createdAs: s.createdAs ?? "",
     currentTool: s.progress?.currentTool ?? "",
     turnStartedAtSec: Number(s.progress?.turnStartedAt?.seconds ?? 0n),
     unread: unreadIds ? unreadIds.has(s.sessionId) : false,
@@ -2078,6 +2080,7 @@ function emptySessionCard(): SessionCardDto {
     providerSessionRef: "",
     offlineQueued: false,
     createdBy: "",
+    createdAs: "",
     currentTool: "",
     turnStartedAtSec: 0,
     unread: false,

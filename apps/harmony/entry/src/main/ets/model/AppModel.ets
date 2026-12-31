@@ -453,6 +453,7 @@ export class AppStore {
   newSessionTargetProjectId: string = '';
   newSessionTargetAgent: string = '';
   newSessionRoleIsHer: boolean = false;
+  newSessionSeq: number = 0;
   herRevealRunId: string = '';
   herRevealMessageKey: string = '';
 
@@ -1186,6 +1187,7 @@ export class AppStore {
       this.newSessionTargetProjectId = projectId;
       this.newSessionTargetAgent = agent;
       this.newSessionRoleIsHer = roleIsHer;
+      this.newSessionSeq++;
       this.selectedSessionId = '';
       this.rootSessionId = '';
       this.rootMachineId = '';
