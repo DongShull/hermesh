@@ -859,9 +859,9 @@ struct AccountSettingsRootPane {
       .padding({ left: 16, right: 16, top: 8, bottom: 10 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
 
-      Scroll() {
-        Column({ space: 20 }) {
-          // 1. Account Summary Card
+      List({ space: 20 }) {
+        // 1. Account Summary Card
+        ListItem() {
           Row({ space: 14 }) {
             AccountAvatarView({
               status: this.world.status,
@@ -908,8 +908,10 @@ struct AccountSettingsRootPane {
           .onClick(() => {
             AppStore.instance.pushRoute(createRouteEntry('Account'));
           })
+        }
 
-          // 2. This Device Section
+        // 2. This Device Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('This phone'))
               .fontSize(12.5)
@@ -946,9 +948,11 @@ struct AccountSettingsRootPane {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
+        }
 
-          // 3. Workspace Section (Her, Devices, Grants/Access, Sharing)
-          Column() {
+        // 3. Workspace Section (Her, Devices, Grants/Access, Sharing)
+        ListItemGroup() {
+          ListItem() {
             this.renderNavRow(
               '__her_cat__',
               'Her',
@@ -958,6 +962,8 @@ struct AccountSettingsRootPane {
                 this.openHerFromSettings();
               }
             )
+          }
+          ListItem() {
             this.renderNavRow(
               'laptopcomputer',
               L('Devices'),
@@ -967,6 +973,8 @@ struct AccountSettingsRootPane {
                 AppStore.instance.pushRoute(createRouteEntry('Devices'));
               }
             )
+          }
+          ListItem() {
             this.renderNavRow(
               'key',
               L('Access'),
@@ -976,7 +984,9 @@ struct AccountSettingsRootPane {
                 AppStore.instance.pushRoute(createRouteEntry('Grants'));
               }
             )
-            if (this.world.sharingAvailable) {
+          }
+          if (this.world.sharingAvailable) {
+            ListItem() {
               this.renderNavRow(
                 'person.2',
                 L('Sharing'),
@@ -988,12 +998,14 @@ struct AccountSettingsRootPane {
               )
             }
           }
-          .width('100%')
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-          .border({ width: 0.5, color: this.palette.border })
+        }
+        .width('100%')
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
 
-          // 4. Environments Section
+        // 4. Environments Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('Environments'))
               .fontSize(12.5)
@@ -1037,8 +1049,10 @@ struct AccountSettingsRootPane {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
+        }
 
-          // 5. About Section
+        // 5. About Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('About'))
               .fontSize(12.5)
@@ -1104,12 +1118,12 @@ struct AccountSettingsRootPane {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 16, bottom: 28 })
       }
       .width('100%')
       .layoutWeight(1)
-      .align(Alignment.Top)
+      .padding({ left: 16, right: 16 })
+      .contentStartOffset(16)
+      .contentEndOffset(28)
     }
     .width('100%')
     .height('100%')
