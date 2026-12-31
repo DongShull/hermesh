@@ -95,6 +95,8 @@ import {
   MessageQuoteSchema,
   ModelSelectionSchema,
   ProposalStatus,
+  UpdateProposalRequestSchema,
+  UpdateProposalResponseSchema,
   UpdateSessionRequestSchema,
   UpdateSessionResponseSchema,
   WorkspaceStrategySchema,
@@ -8094,7 +8096,9 @@ describe("P0 iOS parity batch (P0-1 through P0-15)", () => {
       openStream() { return 1; },
       closeStream() {},
     });
-    await client.setHerCommandConnector({ machineId: "m1" });
+    await client.setHerCommandConnector({ machineId: "m1" }, false);
+    assert.equal(seenExpected, undefined);
+    await client.setHerCommandConnector({ machineId: "m1" }, true);
     assert.deepEqual(seenExpected, { types: ["hermesh.identity.v1.AdminCommand"] });
 
     // MCP OAuth cancellation sends mcp/login_cancel and records cancellation for the poll loop.
@@ -10060,5 +10064,169 @@ describe("Harmony session quota strip", () => {
     const stopped = reads;
     t.mock.timers.tick(240_000);
     assert.equal(reads, stopped);
+  });
+});
+
+describe("Audit high-priority parity fixes (items 1-8)", () => {
+  const harmonyRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const readHarmony = (rel: string): string => fs.readFileSync(path.join(harmonyRoot, rel), "utf8");
+
+  test("Item 1: expected non-firstSetup biometric cancel falls back to signing modal instead of orphaning RPC", async () => {
+    const appModel = readHarmony("entry/src/main/ets/model/AppModel.ets");
+    const methods = appModel.slice(
+      appModel.indexOf("      (batch: SigningBatchDto) => {"),
+      appModel.indexOf("  async confirmOwnerBiometric"),
+    );
+    const signBatchWithHuks = async () => {
+      throw new Error("authentication failed (12500003)");
+    };
+    const q = runInNewContext(stripTypeScriptTypes(`
+      class Queue {
+        signingBatch = null; signingQueue = []; silentSigningBatch = null;
+        joinMatchOverlay = null; signingBusy = false; setupCancelled = false;
+        signingError = ''; e2eAllowNoPin = false; privacy = false;
+        problems = []; rejected = []; submitted = 0;
+        notify() {}
+        showProblem(msg) { this.problems.push(msg); }
+        setPrivacyScreen(value) { this.privacy = value; return true; }
+        engine = {
+          rejectSigningBatch: async (ids) => { this.rejected.push(ids); },
+          getSigningPayloads: () => [{ id: "1", message: new Uint8Array(1), createRootKey: false }],
+          computeBatchJoinMatch: () => null,
+          submitSignatures: async () => { this.submitted++; }
+        };
+        bind(eng) { eng.startWatching(
+        ${methods}
+      }
+      const q = new Queue();
+      q.bind({ startWatching(push, cancel) { q.push = push; q.cancel = cancel; } });
+      q;
+    `), { DEBUG: false, signBatchWithHuks, L: String, Error }) as {
+      signingBatch: { batchId?: string } | null;
+      signingError: string;
+      privacy: boolean;
+      problems: string[];
+      rejected: string[][];
+      push(batch: object): void;
+    };
+    q.push({ batchId: "pair-1", requestIds: ["r1"], refusalError: "", firstSetup: false, expected: true });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(q.signingBatch?.batchId, "pair-1", "must fall back to visible signing sheet");
+    assert.equal(q.signingError, "", "user cancel shows sheet cleanly without raw error code");
+    assert.equal(q.problems.length, 0);
+    assert.equal(q.rejected.length, 0);
+    assert.equal(q.privacy, true);
+  });
+
+  test("Item 2 & 4 & 5: Her command connector owner-only bypass, proposal edit preserves attachments/quotes, and machineFilter slices after filtering", async () => {
+    const herCtrl = readHarmony("sdk/herController.ts");
+    assert.match(herCtrl, /setHerCommandConnector\([\s\S]*?parsed\?\.askedBy === "owner"/);
+
+    // Item 4: actOnProposal edit sends attachments & quotes
+    let sentEdit: unknown = null;
+    const liveEng = HermeshEngine.createLive({
+      async unary(method, body) {
+        if (method.endsWith("UpdateProposal")) {
+          sentEdit = fromBinary(UpdateProposalRequestSchema, body);
+          const resp = toBinary(UpdateProposalResponseSchema, create(UpdateProposalResponseSchema, {}));
+          return resp.buffer.slice(resp.byteOffset, resp.byteOffset + resp.byteLength) as ArrayBuffer;
+        }
+        return new ArrayBuffer(0);
+      },
+      openStream() { return 1; },
+      closeStream() {},
+    });
+    try {
+      await liveEng.actOnProposal(
+        "m1",
+        "s1",
+        "p1",
+        2,
+        "edit",
+        "updated",
+        [{ blobSha256: "abc", name: "a.png", mimeType: "image/png", sizeBytes: 42 }],
+        [{ itemId: "i1", own: false, text: "quoted", partial: true, note: "n", mark: false, side: false }],
+      );
+      const req = sentEdit as ReturnType<typeof fromBinary<typeof UpdateProposalRequestSchema>>;
+      assert.equal(req.change.case, "edit");
+      if (req.change.case === "edit") {
+        assert.equal(req.change.value.text, "updated");
+        assert.equal(req.change.value.attachments.length, 1);
+        assert.equal(req.change.value.attachments[0]?.blobSha256, "abc");
+        assert.equal(req.change.value.quotes.length, 1);
+        assert.equal(req.change.value.quotes[0]?.itemId, "i1");
+      }
+    } finally {
+      liveEng.stop();
+    }
+
+    // Item 5: machineFilter filters BEFORE section initial limit (8)
+    const nowSec = Math.floor(Date.now() / 1000);
+    const sessions = [];
+    for (let i = 0; i < 10; i++) {
+      sessions.push(
+        create(SessionSchema, {
+          sessionId: `m1-s${i}`,
+          machineId: "m1",
+          projectId: "proj",
+          agent: "claude",
+          title: `M1 ${i}`,
+          status: SessionStatus.IDLE,
+          updatedAt: create(TimestampSchema, { seconds: BigInt(nowSec - i) }),
+          createdAt: create(TimestampSchema, { seconds: BigInt(nowSec - i) }),
+        }),
+      );
+    }
+    sessions.push(
+      create(SessionSchema, {
+        sessionId: "m2-s0",
+        machineId: "m2",
+        projectId: "proj",
+        agent: "claude",
+        title: "M2 older than top 8",
+        status: SessionStatus.IDLE,
+        updatedAt: create(TimestampSchema, { seconds: BigInt(nowSec - 100) }),
+        createdAt: create(TimestampSchema, { seconds: BigInt(nowSec - 100) }),
+      }),
+    );
+    const mWorld = {
+      ...emptyWorld,
+      loaded: true,
+      machines: [
+        create(MachineSchema, { machineId: "m1", machineName: "M1", online: true }),
+        create(MachineSchema, { machineId: "m2", machineName: "M2", online: true }),
+      ],
+      sessions,
+    };
+    const m2Sections = projectSessionSections(
+      mWorld,
+      { grouping: "status", sort: "default", nest: true, showArchived: false, machineFilter: "m2" },
+      new Set(),
+      new Set(),
+      new Set(),
+    );
+    const m2Rows = m2Sections.flatMap((s) => s.rows);
+    assert.equal(m2Rows.length, 1);
+    assert.equal(m2Rows[0]?.sessionId, "m2-s0");
+  });
+
+  test("Item 3, 6, 7, 8: collaborator gating, folder browser tooOld fallback, provider refresh/replace key, and Her archive check", () => {
+    const detail = readHarmony("entry/src/main/ets/views/SessionDetailView.ets");
+    assert.match(detail, /private answersReadOnly\(\): boolean/);
+    assert.match(detail, /private isCollaboratorOffline\(\): boolean/);
+    assert.match(detail, /Your answer waits for %@ to confirm it\./);
+    assert.match(detail, /startEditingProposalInComposer\(prop\)/);
+    assert.match(detail, /canRun: !this\.isSharedSession\(\) && this\.detail\?\.session\?\.status !== 'archived'/);
+
+    const sheets = readHarmony("entry/src/main/ets/views/AccountSettingsAndSheetsView.ets");
+    assert.match(sheets, /const tooOld: boolean = needsUpdate\(this\.currentMachine\(\)\?\.methods, 'ListFolders', this\.browserError\);[\s\S]*?if \(this\.browserOpen && !tooOld\)/);
+
+    const subPages = readHarmony("entry/src/main/ets/views/HerSubPagesView.ets");
+    assert.match(subPages, /if \(!this\.providerRow\.isPlan \|\| this\.providerRow\.dynamicModels\)/);
+    assert.match(subPages, /this\.replaceError = err instanceof Error \? err\.message : String\(err\)/);
+
+    const herView = readHarmony("entry/src/main/ets/views/HerAndOfficeView.ets");
+    assert.match(herView, /eng\.checkSessionArchive\(mid, sid\)/);
+    assert.match(herView, /ArchiveConfirmModal\(\{/);
   });
 });

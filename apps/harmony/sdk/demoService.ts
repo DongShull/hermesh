@@ -5451,6 +5451,8 @@ export function createDemoController(): DemoController {
           if (updated) {
             if (r.change.case === "edit") {
               updated.text = r.change.value.text;
+              updated.attachments = r.change.value.attachments;
+              updated.quotes = r.change.value.quotes;
               updated.revision += 1;
             } else if (r.change.case === "withdraw" && r.change.value) {
               updated.status = ProposalStatus.WITHDRAWN;

@@ -6830,7 +6830,8 @@ struct AddProjectSheetPane {
   private submitTypedPathModal(): void {
     const next: string = normalizeBrowserPath(this.typedPathDraft);
     this.typePathModalOpen = false;
-    if (this.browserOpen) {
+    const tooOld: boolean = needsUpdate(this.currentMachine()?.methods, 'ListFolders', this.browserError);
+    if (this.browserOpen && !tooOld) {
       this.browseTo(next);
     } else {
       this.chooseFolder(next, null);

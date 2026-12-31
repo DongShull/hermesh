@@ -5402,7 +5402,36 @@ export class HermeshEngine {
     revision: number,
     action: string,
     editedText?: string,
+    editedAttachments?: AttachmentRefDto[],
+    editedQuotes?: MessageQuoteDto[],
   ): Promise<void> {
+    const buildEdit = (
+      text: string,
+      attachments?: AttachmentRefDto[],
+      quotes?: MessageQuoteDto[],
+    ) =>
+      create(MessageEditSchema, {
+        text,
+        attachments: (attachments ?? []).map((a) =>
+          create(AttachmentRefSchema, {
+            blobSha256: a.blobSha256,
+            name: a.name,
+            mimeType: a.mimeType,
+            sizeBytes: BigInt(Math.max(0, Math.trunc(a.sizeBytes))),
+          }),
+        ),
+        quotes: (quotes ?? []).map((q) =>
+          create(MessageQuoteSchema, {
+            itemId: q.itemId,
+            own: q.own,
+            text: q.text,
+            partial: q.partial,
+            note: q.note,
+            mark: q.mark,
+            side: q.side === true,
+          }),
+        ),
+      });
     const norm = action.trim().toLowerCase();
     if (norm === "send" || norm === "approve") {
       let effectiveRev = revision;
@@ -5414,7 +5443,7 @@ export class HermeshEngine {
           revision,
           change: {
             case: "edit",
-            value: create(MessageEditSchema, { text: editedText }),
+            value: buildEdit(editedText, editedAttachments, editedQuotes),
           },
         });
         effectiveRev = edited.proposal?.revision ?? revision + 1;
@@ -5446,7 +5475,7 @@ export class HermeshEngine {
         revision,
         change: {
           case: "edit",
-          value: create(MessageEditSchema, { text: editedText ?? "" }),
+          value: buildEdit(editedText ?? "", editedAttachments, editedQuotes),
         },
       });
       return;

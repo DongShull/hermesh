@@ -1524,39 +1524,9 @@ export struct SessionsHubView {
       newestFirst: this.newestFirst,
       nest: this.nest,
       showArchived: this.showArchived,
+      machineFilter: this.machineFilter.length > 0 ? this.machineFilter : undefined,
     };
-    const raw = eng.getSessionSections(opts, [], this.expandedParents, this.selectedSessionId);
-    if (this.machineFilter.length === 0) {
-      return raw;
-    }
-    const filtered: Array<SessionSectionDto> = [];
-    for (let i = 0; i < raw.length; i++) {
-      const sec = raw[i];
-      const matchingRows: Array<SessionTreeRowDto> = [];
-      for (let j = 0; j < sec.rows.length; j++) {
-        if (sec.rows[j].machineId === this.machineFilter) {
-          matchingRows.push(sec.rows[j]);
-        }
-      }
-      if (matchingRows.length > 0 || sec.targetMachineId === this.machineFilter) {
-        const copy: SessionSectionDto = {
-          id: sec.id,
-          key: sec.key,
-          title: sec.title,
-          grouping: sec.grouping,
-          totalCount: matchingRows.length,
-          hiddenCount: sec.targetMachineId === this.machineFilter ? sec.hiddenCount : 0,
-          urgentMark: sec.urgentMark,
-          canStartScoped: sec.canStartScoped,
-          targetMachineId: sec.targetMachineId.length > 0 ? sec.targetMachineId : this.machineFilter,
-          targetProjectId: sec.targetProjectId,
-          targetAgent: sec.targetAgent,
-          rows: matchingRows,
-        };
-        filtered.push(copy);
-      }
-    }
-    return filtered;
+    return eng.getSessionSections(opts, [], this.expandedParents, this.selectedSessionId);
   }
 
   private isSectionCollapsed(secKey: string): boolean {

@@ -4010,15 +4010,18 @@ export class HerController {
       const prevState = this.liveView.cards[cardId]?.state ?? this.answeredCards.get(cardId)?.state ?? "open";
       const isRetrying = prevState === "retry";
       if (conn && conn.command && !conn.reconnect && !isRetrying && this.selectedMachineId) {
-        await this.client.setHerCommandConnector({
-          machineId: this.selectedMachineId,
-          connector: {
-            name: conn.name,
-            command: conn.command,
-            args: conn.args,
-            env: conn.env,
+        await this.client.setHerCommandConnector(
+          {
+            machineId: this.selectedMachineId,
+            connector: {
+              name: conn.name,
+              command: conn.command,
+              args: conn.args,
+              env: conn.env,
+            },
           },
-        });
+          parsed?.askedBy === "owner",
+        );
       }
       answerPayload = {
         decision: "approve",
@@ -5183,7 +5186,7 @@ export class HerController {
         credential,
         credentialSource: asString(pr.credential_source),
         isPlan: plan !== null,
-        keyUrl: asString(plan?.key_url),
+        keyUrl: asString(plan?.key_url) || asString(pr.key_url),
         modelsCount: asNumber(listing?.models),
         shownCount: asNumber(listing?.shown),
         refreshing: asBool(listing?.refreshing),

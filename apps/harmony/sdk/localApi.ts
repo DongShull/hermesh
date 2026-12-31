@@ -1434,14 +1434,17 @@ export class HarmonyClient {
     );
   }
 
-  setHerCommandConnector(init: MessageInitShape<typeof SetHerCommandConnectorRequestSchema>) {
+  setHerCommandConnector(
+    init: MessageInitShape<typeof SetHerCommandConnectorRequestSchema>,
+    expectSigning: boolean = false,
+  ) {
     return this.call(
       "SetHerCommandConnector",
       SetHerCommandConnectorRequestSchema,
       SetHerCommandConnectorResponseSchema,
       init,
       SIGNED_RPC_TIMEOUT_MS,
-      { types: [SIGNING_TYPES.ADMIN_COMMAND] },
+      expectSigning ? { types: [SIGNING_TYPES.ADMIN_COMMAND] } : undefined,
     );
   }
 

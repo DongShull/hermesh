@@ -2056,9 +2056,12 @@ export class AppStore {
       if (!active()) return;
       const msg = err instanceof Error ? err.message : JSON.stringify(err);
       const lowerMsg = msg.toLowerCase();
-      const authDismissed = batch.firstSetup && batch.expected === true &&
-        (msg.indexOf('authentication failed') === 0 || lowerMsg.indexOf('authentication cancel') >= 0 ||
-          msg.indexOf('12500003') >= 0 || msg.indexOf('12500011') >= 0);
+      const authCancelled =
+        msg.indexOf('authentication failed') === 0 ||
+        lowerMsg.indexOf('authentication cancel') >= 0 ||
+        msg.indexOf('12500003') >= 0 ||
+        msg.indexOf('12500011') >= 0;
+      const authDismissed = batch.firstSetup && batch.expected === true && authCancelled;
       if (authDismissed) {
         // iOS Signer.approve(quiet:): a cancelled first-setup biometric denies the batch silently.
         this.setupCancelled = true;
@@ -2080,10 +2083,13 @@ export class AppStore {
           ? L('Set a screen lock PIN or biometric in HarmonyOS Settings to protect your Hermesh owner key.')
           : msg;
       if (silent) {
+        // Match iOS Signer.approve(_:quiet:): fall back to the signing sheet so the user can retry or deny cleanly.
         if (this.silentSigningBatch === batch) this.silentSigningBatch = null;
-        this.showProblem(displayMsg);
+        this.signingBatch = batch;
+        this.signingError = authCancelled ? '' : displayMsg;
+        this.setPrivacyScreen(true);
       } else {
-        this.signingError = displayMsg;
+        this.signingError = authCancelled ? '' : displayMsg;
       }
     } finally {
       if (this.engine === eng) {

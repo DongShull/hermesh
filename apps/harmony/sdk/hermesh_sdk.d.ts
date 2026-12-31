@@ -980,6 +980,7 @@ export interface SessionListOptionsDto {
   newestFirst?: boolean;
   nest: boolean;
   showArchived: boolean;
+  machineFilter?: string;
 }
 
 export interface SessionSearchFilterDto {
@@ -3705,7 +3706,9 @@ export declare class HermeshEngine {
     proposalId: string,
     revision: number,
     action: string,
-    editedText?: string
+    editedText?: string,
+    editedAttachments?: AttachmentRefDto[],
+    editedQuotes?: MessageQuoteDto[]
   ): Promise<void>;
   publishOrUpdateWebPage(sessionId: string, publicMode: boolean): Promise<SessionPublishInfoDto | null>;
   setWebPageVisibility(publishId: string, publicMode: boolean): Promise<void>;

@@ -8041,6 +8041,8 @@ struct HerProviderPageView {
   @State refreshing: boolean = false;
   @State replaceOpen: boolean = false;
   @State replaceKeyDraft: string = '';
+  @State replaceBusy: boolean = false;
+  @State replaceError: string = '';
   @State confirmRemoveOpen: boolean = false;
 
   aboutToAppear(): void {
@@ -8271,8 +8273,11 @@ struct HerProviderPageView {
             .height('100%')
             .backgroundColor('#66000000')
             .onClick(() => {
-              this.replaceKeyDraft = '';
-              this.replaceOpen = false;
+              if (!this.replaceBusy) {
+                this.replaceKeyDraft = '';
+                this.replaceError = '';
+                this.replaceOpen = false;
+              }
             })
 
           Column({ space: 12 }) {
@@ -8283,7 +8288,9 @@ struct HerProviderPageView {
 
             TextInput({
               text: this.replaceKeyDraft,
-              placeholder: L('API Key'),
+              placeholder: this.providerRow?.isPlan
+                ? herL('Paste this plan’s API key')
+                : L('API Key'),
             })
               .type(InputType.Password)
               .width('100%')
@@ -8292,9 +8299,38 @@ struct HerProviderPageView {
               .fontColor(this.palette.ink)
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(10)
+              .enabled(!this.replaceBusy)
               .onChange((v: string) => {
                 this.replaceKeyDraft = v;
+                if (this.replaceError.length > 0) {
+                  this.replaceError = '';
+                }
               })
+
+            if (this.providerRow !== null && this.providerRow.keyUrl.length > 0) {
+              Text(
+                this.providerRow.isPlan
+                  ? herL('Get a Key')
+                  : herL('Get a key from %@', this.providerRow.name)
+              )
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+                .width('100%')
+                .onClick(() => {
+                  const url: string = this.providerRow?.keyUrl ?? '';
+                  if (url.length > 0) {
+                    AppStore.instance.openExternalUrl(url);
+                  }
+                })
+            }
+
+            if (this.replaceError.length > 0) {
+              Text(this.replaceError)
+                .fontSize(12.5)
+                .fontColor(this.palette.danger)
+                .width('100%')
+            }
 
             Row({ space: 10 }) {
               Button(L('Cancel'))
@@ -8303,27 +8339,52 @@ struct HerProviderPageView {
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(10)
+                .enabled(!this.replaceBusy)
                 .onClick(() => {
                   this.replaceKeyDraft = '';
+                  this.replaceError = '';
                   this.replaceOpen = false;
                 })
-              Button(L('Save'))
+              Button(this.replaceBusy ? herL('Checking…') : L('Save'))
                 .layoutWeight(1)
                 .height(38)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor('#FFFFFF')
                 .borderRadius(10)
+                .enabled(!this.replaceBusy && this.replaceKeyDraft.trim().length > 0)
                 .onClick(() => {
                   const eng = AppStore.instance.getEngine();
+                  const pv = this.providerRow;
                   const k = this.replaceKeyDraft.trim();
-                  this.replaceKeyDraft = '';
-                  if (eng !== null && k.length > 0) {
-                    eng.her.setOnboardingApiKey(this.providerId, k).then(() => {
-                      this.replaceOpen = false;
-                      this.loadProvider();
-                    });
+                  if (eng === null || pv === null || k.length === 0 || this.replaceBusy) {
+                    return;
                   }
+                  this.replaceBusy = true;
+                  this.replaceError = '';
+                  eng.her
+                    .setOnboardingApiKey(this.providerId, k)
+                    .then((res) => {
+                      this.replaceKeyDraft = '';
+                      this.replaceError = '';
+                      this.replaceOpen = false;
+                      if (!res.verified) {
+                        AppStore.instance.showToast(
+                          pv.isPlan
+                            ? herL('Saved. A plan’s key is checked on its first reply.')
+                            : herL('Saved, though the provider couldn’t confirm this key yet')
+                        );
+                      } else {
+                        AppStore.instance.showToast(herL('Key replaced'));
+                      }
+                      this.loadProvider();
+                    })
+                    .catch((err: Error) => {
+                      this.replaceError = err instanceof Error ? err.message : String(err);
+                    })
+                    .finally(() => {
+                      this.replaceBusy = false;
+                    });
                 })
             }
             .width('100%')
@@ -8445,12 +8506,12 @@ struct HerProviderPageView {
   renderProviderActions() {
     if (this.providerRow !== null) {
       Column({ space: 8 }) {
-        if (this.providerRow.dynamicModels) {
-          Button(this.refreshing ? herL('Refreshing…') : herL('Refresh the List'))
+        if (!this.providerRow.isPlan || this.providerRow.dynamicModels) {
+          Button(this.refreshing || this.providerRow.refreshing ? herL('Refreshing…') : herL('Refresh the List'))
             .width('100%')
             .height(40)
             .fontSize(14)
-            .enabled(!this.refreshing)
+            .enabled(!this.refreshing && !this.providerRow.refreshing)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .borderRadius(12)
@@ -8483,6 +8544,8 @@ struct HerProviderPageView {
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
               this.replaceKeyDraft = '';
+              this.replaceError = '';
+              this.replaceBusy = false;
               this.replaceOpen = true;
             })
         }

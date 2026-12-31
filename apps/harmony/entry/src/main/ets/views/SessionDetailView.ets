@@ -2358,11 +2358,78 @@ export struct SessionDetailView {
     return count > 0 ? L('%lld queued', count) : '';
   }
 
+  private isSharedSession(): boolean {
+    return this.detail !== null && this.detail.shareInfo.isSharedWithMe;
+  }
+
+  private isCollaborator(): boolean {
+    return this.isSharedSession() && this.detail!.shareInfo.myRole === 'collaborator';
+  }
+
+  private isCollaboratorOffline(): boolean {
+    return this.isCollaborator() && !this.detail!.shareInfo.ownerOnline;
+  }
+
   private isObserverOnly(): boolean {
     if (this.detail === null) {
       return false;
     }
     return this.detail.shareInfo.isSharedWithMe && this.detail.shareInfo.myRole === 'observer';
+  }
+
+  private myAnswerWaitsForPendingRequest(): boolean {
+    if (this.detail === null || this.detail.pendingRequests.length === 0) {
+      return false;
+    }
+    const reqId = this.detail.pendingRequests[0].requestId;
+    const me = AppStore.instance.world.status.ownerId;
+    if (reqId.length === 0 || me.length === 0) {
+      return false;
+    }
+    for (let i = 0; i < this.detail.proposals.length; i++) {
+      const p = this.detail.proposals[i];
+      if (p.status === 'pending' && p.requestId === reqId && p.authorId === me) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private answersReadOnly(): boolean {
+    return this.isSharedSession() && (!this.isCollaborator() || this.myAnswerWaitsForPendingRequest());
+  }
+
+  private editingProposalTarget(): MessageProposalDto | null {
+    if (this.editingProposalId.length === 0 || this.detail === null) {
+      return null;
+    }
+    for (let i = 0; i < this.detail.proposals.length; i++) {
+      const p = this.detail.proposals[i];
+      if (p.proposalId === this.editingProposalId && p.status === 'pending') {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private startEditingProposalInComposer(prop: MessageProposalDto): void {
+    this.editingProposalId = prop.proposalId;
+    this.editingProposalRevision = prop.revision;
+    this.editingProposalText = prop.text;
+    this.composerText = prop.text;
+    this.draftAttachments = prop.attachments.slice();
+    this.draftQuotes = prop.quotes.slice();
+    this.expandedProposalId = '';
+    this.hydrateMissingThumbs(this.draftAttachments);
+  }
+
+  private cancelEditingProposalInComposer(): void {
+    this.editingProposalId = '';
+    this.editingProposalRevision = 0;
+    this.editingProposalText = '';
+    this.composerText = '';
+    this.draftAttachments = [];
+    this.draftQuotes = [];
   }
 
   private isStepExpanded(id: string): boolean {
@@ -3273,7 +3340,9 @@ export struct SessionDetailView {
     run.noteInteraction = () => { this.noteInteraction(); };
     run.send = async (body: string) => {
       const eng = AppStore.instance.getEngine();
-      if (!eng || this.isObserverOnly() || run.sessionId !== this.sessionId) throw new Error(L('Unavailable'));
+      if (!eng || this.isSharedSession() || this.detail?.session?.status === 'archived' || run.sessionId !== this.sessionId) {
+        throw new Error(L('Unavailable'));
+      }
       await eng.sendRichMessage(run.machineId, run.sessionId, body, [], [], this.planMode ? 'plan' : 'code', this.runtimeMode);
       if (run.sessionId === this.sessionId) this.scrollToTranscriptEnd(true);
     };
@@ -3456,15 +3525,25 @@ export struct SessionDetailView {
     }
   }
 
-  private async actProposal(p: MessageProposalDto, action: string, editedText?: string): Promise<void> {
+  private async actProposal(
+    p: MessageProposalDto,
+    action: string,
+    editedText?: string,
+    editedAttachments?: Array<AttachmentRefDto>,
+    editedQuotes?: Array<MessageQuoteDto>
+  ): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.proposalBusyId.length > 0) return;
     const info = this.detail?.shareInfo;
     const author = p.authorId.length > 0 && p.authorId === AppStore.instance.world.status.ownerId;
+    const hasEditBody =
+      (editedText !== undefined && editedText.trim().length > 0) ||
+      (editedAttachments !== undefined && editedAttachments.length > 0) ||
+      (editedQuotes !== undefined && editedQuotes.length > 0);
     const allowed = action === 'acknowledge' ? author && p.status === 'declined' && !p.acknowledged :
       p.status === 'pending' && (action === 'send' || action === 'decline' ? !info?.isSharedWithMe :
         author && info?.myRole === 'collaborator' && (action === 'withdraw' ||
-          (action === 'edit' && !p.requestId && !!editedText && this.editingProposalRevision === p.revision)));
+          (action === 'edit' && !p.requestId && hasEditBody && this.editingProposalRevision === p.revision)));
     if (!info || !allowed) {
       AppStore.instance.showToast(L('Something went wrong'));
       return;
@@ -3477,10 +3556,13 @@ export struct SessionDetailView {
         p.proposalId,
         p.revision,
         action,
-        editedText
+        editedText,
+        editedAttachments,
+        editedQuotes
       );
       if (action === 'edit') {
         this.editingProposalId = '';
+        this.editingProposalRevision = 0;
         this.editingProposalText = '';
       }
     } catch (err) {
@@ -4039,6 +4121,39 @@ export struct SessionDetailView {
     const text = this.composerText.trim();
     const atts = this.draftAttachments.slice();
     const quotes = this.draftQuotes.slice();
+    const editingProp = this.editingProposalTarget();
+    if (editingProp !== null) {
+      this.sendingMessage = true;
+      this.proposalBusyId = editingProp.proposalId;
+      try {
+        await eng.actOnProposal(
+          this.effectiveMachineId(),
+          this.sessionId,
+          editingProp.proposalId,
+          editingProp.revision,
+          'edit',
+          text,
+          atts,
+          quotes
+        );
+        this.editingProposalId = '';
+        this.editingProposalRevision = 0;
+        this.editingProposalText = '';
+        this.composerText = '';
+        this.draftAttachments = [];
+        this.draftQuotes = [];
+        this.quotesListExpanded = false;
+        AppStore.instance.clearComposerDraft(this.sessionId);
+        triggerHaptic('sent');
+      } catch (err) {
+        triggerHaptic('error');
+        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.proposalBusyId = '';
+        this.sendingMessage = false;
+      }
+      return;
+    }
     const aside = sideCommand(text);
     if (aside !== null) {
       if (this.sideInfo === null || this.sideInfo.archived) {
@@ -6397,7 +6512,7 @@ export struct SessionDetailView {
         })
       }
       if (
-        !this.isObserverOnly() &&
+        !this.isSharedSession() &&
         entry.item.turn > 0 &&
         this.detail?.session?.status !== 'archived' &&
         !(this.detail?.session?.isHer ?? false)
@@ -6670,7 +6785,7 @@ export struct SessionDetailView {
         onOpenFileRef: (path: string, line: number | null, endLine?: number | null) => {
           this.pushFileRoute(path, entry.item.runId, line ?? 0, endLine ?? 0);
         },
-        canRun: !this.isObserverOnly() && !entry.item.streaming,
+        canRun: !this.isSharedSession() && this.detail?.session?.status !== 'archived' && !entry.item.streaming,
         runFor: (key: string) => this.blockRun(`${entry.item.id}:${key}`),
       })
 
@@ -7532,6 +7647,26 @@ export struct SessionDetailView {
       Column({ space: 4 }) {
         if (this.isObserverOnly()) {
           this.renderObserverWaitingHeader()
+        } else if (this.myAnswerWaitsForPendingRequest()) {
+          Row({ space: 6 }) {
+            HermeshSymbol({
+              name: 'clock',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+            })
+            Text(
+              L(
+                'Your answer waits for %@ to confirm it.',
+                this.detail.shareInfo.sharedByName.length > 0
+                  ? this.detail.shareInfo.sharedByName
+                  : L('the owner')
+              )
+            )
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.inkSecondary)
+          }
+          .padding({ left: 4, bottom: 2 })
         }
         if (
           this.detail.pendingRequests[0].kind === 'question' &&
@@ -8025,7 +8160,7 @@ export struct SessionDetailView {
                 })
               }
 
-              if (!this.isObserverOnly()) {
+              if (!this.isSharedSession()) {
                 Row({ space: 4 }) {
                   HermeshSymbol({
                     name: 'arrow.clockwise',
@@ -8595,49 +8730,10 @@ export struct SessionDetailView {
                     }
                     .width('100%')
                     .onClick(() => {
-                      if (this.editingProposalId === prop.proposalId) {
-                        this.editingProposalId = '';
-                        this.editingProposalText = '';
-                      }
                       this.expandedProposalId = '';
                     })
 
-                    if (this.editingProposalId === prop.proposalId) {
-                      Column({ space: 8 }) {
-                        TextArea({ text: this.editingProposalText })
-                          .width('100%')
-                          .constraintSize({ minHeight: 60, maxHeight: 160 })
-                          .fontSize(13.5)
-                          .fontColor(this.palette.ink)
-                          .backgroundColor(this.palette.surface)
-                          .borderRadius(10)
-                          .border({ width: 1, color: this.palette.brandAccent })
-                          .onChange((v: string) => {
-                            this.editingProposalText = v;
-                          })
-                        Row({ space: 12 }) {
-                          Blank()
-                          Text(L('Cancel'))
-                            .fontSize(12.5)
-                            .fontColor(this.palette.inkSecondary)
-                            .onClick(() => {
-                              this.editingProposalId = '';
-                              this.editingProposalText = '';
-                            })
-                          Text(L('Save'))
-                            .fontSize(12.5)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(this.palette.brandAccent)
-                            .onClick(() => {
-                              this.actProposal(prop, 'edit', this.editingProposalText.trim());
-                            })
-                        }
-                        .width('100%')
-                      }
-                      .width('100%')
-                      .padding({ left: 28 })
-                    } else {
-                      if (prop.quotes.length > 0) {
+                    if (prop.quotes.length > 0) {
                         Column({ space: 4 }) {
                           ForEach(
                             prop.quotes,
@@ -8787,9 +8883,7 @@ export struct SessionDetailView {
                               .borderRadius(9)
                               .enabled(this.proposalBusyId !== prop.proposalId)
                               .onClick(() => {
-                                this.editingProposalId = prop.proposalId;
-                                this.editingProposalRevision = prop.revision;
-                                this.editingProposalText = prop.text;
+                                this.startEditingProposalInComposer(prop);
                               })
                           }
                           Button(L('Withdraw'))
@@ -8806,7 +8900,6 @@ export struct SessionDetailView {
                       }
                       .width('100%')
                       .padding({ left: 28 })
-                    }
                   }
                   .width('100%')
                   .padding(10)
@@ -8930,7 +9023,7 @@ export struct SessionDetailView {
   renderPinnedRuntimeApprovalCard() {
     if (this.detail !== null && this.detail.pendingRequests.length > 0) {
       Column({ space: 4 }) {
-        if (this.isObserverOnly()) {
+        if (this.isSharedSession()) {
           this.renderObserverWaitingHeader()
         }
         if (
@@ -9141,7 +9234,7 @@ export struct SessionDetailView {
                           : this.palette.border,
                       })
                       .onClick(() => {
-                        if (!this.isObserverOnly() && this.detail !== null && this.detail.pendingRequests.length > 0) {
+                        if (!this.answersReadOnly() && this.detail !== null && this.detail.pendingRequests.length > 0) {
                           this.toggleQuestionOption(this.detail.pendingRequests[0], step, opt);
                         }
                       })
@@ -9182,7 +9275,7 @@ export struct SessionDetailView {
                     .placeholderColor(this.palette.inkTertiary)
                     .backgroundColor(Color.Transparent)
                     .padding({ left: 0, right: 0 })
-                    .enabled(!this.isObserverOnly())
+                    .enabled(!this.answersReadOnly())
                     .onEditChange((editing: boolean) => {
                       this.inlinePromptFocused = editing;
                     })
@@ -9227,7 +9320,7 @@ export struct SessionDetailView {
               }
 
               // 2-Button Footer: Don't Answer + dynamic Continue / Skip / Answer
-              if (!this.isObserverOnly() && this.detail !== null && this.detail.pendingRequests.length > 0) {
+              if (!this.answersReadOnly() && this.detail !== null && this.detail.pendingRequests.length > 0) {
                 Row({ space: 10 }) {
                   Button(L('Don’t Answer'))
                     .layoutWeight(1)
@@ -9344,7 +9437,7 @@ export struct SessionDetailView {
       this.detail.pendingRequests[0].toolApproval !== null
     ) {
       Column({ space: 10 }) {
-        if (this.approvalShowingModes && !this.isObserverOnly()) {
+        if (this.approvalShowingModes && !this.isSharedSession()) {
           // In-card Permission Mode Picker
           Row() {
             Row({ space: 4 }) {
@@ -9568,7 +9661,7 @@ export struct SessionDetailView {
             )
           }
 
-          if (!this.isObserverOnly()) {
+          if (!this.isSharedSession()) {
             // Trust-ladder concentric segmented scope selector [Once | Always Allow | Full Access]
             if (this.availableApprovalScopes(this.detail.pendingRequests[0].toolApproval).length > 1) {
               Row({ space: 2 }) {
@@ -9838,7 +9931,7 @@ export struct SessionDetailView {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
 
-        if (!this.isObserverOnly()) {
+        if (!this.answersReadOnly()) {
           if (this.planRevising) {
             Row({ space: 8 }) {
               HermeshSymbol({
@@ -9998,7 +10091,7 @@ export struct SessionDetailView {
             .fontColor(this.palette.inkTertiary)
         }
 
-        if (!this.isObserverOnly()) {
+        if (!this.isSharedSession()) {
           Row({ space: 8 }) {
             HermeshSymbol({
               name: 'lock',
@@ -10152,10 +10245,56 @@ export struct SessionDetailView {
         Column()
           .width(0)
           .height(0)
+      } else if (this.isCollaboratorOffline()) {
+        Column() {
+          Text(
+            L(
+              '%@’s %@ is offline. You can send messages once it’s back.',
+              this.detail.shareInfo.sharedByName.length > 0
+                ? this.detail.shareInfo.sharedByName
+                : L('the owner'),
+              this.detail.session?.machineName ?? ''
+            )
+          )
+            .fontSize(13.5)
+            .fontColor(this.palette.inkSecondary)
+            .width('100%')
+            .constraintSize({ maxWidth: 768 })
+            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .backgroundColor(this.palette.surface)
+            .borderRadius(24)
+            .border({ width: 0.5, color: this.palette.border })
+            .shadow({
+              radius: 16,
+              color: this.palette.isDark ? '#38000000' : '#12000000',
+              offsetX: 0,
+              offsetY: 4,
+            })
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 4, bottom: 8 })
+        .alignItems(HorizontalAlign.Center)
       } else {
         // Outer wrapper on page bg; inside is ONE unified floating Column({ space: 6 }) card
-        Column() {
+        Column({ space: 4 }) {
           Column({ space: 6 }) {
+            if (this.editingProposalTarget() !== null) {
+              Row({ space: 8 }) {
+                Text(L('Editing a message that waits'))
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+                  .layoutWeight(1)
+                Text(L('Cancel'))
+                  .fontSize(12)
+                  .fontColor(this.palette.inkSecondary)
+                  .onClick(() => {
+                    this.cancelEditingProposalInComposer();
+                  })
+              }
+              .width('100%')
+              .padding({ left: 8, right: 8, top: 4 })
+            }
             if (this.sideInfo && !this.sideInfo.archived && sideCommand(this.composerText) !== null) {
               Text(L('Goes to the side chat')).fontSize(12).fontColor(this.palette.brandAccent)
             }
@@ -10436,10 +10575,10 @@ export struct SessionDetailView {
                 })
               }
 
-              // 36vp Submit capsule (collaborator) or 36x36 circular Send ('arrow.up')
-              if (this.detail.shareInfo.isSharedWithMe && this.detail.shareInfo.myRole === 'collaborator') {
+              // 36vp Save/Submit capsule (collaborator) or 36x36 circular Send ('arrow.up')
+              if (this.editingProposalTarget() !== null || this.isCollaborator()) {
                 Row() {
-                  Text(L('Submit'))
+                  Text(this.editingProposalTarget() !== null ? L('Save') : L('Submit'))
                     .fontSize(13)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.canSendComposer() ? '#FFFFFF' : this.palette.inkTertiary)
@@ -10449,7 +10588,7 @@ export struct SessionDetailView {
                 .borderRadius(18)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .id('session-send')
-                .accessibilityText(L('Send'))
+                .accessibilityText(this.editingProposalTarget() !== null ? L('Save') : L('Send'))
                 .enabled(this.canSendComposer())
                 .onClick(() => {
                   this.sendComposerMessage();
@@ -10489,6 +10628,22 @@ export struct SessionDetailView {
             offsetX: 0,
             offsetY: 4,
           })
+
+          if (this.isCollaborator()) {
+            Text(
+              this.editingProposalTarget() !== null
+                ? L('Editing a message that waits')
+                : L(
+                    'Sent once %@ confirms',
+                    this.detail.shareInfo.sharedByName.length > 0
+                      ? this.detail.shareInfo.sharedByName
+                      : L('the owner')
+                  )
+            )
+              .fontSize(11.5)
+              .fontColor(this.palette.inkSecondary)
+              .padding({ top: 2 })
+          }
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: 4, bottom: 8 })

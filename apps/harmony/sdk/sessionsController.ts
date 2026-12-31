@@ -374,6 +374,7 @@ export interface SessionListOptionsDto {
   newestFirst?: boolean;
   nest: boolean;
   showArchived: boolean;
+  machineFilter?: string;
 }
 
 export type SessionRowStatusKind = "running" | "waiting" | "idle" | "failed" | "archived" | "unknown";
@@ -682,17 +683,21 @@ export function projectSessionSections(
     nest: opts.nest,
   });
 
-  const sections = sessionSections(knownSessions, view, {
+  const filterMid = (opts.machineFilter ?? "").trim();
+  const scopedSessions = filterMid ? knownSessions.filter((s) => s.machineId === filterMid) : knownSessions;
+  const scopedMachines = filterMid ? [filterMid] : world.machines.map((m) => m.machineId);
+
+  const sections = sessionSections(scopedSessions, view, {
     archived: opts.showArchived,
     now: currentNow,
-    machines: world.machines.map((m) => m.machineId),
+    machines: scopedMachines,
     includeEmptyMachines: view.group === "machine",
     alwaysActive: true,
     sectionOrder: opts.sectionOrder,
     her: world.clients.filter((c) => c.herMachineId !== "").map((c) => c.clientId),
   });
-  const allTrees = herChildren(knownSessions);
-  const nestedTrees = childrenOf(knownSessions, view);
+  const allTrees = herChildren(scopedSessions);
+  const nestedTrees = childrenOf(scopedSessions, view);
 
   return sections.map((sec) => {
     const compoundKey = `${sec.grouping}:${sec.key}`;
@@ -700,6 +705,7 @@ export function projectSessionSections(
     const limit = isSectionExpanded ? sec.sessions.length : opts.sectionLimits?.[compoundKey] ?? SECTION_INITIAL_LIMIT;
     const slice = sliceSectionSessions(sec.sessions, sec.grouping, limit, selectedSessionId, allTrees);
     const target = sectionNewTarget(sec, {
+      machineFilter: filterMid || undefined,
       projects: listedProjects(world.projects),
       machines: world.machines,
     });

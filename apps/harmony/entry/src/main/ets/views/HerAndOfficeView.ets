@@ -1,4 +1,5 @@
 import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, QUOTA_LIST_INSET } from './AgentQuotaStrip';
+import { ArchiveConfirmModal } from './SessionActions';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
@@ -32,6 +33,9 @@ import {
 import {
   AgentQuotaDto,
   agoText,
+  ArchiveCheckDto,
+  archiveKeptToastText,
+  archiveToastText,
   createEmptyWorldSnapshot,
   HerApprovalCardDto,
   HerApprovalDiffLineDto,
@@ -2406,6 +2410,9 @@ export struct HerPane {
   @State moreMenuOpen: boolean = false;
   @State renameModalOpen: boolean = false;
   @State renameDraftTitle: string = '';
+  @State archiveModalOpen: boolean = false;
+  @State archiveCheck: ArchiveCheckDto | null = null;
+  @State archiveBusy: boolean = false;
   @State deleteConfirmOpen: boolean = false;
   @State envPickerOpen: boolean = false;
   @State addEnvSheetOpen: boolean = false;
@@ -2688,6 +2695,8 @@ export struct HerPane {
     this.taskListOpen = false;
     this.moreMenuOpen = false;
     this.renameModalOpen = false;
+    this.archiveModalOpen = false;
+    this.archiveCheck = null;
     this.deleteConfirmOpen = false;
     this.composerText = '';
     this.stagedQuotes = [];
@@ -3078,11 +3087,71 @@ export struct HerPane {
 
   private async toggleArchiveSession(): Promise<void> {
     const card = this.boundSessionCard();
-    if (card === null) return;
+    if (card === null || this.archiveBusy) return;
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
+    const mid = card.machineId;
+    const sid = card.sessionId;
+    const title = card.title;
+    if (card.status === 'archived') {
+      this.archiveBusy = true;
+      try {
+        await eng.archiveSessionTree(mid, sid, false);
+        AppStore.instance.showToast(archiveToastText(title, false, 0, false), () => {
+          const e = AppStore.instance.getEngine();
+          if (e !== null) {
+            e.archiveSessionTree(mid, sid, true, 6, []).catch(() => {});
+          }
+        });
+      } catch (err) {
+        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.archiveBusy = false;
+      }
+      return;
+    }
+    this.archiveBusy = true;
     try {
-      await eng.setSessionArchived(card.machineId, card.sessionId, card.status !== 'archived');
+      const chk = await eng.checkSessionArchive(mid, sid);
+      const childCount = Math.max(chk.childCount, card.childCount);
+      if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || childCount > 0) {
+        this.archiveCheck = chk;
+        this.archiveModalOpen = true;
+      } else {
+        await this.commitArchiveBoundSession([], childCount, false);
+      }
+    } catch {
+      await this.commitArchiveBoundSession([], card.childCount, false);
+    } finally {
+      this.archiveBusy = false;
+    }
+  }
+
+  private async commitArchiveBoundSession(
+    deleteFiles: Array<string>,
+    childCount: number,
+    keeps: boolean
+  ): Promise<void> {
+    const card = this.boundSessionCard();
+    const eng = AppStore.instance.getEngine();
+    if (card === null || eng === null) return;
+    const mid = card.machineId;
+    const sid = card.sessionId;
+    const title = card.title;
+    try {
+      const applied = await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
+      this.archiveModalOpen = false;
+      this.archiveCheck = null;
+      const undo = () => {
+        const e = AppStore.instance.getEngine();
+        if (e !== null) {
+          e.archiveSessionTree(mid, sid, false).catch(() => {});
+        }
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, childCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, childCount), undo);
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     }
@@ -4596,6 +4665,29 @@ export struct HerPane {
       // Rename Her Conversation Modal
       if (this.renameModalOpen) {
         this.renderHerRenameModal()
+      }
+
+      // Archive Her Conversation Confirm Modal
+      if (this.archiveModalOpen && this.archiveCheck !== null) {
+        ArchiveConfirmModal({
+          title: this.boundSessionCard()?.title ?? '',
+          childCount: this.boundSessionCard()?.childCount ?? 0,
+          check: this.archiveCheck,
+          palette: this.palette,
+          onClose: () => {
+            this.archiveModalOpen = false;
+            this.archiveCheck = null;
+          },
+          onConfirm: (files: string[]) => {
+            const chk = this.archiveCheck;
+            const keeps = chk !== null && chk.localFiles.length > 0 && files.length === 0;
+            const childCount = Math.max(
+              chk !== null ? chk.childCount : 0,
+              this.boundSessionCard()?.childCount ?? 0
+            );
+            this.commitArchiveBoundSession(files, childCount, keeps);
+          },
+        })
       }
 
       // Delete Her Conversation Confirm Modal
