@@ -16,6 +16,7 @@ import {
   EnvironmentBadgeView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
@@ -9940,68 +9941,28 @@ export struct SessionDetailView {
           }
 
           if (!this.isSharedSession()) {
-            // Trust-ladder concentric segmented scope selector [Once | Always Allow | Full Access]
+            // Trust-ladder native CapsuleSegmentButtonV2 scope selector [Once | Always Allow | Full Access]
             if (this.availableApprovalScopes(this.detail.pendingRequests[0].toolApproval).length > 1) {
-              Row({ space: 2 }) {
-                ForEach(
-                  this.availableApprovalScopes(this.detail.pendingRequests[0].toolApproval),
-                  (sc: string) => {
-                    Row() {
-                      Text(
-                        sc === 'full_access'
-                          ? L('Full Access')
-                          : sc === 'always'
-                            ? L('Always Allow')
-                            : L('Once')
-                      )
-                        .fontSize(12)
-                        .fontWeight(
-                          this.effectiveApprovalScope(this.detail!.pendingRequests[0].toolApproval!) === sc
-                            ? FontWeight.Bold
-                            : FontWeight.Medium
-                        )
-                        .fontColor(
-                          this.effectiveApprovalScope(this.detail!.pendingRequests[0].toolApproval!) === sc
-                            ? sc === 'full_access'
-                              ? this.palette.indicatorOrange
-                              : this.palette.ink
-                            : this.palette.inkSecondary
-                        )
-                        .maxLines(1)
-                    }
-                    .layoutWeight(1)
-                    .padding({ top: 7, bottom: 7, left: 6, right: 6 })
-                    .justifyContent(FlexAlign.Center)
-                    .backgroundColor(
-                      this.effectiveApprovalScope(this.detail!.pendingRequests[0].toolApproval!) === sc
-                        ? sc === 'full_access'
-                          ? this.palette.warningSoft
-                          : this.palette.surface
-                        : Color.Transparent
-                    )
-                    .borderRadius(10)
-                    .border({
-                      width:
-                        this.effectiveApprovalScope(this.detail!.pendingRequests[0].toolApproval!) === sc
-                          ? 0.5
-                          : 0,
-                      color:
-                        sc === 'full_access' ? this.palette.indicatorOrange : this.palette.border,
-                    })
-                    .onClick(() => {
-                      if (!this.requestSubmitting) {
-                        this.approvalScope = sc;
-                      }
-                    })
-                  },
-                  (sc: string) => `sc-${sc}-${this.approvalScope}-${this.runtimeMode}`
-                )
-              }
-              .width('100%')
-              .padding(3)
-              .backgroundColor(this.palette.fill2)
-              .borderRadius(13)
-              .border({ width: 0.5, color: this.palette.borderSubtle })
+              HermeshSegmentControl({
+                labels: this.availableApprovalScopes(this.detail.pendingRequests[0].toolApproval).map((sc: string) =>
+                  sc === 'full_access' ? L('Full Access') : sc === 'always' ? L('Always Allow') : L('Once')
+                ),
+                selectedIndex: Math.max(
+                  0,
+                  this.availableApprovalScopes(this.detail.pendingRequests[0].toolApproval).indexOf(
+                    this.effectiveApprovalScope(this.detail.pendingRequests[0].toolApproval!)
+                  )
+                ),
+                palette: this.palette,
+                compact: true,
+                onSelect: (idx: number) => {
+                  const scopes = this.availableApprovalScopes(this.detail!.pendingRequests[0].toolApproval!);
+                  if (!this.requestSubmitting && idx >= 0 && idx < scopes.length) {
+                    this.approvalScope = scopes[idx];
+                  }
+                },
+              })
+                .width('100%')
             }
 
             // Scope hint caption
@@ -12709,56 +12670,29 @@ export struct SessionDetailView {
               }
               .padding({ left: 4 })
 
-              Row({ space: 2 }) {
-                ForEach(
-                  this.currentReasoningChoices(),
-                  (ch: ComposerReasoningChoiceDto) => {
-                    Row() {
-                      Text(effortDisplayTitle(ch.id, ch.label))
-                        .fontSize(12)
-                        .fontWeight(this.selectedEffort === ch.id ? FontWeight.Bold : FontWeight.Medium)
-                        .fontColor(this.selectedEffort === ch.id ? this.palette.ink : this.palette.inkSecondary)
-                        .maxLines(1)
-                    }
-                    .layoutWeight(1)
-                    .height(34)
-                    .padding({ left: 4, right: 4 })
-                    .justifyContent(FlexAlign.Center)
-                    .backgroundColor(
-                      this.selectedEffort === ch.id ? this.palette.surface : Color.Transparent
-                    )
-                    .borderRadius(11)
-                    .border({
-                      width: this.selectedEffort === ch.id ? 0.5 : 0,
-                      color: this.palette.border,
-                    })
-                    .shadow(
-                      this.selectedEffort === ch.id
-                        ? {
-                            radius: 4,
-                            color: this.palette.isDark ? '#33000000' : '#14000000',
-                            offsetX: 0,
-                            offsetY: 1,
-                          }
-                        : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-                    )
-                    .onClick(() => {
-                      this.commitModelAndEffortSelection(
-                        this.selectedProviderId,
-                        this.selectedModelSlug,
-                        ch.id,
-                        false
-                      );
-                    })
-                  },
-                  (ch: ComposerReasoningChoiceDto) => `eff-${ch.id}-${this.selectedEffort}`
-                )
-              }
-              .width('100%')
-              .padding(3)
-              .backgroundColor(this.palette.fill2)
-              .borderRadius(14)
-              .border({ width: 0.5, color: this.palette.borderSubtle })
+              HermeshSegmentControl({
+                labels: this.currentReasoningChoices().map((ch: ComposerReasoningChoiceDto) =>
+                  effortDisplayTitle(ch.id, ch.label)
+                ),
+                selectedIndex: Math.max(
+                  0,
+                  this.currentReasoningChoices().findIndex((ch: ComposerReasoningChoiceDto) => ch.id === this.selectedEffort)
+                ),
+                palette: this.palette,
+                compact: true,
+                onSelect: (idx: number) => {
+                  const choices = this.currentReasoningChoices();
+                  if (idx >= 0 && idx < choices.length) {
+                    this.commitModelAndEffortSelection(
+                      this.selectedProviderId,
+                      this.selectedModelSlug,
+                      choices[idx].id,
+                      false
+                    );
+                  }
+                },
+              })
+                .width('100%')
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)

@@ -7,6 +7,7 @@ import {
   copyTextToClipboard,
   EnvironmentBadgeView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   LIGHT_PALETTE,
   SessionFileIconView,
@@ -2307,16 +2308,25 @@ export struct SessionInfoSheetView {
         .padding({ left: 4, right: 4 })
 
         if (this.detail.checkpoints.length > 0) {
-          // Neutral concentric rewind mode segmented control
-          Row({ space: 2 }) {
-            this.renderRewindModeChip('conversation_and_code', L('Code and Conversation'))
-            this.renderRewindModeChip('conversation_only', L('Conversation Only'))
-            this.renderRewindModeChip('code_only', L('Code Only'))
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(10)
+          // Native CapsuleSegmentButtonV2 rewind mode segmented control
+          HermeshSegmentControl({
+            labels: [L('Code and Conversation'), L('Conversation Only'), L('Code Only')],
+            selectedIndex: this.selectedRewindMode === 'conversation_only'
+              ? 1
+              : this.selectedRewindMode === 'code_only'
+                ? 2
+                : 0,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.selectedRewindMode = idx === 1
+                ? 'conversation_only'
+                : idx === 2
+                  ? 'code_only'
+                  : 'conversation_and_code';
+            },
+          })
+            .width('100%')
 
           ForEach(
             this.detail.checkpoints,
@@ -3140,56 +3150,19 @@ export struct SessionChangesSheetView {
     Column({ space: 9 }) {
       Row({ space: 8 }) {
         if (this.resolvedTurnOrdinal > 0) {
-          Row({ space: 2 }) {
-            Text(L('This turn (%lld)', this.turnChangedCount()))
-              .fontSize(12.5)
-              .fontWeight(this.turnScoped ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(this.turnScoped ? this.palette.ink : this.palette.inkSecondary)
-              .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-              .backgroundColor(this.turnScoped ? this.palette.surface : 'transparent')
-              .borderRadius(7)
-              .shadow(
-                this.turnScoped
-                  ? {
-                      radius: 4,
-                      color: this.palette.isDark ? '#33000000' : '#14000000',
-                      offsetX: 0,
-                      offsetY: 1,
-                    }
-                  : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-              )
-              .onClick(() => {
-                if (!this.turnScoped) {
-                  this.turnScoped = true;
-                }
-              })
-
-            Text(L('All (%lld)', this.allChangedCount()))
-              .fontSize(12.5)
-              .fontWeight(!this.turnScoped ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(!this.turnScoped ? this.palette.ink : this.palette.inkSecondary)
-              .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-              .backgroundColor(!this.turnScoped ? this.palette.surface : 'transparent')
-              .borderRadius(7)
-              .shadow(
-                !this.turnScoped
-                  ? {
-                      radius: 4,
-                      color: this.palette.isDark ? '#33000000' : '#14000000',
-                      offsetX: 0,
-                      offsetY: 1,
-                    }
-                  : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-              )
-              .onClick(() => {
-                if (this.turnScoped) {
-                  this.turnScoped = false;
-                }
-              })
-          }
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(10)
+          HermeshSegmentControl({
+            labels: [L('This turn (%lld)', this.turnChangedCount()), L('All (%lld)', this.allChangedCount())],
+            selectedIndex: this.turnScoped ? 0 : 1,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              const nextScoped: boolean = idx === 0;
+              if (this.turnScoped !== nextScoped) {
+                this.turnScoped = nextScoped;
+              }
+            },
+          })
+            .width(220)
         } else if (!this.isActiveScopeLoading()) {
           Text(L('All (%lld)', this.allChangedCount()))
             .fontSize(12.5)
@@ -5750,24 +5723,34 @@ export struct SessionShareSheetView {
                 .fontColor(this.palette.inkSecondary)
                 .padding({ left: 4 })
 
-              Row({ space: 2 }) {
-                this.renderPrimaryRoleSegment(false, L('Observer'))
-                this.renderPrimaryRoleSegment(true, L('Collaborator'))
-              }
-              .width('100%')
-              .padding(3)
-              .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(10)
+              HermeshSegmentControl({
+                labels: [L('Observer'), L('Collaborator')],
+                selectedIndex: this.inviteRole === 'observer' ? 0 : 1,
+                palette: this.palette,
+                compact: true,
+                onSelect: (idx: number) => {
+                  if (idx === 1) {
+                    if (this.inviteRole === 'observer') {
+                      this.selectInviteRole('collaborator');
+                    }
+                  } else {
+                    this.selectInviteRole('observer');
+                  }
+                },
+              })
+                .width('100%')
 
               if (this.inviteRole !== 'observer') {
-                Row({ space: 2 }) {
-                  this.renderSubRoleSegment('collaborator', L('I Confirm'))
-                  this.renderSubRoleSegment('collaborator_direct', L('Send Directly'))
-                }
-                .width('100%')
-                .padding(3)
-                .backgroundColor(this.palette.surfaceElevated)
-                .borderRadius(10)
+                HermeshSegmentControl({
+                  labels: [L('I Confirm'), L('Send Directly')],
+                  selectedIndex: this.inviteRole === 'collaborator_direct' ? 1 : 0,
+                  palette: this.palette,
+                  compact: true,
+                  onSelect: (idx: number) => {
+                    this.selectInviteRole(idx === 1 ? 'collaborator_direct' : 'collaborator');
+                  },
+                })
+                  .width('100%')
               }
 
               this.renderRoleExplanationCaption()
@@ -7472,65 +7455,21 @@ export struct PublishSessionSheetView {
         .fontColor(this.palette.inkSecondary)
         .padding({ left: 4 })
 
-      Row({ space: 2 }) {
-        Text(L('Anyone'))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .fontSize(12.5)
-          .fontWeight(this.isCurrentlyPublic() ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor(this.isCurrentlyPublic() ? this.palette.ink : this.palette.inkSecondary)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor(this.isCurrentlyPublic() ? this.palette.surface : 'transparent')
-          .borderRadius(7)
-          .shadow(
-            this.isCurrentlyPublic()
-              ? {
-                  radius: 4,
-                  color: this.palette.isDark ? '#33000000' : '#14000000',
-                  offsetX: 0,
-                  offsetY: 1,
-                }
-              : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-          )
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .onClick(() => {
-            if (!this.isCurrentlyPublic() && !this.busy) {
-              this.switchVisibility(true);
-            }
-          })
-
-        Text(L('Specific people'))
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .fontSize(12.5)
-          .fontWeight(!this.isCurrentlyPublic() ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor(!this.isCurrentlyPublic() ? this.palette.ink : this.palette.inkSecondary)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-          .backgroundColor(!this.isCurrentlyPublic() ? this.palette.surface : 'transparent')
-          .borderRadius(7)
-          .shadow(
-            !this.isCurrentlyPublic()
-              ? {
-                  radius: 4,
-                  color: this.palette.isDark ? '#33000000' : '#14000000',
-                  offsetX: 0,
-                  offsetY: 1,
-                }
-              : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-          )
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .onClick(() => {
-            if (this.isCurrentlyPublic() && !this.busy) {
-              this.switchVisibility(false);
-            }
-          })
-      }
-      .width('100%')
-      .padding(3)
-      .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(10)
+      HermeshSegmentControl({
+        labels: [L('Anyone'), L('Specific people')],
+        selectedIndex: this.isCurrentlyPublic() ? 0 : 1,
+        palette: this.palette,
+        compact: true,
+        onSelect: (idx: number) => {
+          if (this.busy) return;
+          if (idx === 0 && !this.isCurrentlyPublic()) {
+            this.switchVisibility(true);
+          } else if (idx === 1 && this.isCurrentlyPublic()) {
+            this.switchVisibility(false);
+          }
+        },
+      })
+        .width('100%')
 
       Text(
         this.isCurrentlyPublic()

@@ -11,6 +11,7 @@ import {
   EnvironmentBadgeView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
@@ -5941,41 +5942,17 @@ export struct UsageLimitsSheetView {
         } else {
           Blank()
 
-          // Directly reactive [Limits | Usage] segmented control inside build() (no @Builder pass-by-value)
-          Row({ space: 2 }) {
-            Row() {
-              Text(L('Limits'))
-                .fontSize(13.5)
-                .fontWeight(this.activeTab === 'limits' ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(
-                  this.activeTab === 'limits' ? this.palette.ink : this.palette.inkSecondary
-                )
-            }
-            .padding({ left: 18, right: 18, top: 6, bottom: 6 })
-            .backgroundColor(this.activeTab === 'limits' ? this.palette.surface : 'transparent')
-            .borderRadius(15)
-            .onClick(() => {
-              this.switchTab('limits');
-            })
-
-            Row() {
-              Text(L('Usage'))
-                .fontSize(13.5)
-                .fontWeight(this.activeTab === 'usage' ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(
-                  this.activeTab === 'usage' ? this.palette.ink : this.palette.inkSecondary
-                )
-            }
-            .padding({ left: 18, right: 18, top: 6, bottom: 6 })
-            .backgroundColor(this.activeTab === 'usage' ? this.palette.surface : 'transparent')
-            .borderRadius(15)
-            .onClick(() => {
-              this.switchTab('usage');
-            })
-          }
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(18)
+          // Native CapsuleSegmentButtonV2 [Limits | Usage]
+          HermeshSegmentControl({
+            labels: [L('Limits'), L('Usage')],
+            selectedIndex: this.activeTab === 'usage' ? 1 : 0,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.switchTab(idx === 1 ? 'usage' : 'limits');
+            },
+          })
+            .width(176)
 
           Blank()
         }
@@ -6162,63 +6139,17 @@ export struct UsageLimitsSheetView {
     Column({ space: 14 }) {
       // Top Controls Row: Group (None / Agents / Machines·Projects) + Range (Today / 7 Days / 30 Days) + Filters
       Row({ space: 6 }) {
-        // Inline reactive group segmented control referencing this.usageGroup directly
-        Row({ space: 2 }) {
-          Text(L('None · bars'))
-            .fontSize(11.5)
-            .fontWeight(this.usageGroup === 'total' ? FontWeight.Bold : FontWeight.Regular)
-            .fontColor(
-              this.usageGroup === 'total' ? this.palette.ink : this.palette.inkSecondary
-            )
-            .textAlign(TextAlign.Center)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-            .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-            .backgroundColor(this.usageGroup === 'total' ? this.palette.surface : 'transparent')
-            .borderRadius(14)
-            .onClick(() => {
-              this.setUsageGroup('total');
-            })
-
-          Text(L('Agents · bars'))
-            .fontSize(11.5)
-            .fontWeight(this.usageGroup === 'agent' ? FontWeight.Bold : FontWeight.Regular)
-            .fontColor(
-              this.usageGroup === 'agent' ? this.palette.ink : this.palette.inkSecondary
-            )
-            .textAlign(TextAlign.Center)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-            .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-            .backgroundColor(this.usageGroup === 'agent' ? this.palette.surface : 'transparent')
-            .borderRadius(14)
-            .onClick(() => {
-              this.setUsageGroup('agent');
-            })
-
-          Text(this.placeGroupLabel())
-            .fontSize(11.5)
-            .fontWeight(this.usageGroup === 'place' ? FontWeight.Bold : FontWeight.Regular)
-            .fontColor(
-              this.usageGroup === 'place' ? this.palette.ink : this.palette.inkSecondary
-            )
-            .textAlign(TextAlign.Center)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-            .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-            .backgroundColor(this.usageGroup === 'place' ? this.palette.surface : 'transparent')
-            .borderRadius(14)
-            .onClick(() => {
-              this.setUsageGroup('place');
-            })
-        }
-        .layoutWeight(1)
-        .padding(2)
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(16)
+        // Native CapsuleSegmentButtonV2 group segmented control
+        HermeshSegmentControl({
+          labels: [L('None · bars'), L('Agents · bars'), this.placeGroupLabel()],
+          selectedIndex: this.usageGroup === 'agent' ? 1 : this.usageGroup === 'place' ? 2 : 0,
+          palette: this.palette,
+          compact: true,
+          onSelect: (idx: number) => {
+            this.setUsageGroup(idx === 1 ? 'agent' : idx === 2 ? 'place' : 'total');
+          },
+        })
+          .layoutWeight(1)
 
         // Range dropdown pill
         Row({ space: 4 }) {

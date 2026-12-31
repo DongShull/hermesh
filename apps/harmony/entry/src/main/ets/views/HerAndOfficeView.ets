@@ -22,6 +22,7 @@ import {
   EnvironmentBadgeView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
@@ -6894,21 +6895,26 @@ export struct HerPane {
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.border })
 
-          // Segmented scope selector pills — hidden when only `[Once]` is available
+          // Native CapsuleSegmentButtonV2 scope selector — hidden when only `[Once]` is available
           if (this.approvalScopeCount(this.herState.pendingApproval) > 1) {
-            Row({ space: 6 }) {
-              this.renderScopeTab('once', L('Once'))
-              if (this.herState.pendingApproval.canAlwaysAllow) {
-                this.renderScopeTab('always', L('Always'))
-              }
-              if (this.herState.pendingApproval.canFullAccess && !AppStore.instance.isDemo) {
-                this.renderScopeTab('fullAccess', L('Full Access'))
-              }
-            }
-            .width('100%')
-            .padding(3)
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(12)
+            HermeshSegmentControl({
+              labels: this.herApprovalScopeLabels(this.herState.pendingApproval),
+              selectedIndex: Math.max(
+                0,
+                this.herApprovalScopeIds(this.herState.pendingApproval).indexOf(
+                  this.effectiveApprovalScope(this.herState.pendingApproval)
+                )
+              ),
+              palette: this.palette,
+              compact: true,
+              onSelect: (idx: number) => {
+                const ids = this.herApprovalScopeIds(this.herState.pendingApproval!);
+                if (idx >= 0 && idx < ids.length) {
+                  this.approvalScope = ids[idx];
+                }
+              },
+            })
+              .width('100%')
 
             Text(
               this.approvalScopeHint(
@@ -7016,36 +7022,18 @@ export struct HerPane {
     }
   }
 
-  @Builder
-  renderScopeTab(scopeId: string, label: string) {
-    if (this.herState.pendingApproval !== null) {
-      Row() {
-        Text(label)
-          .fontSize(12.5)
-          .fontWeight(
-            this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-              ? FontWeight.Bold
-              : FontWeight.Regular
-          )
-          .fontColor(
-            this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-              ? this.palette.ink
-              : this.palette.inkSecondary
-          )
-      }
-      .layoutWeight(1)
-      .height(30)
-      .borderRadius(9)
-      .backgroundColor(
-        this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-          ? this.palette.surface
-          : 'transparent'
-      )
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        this.approvalScope = scopeId;
-      })
-    }
+  private herApprovalScopeIds(ap: HerPendingApprovalDto): Array<string> {
+    const ids: Array<string> = ['once'];
+    if (ap.canAlwaysAllow) ids.push('always');
+    if (ap.canFullAccess && !AppStore.instance.isDemo) ids.push('fullAccess');
+    return ids;
+  }
+
+  private herApprovalScopeLabels(ap: HerPendingApprovalDto): Array<string> {
+    const labels: Array<string> = [L('Once')];
+    if (ap.canAlwaysAllow) labels.push(L('Always'));
+    if (ap.canFullAccess && !AppStore.instance.isDemo) labels.push(L('Full Access'));
+    return labels;
   }
 
   // --- Unified Floating `HerComposer` Card ---

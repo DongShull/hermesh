@@ -1,7 +1,14 @@
 // Hermesh custom non-Material visual design palette (Light & Dark modes), haptic feedback,
 // clipboard helper, and unified vector icon & brand primitives matching iOS Components.swift.
 
-import { promptAction } from '@kit.ArkUI';
+import {
+  CapsuleSegmentButtonV2,
+  ColorMetrics,
+  LengthMetrics,
+  promptAction,
+  SegmentButtonV2ItemOptions,
+  SegmentButtonV2Items,
+} from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppStore } from '../model/AppModel';
 
@@ -2085,6 +2092,66 @@ export struct NativeConfirmDialogHost {
       .width(0)
       .height(0)
       .hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@Component
+export struct HermeshSegmentControl {
+  @Prop labels: Array<string> = [];
+  @Prop selectedIndex: number = 0;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop compact: boolean = false;
+  onSelect: (index: number) => void = () => {};
+
+  private buildItems(): SegmentButtonV2Items {
+    const opts: Array<SegmentButtonV2ItemOptions> = [];
+    for (let i: number = 0; i < this.labels.length; i++) {
+      opts.push({ text: this.labels[i] });
+    }
+    return new SegmentButtonV2Items(opts);
+  }
+
+  private safeSelectedIndex(): number {
+    if (this.labels.length === 0) return 0;
+    return Math.max(0, Math.min(this.labels.length - 1, this.selectedIndex));
+  }
+
+  build() {
+    if (this.labels.length >= 2) {
+      CapsuleSegmentButtonV2({
+        items: this.buildItems(),
+        selectedIndex: this.safeSelectedIndex(),
+        $selectedIndex: (idx: number) => {
+          if (idx >= 0 && idx < this.labels.length) {
+            this.onSelect(idx);
+          }
+        },
+        itemFontSize: LengthMetrics.vp(this.compact ? 12 : 13),
+        itemSelectedFontSize: LengthMetrics.vp(this.compact ? 12 : 13),
+        itemFontWeight: FontWeight.Regular,
+        itemSelectedFontWeight: FontWeight.Bold,
+        itemFontColor: ColorMetrics.resourceColor(this.palette.inkSecondary),
+        itemSelectedFontColor: ColorMetrics.resourceColor(this.palette.ink),
+        itemSelectedBackgroundColor: ColorMetrics.resourceColor(this.palette.surface),
+        buttonBackgroundColor: ColorMetrics.resourceColor(this.palette.surfaceElevated),
+        buttonMinHeight: LengthMetrics.vp(this.compact ? 32 : 36),
+        itemMinHeight: LengthMetrics.vp(this.compact ? 26 : 30),
+        buttonPadding: LengthMetrics.vp(3),
+      })
+    } else if (this.labels.length === 1) {
+      Row() {
+        Text(this.labels[0])
+          .fontSize(this.compact ? 12 : 13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+      }
+      .width('100%')
+      .height(this.compact ? 32 : 36)
+      .borderRadius(16)
+      .backgroundColor(this.palette.surface)
+      .justifyContent(FlexAlign.Center)
+    }
   }
 }
 

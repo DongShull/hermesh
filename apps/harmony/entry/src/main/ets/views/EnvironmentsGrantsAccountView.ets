@@ -8,6 +8,7 @@ import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 //     `Providers`, `MachineAgent`, `ProviderHistory`, `Network`, `Projects`, `Project`,
 //     `Storage`, `StorageProject`, `Grants`, and `Grant`.
 
+import { ChipGroup, ChipGroupItemOptions, ChipSize } from '@kit.ArkUI';
 import {
   AgentLogoView,
   copyTextToClipboard,
@@ -15,6 +16,7 @@ import {
   FolderBadgeIconView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
@@ -8907,33 +8909,41 @@ struct StorageRouteView {
             .padding({ left: 4, right: 4 })
 
             // All | Clean | Review Segmented Filter
-            Row({ space: 4 }) {
-              this.renderFilterTab('all', L('All'))
-              this.renderFilterTab('clean', L('Clean'))
-              this.renderFilterTab('review', L('Review'))
-            }
-            .width('100%')
-            .padding(3)
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(10)
-
-            // Per-project Filter Chips when multiple projects exist
-            if (this.scopedProjectId.length === 0 && this.distinctProjects().length > 1) {
-              Scroll() {
-                Row({ space: 6 }) {
-                  this.renderProjectChip('all', L('All Projects'))
-                  ForEach(
-                    this.distinctProjects(),
-                    (pid: string) => {
-                      this.renderProjectChip(pid, pid)
-                    },
-                    (pid: string) => `sp-${pid}-${this.projectFilter}`
-                  )
-                }
-              }
-              .scrollable(ScrollDirection.Horizontal)
-              .scrollBar(BarState.Off)
+            HermeshSegmentControl({
+              labels: [L('All'), L('Clean'), L('Review')],
+              selectedIndex: this.filterMode === 'clean' ? 1 : this.filterMode === 'review' ? 2 : 0,
+              palette: this.palette,
+              compact: true,
+              onSelect: (idx: number) => {
+                this.filterMode = idx === 1 ? 'clean' : idx === 2 ? 'review' : 'all';
+              },
+            })
               .width('100%')
+
+            // Per-project Filter Chips when multiple projects exist (native ChipGroup)
+            if (this.scopedProjectId.length === 0 && this.distinctProjects().length > 1) {
+              ChipGroup({
+                items: this.projectFilterChipItems(),
+                itemStyle: {
+                  size: ChipSize.SMALL,
+                  backgroundColor: this.palette.surfaceElevated,
+                  fontColor: this.palette.ink,
+                  selectedBackgroundColor: this.palette.brandAccent,
+                  selectedFontColor: '#FFFFFF',
+                },
+                selectedIndexes: [this.projectFilterSelectedIndex()],
+                multiple: false,
+                chipGroupSpace: { itemSpace: 6, startSpace: 0, endSpace: 0 },
+                chipGroupPadding: { top: 2, bottom: 2 },
+                onChange: (activated: Array<number>) => {
+                  if (activated.length > 0) {
+                    const idx: number = activated[0];
+                    const ids: Array<string> = this.distinctProjects();
+                    this.projectFilter = idx === 0 ? 'all' : (ids[idx - 1] ?? 'all');
+                  }
+                },
+              })
+                .width('100%')
             }
           }
 
@@ -9066,6 +9076,21 @@ struct StorageRouteView {
     .align(Alignment.Top)
     .width('100%')
     .layoutWeight(1)
+  }
+
+  private projectFilterChipItems(): Array<ChipGroupItemOptions> {
+    const items: Array<ChipGroupItemOptions> = [{ label: { text: L('All Projects') } }];
+    const projects: Array<string> = this.distinctProjects();
+    for (let i: number = 0; i < projects.length; i++) {
+      items.push({ label: { text: projects[i] } });
+    }
+    return items;
+  }
+
+  private projectFilterSelectedIndex(): number {
+    if (this.projectFilter === 'all') return 0;
+    const idx: number = this.distinctProjects().indexOf(this.projectFilter);
+    return idx >= 0 ? idx + 1 : 0;
   }
 
   @Builder

@@ -16,6 +16,7 @@ import {
   FolderBadgeIconView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
@@ -5372,15 +5373,17 @@ struct AddMachineSheetPane {
           }
           .width('100%')
 
-          // Install Mode Segmented Toggle
-          Row({ space: 4 }) {
-            this.renderModeTab(true, L('Install the App'))
-            this.renderModeTab(false, L('Terminal Command'))
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(11)
+          // Install Mode Segmented Toggle (native CapsuleSegmentButtonV2)
+          HermeshSegmentControl({
+            labels: [L('Install the App'), L('Terminal Command')],
+            selectedIndex: this.isViaApp() ? 0 : 1,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.selectInstallMode(idx === 0);
+            },
+          })
+            .width('100%')
 
           Text(
             this.osKind === 'linux'
@@ -9254,16 +9257,16 @@ struct RenewGrantSheetPane {
         }
         .width('100%')
 
-        // 7 / 30 / 90 Days Segmented Control
-        Row({ space: 6 }) {
-          this.renderDayOption(7)
-          this.renderDayOption(30)
-          this.renderDayOption(90)
-        }
-        .width('100%')
-        .padding(4)
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(14)
+        // 7 / 30 / 90 Days Segmented Control (native CapsuleSegmentButtonV2)
+        HermeshSegmentControl({
+          labels: [L('%lld days', 7), L('%lld days', 30), L('%lld days', 90)],
+          selectedIndex: this.selectedDays === 7 ? 0 : this.selectedDays === 90 ? 2 : 1,
+          palette: this.palette,
+          onSelect: (idx: number) => {
+            this.selectedDays = idx === 0 ? 7 : idx === 2 ? 90 : 30;
+          },
+        })
+          .width('100%')
 
         Text(
           L(
@@ -10287,15 +10290,20 @@ struct ConnectAgentSheetPane {
 
       Scroll() {
         Column({ space: 14 }) {
-          // CLI vs MCP Segmented Tabs
-          Row({ space: 4 }) {
-            this.renderMethodTab('cli')
-            this.renderMethodTab('mcp')
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(12)
+          // CLI vs MCP Segmented Tabs (native CapsuleSegmentButtonV2)
+          HermeshSegmentControl({
+            labels: [
+              L('CLI · Recommended'),
+              this.world.status.mcpAllowed ? 'MCP' : L('MCP · Off'),
+            ],
+            selectedIndex: this.connectMethod === 'mcp' ? 1 : 0,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.connectMethod = idx === 1 ? 'mcp' : 'cli';
+            },
+          })
+            .width('100%')
 
           if (this.connectMethod === 'mcp' && !this.world.status.mcpAllowed) {
             // MCP Off Gate -> Opens McpOn sheet with flag = true

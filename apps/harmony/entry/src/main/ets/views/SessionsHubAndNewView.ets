@@ -19,6 +19,7 @@ import {
   FolderBadgeIconView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
@@ -6900,49 +6901,24 @@ export struct NewSessionView {
             }
             .width('100%')
 
-            Row({ space: 2 }) {
-              ForEach(
-                this.activeReasoningChoices(),
-                (ch: ComposerReasoningChoiceDto) => {
-                  Row() {
-                    Text(reasoningLevelTitle(ch.id, ch.label))
-                      .fontSize(13)
-                      .fontWeight(this.reasoningEffort === ch.id ? FontWeight.Bold : FontWeight.Regular)
-                      .fontColor(this.reasoningEffort === ch.id ? this.palette.ink : this.palette.inkSecondary)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  .layoutWeight(1)
-                  .height(32)
-                  .borderRadius(8.5)
-                  .backgroundColor(this.reasoningEffort === ch.id ? this.thinkingThumbBg() : 'transparent')
-                  .border({
-                    width: this.reasoningEffort === ch.id ? 0.5 : 0,
-                    color: this.palette.border,
-                  })
-                  .shadow(
-                    this.reasoningEffort === ch.id
-                      ? {
-                          radius: 6,
-                          color: this.palette.isDark ? '#45000000' : '#1A000000',
-                          offsetX: 0,
-                          offsetY: 2,
-                        }
-                      : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-                  )
-                  .justifyContent(FlexAlign.Center)
-                  .animation({ duration: 180, curve: Curve.EaseOut })
-                  .onClick(() => {
-                    this.selectReasoningEffort(ch.id);
-                  })
-                },
-                (ch: ComposerReasoningChoiceDto) => `eff-${ch.id}-${this.reasoningEffort}`
-              )
-            }
-            .width('100%')
-            .padding(3)
-            .borderRadius(11)
-            .backgroundColor(this.palette.surfaceElevated)
+            HermeshSegmentControl({
+              labels: this.activeReasoningChoices().map((ch: ComposerReasoningChoiceDto) =>
+                reasoningLevelTitle(ch.id, ch.label)
+              ),
+              selectedIndex: Math.max(
+                0,
+                this.activeReasoningChoices().findIndex((ch: ComposerReasoningChoiceDto) => ch.id === this.reasoningEffort)
+              ),
+              palette: this.palette,
+              compact: true,
+              onSelect: (idx: number) => {
+                const choices = this.activeReasoningChoices();
+                if (idx >= 0 && idx < choices.length) {
+                  this.selectReasoningEffort(choices[idx].id);
+                }
+              },
+            })
+              .width('100%')
           }
           .width('100%')
           .padding(14)

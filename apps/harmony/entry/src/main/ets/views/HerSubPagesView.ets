@@ -9,6 +9,7 @@ import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 //     `HerSearch` (master toggle, per-service key/test/remove), `HerBrowser` (settings + `HerLiveBrowserView` touch-mapped JPEG canvas)
 //   - Environment: `HerEnvironment` (switch/enable/3-button Turn Off), `HerStorage` (proportional bar), `HerConsole` (biometric + loopback Web).
 
+import { ChipGroup, ChipGroupItemOptions, ChipSize } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -19,6 +20,7 @@ import {
   EnvironmentBadgeView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
@@ -1146,19 +1148,20 @@ struct HerInlineApprovalPanelView {
         .border({ width: 0.5, color: this.palette.border })
       }
 
-      Row({ space: 6 }) {
-        this.renderScopeOption('once', L('Once'))
-        if (this.approval.canAlwaysAllow) {
-          this.renderScopeOption('always', L('Always'))
-        }
-        if (this.approval.canFullAccess && !AppStore.instance.isDemo) {
-          this.renderScopeOption('fullAccess', L('Full Access'))
-        }
-      }
-      .width('100%')
-      .padding(3)
-      .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(12)
+      HermeshSegmentControl({
+        labels: this.availableApprovalScopeLabels(),
+        selectedIndex: Math.max(0, this.availableApprovalScopeIds().indexOf(this.effectiveScope())),
+        palette: this.palette,
+        compact: true,
+        onSelect: (idx: number) => {
+          const ids: Array<string> = this.availableApprovalScopeIds();
+          if (idx >= 0 && idx < ids.length) {
+            this.scopeCallId = this.approval.callId;
+            this.selectedScope = ids[idx];
+          }
+        },
+      })
+        .width('100%')
 
       Text(this.scopeHint())
         .fontSize(11.5)
@@ -1211,23 +1214,18 @@ struct HerInlineApprovalPanelView {
     .border({ width: { top: 0.5 }, color: this.palette.border })
   }
 
-  @Builder
-  renderScopeOption(scopeId: string, label: string) {
-    Row() {
-      Text(label)
-        .fontSize(12.5)
-        .fontWeight(this.effectiveScope() === scopeId ? FontWeight.Bold : FontWeight.Regular)
-        .fontColor(this.effectiveScope() === scopeId ? this.palette.ink : this.palette.inkSecondary)
-    }
-    .layoutWeight(1)
-    .height(30)
-    .borderRadius(9)
-    .backgroundColor(this.effectiveScope() === scopeId ? this.palette.surface : 'transparent')
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => {
-      this.scopeCallId = this.approval.callId;
-      this.selectedScope = scopeId;
-    })
+  private availableApprovalScopeIds(): Array<string> {
+    const ids: Array<string> = ['once'];
+    if (this.approval.canAlwaysAllow) ids.push('always');
+    if (this.approval.canFullAccess && !AppStore.instance.isDemo) ids.push('fullAccess');
+    return ids;
+  }
+
+  private availableApprovalScopeLabels(): Array<string> {
+    const labels: Array<string> = [L('Once')];
+    if (this.approval.canAlwaysAllow) labels.push(L('Always'));
+    if (this.approval.canFullAccess && !AppStore.instance.isDemo) labels.push(L('Full Access'));
+    return labels;
   }
 }
 
@@ -4325,15 +4323,20 @@ struct HerFilesPageView {
               this.reloadFiles();
             })
 
-          Row({ space: 6 }) {
-            this.renderFilterTab('all', L('All'))
-            this.renderFilterTab('documents', herL('Documents'))
-            this.renderFilterTab('media', herL('Media'))
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(12)
+          HermeshSegmentControl({
+            labels: [L('All'), herL('Documents'), herL('Media')],
+            selectedIndex: this.filterKind === 'documents' ? 1 : this.filterKind === 'media' ? 2 : 0,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              const nextKind: string = idx === 1 ? 'documents' : idx === 2 ? 'media' : 'all';
+              if (this.filterKind !== nextKind) {
+                this.filterKind = nextKind;
+                this.reloadFiles();
+              }
+            },
+          })
+            .width('100%')
 
           if (this.sourceKey.length > 0) {
             Row({ space: 8 }) {
@@ -6497,30 +6500,42 @@ struct HerThinkingChipsView {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   onPick: (level: string) => void = () => {};
 
-  build() {
-    Scroll() {
-      Row({ space: 6 }) {
-        ForEach(
-          this.levels,
-          (lv: string) => {
-            Text(thinkingLevelLabel(lv))
-              .fontSize(12.5)
-              .fontWeight(this.current === lv ? FontWeight.Bold : FontWeight.Regular)
-              .fontColor(this.current === lv ? '#FFFFFF' : this.palette.ink)
-              .backgroundColor(this.current === lv ? this.palette.brandAccent : this.palette.surfaceElevated)
-              .borderRadius(14)
-              .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-              .onClick(() => {
-                if (lv !== this.current) this.onPick(lv);
-              })
-          },
-          (lv: string) => `thk-${lv}-${this.current}`
-        )
-      }
+  private buildChipItems(): Array<ChipGroupItemOptions> {
+    const out: Array<ChipGroupItemOptions> = [];
+    for (let i: number = 0; i < this.levels.length; i++) {
+      out.push({ label: { text: thinkingLevelLabel(this.levels[i]) } });
     }
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
-    .width('100%')
+    return out;
+  }
+
+  private selectedIdx(): Array<number> {
+    const idx: number = this.levels.indexOf(this.current);
+    return idx >= 0 ? [idx] : [];
+  }
+
+  build() {
+    ChipGroup({
+      items: this.buildChipItems(),
+      itemStyle: {
+        size: ChipSize.SMALL,
+        backgroundColor: this.palette.surfaceElevated,
+        fontColor: this.palette.ink,
+        selectedBackgroundColor: this.palette.brandAccent,
+        selectedFontColor: '#FFFFFF',
+      },
+      selectedIndexes: this.selectedIdx(),
+      multiple: false,
+      chipGroupSpace: { itemSpace: 6, startSpace: 0, endSpace: 0 },
+      chipGroupPadding: { top: 2, bottom: 2 },
+      onChange: (activated: Array<number>) => {
+        if (activated.length > 0) {
+          const idx: number = activated[0];
+          if (idx >= 0 && idx < this.levels.length && this.levels[idx] !== this.current) {
+            this.onPick(this.levels[idx]);
+          }
+        }
+      },
+    })
   }
 }
 
