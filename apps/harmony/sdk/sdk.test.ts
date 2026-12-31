@@ -10325,14 +10325,14 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     const env = readHarmony("entry/src/main/ets/views/EnvironmentsGrantsAccountView.ets");
     assert.match(env, /!needsUpdate\(this\.findMachine\(\)\?\.methods, 'TestNetworkProxy'\)/);
     assert.match(env, /s\.createdAs/);
-    assert.match(env, /\.enabled\(this\.machineOnline\(\)\)/);
+    assert.match(env, /\.enabled\(this\.findMachine\(\)\?\.online === true\)/);
 
     const onboarding = readHarmony("entry/src/main/ets/views/OnboardingView.ets");
     assert.match(onboarding, /return s\.status === 'running' \|\| s\.status === 'waiting';/);
 
     const screen = readHarmony("entry/src/main/ets/views/ScreenAndSigningOverlays.ets");
     assert.match(screen, /if \(p\.kind === 'machine' \|\| guide\)/);
-    assert.match(screen, /encodeScreenClipboard\(text, this\.pasteModeForRemote\(\)/);
+    assert.match(screen, /encodeScreenClipboard\(text, this\.terminalPaste/);
 
     const formattedFail = formatNoticeContent(
       create(NoticeSchema, {

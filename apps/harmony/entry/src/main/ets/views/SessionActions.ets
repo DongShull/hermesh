@@ -277,7 +277,7 @@ export struct SessionActions {
         machineId: mid,
         name: m !== undefined ? m.name : mid,
         platform: m?.platform ?? '',
-        blockedReason: pre.level === 'blocked' ? pre.reason : '',
+        blockedReason: pre !== null && pre.level === 'blocked' ? pre.reason : '',
       });
     }
     return {

@@ -52,6 +52,7 @@ import {
   shouldShowStepWait,
   SessionConnectionFactsDto,
   SessionGitMemberDto,
+  MachineDto,
   agoText,
   assetMimeType,
   gitCompareUrl,
@@ -2455,7 +2456,7 @@ export struct SessionDetailView {
     this.draftAttachments = prop.attachments.slice();
     this.draftQuotes = prop.quotes.slice();
     this.expandedProposalId = '';
-    this.hydrateMissingThumbs(this.draftAttachments);
+    this.draftAttachments.forEach((a: AttachmentRefDto) => this.ensureAttachmentThumb(a));
   }
 
   private cancelEditingProposalInComposer(): void {
@@ -3404,7 +3405,7 @@ export struct SessionDetailView {
       if (this.rewindMode !== 'code_only' && (this.rewindPromptText.trim().length > 0 || this.rewindAttachments.length > 0)) {
         this.composerText = this.rewindPromptText;
         this.draftAttachments = this.rewindAttachments.slice();
-        this.hydrateMissingThumbs(this.draftAttachments);
+        this.draftAttachments.forEach((a: AttachmentRefDto) => this.ensureAttachmentThumb(a));
         this.persistDraftToStore();
       }
       this.rewindModalOpen = false;
@@ -8393,14 +8394,14 @@ export struct SessionDetailView {
                 })
 
                 if (
-                  this.detail.sessionFailure.kind === 'quota' ||
-                  this.detail.sessionFailure.kind === 'rate_limit' ||
-                  this.detail.sessionFailure.kind === 'model' ||
-                  this.detail.sessionFailure.kind === 'provider' ||
-                  this.detail.sessionFailure.kind === 'unavailable'
+                  this.detail.sessionFailure.kind === 2 ||
+                  this.detail.sessionFailure.kind === 3 ||
+                  this.detail.sessionFailure.kind === 4 ||
+                  this.detail.sessionFailure.kind === 7 ||
+                  this.detail.sessionFailure.kind === 10
                 ) {
                   Text(
-                    this.detail.sessionFailure.kind === 'quota'
+                    this.detail.sessionFailure.kind === 2
                       ? L('Try another Agent')
                       : L('Try another model')
                   )

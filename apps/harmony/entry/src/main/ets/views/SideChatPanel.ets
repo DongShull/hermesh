@@ -456,22 +456,24 @@ export struct SideChatPanel {
               ForEach(step.toolCalls, (tc: ToolCallDetailDto) => {
                 Column({ space: 3 }) {
                   Row({ space: 6 }) {
-                    Text(tc.toolName || tc.summary)
+                    Text(tc.toolName.length > 0 ? tc.toolName : tc.toolVerb)
                       .fontSize(12)
                       .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
+                      .fontColor(tc.isError ? this.palette.danger : this.palette.ink)
                       .maxLines(1)
                       .layoutWeight(1)
-                    if (tc.durationText.length > 0) {
-                      Text(tc.durationText)
+                    if (tc.toolObject.length > 0) {
+                      Text(tc.toolObject)
                         .fontFamily('monospace')
                         .fontSize(11)
                         .fontColor(this.palette.inkTertiary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
                   }
                   .width('100%')
-                  if (tc.inputSummary.length > 0) {
-                    Text(tc.inputSummary)
+                  if (tc.input.trim().length > 0) {
+                    Text(tc.input.trim())
                       .fontFamily('monospace')
                       .fontSize(11.5)
                       .fontColor(this.palette.inkSecondary)
@@ -493,7 +495,7 @@ export struct SideChatPanel {
                 .backgroundColor(this.palette.bg)
                 .borderRadius(8)
                 .alignItems(HorizontalAlign.Start)
-              }, (tc: ToolCallDetailDto) => `stc-${tc.callId}-${tc.status}`)
+              }, (tc: ToolCallDetailDto) => `stc-${tc.callId}-${tc.running}-${tc.isError}`)
             }
             .width('100%')
           } else if (step.text.trim().length > 0) {

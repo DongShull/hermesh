@@ -33,7 +33,7 @@ import {
 import {
   AgentQuotaDto,
   agoText,
-  ArchiveCheckDto,
+  ArchiveCheckResultDto,
   archiveKeptToastText,
   archiveToastText,
   createEmptyWorldSnapshot,
@@ -2414,7 +2414,7 @@ export struct HerPane {
   @State renameModalOpen: boolean = false;
   @State renameDraftTitle: string = '';
   @State archiveModalOpen: boolean = false;
-  @State archiveCheck: ArchiveCheckDto | null = null;
+  @State archiveCheck: ArchiveCheckResultDto | null = null;
   @State archiveBusy: boolean = false;
   @State deleteConfirmOpen: boolean = false;
   @State envPickerOpen: boolean = false;
@@ -3118,7 +3118,7 @@ export struct HerPane {
     this.archiveBusy = true;
     try {
       const chk = await eng.checkSessionArchive(mid, sid);
-      const childCount = Math.max(chk.childCount, card.childCount);
+      const childCount = chk.childCount;
       if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || childCount > 0) {
         this.archiveCheck = chk;
         this.archiveModalOpen = true;
@@ -3126,7 +3126,7 @@ export struct HerPane {
         await this.commitArchiveBoundSession([], childCount, false);
       }
     } catch {
-      await this.commitArchiveBoundSession([], card.childCount, false);
+      await this.commitArchiveBoundSession([], 0, false);
     } finally {
       this.archiveBusy = false;
     }
@@ -4158,8 +4158,6 @@ export struct HerPane {
                 ForEach(tokens, (tok: HighlightToken) => {
                   Span(tok.text)
                     .fontColor(tok.color)
-                    .fontWeight(tok.bold ? FontWeight.Bold : FontWeight.Regular)
-                    .fontStyle(tok.italic ? FontStyle.Italic : FontStyle.Normal)
                 })
               }
             }
@@ -4687,20 +4685,17 @@ export struct HerPane {
       if (this.archiveModalOpen && this.archiveCheck !== null) {
         ArchiveConfirmModal({
           title: this.boundSessionCard()?.title ?? '',
-          childCount: this.boundSessionCard()?.childCount ?? 0,
+          childCount: this.archiveCheck.childCount,
           check: this.archiveCheck,
           palette: this.palette,
           onClose: () => {
             this.archiveModalOpen = false;
             this.archiveCheck = null;
           },
-          onConfirm: (files: string[]) => {
-            const chk = this.archiveCheck;
+          onConfirm: (files: Array<string>) => {
+            const chk: ArchiveCheckResultDto | null = this.archiveCheck;
             const keeps = chk !== null && chk.localFiles.length > 0 && files.length === 0;
-            const childCount = Math.max(
-              chk !== null ? chk.childCount : 0,
-              this.boundSessionCard()?.childCount ?? 0
-            );
+            const childCount = chk !== null ? chk.childCount : 0;
             this.commitArchiveBoundSession(files, childCount, keeps);
           },
         })
@@ -5265,11 +5260,7 @@ export struct HerPane {
         if (!item.id.equals(replyId) && !item.id.equals(markId)) return false;
         const snippet = sourceText.slice(range.start ?? 0, range.end ?? sourceText.length).trim();
         if (snippet.length > 0) {
-          if (item.id.equals(markId)) {
-            this.stageMarkQuoteForRow(row, snippet);
-          } else {
-            this.stageReplyQuoteForRow(row, snippet);
-          }
+          this.stageQuoteFromRow(row.key, true, sourceText, snippet, item.id.equals(markId));
           if (this.fullMessage.length > 0) {
             this.fullMessage = '';
             this.fullMessageRow = null;

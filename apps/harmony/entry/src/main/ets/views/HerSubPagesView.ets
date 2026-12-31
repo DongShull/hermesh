@@ -5035,8 +5035,6 @@ struct HerFilesPageView {
                 ForEach(tokens, (tok: HighlightToken) => {
                   Span(tok.text)
                     .fontColor(tok.color)
-                    .fontWeight(tok.bold ? FontWeight.Bold : FontWeight.Regular)
-                    .fontStyle(tok.italic ? FontStyle.Italic : FontStyle.Normal)
                 })
               }
             }

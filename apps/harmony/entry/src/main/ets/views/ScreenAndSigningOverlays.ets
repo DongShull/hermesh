@@ -1750,7 +1750,7 @@ export struct ScreenControlOverlay {
       }
       this.sendFrame(
         FRAME_KIND_INPUT,
-        encodeScreenClipboard(text, this.pasteModeForRemote(), this.nextInputOrder(), ++this.keySeq)
+        encodeScreenClipboard(text, this.terminalPaste, this.nextInputOrder())
       );
       return;
     }

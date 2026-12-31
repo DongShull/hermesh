@@ -1365,7 +1365,7 @@ export struct DrawerSidebarView {
                 if (item.kind === 'secHeader' && item.section !== undefined) {
                   Column({ space: 2 }) {
                     this.renderSessionSectionHeader(item.section)
-                    if (item.section.grouping === 'machine' && !this.isSectionCollapsed(item.section.id)) {
+                    if (item.section.grouping === 'machine' && this.isSectionOpen(item.section.id)) {
                       ForEach(
                         AppStore.instance.incomingMigrationsFor(item.section.key),
                         (job: SessionMigrationJobState) => {
@@ -1741,22 +1741,7 @@ export struct DrawerSidebarView {
             .fontSize(13)
             .fontColor(this.palette.ink)
             .layoutWeight(1)
-          if (this.rowMigrationJob(row.sessionId) !== null) {
-            Text(
-              this.rowMigrationJob(row.sessionId)!.phase === 'failed'
-                ? L('Move failed')
-                : L('Moving to “%@”…', this.rowMigrationJob(row.sessionId)!.targetMachineName)
-            )
-              .fontSize(11.5)
-              .fontColor(
-                this.rowMigrationJob(row.sessionId)!.phase === 'failed'
-                  ? this.palette.danger
-                  : this.palette.brandAccent
-              )
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          } else if (this.showMetadata) {
+          if (this.showMetadata) {
             HermeshSymbol({
               name: 'checkmark',
               sizeVp: 14,

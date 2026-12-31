@@ -8080,8 +8080,8 @@ struct ProjectDetailRouteView {
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(14)
-          .enabled(this.machineOnline())
-          .opacity(this.machineOnline() ? 1.0 : 0.45)
+          .enabled(this.findMachine()?.online === true)
+          .opacity(this.findMachine()?.online === true ? 1.0 : 0.45)
           .onClick(() => {
             this.showConfirmRemove = true;
           })
@@ -10110,7 +10110,7 @@ struct GrantsListRouteView {
       c.daysLeft <= 7
         ? L('ends in %lld days', c.daysLeft)
         : L('%lld days left', c.daysLeft);
-    const prefix: string = botNames.length > 0 && c.policy === 'custodial' ? `${botNames.join(', ')} · ` : '';
+    const prefix: string = botNames.length > 0 && c.custodian.length > 0 ? `${botNames.join(', ')} · ` : '';
     return `${prefix}${usedPart} · ${expPart}`;
   }
 

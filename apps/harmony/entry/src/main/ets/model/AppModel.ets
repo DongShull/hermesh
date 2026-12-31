@@ -982,7 +982,7 @@ export class AppStore {
       const rest = (orders[section.id] ?? []).filter((sid: string) => !ordered.includes(sid));
       orders[section.id] = ordered.concat(rest);
       this.setPref('session.order.' + this.world.status.ownerId, JSON.stringify(orders));
-      triggerHaptic('confirm');
+      triggerHaptic('selection');
       this.notify();
       return;
     }
