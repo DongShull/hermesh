@@ -2794,22 +2794,17 @@ export struct OnboardingView {
       }
 
       if (this.shouldShowInkProgress(progressMode)) {
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(5).borderRadius(2.5).backgroundColor('#1FFFFFFF')
-          Row()
-            .width('25%')
-            .height(5)
-            .borderRadius(2.5)
-            .linearGradient({
-              direction: GradientDirection.Right,
-              colors: [
-                ['#0891B2', 0.0],
-                ['#2F6BF0', 0.5],
-                ['#6D3CF0', 1.0],
-              ],
-            })
-        }
-        .layoutWeight(1)
+        Progress({ value: 25, total: 100, type: ProgressType.Linear })
+          .color(
+            new LinearGradient([
+              { color: '#0891B2', offset: 0.0 },
+              { color: '#2F6BF0', offset: 0.5 },
+              { color: '#6D3CF0', offset: 1.0 },
+            ])
+          )
+          .backgroundColor('#1FFFFFFF')
+          .style({ strokeWidth: 5, strokeRadius: 2.5 })
+          .layoutWeight(1)
 
         Row().width(30).height(30)
       } else {
@@ -3027,11 +3022,11 @@ export struct PostSetupGuideView {
     return 3;
   }
 
-  private guideProgressPercent(): string {
+  private guideProgressValue(): number {
     const idx: number = this.guidePartIndex();
-    if (idx === 1) return '50%';
-    if (idx === 2) return '75%';
-    return '100%';
+    if (idx === 1) return 50;
+    if (idx === 2) return 75;
+    return 100;
   }
 
   private resolvedMachineId(): string {
@@ -3415,15 +3410,11 @@ export struct PostSetupGuideView {
         Row().width(44).height(30)
       }
 
-      Stack({ alignContent: Alignment.Start }) {
-        Row().width('100%').height(5).borderRadius(2.5).backgroundColor(this.palette.fill2)
-        Row()
-          .width(this.guideProgressPercent())
-          .height(5)
-          .borderRadius(2.5)
-          .backgroundColor(this.palette.brandAccent)
-      }
-      .layoutWeight(1)
+      Progress({ value: this.guideProgressValue(), total: 100, type: ProgressType.Linear })
+        .color(this.palette.brandAccent)
+        .backgroundColor(this.palette.fill2)
+        .style({ strokeWidth: 5, strokeRadius: 2.5 })
+        .layoutWeight(1)
 
       if (showLater) {
         Text(L('Later'))

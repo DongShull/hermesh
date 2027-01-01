@@ -4807,13 +4807,6 @@ export struct SigningModalOverlay {
         })
 
       Column({ space: 14 }) {
-        // Top centered 36x4vp drag grabber pill
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-
         // HUKS / Biometric Hardware Approval Hero Badge & Headline
         Column({ space: 10 }) {
           Stack({ alignContent: Alignment.BottomEnd }) {
@@ -5161,7 +5154,7 @@ export struct SigningModalOverlay {
       }
       .width('100%')
       .constraintSize({ maxWidth: 640 })
-      .padding({ left: 20, right: 20, top: 10, bottom: Math.max(20, AppStore.instance.bottomInsetVp + 12) })
+      .padding({ left: 20, right: 20, top: 18, bottom: Math.max(20, AppStore.instance.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
       .borderRadius({ topLeft: 32, topRight: 32 })
@@ -5205,14 +5198,6 @@ export struct JoinMatchOverlay {
         })
 
       Column({ space: 0 }) {
-        // Top 36x4vp drag grabber pill
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-          .margin({ top: 10 })
-
         // Top-right 30x30 circular neutral dismiss button
         Row() {
           Blank()
@@ -5237,7 +5222,7 @@ export struct JoinMatchOverlay {
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 2 })
+        .padding({ left: 16, right: 16, top: 14 })
 
         Column({ space: 20 }) {
           // Header icon: EnvironmentBadgeView for machines, laptopcomputer.and.iphone for trusted devices

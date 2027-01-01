@@ -1,7 +1,7 @@
 import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
-//   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
+//   - Declarative native `HerAvatarView` (Image/Shape/Path + radialGradient + animateTo/keyframeAnimateTo/AnimatorResult)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
 //   - Header with Menu button, 72vp `HerAvatar`, overlapping `HerCapsule` + `HerTaskList` overlay,
 //     `Progress` button (orange/blue badge), and `⋯` More menu (`Remote Desktop`, `Manage Configuration`, `Her’s Settings`)
@@ -11,7 +11,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
-import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { AnimatorOptions, AnimatorResult, curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -303,7 +303,7 @@ function extractSkillMentions(text: string): Array<string> {
 
 const PASTE_ATTACH_THRESHOLD: number = 5000;
 const PASTE_TEXT_RESTORE_MAX: number = 40000;
-const HER_GREET_DURATION_SEC: number = 1.26;
+const HER_GREET_DURATION_MS: number = 1260;
 
 function transparentHexOf(hex: string): string {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -316,20 +316,126 @@ function transparentHexOf(hex: string): string {
   return '#00000000';
 }
 
-interface ToeBeanSpec {
-  tx: number;
-  ty: number;
-  rotDeg: number;
-  rx: number;
-  ry: number;
-}
-
-const WAVE_PAW_TOE_BEANS: Array<ToeBeanSpec> = [
-  { tx: -3.3, ty: -2.0, rotDeg: -18.0, rx: 1.3, ry: 1.6 },
-  { tx: 0.0, ty: -3.2, rotDeg: 0.0, rx: 1.35, ry: 1.7 },
-  { tx: 3.3, ty: -2.0, rotDeg: 18.0, rx: 1.3, ry: 1.6 },
+const CAT_DY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.1, v: 0.0 },
+  { t: 0.24, v: -3.7 },
+  { t: 0.44, v: -2.5 },
+  { t: 0.62, v: -3.2 },
+  { t: 0.82, v: 0.0 },
+  { t: 1.0, v: 0.0 },
 ];
-
+const CAT_ROT_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.1, v: 0.0 },
+  { t: 0.24, v: -4.2 },
+  { t: 0.44, v: -2.8 },
+  { t: 0.62, v: -4.0 },
+  { t: 0.82, v: 0.8 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_SX_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.1, v: 1.03 },
+  { t: 0.24, v: 0.985 },
+  { t: 0.62, v: 1.0 },
+  { t: 0.82, v: 1.02 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_SY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.1, v: 0.96 },
+  { t: 0.24, v: 1.02 },
+  { t: 0.62, v: 1.0 },
+  { t: 0.82, v: 0.98 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_EAR_L_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.22, v: -5.0 },
+  { t: 0.58, v: -3.0 },
+  { t: 0.8, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_EAR_R_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.2, v: 7.0 },
+  { t: 0.38, v: -3.0 },
+  { t: 0.56, v: 6.0 },
+  { t: 0.76, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_TUCK_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.12, v: -8.8 },
+  { t: 0.84, v: -8.8 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_BLUSH_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.6 },
+  { t: 0.22, v: 0.85 },
+  { t: 0.74, v: 0.85 },
+  { t: 1.0, v: 0.6 },
+];
+const CAT_ARC_SCALE_STOPS: Array<KeyframeStop> = [
+  { t: 0.1, v: 0.35 },
+  { t: 0.19, v: 1.0 },
+  { t: 0.75, v: 1.0 },
+  { t: 0.83, v: 0.35 },
+];
+const CAT_PRE_SMILE_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.09, v: 0.12 },
+];
+const CAT_POST_SMILE_STOPS: Array<KeyframeStop> = [
+  { t: 0.84, v: 0.12 },
+  { t: 0.94, v: 1.0 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_PAW_ALPHA_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.09, v: 1.0 },
+  { t: 0.85, v: 1.0 },
+  { t: 0.93, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_PAW_DX_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: -6.8 },
+  { t: 0.21, v: 0.0 },
+  { t: 0.37, v: 1.45 },
+  { t: 0.53, v: 0.0 },
+  { t: 0.69, v: 1.25 },
+  { t: 0.84, v: -2.1 },
+  { t: 0.93, v: -6.8 },
+  { t: 1.0, v: -6.8 },
+];
+const CAT_PAW_DY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 12.5 },
+  { t: 0.21, v: 0.0 },
+  { t: 0.37, v: 0.6 },
+  { t: 0.53, v: 0.0 },
+  { t: 0.69, v: 0.5 },
+  { t: 0.84, v: 4.2 },
+  { t: 0.93, v: 12.5 },
+  { t: 1.0, v: 12.5 },
+];
+const CAT_PAW_ROT_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 34.0 },
+  { t: 0.21, v: -9.0 },
+  { t: 0.37, v: 20.0 },
+  { t: 0.53, v: -8.0 },
+  { t: 0.69, v: 18.0 },
+  { t: 0.84, v: 20.0 },
+  { t: 0.93, v: 34.0 },
+  { t: 1.0, v: 34.0 },
+];
+const CAT_PAW_SC_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.72 },
+  { t: 0.21, v: 1.0 },
+  { t: 0.84, v: 0.92 },
+  { t: 0.93, v: 0.72 },
+  { t: 1.0, v: 0.72 },
+];
 
 // --- Native `waveform_path_ecg_square` Progress Icon (`HerEcgIconView`) ---
 
@@ -346,7 +452,7 @@ struct HerEcgIconView {
   }
 }
 
-// --- Animated Vector Lavender Cat Avatar (`HerAvatarView`) ---
+// --- Native Declarative Lavender Cat Avatar (`HerAvatarView`) ---
 
 @Component
 export struct HerAvatarView {
@@ -355,550 +461,432 @@ export struct HerAvatarView {
   @Prop @Watch('onAvatarPropsChanged') asleep: boolean = false;
   @Prop @Watch('onAvatarPropsChanged') greet: boolean = false;
 
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private animTimer: number = -1;
-  private currentIntervalMs: number = -1;
-  private startMs: number = 0;
-  private greetStartMs: number = 0;
+  @State private breathPhase: number = 0;
+  @State private blinkScale: number = 1;
+  @State private lookPhase: number = 0;
+  @State private waveProgress: number = -1;
+
+  private greetAnimator: AnimatorResult | null = null;
   private greetedOnce: boolean = false;
   private wasGreet: boolean = false;
-  private canvasReady: boolean = false;
+  private lastBreathMode: string = '';
+  private lastLookActive: boolean = false;
+  private appeared: boolean = false;
 
   aboutToAppear(): void {
-    const now = Date.now();
-    this.startMs = now;
     this.wasGreet = this.greet;
     if (this.greet && !this.asleep) {
       this.greetedOnce = true;
-      this.greetStartMs = now;
     }
-    this.syncTimerRate(now);
   }
 
   aboutToDisappear(): void {
-    if (this.animTimer >= 0) {
-      clearInterval(this.animTimer);
-      this.animTimer = -1;
-      this.currentIntervalMs = -1;
+    this.appeared = false;
+    this.stopGreetAnimator();
+  }
+
+  private breathMode(): string {
+    if (this.busy) return 'busy';
+    if (this.asleep) return 'asleep';
+    return 'idle';
+  }
+
+  private startIdleAnimations(): void {
+    if (!this.appeared) return;
+    const mode: string = this.breathMode();
+    if (mode !== this.lastBreathMode) {
+      this.lastBreathMode = mode;
+      const halfPeriodMs: number = this.busy ? 400 : this.asleep ? 2500 : 1700;
+      const ui: UIContext = this.getUIContext();
+      ui.animateTo({ duration: 0 }, () => {
+        this.breathPhase = 0;
+      });
+      ui.animateTo({
+        duration: halfPeriodMs,
+        iterations: -1,
+        playMode: PlayMode.Alternate,
+        curve: Curve.EaseInOut,
+      }, () => {
+        this.breathPhase = 1;
+      });
+    }
+
+    const lookActive: boolean = this.busy && !this.asleep;
+    if (lookActive !== this.lastLookActive) {
+      this.lastLookActive = lookActive;
+      const ui: UIContext = this.getUIContext();
+      ui.animateTo({ duration: 0 }, () => {
+        this.lookPhase = 0;
+      });
+      if (lookActive) {
+        ui.animateTo({
+          duration: 1200,
+          iterations: -1,
+          playMode: PlayMode.Alternate,
+          curve: Curve.EaseInOut,
+        }, () => {
+          this.lookPhase = 1;
+        });
+      }
+    }
+  }
+
+  private startBlinkLoop(): void {
+    if (!this.appeared) return;
+    this.blinkScale = 1;
+    this.getUIContext().keyframeAnimateTo({ iterations: -1 }, [
+      { duration: 2160, curve: Curve.Linear, event: () => { this.blinkScale = 1; } },
+      { duration: 96, curve: Curve.EaseIn, event: () => { this.blinkScale = 0.1; } },
+      { duration: 96, curve: Curve.EaseOut, event: () => { this.blinkScale = 1; } },
+      { duration: 2448, curve: Curve.Linear, event: () => { this.blinkScale = 1; } },
+    ]);
+  }
+
+  private stopGreetAnimator(): void {
+    if (this.greetAnimator !== null) {
+      try {
+        this.greetAnimator.cancel();
+      } catch {
+        // Best-effort cleanup
+      }
+      this.greetAnimator = null;
+    }
+    this.waveProgress = -1;
+  }
+
+  private startGreetAnimator(): void {
+    if (!this.appeared) return;
+    this.stopGreetAnimator();
+    const opts: AnimatorOptions = {
+      duration: HER_GREET_DURATION_MS,
+      easing: 'linear',
+      delay: 0,
+      fill: 'forwards',
+      direction: 'normal',
+      iterations: 1,
+      begin: 0,
+      end: 1,
+    };
+    try {
+      const anim: AnimatorResult = this.getUIContext().createAnimator(opts);
+      anim.onFrame = (progress: number) => {
+        this.waveProgress = progress;
+      };
+      anim.onFinish = () => {
+        this.waveProgress = -1;
+        this.greetAnimator = null;
+      };
+      anim.onCancel = () => {
+        this.waveProgress = -1;
+      };
+      this.greetAnimator = anim;
+      this.waveProgress = 0;
+      anim.play();
+    } catch {
+      this.waveProgress = -1;
     }
   }
 
   onAvatarPropsChanged(): void {
-    const now = Date.now();
     if (!this.greet) {
       this.greetedOnce = false;
-      this.greetStartMs = 0;
+      this.stopGreetAnimator();
     } else if (this.asleep) {
-      this.greetStartMs = 0;
+      this.stopGreetAnimator();
     } else if (!this.wasGreet || !this.greetedOnce) {
       this.greetedOnce = true;
-      this.greetStartMs = now;
+      this.startGreetAnimator();
     }
     this.wasGreet = this.greet;
-    this.syncTimerRate(now);
-    if (this.canvasReady) {
-      this.drawCatFrame();
-    }
+    this.startIdleAnimations();
   }
 
-  private desiredIntervalMs(nowMs: number): number {
-    if (this.asleep) {
-      return 110;
-    }
-    if (this.greetStartMs > 0 && (nowMs - this.greetStartMs) / 1000 < HER_GREET_DURATION_SEC) {
-      return 33;
-    }
-    if (this.busy) {
-      return 33;
-    }
-    const elapsedSec = Math.max(0, (nowMs - this.startMs) / 1000);
-    const blinkPhase = (elapsedSec / 4.8) % 1.0;
-    if (blinkPhase >= 0.38 && blinkPhase <= 0.54) {
-      return 33;
-    }
-    return 66;
+  private scaleUnit(): number {
+    return (this.sizeVp > 0 ? this.sizeVp : 72) / 104;
   }
 
-  private syncTimerRate(nowMs: number): void {
-    const nextMs = this.desiredIntervalMs(nowMs);
-    if (this.animTimer >= 0 && this.currentIntervalMs === nextMs) {
-      return;
-    }
-    if (this.animTimer >= 0) {
-      clearInterval(this.animTimer);
-    }
-    this.currentIntervalMs = nextMs;
-    this.animTimer = setInterval(() => {
-      if (this.canvasReady) {
-        this.drawCatFrame();
+  private bodyDy(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_DY_STOPS) : 0;
+  }
+
+  private bodyRot(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_ROT_STOPS) : 0;
+  }
+
+  private bodyScaleX(): number {
+    if (this.waveProgress >= 0) return sampleCatCurve(this.waveProgress, CAT_SX_STOPS);
+    return 1 + (this.busy ? 0.03 : 0.02) * this.breathPhase;
+  }
+
+  private bodyScaleY(): number {
+    if (this.waveProgress >= 0) return sampleCatCurve(this.waveProgress, CAT_SY_STOPS);
+    return 1 - (this.busy ? 0.04 : 0.025) * this.breathPhase;
+  }
+
+  private earLAngle(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_EAR_L_STOPS) : 0;
+  }
+
+  private earRAngle(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_EAR_R_STOPS) : 0;
+  }
+
+  private rightPawTuck(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_TUCK_STOPS) : 0;
+  }
+
+  private blushAlpha(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_BLUSH_STOPS) : 0.6;
+  }
+
+  private isGreetingSmile(): boolean {
+    return this.waveProgress >= 0.1 && this.waveProgress < 0.84;
+  }
+
+  private eyeScaleY(): number {
+    if (this.waveProgress >= 0) {
+      if (this.isGreetingSmile()) {
+        return sampleCatCurve(this.waveProgress, CAT_ARC_SCALE_STOPS);
       }
-    }, nextMs);
+      return this.waveProgress < 0.1
+        ? sampleCatCurve(this.waveProgress, CAT_PRE_SMILE_STOPS)
+        : sampleCatCurve(this.waveProgress, CAT_POST_SMILE_STOPS);
+    }
+    return this.asleep ? 1 : this.blinkScale;
   }
 
-  private drawOval(x: number, y: number, w: number, h: number): void {
-    this.ctx.beginPath();
-    this.ctx.ellipse(x + w / 2, y + h / 2, Math.max(0.5, w / 2), Math.max(0.5, h / 2), 0, 0, Math.PI * 2);
-    this.ctx.fill();
+  private eyeLookX(): number {
+    if (this.waveProgress >= 0 || !this.busy || this.asleep) return 0;
+    return -2.5 + 5.0 * this.lookPhase;
   }
 
-  private drawSoftRadialEllipse(
-    cx: number,
-    cy: number,
-    rx: number,
-    ry: number,
-    rotDeg: number,
-    innerRgba: string,
-    midRgba: string,
-    outerRgba: string
-  ): void {
-    const safeRx = Math.max(0.5, rx);
-    const safeRy = Math.max(0.5, ry);
-    this.ctx.save();
-    this.ctx.translate(cx, cy);
-    if (Math.abs(rotDeg) > 0.01) {
-      this.ctx.rotate((rotDeg * Math.PI) / 180);
-    }
-    this.ctx.scale(1.0, safeRy / safeRx);
-    const grad = this.ctx.createRadialGradient(0, 0, 0.2, 0, 0, safeRx);
-    grad.addColorStop(0.0, innerRgba);
-    grad.addColorStop(0.55, midRgba);
-    grad.addColorStop(1.0, outerRgba);
-    this.ctx.fillStyle = grad;
-    this.ctx.beginPath();
-    this.ctx.arc(0, 0, safeRx, 0, Math.PI * 2);
-    this.ctx.fill();
-    this.ctx.restore();
+  private eyeLookY(): number {
+    return this.waveProgress < 0 && this.busy && !this.asleep ? -2.5 : 0;
   }
 
-  private drawEar(rightSide: boolean, angleDeg: number): void {
-    this.ctx.save();
-    const effectiveAngleDeg: number = rightSide ? -angleDeg : angleDeg;
-    if (rightSide) {
-      this.ctx.translate(120, 0);
-      this.ctx.scale(-1, 1);
-    }
-    if (Math.abs(effectiveAngleDeg) > 0.01) {
-      this.ctx.translate(40, 45);
-      this.ctx.rotate((effectiveAngleDeg * Math.PI) / 180);
-      this.ctx.translate(-40, -45);
-    }
-    this.ctx.fillStyle = '#CBD3FB';
-    this.ctx.strokeStyle = '#CBD3FB';
-    this.ctx.lineWidth = 7.5;
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(30, 53);
-    this.ctx.lineTo(26, 25);
-    this.ctx.lineTo(50, 37);
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.stroke();
-
-    this.ctx.fillStyle = 'rgba(255, 163, 190, 0.55)';
-    this.ctx.strokeStyle = 'rgba(255, 163, 190, 0.55)';
-    this.ctx.lineWidth = 2.6;
-    this.ctx.beginPath();
-    this.ctx.moveTo(33, 45);
-    this.ctx.lineTo(31.5, 33);
-    this.ctx.lineTo(42.5, 38.5);
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.stroke();
-    this.ctx.restore();
+  private wavePawAlpha(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_PAW_ALPHA_STOPS) : 0;
   }
 
-  private drawOpenEye(): void {
-    this.ctx.fillStyle = '#3C2F3A';
-    this.drawOval(-4.1, -4.7, 8.2, 9.4);
-    this.ctx.fillStyle = '#FFFFFF';
-    this.drawOval(0.05, -2.85, 2.5, 2.5);
+  @Builder
+  renderBlushCheek(cx: number, cy: number, k: number) {
+    Row()
+      .width(17.2 * k)
+      .height(17.2 * k)
+      .radialGradient({
+        center: ['50%', '50%'],
+        radius: 8.6 * k,
+        colors: [
+          ['rgba(255, 163, 190, 1.0)', 0.0],
+          ['rgba(255, 163, 190, 0.52)', 0.55],
+          ['rgba(255, 163, 190, 0.0)', 1.0],
+        ],
+      })
+      .scale({ x: 1.0, y: 6.1 / 8.6 })
+      .opacity(this.blushAlpha())
+      .position({ x: (cx - 8 - 8.6) * k, y: (cy - 16 - 8.6) * k })
+      .hitTestBehavior(HitTestMode.None)
   }
 
-  private drawCatFrame(): void {
-    const nowMs = Date.now();
-    const side = this.sizeVp > 0 ? this.sizeVp : 72;
-    const elapsedSec = Math.max(0, (nowMs - this.startMs) / 1000);
-    let wave: number = -1;
-    if (this.greet && !this.asleep && this.greetStartMs > 0) {
-      const greetElapsedSec = (nowMs - this.greetStartMs) / 1000;
-      if (greetElapsedSec >= 0 && greetElapsedSec < HER_GREET_DURATION_SEC) {
-        wave = greetElapsedSec / HER_GREET_DURATION_SEC;
-      } else if (greetElapsedSec >= HER_GREET_DURATION_SEC) {
-        this.greetStartMs = 0;
-      }
-    }
-    this.syncTimerRate(nowMs);
-
-    this.ctx.clearRect(0, 0, side, side);
-    this.ctx.save();
-    const k = side / 104;
-    this.ctx.scale(k, k);
-    this.ctx.translate(-8, -16);
-
-    // Soft feathered ground shadow
-    this.drawSoftRadialEllipse(
-      60.0,
-      111.0,
-      35.5,
-      4.2,
-      0,
-      'rgba(75, 70, 96, 0.14)',
-      'rgba(75, 70, 96, 0.08)',
-      'rgba(75, 70, 96, 0.0)'
-    );
-
-    // Breathing / greeting body transform with squash-and-stretch (`sx`, `sy`)
-    if (wave >= 0) {
-      const dyStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.1, v: 0.0 },
-        { t: 0.24, v: -3.7 },
-        { t: 0.44, v: -2.5 },
-        { t: 0.62, v: -3.2 },
-        { t: 0.82, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const rotStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.1, v: 0.0 },
-        { t: 0.24, v: -4.2 },
-        { t: 0.44, v: -2.8 },
-        { t: 0.62, v: -4.0 },
-        { t: 0.82, v: 0.8 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const sxStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.1, v: 1.03 },
-        { t: 0.24, v: 0.985 },
-        { t: 0.62, v: 1.0 },
-        { t: 0.82, v: 1.02 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const syStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.1, v: 0.96 },
-        { t: 0.24, v: 1.02 },
-        { t: 0.62, v: 1.0 },
-        { t: 0.82, v: 0.98 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const dy = sampleCatCurve(wave, dyStops);
-      const rot = sampleCatCurve(wave, rotStops);
-      const sx = sampleCatCurve(wave, sxStops);
-      const sy = sampleCatCurve(wave, syStops);
-      this.ctx.translate(60, 110 + dy);
-      this.ctx.rotate((rot * Math.PI) / 180);
-      this.ctx.scale(sx, sy);
-      this.ctx.translate(-60, -110);
-    } else {
-      const period = this.busy ? 0.8 : this.asleep ? 5.0 : 3.4;
-      const breath = (1 - Math.cos((2 * Math.PI * elapsedSec) / period)) / 2;
-      const sx = 1 + (this.busy ? 0.03 : 0.02) * breath;
-      const sy = 1 - (this.busy ? 0.04 : 0.025) * breath;
-      this.ctx.translate(60, 110);
-      this.ctx.scale(sx, sy);
-      this.ctx.translate(-60, -110);
-    }
-
-    // Ears
-    let earL = 0;
-    let earR = 0;
-    if (wave >= 0) {
-      const earLStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.22, v: -5.0 },
-        { t: 0.58, v: -3.0 },
-        { t: 0.8, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const earRStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.2, v: 7.0 },
-        { t: 0.38, v: -3.0 },
-        { t: 0.56, v: 6.0 },
-        { t: 0.76, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      earL = sampleCatCurve(wave, earLStops);
-      earR = sampleCatCurve(wave, earRStops);
-    }
-    this.drawEar(false, earL);
-    this.drawEar(true, earR);
-
-    // Coat radial gradient
-    const coatGrad = this.ctx.createRadialGradient(44, 50, 4, 44, 50, 72);
-    coatGrad.addColorStop(0.0, '#F1F3FF');
-    coatGrad.addColorStop(0.55, '#D7DDFF');
-    coatGrad.addColorStop(1.0, '#B3BCF2');
-    this.ctx.fillStyle = coatGrad;
-
-    // Paws
-    this.drawOval(8.5, 78.5, 15, 15);
-    let tuck = 0;
-    if (wave >= 0) {
-      const tuckStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.12, v: -8.8 },
-        { t: 0.84, v: -8.8 },
-        { t: 1.0, v: 0.0 },
-      ];
-      tuck = sampleCatCurve(wave, tuckStops);
-    }
-    this.drawOval(96.5 + tuck, 78.5, 15, 15);
-
-    // Cat body
-    this.ctx.beginPath();
-    this.ctx.moveTo(60, 30);
-    this.ctx.bezierCurveTo(84, 30, 100, 48, 103, 72);
-    this.ctx.bezierCurveTo(106, 96, 92, 110, 60, 110);
-    this.ctx.bezierCurveTo(28, 110, 14, 96, 17, 72);
-    this.ctx.bezierCurveTo(20, 48, 36, 30, 60, 30);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    // Soft radial forehead sheen (feathered to 0 alpha without harsh edges)
-    this.drawSoftRadialEllipse(
-      37.0,
-      47.0,
-      8.0,
-      4.3,
-      -30.0,
-      'rgba(255, 255, 255, 0.54)',
-      'rgba(255, 255, 255, 0.26)',
-      'rgba(255, 255, 255, 0.0)'
-    );
-
-    // Face patch
-    this.ctx.fillStyle = '#FAFBFF';
-    this.ctx.beginPath();
-    this.ctx.moveTo(46, 47);
-    this.ctx.lineTo(74, 47);
-    this.ctx.bezierCurveTo(86, 47, 92, 55, 92, 65.5);
-    this.ctx.bezierCurveTo(92, 80, 82, 88, 60, 88);
-    this.ctx.bezierCurveTo(38, 88, 28, 80, 28, 65.5);
-    this.ctx.bezierCurveTo(28, 55, 34, 47, 46, 47);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    // Soft radial blush cheeks (feathered smoothly without hard oval edges)
-    let blushAlpha: number = 0.6;
-    if (wave >= 0) {
-      const blushStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.6 },
-        { t: 0.22, v: 0.85 },
-        { t: 0.74, v: 0.85 },
-        { t: 1.0, v: 0.6 },
-      ];
-      blushAlpha = sampleCatCurve(wave, blushStops);
-    }
-    const blushInner = `rgba(255, 163, 190, ${blushAlpha.toFixed(3)})`;
-    const blushMid = `rgba(255, 163, 190, ${(blushAlpha * 0.52).toFixed(3)})`;
-    const blushOuter = 'rgba(255, 163, 190, 0.0)';
-    this.drawSoftRadialEllipse(37.0, 73.0, 8.6, 6.1, 0, blushInner, blushMid, blushOuter);
-    this.drawSoftRadialEllipse(83.0, 73.0, 8.6, 6.1, 0, blushInner, blushMid, blushOuter);
-
-    // Mouth
-    this.ctx.strokeStyle = '#3C2F3A';
-    this.ctx.lineWidth = 2.1;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(55.2, 71.2);
-    this.ctx.quadraticCurveTo(57.6, 74.5, 60, 71.2);
-    this.ctx.quadraticCurveTo(62.4, 74.5, 64.8, 71.2);
-    this.ctx.stroke();
-
-    // Eyes
-    const eyeXs: Array<number> = [48.5, 71.5];
-    if (wave >= 0) {
-      const smiling = wave >= 0.1 && wave < 0.84;
-      const arcScaleStops: Array<KeyframeStop> = [
-        { t: 0.1, v: 0.35 },
-        { t: 0.19, v: 1.0 },
-        { t: 0.75, v: 1.0 },
-        { t: 0.83, v: 0.35 },
-      ];
-      const preSmileStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.09, v: 0.12 },
-      ];
-      const postSmileStops: Array<KeyframeStop> = [
-        { t: 0.84, v: 0.12 },
-        { t: 0.94, v: 1.0 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const arcScale = sampleCatCurve(wave, arcScaleStops);
-      const openScale = wave < 0.1 ? sampleCatCurve(wave, preSmileStops) : sampleCatCurve(wave, postSmileStops);
-      for (let i = 0; i < eyeXs.length; i++) {
-        const ex = eyeXs[i];
-        this.ctx.save();
-        this.ctx.translate(ex, 64);
-        if (smiling) {
-          this.ctx.scale(1, arcScale);
-          this.ctx.strokeStyle = '#3C2F3A';
-          this.ctx.lineWidth = 2.35;
-          this.ctx.lineCap = 'round';
-          this.ctx.beginPath();
-          this.ctx.moveTo(-4.4, 1.2);
-          this.ctx.quadraticCurveTo(0, -4.6, 4.4, 1.2);
-          this.ctx.stroke();
+  @Builder
+  renderEye(ex: number, k: number) {
+    Stack({ alignContent: Alignment.Center }) {
+      Shape() {
+        if (this.waveProgress >= 0 && this.isGreetingSmile()) {
+          Path()
+            .commands('M1.6 7.2Q6 1.4 10.4 7.2')
+            .fill(Color.Transparent)
+            .stroke('#3C2F3A')
+            .strokeWidth(2.35)
+            .strokeLineCap(LineCapStyle.Round)
+        } else if (this.waveProgress < 0 && this.asleep) {
+          Path()
+            .commands('M1.6 5.4Q6 10.2 10.4 5.4')
+            .fill(Color.Transparent)
+            .stroke('#3C2F3A')
+            .strokeWidth(2.1)
+            .strokeLineCap(LineCapStyle.Round)
         } else {
-          this.ctx.scale(1, openScale);
-          this.drawOpenEye();
-        }
-        this.ctx.restore();
-      }
-    } else {
-      const blinkPhase = (elapsedSec / 4.8) % 1.0;
-      const blinkDist = Math.abs(blinkPhase - 0.47);
-      const eyeOpen = blinkDist < 0.02 ? 0.1 + (0.9 * blinkDist) / 0.02 : 1.0;
-      const lookX = this.busy && !this.asleep ? -2.5 * Math.cos((2 * Math.PI * elapsedSec) / 2.4) : 0;
-      const lookY = this.busy && !this.asleep ? -2.5 : 0;
-      for (let i = 0; i < eyeXs.length; i++) {
-        const ex = eyeXs[i];
-        if (this.asleep) {
-          this.ctx.strokeStyle = '#3C2F3A';
-          this.ctx.lineWidth = 2.1;
-          this.ctx.lineCap = 'round';
-          this.ctx.beginPath();
-          this.ctx.moveTo(ex - 4.4, 63.4);
-          this.ctx.quadraticCurveTo(ex, 68.2, ex + 4.4, 63.4);
-          this.ctx.stroke();
-        } else {
-          this.ctx.save();
-          this.ctx.translate(ex + lookX, 64 + lookY);
-          this.ctx.scale(1, eyeOpen);
-          this.drawOpenEye();
-          this.ctx.restore();
+          Ellipse()
+            .width(8.2)
+            .height(9.4)
+            .position({ x: 1.9, y: 1.3 })
+            .fill('#3C2F3A')
+          Circle()
+            .width(2.5)
+            .height(2.5)
+            .position({ x: 6.05, y: 3.15 })
+            .fill('#FFFFFF')
         }
       }
+      .viewPort({ x: 0, y: 0, width: 12, height: 12 })
+      .width(12 * k)
+      .height(12 * k)
     }
-
-    // Raised waving right paw during greeting: smooth alpha, dx/dy/sc, pawCoat gradient, palm pad + 3 rotated toe beans
-    if (wave >= 0) {
-      const alphaStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.09, v: 1.0 },
-        { t: 0.85, v: 1.0 },
-        { t: 0.93, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const pawAlpha = sampleCatCurve(wave, alphaStops);
-      if (pawAlpha > 0.005) {
-        const pawDxStops: Array<KeyframeStop> = [
-          { t: 0.0, v: -6.8 },
-          { t: 0.21, v: 0.0 },
-          { t: 0.37, v: 1.45 },
-          { t: 0.53, v: 0.0 },
-          { t: 0.69, v: 1.25 },
-          { t: 0.84, v: -2.1 },
-          { t: 0.93, v: -6.8 },
-          { t: 1.0, v: -6.8 },
-        ];
-        const pawDyStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 12.5 },
-          { t: 0.21, v: 0.0 },
-          { t: 0.37, v: 0.6 },
-          { t: 0.53, v: 0.0 },
-          { t: 0.69, v: 0.5 },
-          { t: 0.84, v: 4.2 },
-          { t: 0.93, v: 12.5 },
-          { t: 1.0, v: 12.5 },
-        ];
-        const pawRotStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 34.0 },
-          { t: 0.21, v: -9.0 },
-          { t: 0.37, v: 20.0 },
-          { t: 0.53, v: -8.0 },
-          { t: 0.69, v: 18.0 },
-          { t: 0.84, v: 20.0 },
-          { t: 0.93, v: 34.0 },
-          { t: 1.0, v: 34.0 },
-        ];
-        const pawScStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 0.72 },
-          { t: 0.21, v: 1.0 },
-          { t: 0.84, v: 0.92 },
-          { t: 0.93, v: 0.72 },
-          { t: 1.0, v: 0.72 },
-        ];
-        const pawDx = sampleCatCurve(wave, pawDxStops);
-        const pawDy = sampleCatCurve(wave, pawDyStops);
-        const pawRot = sampleCatCurve(wave, pawRotStops);
-        const pawSc = sampleCatCurve(wave, pawScStops);
-
-        this.ctx.save();
-        this.ctx.globalAlpha = pawAlpha;
-        this.ctx.translate(94 + pawDx, 79 + pawDy);
-        this.ctx.rotate((pawRot * Math.PI) / 180);
-        this.ctx.scale(pawSc, pawSc);
-        this.ctx.translate(-94, -79);
-
-        // Soft subtle shadow behind raised arm
-        this.drawSoftRadialEllipse(
-          97.5,
-          59.5,
-          4.8,
-          7.4,
-          24.0,
-          'rgba(75, 70, 96, 0.10)',
-          'rgba(75, 70, 96, 0.05)',
-          'rgba(75, 70, 96, 0.0)'
-        );
-
-        // Linear gradient `pawCoat` matching iOS HerCat.pawCoat + feathered lower shoulder seam into coat
-        const pawCoat = this.ctx.createLinearGradient(106, 50, 91.5, 83.5);
-        pawCoat.addColorStop(0.0, 'rgba(236, 239, 255, 1.0)');
-        pawCoat.addColorStop(0.52, 'rgba(212, 220, 255, 1.0)');
-        pawCoat.addColorStop(0.74, 'rgba(199, 207, 248, 0.94)');
-        pawCoat.addColorStop(0.88, 'rgba(195, 203, 246, 0.42)');
-        pawCoat.addColorStop(1.0, 'rgba(195, 203, 246, 0.0)');
-        this.ctx.fillStyle = pawCoat;
-        this.ctx.beginPath();
-        this.ctx.moveTo(88.5, 77.5);
-        this.ctx.bezierCurveTo(90, 69, 94.5, 59, 97.4, 54.4);
-        this.ctx.bezierCurveTo(100.4, 49.4, 108, 48.8, 111.8, 53.6);
-        this.ctx.bezierCurveTo(115.4, 58.2, 113.3, 65.6, 108.6, 72.6);
-        this.ctx.bezierCurveTo(105.2, 77.6, 101.4, 82.5, 96.4, 83.5);
-        this.ctx.bezierCurveTo(91.4, 84.5, 87.5, 82.4, 88.5, 77.5);
-        this.ctx.closePath();
-        this.ctx.fill();
-
-        // Pink palm pad + 3 rotated toe beans matching iOS HerCat.draw
-        this.ctx.save();
-        this.ctx.translate(104.8, 59.4);
-        this.ctx.rotate((22 * Math.PI) / 180);
-        this.ctx.fillStyle = 'rgba(255, 163, 190, 0.82)';
-        this.drawOval(-3.4, -0.2, 6.8, 5.0);
-        for (let b = 0; b < WAVE_PAW_TOE_BEANS.length; b++) {
-          const bean = WAVE_PAW_TOE_BEANS[b];
-          this.ctx.save();
-          this.ctx.translate(bean.tx, bean.ty);
-          if (Math.abs(bean.rotDeg) > 0.01) {
-            this.ctx.rotate((bean.rotDeg * Math.PI) / 180);
-          }
-          this.drawOval(-bean.rx, -bean.ry, bean.rx * 2, bean.ry * 2);
-          this.ctx.restore();
-        }
-        this.ctx.restore();
-
-        this.ctx.restore();
-      }
-    }
-
-    this.ctx.restore();
+    .width(12 * k)
+    .height(12 * k)
+    .position({ x: (ex - 8 - 6) * k, y: (64 - 16 - 6) * k })
+    .scale({ x: 1.0, y: this.eyeScaleY() })
+    .translate({ x: this.eyeLookX() * k, y: this.eyeLookY() * k })
+    .hitTestBehavior(HitTestMode.None)
   }
 
   build() {
-    Canvas(this.ctx)
+    Stack({ alignContent: Alignment.TopStart }) {
+      // Soft feathered ground shadow (stays grounded while body breathes/waves)
+      Row()
+        .width(71 * this.scaleUnit())
+        .height(71 * this.scaleUnit())
+        .radialGradient({
+          center: ['50%', '50%'],
+          radius: 35.5 * this.scaleUnit(),
+          colors: [
+            ['rgba(75, 70, 96, 0.14)', 0.0],
+            ['rgba(75, 70, 96, 0.08)', 0.55],
+            ['rgba(75, 70, 96, 0.0)', 1.0],
+          ],
+        })
+        .scale({ x: 1.0, y: 4.2 / 35.5 })
+        .position({ x: (52 - 35.5) * this.scaleUnit(), y: (95 - 35.5) * this.scaleUnit() })
+        .hitTestBehavior(HitTestMode.None)
+
+      // Animated lavender cat body hierarchy
+      Stack({ alignContent: Alignment.TopStart }) {
+        // Left ear (Shape + Path, independently tilted during greeting)
+        Shape() {
+          Path()
+            .commands('M22 37L18 9L42 21Z')
+            .fill('#CBD3FB')
+            .stroke('#CBD3FB')
+            .strokeWidth(7.5)
+            .strokeLineJoin(LineJoinStyle.Round)
+          Path()
+            .commands('M25 29L23.5 17L34.5 22.5Z')
+            .fill('rgba(255, 163, 190, 0.55)')
+            .stroke('rgba(255, 163, 190, 0.55)')
+            .strokeWidth(2.6)
+            .strokeLineJoin(LineJoinStyle.Round)
+        }
+        .viewPort({ x: 0, y: 0, width: 104, height: 104 })
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .rotate({
+          angle: this.earLAngle(),
+          centerX: 32 * this.scaleUnit(),
+          centerY: 29 * this.scaleUnit(),
+        })
+
+        // Right ear (mirrored Shape + Path, independently tilted during greeting)
+        Shape() {
+          Path()
+            .commands('M82 37L86 9L62 21Z')
+            .fill('#CBD3FB')
+            .stroke('#CBD3FB')
+            .strokeWidth(7.5)
+            .strokeLineJoin(LineJoinStyle.Round)
+          Path()
+            .commands('M79 29L80.5 17L69.5 22.5Z')
+            .fill('rgba(255, 163, 190, 0.55)')
+            .stroke('rgba(255, 163, 190, 0.55)')
+            .strokeWidth(2.6)
+            .strokeLineJoin(LineJoinStyle.Round)
+        }
+        .viewPort({ x: 0, y: 0, width: 104, height: 104 })
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .rotate({
+          angle: this.earRAngle(),
+          centerX: 72 * this.scaleUnit(),
+          centerY: 29 * this.scaleUnit(),
+        })
+
+        // Resting left & right paws
+        Row()
+          .width(15 * this.scaleUnit())
+          .height(15 * this.scaleUnit())
+          .borderRadius(7.5 * this.scaleUnit())
+          .linearGradient({
+            direction: GradientDirection.RightBottom,
+            colors: [['#D5DCFF', 0.0], ['#BBC4F6', 1.0]],
+          })
+          .position({ x: 0.5 * this.scaleUnit(), y: 62.5 * this.scaleUnit() })
+
+        Row()
+          .width(15 * this.scaleUnit())
+          .height(15 * this.scaleUnit())
+          .borderRadius(7.5 * this.scaleUnit())
+          .linearGradient({
+            direction: GradientDirection.LeftBottom,
+            colors: [['#D1D8FC', 0.0], ['#B3BCF2', 1.0]],
+          })
+          .position({ x: 88.5 * this.scaleUnit(), y: 62.5 * this.scaleUnit() })
+          .translate({ x: this.rightPawTuck() * this.scaleUnit() })
+
+        // Brand vector coat, forehead sheen, face patch & mouth
+        Image($r('app.media.her_cat_body'))
+          .width(this.sizeVp)
+          .height(this.sizeVp)
+          .objectFit(ImageFit.Contain)
+          .draggable(false)
+
+        // Soft feathered blush cheeks
+        this.renderBlushCheek(37.0, 73.0, this.scaleUnit())
+        this.renderBlushCheek(83.0, 73.0, this.scaleUnit())
+
+        // Eyes (open/blink/busy-look/smiling/asleep)
+        this.renderEye(48.5, this.scaleUnit())
+        this.renderEye(71.5, this.scaleUnit())
+
+        // Raised waving right paw during greeting
+        if (this.waveProgress >= 0 && this.wavePawAlpha() > 0.005) {
+          Image($r('app.media.her_cat_wave_paw'))
+            .width(this.sizeVp)
+            .height(this.sizeVp)
+            .objectFit(ImageFit.Contain)
+            .draggable(false)
+            .opacity(this.wavePawAlpha())
+            .scale({
+              x: sampleCatCurve(this.waveProgress, CAT_PAW_SC_STOPS),
+              y: sampleCatCurve(this.waveProgress, CAT_PAW_SC_STOPS),
+              centerX: 86 * this.scaleUnit(),
+              centerY: 63 * this.scaleUnit(),
+            })
+            .rotate({
+              angle: sampleCatCurve(this.waveProgress, CAT_PAW_ROT_STOPS),
+              centerX: 86 * this.scaleUnit(),
+              centerY: 63 * this.scaleUnit(),
+            })
+            .translate({
+              x: sampleCatCurve(this.waveProgress, CAT_PAW_DX_STOPS) * this.scaleUnit(),
+              y: sampleCatCurve(this.waveProgress, CAT_PAW_DY_STOPS) * this.scaleUnit(),
+            })
+        }
+      }
       .width(this.sizeVp)
       .height(this.sizeVp)
-      .onReady(() => {
-        this.canvasReady = true;
-        this.drawCatFrame();
+      .scale({
+        x: this.bodyScaleX(),
+        y: this.bodyScaleY(),
+        centerX: 52 * this.scaleUnit(),
+        centerY: 94 * this.scaleUnit(),
       })
+      .rotate({
+        angle: this.bodyRot(),
+        centerX: 52 * this.scaleUnit(),
+        centerY: 94 * this.scaleUnit(),
+      })
+      .translate({ y: this.bodyDy() * this.scaleUnit() })
+    }
+    .width(this.sizeVp)
+    .height(this.sizeVp)
+    .onAppear(() => {
+      this.appeared = true;
+      this.startIdleAnimations();
+      this.startBlinkLoop();
+      if (this.greet && !this.asleep && this.greetedOnce && this.greetAnimator === null) {
+        this.startGreetAnimator();
+      }
+    })
   }
 }
 

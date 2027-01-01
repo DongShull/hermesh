@@ -394,9 +394,9 @@ export struct AgentLogoView {
       .borderRadius(this.radiusVp())
       .clip(true)
       .shadow(
-        this.elevatedShadow
-          ? { radius: 8, color: this.isDark ? '#40000000' : '#18000000', offsetX: 0, offsetY: 3 }
-          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+        this.elevatedShadow && !this.isDark
+          ? { radius: 8, color: '#18000000', offsetX: 0, offsetY: 3 }
+          : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
       )
     } else {
       Stack({ alignContent: Alignment.Center }) {
@@ -416,9 +416,9 @@ export struct AgentLogoView {
         color: this.isDark ? '#26FFFFFF' : '#14000000',
       })
       .shadow(
-        this.elevatedShadow
-          ? { radius: 8, color: this.isDark ? '#40000000' : '#18000000', offsetX: 0, offsetY: 3 }
-          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+        this.elevatedShadow && !this.isDark
+          ? { radius: 8, color: '#18000000', offsetX: 0, offsetY: 3 }
+          : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
       )
     }
   }

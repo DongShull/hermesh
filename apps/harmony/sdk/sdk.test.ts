@@ -9186,7 +9186,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     const activity = read("design/Theme.ets").split("struct ActivitySweep")[1]?.split("struct RunningDot")[0] ?? "";
     assert.match(activity, /duration: 1700, iterations: -1[^]*?if \(this.paused\)[^]*?ActivitySweep\(/);
     assert.doesNotMatch(activity, /setTimeout/);
-    assert.match(overview, /if \(!this\.isLiveAwake\(\) \|\| !this\.cachedLinkMapAtWork\) \{\s*this\.stopCometTimer\(\);[^]*?this\.cometClockSec \+= 0\.04;/);
+    assert.match(overview, /if \(!this\.liveAwake \|\| !this\.anyAtWork \|\| !this\.hasVisibleCometEdge\(\)\) \{\s*this\.stopCometAnimator\(\);[^]*?this\.cometClockSec \+= dtSec;/);
   });
 
   test("Her keeps 3000 code points inline and bounds the sheet preview without splitting emoji", () => {
@@ -11085,5 +11085,70 @@ describe("Harmony API 26 native Her, SessionDetail, SideChat and AgentQuota view
     assert.match(quota, /this\.heldLeft \? HorizontalAlign\.Start : HorizontalAlign\.End/);
     assert.ok((quota.match(/Button\(\{\s*type:\s*ButtonType\.Normal,\s*stateEffect:\s*true\s*\}\)/g) ?? []).length >= 2);
     assert.ok(quota.includes(".id('agent-quota-more')"));
+  });
+});
+
+describe("Harmony API 26 native brand graphics, animations and data visualization (N02-N07, N18 & N19)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const has36x4Grabber = (src: string) =>
+    /Row\(\)[\s\S]{0,80}\.width\(36\)[\s\S]{0,80}\.height\(4\)/.test(src);
+
+  test("N02-N07 Theme brand graphics and HerAvatarView eliminate Canvas 2D and setInterval in favor of native ArkUI components", () => {
+    const theme = read("design/Theme.ets");
+    const her = read("views/HerAndOfficeView.ets");
+    const avatarBody = her.split("export struct HerAvatarView")[1]?.split("struct HerSecureCardView")[0] ?? "";
+
+    assert.doesNotMatch(theme, /\bCanvas\(|CanvasRenderingContext2D|setInterval\(/);
+    assert.match(theme, /this\.elevatedShadow && !this\.isDark/);
+    assert.doesNotMatch(theme, /#00000000/);
+
+    assert.ok(avatarBody.length > 0, "HerAvatarView must exist");
+    assert.doesNotMatch(her, /\bCanvas\(|CanvasRenderingContext2D/, "HerAndOfficeView should have zero Canvas 2D drawing");
+    assert.doesNotMatch(avatarBody, /setInterval\(/, "HerAvatarView should not use setInterval frame loops");
+    assert.match(avatarBody, /Image\(\$r\('app\.media\.her_cat_body'\)\)/);
+    assert.match(avatarBody, /Image\(\$r\('app\.media\.her_cat_wave_paw'\)\)/);
+    assert.match(avatarBody, /Shape\(\)\s*\{/);
+    assert.match(avatarBody, /\.radialGradient\(/);
+    assert.match(avatarBody, /animateTo\(/);
+    assert.match(avatarBody, /keyframeAnimateTo\(/);
+    assert.match(avatarBody, /createAnimator\(/);
+
+    const mediaDir = path.join(etsRootDir, "../resources/base/media");
+    assert.ok(fs.existsSync(path.join(mediaDir, "her_cat.svg")), "her_cat.svg must exist");
+    assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_body.svg")), "her_cat_body.svg must exist");
+    assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_wave_paw.svg")), "her_cat_wave_paw.svg must exist");
+  });
+
+  test("N18 Overview LinkMap and 18-week Heatmap replace Canvas 2D with native Shape/Path, AnimatorResult, radialGradient and declarative grid", () => {
+    const overview = read("views/OverviewAndSessionsView.ets");
+
+    assert.doesNotMatch(overview, /\bCanvas\(|CanvasRenderingContext2D|fillRoundedRect|drawLinkMapCanvas|drawHeatmapCanvas/);
+    assert.match(overview, /struct LinkMapGraphicLayer[\s\S]*?\.radialGradient\([\s\S]*?Shape\(\)\s*\{[\s\S]*?Path\(\)[\s\S]*?linkBezierPathCommands/);
+    assert.match(overview, /struct LinkMapCometsLayer[\s\S]*?createAnimator\([\s\S]*?Circle\(\)/);
+    assert.match(overview, /LinkMapGraphicLayer\(\{[\s\S]*?liveAwake:\s*this\.isLiveAwake\(\)/);
+    assert.match(overview, /heatmapCellMatrix\(view\)/);
+    assert.match(overview, /HEATMAP_LEVEL_ALPHAS\[lvl\]/);
+  });
+
+  test("N19 OnboardingView uses native radialGradient aurora and ProgressType.Linear, and all hand-drawn 36x4 drag bars are removed across ETS", () => {
+    const onboarding = read("views/OnboardingView.ets");
+
+    assert.doesNotMatch(onboarding, /\bCanvas\(|CanvasRenderingContext2D/);
+    assert.match(onboarding, /struct InkAuroraBackgroundView[\s\S]*?\.radialGradient\(/);
+    assert.match(onboarding, /struct LockScreenAuroraWallpaperView[\s\S]*?\.radialGradient\(/);
+    assert.ok((onboarding.match(/type:\s*ProgressType\.Linear/g) ?? []).length >= 2);
+    assert.match(onboarding, /new LinearGradient\(/);
+
+    let totalCanvasCount = 0;
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      assert.equal(has36x4Grabber(src), false, `${path.relative(etsRootDir, file)} should not contain a hand-drawn 36x4 drag bar`);
+      const matches = src.match(/\bCanvas\(/g);
+      if (matches) {
+        totalCanvasCount += matches.length;
+        assert.ok(file.endsWith("ScreenAndSigningOverlays.ets"), `Only remote desktop marks overlay may retain Canvas, found in ${file}`);
+      }
+    }
+    assert.equal(totalCanvasCount, 1, "Only the remote desktop trackpad/ripple Canvas should remain across all ETS files");
   });
 });
