@@ -10488,3 +10488,38 @@ describe("Harmony workspace layout and navigation", () => {
     assert.equal(shell.accountRouteStack, store.accountRouteStack);
   });
 });
+
+test("dark surfaces suppress material and HDS lighting while light surfaces retain both", () => {
+  const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
+  const helpers = theme.slice(theme.indexOf("export function hermeshImmersiveMaterial"),
+    theme.indexOf("export { triggerHaptic }")).replaceAll("export function", "function");
+  class Effects {
+    bloom = 0;
+    pressed = false;
+    pointLight(value: { options: { bloom: number } }) {
+      this.bloom = value.options.bloom;
+      return this;
+    }
+    pressShadow() { this.pressed = true; return this; }
+    buildEffect() { return this; }
+  }
+  const { material, effect } = runInNewContext(stripTypeScriptTypes(helpers) +
+    "\n({material: hermeshImmersiveMaterial, effect: hermeshPointLightEffect})", {
+    uiMaterial: { ImmersiveMaterial: Object, ImmersiveStyle: {} },
+    hdsEffect: { HdsEffectBuilder: Effects, PointLightSourceType: {}, PointLightIlluminatedType: {}, PressShadowType: {} },
+  });
+  for (const active of [true, false]) {
+    const dark = material(true, 1, active);
+    assert.equal(dark.lightEffect, null);
+    assert.equal(dark.applyShadow, false);
+    assert.equal(dark.interactive, false);
+    assert.equal(effect(true, active).bloom, 0);
+    assert.equal(effect(true, active).pressed, false);
+    const light = material(false, 1, active);
+    assert.equal(light.lightEffect?.color, active ? "#55FFFFFF" : undefined);
+    assert.equal(light.applyShadow, true);
+    assert.equal(light.interactive, active);
+    assert.equal(effect(false, active).bloom, active ? 0.42 : 0.24);
+    assert.equal(effect(false, active).pressed, true);
+  }
+});

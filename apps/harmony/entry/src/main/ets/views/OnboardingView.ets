@@ -661,6 +661,7 @@ struct InkJoinDiagramCardView {
 
 @Component
 export struct OnboardingView {
+  @Prop darkMode: boolean = false;
   @Prop topInsetVp: number = 0;
   @Prop bottomInsetVp: number = 0;
   @Prop palette: HermeshPalette = DARK_PALETTE;
@@ -2794,7 +2795,7 @@ export struct OnboardingView {
     .backgroundColor(INK_CTA_BG)
     .borderRadius(25)
     .shadow(
-      this.isInkActionEnabled(actionId)
+      !this.darkMode && this.isInkActionEnabled(actionId)
         ? { radius: 26, color: '#382F6BF0', offsetX: 0, offsetY: 8 }
         : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
     )

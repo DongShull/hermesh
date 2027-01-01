@@ -491,7 +491,7 @@ struct Index {
         this.renderBootFailure()
       } else if (this.phase === 'Onboarding') {
         OnboardingView({
-          palette: DARK_PALETTE, topInsetVp: this.topInsetVp,
+          palette: DARK_PALETTE, darkMode: this.darkMode, topInsetVp: this.topInsetVp,
           bottomInsetVp: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp,
         })
       } else if (this.guideState === 'on' && !this.isDemo) {

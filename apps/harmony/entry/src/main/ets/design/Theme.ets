@@ -148,9 +148,10 @@ export function hermeshImmersiveMaterial(
   return new uiMaterial.ImmersiveMaterial({
     style: style,
     materialColor: isDark ? '#38222430' : '#40FFFFFF',
-    applyShadow: applyShadow,
-    interactive: interactive,
-    lightEffect: interactive ? { color: isDark ? '#66A5B4FC' : '#55FFFFFF' } : undefined,
+    applyShadow: !isDark && applyShadow,
+    interactive: !isDark && interactive,
+    // API 26 uses its default light effect for undefined. Only null disables it.
+    lightEffect: isDark ? null : (interactive ? { color: '#55FFFFFF' } : undefined),
   });
 }
 
@@ -163,12 +164,14 @@ export function hermeshBarBlurOptions(isDark: boolean): BackgroundBlurStyleOptio
 }
 
 export function hermeshPointLightEffect(isDark: boolean, bright: boolean = false): VisualEffect {
-  return new hdsEffect.HdsEffectBuilder()
-    .pointLight({
+  const builder = new hdsEffect.HdsEffectBuilder();
+  // Replace any previous light and press shadow when switching from light to dark.
+  if (isDark) return builder.buildEffect();
+  return builder.pointLight({
       sourceType: bright ? hdsEffect.PointLightSourceType.BRIGHT : hdsEffect.PointLightSourceType.SOFT,
       illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
       options: {
-        color: isDark ? '#668FA2FF' : '#403D5BFF',
+        color: '#403D5BFF',
         intensity: bright ? 1.1 : 0.72,
         height: 60,
         bloom: bright ? 0.42 : 0.24,

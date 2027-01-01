@@ -4804,13 +4804,11 @@ export struct NewSessionView {
   }
 
   private composerShadowColor(): string {
+    if (this.palette.isDark) return '#38000000';
     if (this.composerFocused && !this.isAgentEmpty()) {
-      if (this.roleIsHer) {
-        return this.palette.isDark ? '#4DB3BCF2' : '#336874D6';
-      }
-      return this.palette.isDark ? '#4D4A66FF' : '#2E3D5BFF';
+      return this.roleIsHer ? '#336874D6' : '#2E3D5BFF';
     }
-    return this.palette.isDark ? '#38000000' : '#12000000';
+    return '#12000000';
   }
 
   private thinkingThumbBg(): string {
