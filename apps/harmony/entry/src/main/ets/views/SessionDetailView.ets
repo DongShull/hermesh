@@ -6011,7 +6011,8 @@ export struct SessionDetailView {
             .onClick(() => {
               this.moreMenuOpen = !this.moreMenuOpen && this.detail?.session != null;
             })
-            .bindMenu($$this.moreMenuOpen, this.moreActions(), {
+            .bindMenu(this.moreMenuOpen, this.moreActions(), {
+              onDisappear: () => { this.moreMenuOpen = false; },
               placement: Placement.BottomRight,
               backgroundColor: this.palette.surface,
             })

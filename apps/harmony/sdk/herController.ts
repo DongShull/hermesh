@@ -3032,7 +3032,7 @@ export class HerController {
       hasMoreHistory: Boolean(this.liveView?.before),
       loadingHistory: this.loadingHistoryState,
       currentModel: view?.info.model ?? this.modelsResult.defaults?.model ?? "",
-      currentThinking: view?.info.thinking ?? "default",
+      currentThinking: view?.info.thinking ?? this.modelsResult.defaults?.thinking ?? "default",
       permissionMode: view?.info.permission_mode ?? "auto",
       newDeliveriesCount: bot?.new_deliveries ?? 0,
       deliveriesLatest: Number(bot?.deliveries_latest ?? 0),
@@ -5278,7 +5278,7 @@ export class HerController {
     const view = this.activeSessionView();
     return {
       currentModel: view?.info.model ?? asString(asRecord((modelsDoc as JsonRecord).defaults)?.model),
-      currentThinking: view?.info.thinking ?? "default",
+      currentThinking: view?.info.thinking ?? modelsDoc.defaults?.thinking ?? "default",
       subAgentModel: subAgent?.model ?? "",
       subAgentThinking: subAgent?.thinking ?? "default",
       subAgentThinkingLevels: subAgentItem?.thinkingLevels ?? [],

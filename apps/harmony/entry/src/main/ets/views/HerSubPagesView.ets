@@ -5982,7 +5982,7 @@ struct HerSettingsPageView {
             .fontSize(14)
             .lineHeight(20)
             .fontColor(this.palette.ink)
-          Button(herL('Progress'))
+          Button(herL('Progress'), { type: ButtonType.Capsule, stateEffect: true })
             .height(38)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
@@ -6385,7 +6385,8 @@ struct HerSettingsPageView {
           Button(
             this.grantingHer
               ? herL('Checking…')
-              : herL('Let Her use your computers')
+              : herL('Let Her use your computers'),
+            { type: ButtonType.Capsule, stateEffect: true }
           )
             .width('100%')
             .height(42)
@@ -6527,7 +6528,7 @@ struct HerSettingsPageView {
       })
 
       // Clear Conversation Row
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
         Row() {
           Text(herL('Clear Conversation'))
             .fontSize(15)
@@ -6551,7 +6552,7 @@ struct HerSettingsPageView {
 
   @Builder
   renderModeChoice(modeId: string, label: string) {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
       Text(label)
         .fontSize(12.5)
         .fontWeight(this.normalizedPermissionMode() === modeId ? FontWeight.Bold : FontWeight.Regular)
@@ -6835,8 +6836,14 @@ struct HerModelPageView {
     const eng = AppStore.instance.getEngine();
     const cur = this.settings;
     if (eng === null || cur === null || lv === cur.currentThinking) return;
-    eng.her.setModelAndThinking(cur.currentModel, lv).then(() => {
-      this.reloadModels();
+    const previous = cur.currentThinking;
+    // Update the observed settings before the session stream acknowledges the change.
+    cur.currentThinking = lv;
+    eng.her.setModelAndThinking(cur.currentModel, lv).catch((err: Error) => {
+      if (this.settings === cur && cur.currentThinking === lv) {
+        cur.currentThinking = previous;
+      }
+      AppStore.instance.showToast(err.message);
     });
   }
 

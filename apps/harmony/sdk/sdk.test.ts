@@ -5226,6 +5226,31 @@ describe("High-Priority Group E: Her models, media/preview, channels, connectors
     }
   }
 
+  test("Main Conversation thinking updates immediately and reads saved defaults without a live session", async () => {
+    let thinking = "low";
+    const ctrl = HermeshEngine.createLive(fakeHerTransport((method, params) => {
+      if (method === "models/list") return { defaults: { model: "p/a", thinking }, providers: [], models: [] };
+      if (method === "config/write") {
+        const edits = params.edits as Array<{ key_path: string; value: string }>;
+        thinking = edits.find(edit => edit.key_path === "defaults.thinking")!.value;
+      }
+      return {};
+    })).her;
+    (ctrl as unknown as { selectedMachineId: string }).selectedMachineId = "m1";
+    const settings = await ctrl.loadModelsAndProviders();
+    assert.equal(settings.currentThinking, "low");
+    const src = fs.readFileSync(path.join(etsRootDir, "views/HerSubPagesView.ets"), "utf8");
+    const method = src.match(/private applyThinking\(lv: string\): void \{[^]*?\n  \}/)?.[0] ?? "";
+    const apply = stripTypeScriptTypes("class Page { " + method + " }\nPage.prototype.applyThinking.call(page, 'high')");
+    const page = { settings };
+    const instance = { getEngine: () => ({ her: ctrl }), showToast: () => {} };
+    runInNewContext(apply, { page, AppStore: { instance } });
+    assert.equal(settings.currentThinking, "high");
+    await waitUntil(() => thinking === "high");
+    assert.equal((await ctrl.loadModelsAndProviders()).currentThinking, "high");
+    assert.match(src, /HerThinkingChipsView\(\{\s*levels: this.currentThinkingChoices\(this.settings\),\s*current: this.settings.currentThinking/);
+  });
+
   test("17. provider page gets hidden models and can turn them back on; OpenCode has status polling and cancel", async () => {
     assert.deepEqual(
       visibleModelGroups([
@@ -11037,7 +11062,7 @@ describe("Harmony API 26 native Her, SessionDetail, SideChat and AgentQuota view
     assert.match(detail, /\.bindSheet\(this\.modelSheetOpen \|\| this\.renameModalOpen \|\|/);
 
     // Native session action menu and separate Git popover.
-    assert.match(detail, /\.bindMenu\(\$\$this.moreMenuOpen, this.moreActions\(\)/);
+    assert.match(detail, /\.bindMenu\(this.moreMenuOpen, this.moreActions\(\)/);
     assert.match(detail, /\.bindPopup\(this\.gitPopoverOpen && this\.detail !== null && this\.detail\.session !== null,/);
     assert.ok(detail.includes(".id('session-git-popover')"));
 
@@ -11276,9 +11301,32 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.doesNotMatch(list, /maxHeight: '70%'/);
   });
 
+  test("Ordinary session entry binds the native menu without an unresolved $$this receiver", () => {
+    // Node cannot mount ArkUI. CLT 26 emitted $$this literally at Button creation, before the menu opened.
+    const detail = read("views/SessionDetailView.ets");
+    assert.doesNotMatch(detail, /\.bindMenu\(\s*\$\$/);
+    assert.match(detail, /\.bindMenu\(this\.moreMenuOpen, this\.moreActions\(\), \{\s*onDisappear: \(\) => \{ this\.moreMenuOpen = false;/);
+  });
+
+  test("Her Settings Clear Conversation and sibling buttons use native capsules", () => {
+    const settings = subPages.split("struct HerSettingsPageView {")[1]?.split("\n}")[0] ?? "";
+    assert.match(settings, /Button\(\{ type: ButtonType\.Capsule, stateEffect: true \}\) \{\s*Row\(\) \{\s*Text\(herL\('Clear Conversation'\)\)[^]*?\.backgroundColor\(this.palette.surface\)\s*\.borderRadius\(20\)[^]*?this.clearConfirmOpen = true/);
+    assert.equal(settings.match(/ButtonType\.Capsule/g)?.length, settings.match(/\bButton\(/g)?.length);
+  });
+
+  test("Overview host logo uses the machine ID and distribution artwork instead of the card title", () => {
+    const src = read("views/OverviewAndSessionsView.ets");
+    assert.match(src, /machineVisualKindForNode\(node: LinkMapNodeDto\)[^]*?m.machineId === node.rawId\)\?\.visualKind/);
+    assert.match(src, /lm-node-.*machineVisualKindForNode\(node\)/);
+    assert.match(src, /renderLinkMapNodeOverlay\(node: LinkMapNodeDto\)[^]*?EnvironmentBadgeView\(\{\s*visualKind: this.machineVisualKindForNode\(node\)/);
+    const kind = machineVisualKind({ machineName: "worker", status: { platform: "linux", deviceModel: "Ubuntu 24.04" } });
+    assert.equal(kind, "linux_ubuntu");
+    assert.ok(read("design/Theme.ets").includes("if (this.visualKind === '" + kind + "') return $r('app.media.overview_linux_ubuntu')"));
+  });
+
   test("Session more menu and repository submenu use native MenuItem actions", () => {
     const detail = read("views/SessionDetailView.ets");
-    assert.match(detail, /\.id\('session-more'\)[^]*?\.bindMenu\(\$\$this.moreMenuOpen, this.moreActions\(\)/);
+    assert.match(detail, /\.id\('session-more'\)[^]*?\.bindMenu\(this.moreMenuOpen, this.moreActions\(\)/);
     assert.doesNotMatch(detail, /renderMoreActionMenuPopup|\.bindPopup\(this.moreMenuOpen/);
     const menu = detail.split("  moreActions() {")[1]?.split("// --- Scrollable Transcript")[0] ?? "";
     assert.match(menu, /Menu\(\) \{[^]*?addableProjectIds\(\).length > 1\) \{\s*MenuItem\(\{[^]*?builder: \(\) => \{ this.renderRepositoryMenu\(\)/);
@@ -11319,9 +11367,8 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     const nodes = src.split("  renderLinkMapNodeOverlay(node: LinkMapNodeDto) {")[1]?.split("\n  }")[0] ?? "";
     assert.match(card, /Canvas\(this.linkCanvasCtx\)[^]*?HermeshMarkView\(\{\s*sizeVp: 28,[^]*?\.borderRadius\(25\)\s*\.backgroundColor\(this.palette.menu\)\s*\.border\(\{ width: 0.8, color: hexWithAlpha\(this.palette.ink, 0.1\)/);
     assert.match(card, /Text\(L\('End-to-end encrypted'\)\)\s*\.fontSize\(10\)[^]*?\.padding\(12\)\s*\.backgroundColor\(this.palette.surface\)\s*\.borderRadius\(26\)/);
-    assert.match(nodes, /EnvironmentBadgeView\(\{\s*platform: this.machinePlatformForNode\(node\),\s*machineName: node.title,\s*linkMapArt: true,[^]*?sizeVp: 18,\s*tiled: false,\s*showDot: true/);
+    assert.match(nodes, /EnvironmentBadgeView\(\{\s*visualKind: this.machineVisualKindForNode\(node\),[^]*?sizeVp: 18,\s*tiled: false,\s*showDot: true/);
     assert.match(nodes, /this.palette.surfaceElevated\s*: this.palette.surfaceCode\s*\)\s*\.borderRadius\(14\)\s*\.border\(\{\s*width: node.selected \? 1.5 : 0.8/);
-    assert.ok(read("design/Theme.ets").includes("M11 18a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z"));
     assert.doesNotMatch(src, /LinkMapGraphicLayer|LinkMapCometsLayer/);
   });
 

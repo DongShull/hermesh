@@ -4157,14 +4157,8 @@ export struct OverviewPane {
     return false;
   }
 
-  private machinePlatformForNode(node: LinkMapNodeDto): string {
-    for (let i: number = 0; i < this.world.machines.length; i++) {
-      const m: MachineDto = this.world.machines[i];
-      if (m.machineId === node.rawId || m.name === node.title) {
-        return m.platform.length > 0 ? m.platform : 'macos';
-      }
-    }
-    return 'macos';
+  private machineVisualKindForNode(node: LinkMapNodeDto): string {
+    return this.world.machines.find((m: MachineDto) => m.machineId === node.rawId)?.visualKind ?? 'linux';
   }
 
   private openPlusMenuSheet(sheetKind: string): void {
@@ -5034,7 +5028,7 @@ export struct OverviewPane {
             this.renderLinkMapNodeOverlay(node)
           },
           (node: LinkMapNodeDto) =>
-            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
+            `lm-node-${node.id}-${this.machineVisualKindForNode(node)}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
         )
       }
       .width('100%')
@@ -5116,9 +5110,7 @@ export struct OverviewPane {
         Column({ space: 4 }) {
           Row({ space: 6 }) {
             EnvironmentBadgeView({
-              platform: this.machinePlatformForNode(node),
-              machineName: node.title,
-              linkMapArt: true,
+              visualKind: this.machineVisualKindForNode(node),
               online: !node.offline,
               connectionState: this.machineConnectionStateForRawId(node.rawId),
               sizeVp: 18,
