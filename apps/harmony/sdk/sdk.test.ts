@@ -1,3 +1,4 @@
+import { machineVisualKind } from "@hermesh/core/machines";
 import { quotaCards, quotaItem } from "./linksAndStats.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11205,6 +11206,43 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.ok(fs.existsSync(path.join(mediaDir, "her_cat.svg")), "her_cat.svg must exist");
     assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_body.svg")), "her_cat_body.svg must exist");
     assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_wave_paw.svg")), "her_cat_wave_paw.svg must exist");
+  });
+
+  test("Overview links preserve the original cubic controls, density, stroke order and dark mode", () => {
+    const src = read("views/OverviewAndSessionsView.ets");
+    const fn = src.match(/function linkBezierPathCommands[^]*?\n\}/)?.[0] ?? "";
+    const curve = { fromX: 1, fromY: 2, c1X: 3, c1Y: 4, c2X: 5, c2Y: 6, toX: 7, toY: 8 };
+    const commands = runInNewContext(stripTypeScriptTypes(fn) + "\nlinkBezierPathCommands(curve, 2.5)", { curve });
+    assert.equal(commands, "M2.5 5 C7.5 10 12.5 15 17.5 20");
+    const layer = src.split("struct LinkMapGraphicLayer")[1]?.split("\n}")[0] ?? "";
+    assert.match(layer, /this.map.anyAtWork && !this.isDark/);
+    assert.match(layer, /0\.13 \* n.baseLinkOpacity[^]*?strokeWidth\(1\)[^]*?\[2, 5\][^]*?if \(n.activeStrokeWidth > 0\)[^]*?strokeWidth\(n.activeStrokeWidth\)[^]*?LineCapStyle.Round/);
+    assert.equal(layer.match(/linkBezierPathCommands\(n.hubCurve, this.getUIContext\(\).vp2px\(1\)\)/g)?.length, 3);
+    assert.doesNotMatch(layer, /\.viewPort\(/);
+  });
+
+  test("Overview machine cards resolve device models by machine ID and render the matching iOS artwork", () => {
+    const src = read("views/OverviewAndSessionsView.ets");
+    const theme = read("design/Theme.ets");
+    assert.match(read("../../../../sdk/index.ts"), /visualKind: machineVisualKind\(m\)/);
+    assert.match(src, /m.machineId === node.rawId\)\?\.visualKind/);
+    assert.match(src, /lm-node-.*machineVisualKindForNode\(node\).*machineConnectionStateForRawId/);
+    assert.match(src, /renderLinkMapNodeOverlay\(node: LinkMapNodeDto\)[^]*?EnvironmentBadgeView\(\{\s*visualKind: this.machineVisualKindForNode\(node\)/);
+    assert.match(theme, /if \(this.visualKind.length > 0\) \{\s*Image\(this.overviewArt\(\)\)/);
+    for (const model of ["Ubuntu", "Debian", "Arch Linux", "NixOS"]) {
+      const kind = machineVisualKind({ deviceKind: "linux", machineName: "worker", status: { deviceModel: model } });
+      assert.equal(kind, "linux_" + model.toLowerCase().split(" ")[0]);
+    }
+    for (const kind of ["linux_ubuntu", "linux_debian", "linux_arch", "linux_nixos", "linux", "windows", "macbook", "mac_mini", "mac_studio", "imac", "mac_pro"]) {
+      const resource = "return $r('app.media.overview_" + kind + "')";
+      assert.ok(theme.includes(kind === "linux" ? resource : "if (this.visualKind === '" + kind + "') " + resource));
+      const svg = read("../resources/base/media/overview_" + kind + ".svg");
+      if (kind === "linux_ubuntu") {
+        assert.equal(svg.match(/A210 210/g)?.length, 3);
+        assert.equal(svg.match(/r="64"/g)?.length, 3);
+      }
+      if (kind === "windows") assert.equal(svg.match(/<rect /g)?.length, 4);
+    }
   });
 
   test("N18 Overview LinkMap and 18-week Heatmap replace Canvas 2D with native Shape/Path, AnimatorResult, radialGradient and declarative grid", () => {

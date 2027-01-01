@@ -96,7 +96,7 @@ export {
 } from "./screenTyping.ts";
 export { sideCommand } from "@hermesh/core/sideChat";
 import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
-import { hasProviderUpdate, joinFolderPath } from "@hermesh/core/machines";
+import { hasProviderUpdate, joinFolderPath, machineVisualKind } from "@hermesh/core/machines";
 export { hasProviderUpdate };
 export {
   folderCrumbs,
@@ -790,6 +790,7 @@ export interface MachineDto {
   namesInAnyScript: boolean;
   machineId: string;
   name: string;
+  visualKind: string;
   platform: string;
   online: boolean;
   syncing: boolean;
@@ -1800,6 +1801,7 @@ function mapMachine(m: Machine): MachineDto {
   return {
     machineId: m.machineId,
     name: m.machineName || m.status?.name || m.machineId.slice(0, 12),
+    visualKind: machineVisualKind(m),
     platform: m.status?.platform ?? "",
     online: m.online,
     syncing: m.syncing === true,

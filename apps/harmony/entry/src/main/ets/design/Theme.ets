@@ -447,6 +447,22 @@ export struct AgentLogoView {
 
 @Component
 export struct EnvironmentBadgeView {
+  @Prop visualKind: string = '';
+
+  private overviewArt(): Resource {
+    if (this.visualKind === 'linux_ubuntu') return $r('app.media.overview_linux_ubuntu');
+    if (this.visualKind === 'linux_debian') return $r('app.media.overview_linux_debian');
+    if (this.visualKind === 'linux_arch') return $r('app.media.overview_linux_arch');
+    if (this.visualKind === 'linux_nixos') return $r('app.media.overview_linux_nixos');
+    if (this.visualKind === 'windows') return $r('app.media.overview_windows');
+    if (this.visualKind === 'macbook') return $r('app.media.overview_macbook');
+    if (this.visualKind === 'mac_mini') return $r('app.media.overview_mac_mini');
+    if (this.visualKind === 'mac_studio') return $r('app.media.overview_mac_studio');
+    if (this.visualKind === 'mac_pro') return $r('app.media.overview_mac_pro');
+    if (this.visualKind === 'imac') return $r('app.media.overview_imac');
+    return $r('app.media.overview_linux');
+  }
+
   @Prop platform: string = 'macos';
   @Prop machineName: string = '';
   @Prop online: boolean = true;
@@ -614,7 +630,16 @@ export struct EnvironmentBadgeView {
             .border({ width: this.sizeVp * 0.8 / 36, radius: this.sizeVp * 9.5 / 36,
               color: this.isDark ? (this.isLitVisual() ? '#3A3D4A' : '#2A2A32') : (this.isLitVisual() ? '#D5DCE8' : '#E3E3E9') })
         }
-        this.device(this.detectKind())
+        // EnvironmentBadge.sm uses a 15pt art box inside the existing badge.
+        if (this.visualKind.length > 0) {
+          Image(this.overviewArt())
+            .width(15).height(15)
+            .objectFit(ImageFit.Contain)
+            .grayscale(this.isLitVisual() ? 0 : 1)
+            .opacity(this.isLitVisual() ? 1 : this.isDark ? 0.4 : 0.6)
+        } else {
+          this.device(this.detectKind())
+        }
       }
       .width(this.sizeVp).height(this.sizeVp)
       .opacity(this.visualState() === 'connecting' || this.visualState() === 'paused' ? 0.9 : 1)

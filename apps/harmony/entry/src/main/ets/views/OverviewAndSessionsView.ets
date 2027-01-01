@@ -287,8 +287,9 @@ function formatSessionPlaceLine(projectId: string, machineName: string): string 
 
 const HEATMAP_LEVEL_ALPHAS: Array<number> = [0.1, 0.3, 0.5, 0.75, 1.0];
 
-function linkBezierPathCommands(c: LinkMapBezierDto): string {
-  return `M${c.fromX.toFixed(2)} ${c.fromY.toFixed(2)} C${c.c1X.toFixed(2)} ${c.c1Y.toFixed(2)} ${c.c2X.toFixed(2)} ${c.c2Y.toFixed(2)} ${c.toX.toFixed(2)} ${c.toY.toFixed(2)}`;
+// ArkUI Path commands are physical pixels. Keep the SDK's vp coordinates in sync with the node overlays.
+function linkBezierPathCommands(c: LinkMapBezierDto, scale: number): string {
+  return `M${c.fromX * scale} ${c.fromY * scale} C${c.c1X * scale} ${c.c1Y * scale} ${c.c2X * scale} ${c.c2Y * scale} ${c.toX * scale} ${c.toY * scale}`;
 }
 
 interface LinkMapCometDotSpec {
@@ -457,6 +458,8 @@ struct LinkMapGraphicLayer {
   @Prop inkHex: string = '#111113';
   @Prop liveAwake: boolean = false;
 
+  @Prop isDark: boolean = false;
+
   private activeCurveColor(n: LinkMapNodeDto): string {
     const segAlpha: number = Math.min(0.8, 0.58 + 0.06 * Math.max(0, n.activeCount - 1));
     return hexWithAlpha(this.liveHex, n.activeSegmentOpacity * segAlpha);
@@ -465,7 +468,7 @@ struct LinkMapGraphicLayer {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       // Radial hub glow when any edge is actively working (matching LinkMapView.swift:36-40)
-      if (this.map.anyAtWork) {
+      if (this.map.anyAtWork && !this.isDark) {
         Row()
           .width(104)
           .height(104)
@@ -488,35 +491,24 @@ struct LinkMapGraphicLayer {
           this.map.nodes,
           (n: LinkMapNodeDto) => {
             Path()
-              .commands(linkBezierPathCommands(n.hubCurve))
+              .commands(linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1)))
               .fill(Color.Transparent)
               .stroke(hexWithAlpha(this.inkHex, 0.13 * n.baseLinkOpacity))
               .strokeWidth(1)
               .strokeDashArray(n.kind === 'more' ? [2, 5] : [])
+            if (n.activeStrokeWidth > 0) {
+              Path()
+                .commands(linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1)))
+                .fill(Color.Transparent)
+                .stroke(this.activeCurveColor(n))
+                .strokeWidth(n.activeStrokeWidth)
+                .strokeLineCap(LineCapStyle.Round)
+            }
           },
           (n: LinkMapNodeDto) =>
-            `lmb-${n.id}-${n.kind}-${n.baseLinkOpacity.toFixed(2)}-${n.hubCurve.fromX.toFixed(1)}-${n.hubCurve.fromY.toFixed(1)}-${n.hubCurve.toX.toFixed(1)}-${n.hubCurve.toY.toFixed(1)}-${this.inkHex}`
-        )
-        ForEach(
-          this.map.nodes.filter((n: LinkMapNodeDto) => n.activeStrokeWidth > 0),
-          (n: LinkMapNodeDto) => {
-            Path()
-              .commands(linkBezierPathCommands(n.hubCurve))
-              .fill(Color.Transparent)
-              .stroke(this.activeCurveColor(n))
-              .strokeWidth(n.activeStrokeWidth)
-              .strokeLineCap(LineCapStyle.Round)
-          },
-          (n: LinkMapNodeDto) =>
-            `lma-${n.id}-${n.activeStrokeWidth.toFixed(2)}-${n.activeSegmentOpacity.toFixed(2)}-${n.activeCount}-${n.hubCurve.fromX.toFixed(1)}-${n.hubCurve.fromY.toFixed(1)}-${n.hubCurve.toX.toFixed(1)}-${n.hubCurve.toY.toFixed(1)}-${this.liveHex}`
+            `lm-line-${n.id}-${n.kind}-${linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1))}-${n.baseLinkOpacity}-${n.activeStrokeWidth}-${this.activeCurveColor(n)}-${this.inkHex}`
         )
       }
-      .viewPort({
-        x: 0,
-        y: 0,
-        width: Math.max(1, this.map.widthVp),
-        height: Math.max(1, this.map.heightVp),
-      })
       .width(this.map.widthVp)
       .height(this.map.heightVp)
       .hitTestBehavior(HitTestMode.None)
@@ -4276,14 +4268,8 @@ export struct OverviewPane {
     return false;
   }
 
-  private machinePlatformForNode(node: LinkMapNodeDto): string {
-    for (let i: number = 0; i < this.world.machines.length; i++) {
-      const m: MachineDto = this.world.machines[i];
-      if (m.machineId === node.rawId || m.name === node.title) {
-        return m.platform.length > 0 ? m.platform : 'macos';
-      }
-    }
-    return 'macos';
+  private machineVisualKindForNode(node: LinkMapNodeDto): string {
+    return this.world.machines.find((m: MachineDto) => m.machineId === node.rawId)?.visualKind ?? 'linux';
   }
 
   private openPlusMenuSheet(sheetKind: string): void {
@@ -5093,6 +5079,7 @@ export struct OverviewPane {
         LinkMapGraphicLayer({
           map: this.currentLinkMap(),
           liveHex: this.liveMapStrokeHex(),
+          isDark: this.palette.isDark,
           inkHex: this.palette.ink,
           liveAwake: this.isLiveAwake(),
         })
@@ -5150,7 +5137,7 @@ export struct OverviewPane {
             this.renderLinkMapNodeOverlay(node)
           },
           (node: LinkMapNodeDto) =>
-            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
+            `lm-node-${node.id}-${node.title}-${this.machineVisualKindForNode(node)}-${this.machineConnectionStateForRawId(node.rawId)}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
         )
       }
       .width('100%')
@@ -5231,8 +5218,7 @@ export struct OverviewPane {
         Column({ space: 4 }) {
           Row({ space: 6 }) {
             EnvironmentBadgeView({
-              platform: this.machinePlatformForNode(node),
-              machineName: node.title,
+              visualKind: this.machineVisualKindForNode(node),
               online: !node.offline,
               connectionState: this.machineConnectionStateForRawId(node.rawId),
               sizeVp: 18,

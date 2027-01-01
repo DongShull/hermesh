@@ -88,6 +88,7 @@ export interface MachineDto {
   namesInAnyScript: boolean;
   machineId: string;
   name: string;
+  visualKind: string;
   platform: string;
   online: boolean;
   syncing: boolean;
