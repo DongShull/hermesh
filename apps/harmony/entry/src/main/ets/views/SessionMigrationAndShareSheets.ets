@@ -462,7 +462,7 @@ export struct SheetPersonAvatar {
           Text(avatarInitial(this.name))
             .fontSize(Math.round(this.sizeVp * 0.42))
             .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
         }
         .width(this.sizeVp)
         .height(this.sizeVp)
@@ -560,7 +560,7 @@ struct OfficialOnlyNoticeView {
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(21)
           .margin({ top: 4 })
           .onClick(() => {
@@ -1453,7 +1453,7 @@ export struct SessionInfoSheetView {
                       .fontSize(13)
                       .fontWeight(FontWeight.Medium)
                       .backgroundColor(this.palette.brandAccent)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(16)
                       .enabled(this.titleInput.trim().length > 0 && !this.busy)
                       .onClick(() => {
@@ -1859,7 +1859,7 @@ export struct SessionInfoSheetView {
                           this.selectedProviderId === prov.instanceId
                             ? {
                                 radius: 4,
-                                color: this.palette.isDark ? '#33000000' : '#14000000',
+                                color: this.palette.shadowCard,
                                 offsetX: 0,
                                 offsetY: 1,
                               }
@@ -1969,7 +1969,7 @@ export struct SessionInfoSheetView {
                             this.selectedEffort === rc.id
                               ? {
                                   radius: 4,
-                                  color: this.palette.isDark ? '#33000000' : '#14000000',
+                                  color: this.palette.shadowCard,
                                   offsetX: 0,
                                   offsetY: 1,
                                 }
@@ -2418,7 +2418,7 @@ export struct SessionInfoSheetView {
         this.selectedRewindMode === modeId
           ? {
               radius: 4,
-              color: this.palette.isDark ? '#33000000' : '#14000000',
+              color: this.palette.shadowCard,
               offsetX: 0,
               offsetY: 1,
             }
@@ -2610,7 +2610,7 @@ export struct SessionInfoSheetView {
               .backgroundColor(
                 this.archiveDeleteLocalFiles ? this.palette.danger : this.palette.brandAccent
               )
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(10)
               .onClick(() => {
                 this.confirmArchiveFromCard();
@@ -2680,7 +2680,7 @@ export struct SessionInfoSheetView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.danger)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(10)
               .enabled(!this.busy)
               .onClick(() => {
@@ -4282,7 +4282,7 @@ export struct MigrateSessionSheetView {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
                 .onClick(() => {
                   AppStore.instance.closeSheet();
@@ -4393,7 +4393,7 @@ export struct MigrateSessionSheetView {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
                 .onClick(() => {
                   this.confirmOversizeMove();
@@ -4440,7 +4440,7 @@ export struct MigrateSessionSheetView {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
                 .onClick(() => {
                   this.startMigration(true, this.excludedPaths.slice());
@@ -4697,7 +4697,7 @@ export struct MigrateSessionSheetView {
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .enabled(
             this.selectedTarget() !== null &&
@@ -4856,7 +4856,7 @@ export struct MigrateSessionSheetView {
                         this.chosenModelSlug === m.slug
                           ? {
                               radius: 4,
-                              color: this.palette.isDark ? '#33000000' : '#14000000',
+                              color: this.palette.shadowCard,
                               offsetX: 0,
                               offsetY: 1,
                             }
@@ -5607,7 +5607,7 @@ export struct SessionShareSheetView {
                     .fontSize(13.5)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.danger)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(10)
                     .enabled(!this.busy)
                     .onClick(() => {
@@ -5800,7 +5800,7 @@ export struct SessionShareSheetView {
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(10)
                     .enabled(this.nicknameDraft.trim().length > 0 && !this.busy)
                     .onClick(() => {
@@ -5844,7 +5844,7 @@ export struct SessionShareSheetView {
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
                   .enabled(!this.busy && looksLikeValidEmail(this.emailInput))
                   .onClick(() => {
@@ -5977,7 +5977,7 @@ export struct SessionShareSheetView {
                         .objectFit(ImageFit.Contain)
                     }
                     .padding(12)
-                    .backgroundColor('#FFFFFF')
+                    .backgroundColor($r('app.color.fixed_light_bg'))
                     .borderRadius(14)
                     .border({ width: 0.5, color: this.palette.borderSubtle })
                   }
@@ -5993,12 +5993,12 @@ export struct SessionShareSheetView {
                   HermeshSymbol({
                     name: 'link',
                     sizeVp: 16,
-                    color: '#FFFFFF',
+                    color: this.palette.fixedLight,
                   })
                   Text(L('Copy Invite Link'))
                     .fontSize(14.5)
                     .fontWeight(FontWeight.Medium)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                 }
                 .width('100%')
                 .height(46)
@@ -6115,7 +6115,7 @@ export struct SessionShareSheetView {
                           .fontSize(13)
                           .fontWeight(FontWeight.Medium)
                           .backgroundColor(this.palette.brandAccent)
-                          .fontColor('#FFFFFF')
+                          .fontColor($r('app.color.fixed_light_content'))
                           .borderRadius(9)
                           .enabled(!this.busy)
                           .onClick(() => {
@@ -6284,7 +6284,7 @@ export struct SessionShareSheetView {
                               .fontSize(12.5)
                               .fontWeight(FontWeight.Medium)
                               .backgroundColor(this.palette.danger)
-                              .fontColor('#FFFFFF')
+                              .fontColor($r('app.color.fixed_light_content'))
                               .borderRadius(9)
                               .enabled(!this.busy)
                               .onClick(() => {
@@ -6497,7 +6497,7 @@ export struct SessionShareSheetView {
         isCollaboratorGroup === (this.inviteRole !== 'observer')
           ? {
               radius: 4,
-              color: this.palette.isDark ? '#33000000' : '#14000000',
+              color: this.palette.shadowCard,
               offsetX: 0,
               offsetY: 1,
             }
@@ -6529,7 +6529,7 @@ export struct SessionShareSheetView {
         this.inviteRole === roleId
           ? {
               radius: 4,
-              color: this.palette.isDark ? '#33000000' : '#14000000',
+              color: this.palette.shadowCard,
               offsetX: 0,
               offsetY: 1,
             }
@@ -6757,7 +6757,7 @@ export struct AcceptShareSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(24)
             .margin({ top: 6 })
             .onClick(() => {
@@ -6796,7 +6796,7 @@ export struct AcceptShareSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(24)
             .margin({ top: 6 })
             .onClick(() => {
@@ -6886,7 +6886,7 @@ export struct AcceptShareSheetView {
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(24)
                 .enabled(!this.busy && this.nicknameInput.trim().length > 0)
                 .onClick(() => {
@@ -7538,7 +7538,7 @@ export struct PublishSessionSheetView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(10)
             .enabled(!this.busy)
             .onClick(() => {
@@ -7581,7 +7581,7 @@ export struct PublishSessionSheetView {
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .enabled(!this.busy)
           .onClick(() => {
@@ -7624,7 +7624,7 @@ export struct PublishSessionSheetView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .enabled(!this.busy && looksLikeValidEmail(this.viewerEmailInput))
               .onClick(() => {
@@ -7697,7 +7697,7 @@ export struct PublishSessionSheetView {
                         .fontSize(13)
                         .fontWeight(FontWeight.Medium)
                         .backgroundColor(this.palette.brandAccent)
-                        .fontColor('#FFFFFF')
+                        .fontColor($r('app.color.fixed_light_content'))
                         .borderRadius(9)
                         .enabled(!this.busy)
                         .onClick(() => {
@@ -7919,7 +7919,7 @@ export struct PublishSessionSheetView {
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(10)
                 .enabled(!this.busy)
                 .onClick(() => {

@@ -2538,7 +2538,7 @@ export struct OnboardingView {
           HermeshSymbol({
             name: 'checkmark',
             sizeVp: 30,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 2.6,
           })
         }
@@ -2650,7 +2650,7 @@ export struct OnboardingView {
           .fontSize(54)
           .fontWeight(FontWeight.Bold)
           .fontFeature('"tnum" 1')
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .padding({ bottom: 6 })
 
         ForEach(
@@ -2663,7 +2663,7 @@ export struct OnboardingView {
               .width(34)
               .height(34)
               .borderRadius(9)
-              .backgroundColor('#FFFFFF')
+              .backgroundColor($r('app.color.fixed_light_bg'))
               .justifyContent(FlexAlign.Center)
 
               Column({ space: 2 }) {
@@ -2681,7 +2681,7 @@ export struct OnboardingView {
                 Text(item.title)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                 Text(item.body)
                   .fontSize(13)
                   .lineHeight(17.5)
@@ -2692,7 +2692,7 @@ export struct OnboardingView {
                     Text(L('Delete'))
                       .fontSize(12)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .padding({ left: 14, right: 14, top: 5, bottom: 5 })
                       .backgroundColor('#33FFFFFF')
                       .borderRadius(14)
@@ -2700,7 +2700,7 @@ export struct OnboardingView {
                     Text(L('Keep'))
                       .fontSize(12)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .padding({ left: 14, right: 14, top: 5, bottom: 5 })
                       .backgroundColor('#33FFFFFF')
                       .borderRadius(14)
@@ -2791,7 +2791,7 @@ export struct OnboardingView {
     .width('100%')
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
-    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : 0.55)
+    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
     .backgroundColor(INK_CTA_BG)
     .borderRadius(25)
     .shadow(
@@ -2826,7 +2826,7 @@ export struct OnboardingView {
     .width('100%')
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
-    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : 0.45)
+    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
     .backgroundColor('#14FFFFFF')
     .borderRadius(25)
     .border({ width: 0.5, color: '#22FFFFFF' })
@@ -3541,13 +3541,13 @@ export struct PostSetupGuideView {
               HermeshSymbol({
                 name: 'qrcode.viewfinder',
                 sizeVp: 18,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 1.9,
               })
               Text(L('Scan the QR Code'))
                 .fontSize(16)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .justifyContent(FlexAlign.Center)
           }
@@ -3587,7 +3587,7 @@ export struct PostSetupGuideView {
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(25)
           .onClick(() => {
             this.navigateToStep('connect', true);
@@ -3652,7 +3652,7 @@ export struct PostSetupGuideView {
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(25)
             .onClick(() => {
               this.finishGuideDone();
@@ -3801,13 +3801,13 @@ export struct PostSetupGuideView {
             HermeshSymbol({
               name: 'faceid',
               sizeVp: 15,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 1.9,
             })
             Text(L('Approve'))
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .justifyContent(FlexAlign.Center)
         }
@@ -4329,7 +4329,7 @@ export struct PostSetupGuideView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(17)
             .onClick(() => {
               AppStore.instance.openSheet(createSheetEntry('AddProject', '', this.primaryMachineId()));

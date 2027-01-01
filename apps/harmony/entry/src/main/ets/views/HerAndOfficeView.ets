@@ -1272,7 +1272,7 @@ struct HerSecureCardView {
                 .height(38)
                 .fontSize(13)
                 .enabled(this.convOnline && !this.submitting)
-                .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1285,7 +1285,7 @@ struct HerSecureCardView {
                   .height(38)
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1298,7 +1298,7 @@ struct HerSecureCardView {
                   .height(38)
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1311,9 +1311,9 @@ struct HerSecureCardView {
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
                   .onClick(() => {
                     this.submitDecision('takeover_done');
@@ -1362,7 +1362,7 @@ struct HerSecureCardView {
                     .borderRadius(8)
                     .justifyContent(FlexAlign.Center)
                     .enabled(!this.isFormBusy() && this.convOnline)
-                    .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : 0.45)
+                    .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
                     .onClick(() => {
                       if (!this.convOnline || this.isFormBusy()) return;
                       this.toggleRevealed(f.id);
@@ -1404,7 +1404,7 @@ struct HerSecureCardView {
                 .height(40)
                 .fontSize(13)
                 .enabled(this.convOnline && !this.isFormBusy())
-                .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : 0.45)
+                .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1417,13 +1417,13 @@ struct HerSecureCardView {
                   HermeshSymbol({
                     name: 'lock.fill',
                     sizeVp: 13,
-                    color: '#FFFFFF',
+                    color: this.palette.fixedLight,
                   })
                 }
                 Text(this.isFormBusy() ? L('Connecting…') : this.card.primaryButtonLabel)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .maxLines(1)
               }
               .layoutWeight(1)
@@ -1433,7 +1433,7 @@ struct HerSecureCardView {
               .borderRadius(12)
               .justifyContent(FlexAlign.Center)
               .enabled(this.canSubmitForm())
-              .opacity(this.canSubmitForm() ? 1.0 : 0.45)
+              .opacity(this.canSubmitForm() ? 1.0 : this.palette.disabledOpacity)
               .onClick(() => {
                 if (!this.canSubmitForm()) return;
                 if (this.card.kind === 'connect') {
@@ -1999,7 +1999,7 @@ struct HerOnboardingCardView {
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(18)
               .onClick(() => {
                 this.chooseAnotherWay();
@@ -2136,9 +2136,9 @@ struct HerOnboardingCardView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy && this.keyInput.trim().length > 0)
-              .opacity(!this.busy && this.keyInput.trim().length > 0 ? 1.0 : 0.45)
+              .opacity(!this.busy && this.keyInput.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .onClick(() => {
                 this.submitApiKey();
@@ -4372,9 +4372,9 @@ export struct HerPane {
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .enabled(m.canEnable && this.turningOnMachineId.length === 0)
-                  .opacity(m.canEnable ? 1.0 : 0.45)
+                  .opacity(m.canEnable ? 1.0 : this.palette.disabledOpacity)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(17)
                   .onClick(() => {
                     this.turnOnHer(m.machineId);
@@ -4483,7 +4483,7 @@ export struct HerPane {
             }
             if (this.farFromEnd) {
               Button({ type: ButtonType.Circle }) {
-                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([$r('app.color.fixed_light_content')])
               }
               .id('to-end')
               .accessibilityText(L('Scroll to bottom'))
@@ -5018,7 +5018,7 @@ export struct HerPane {
               .border({ width: 0.5, color: this.palette.border })
               .shadow({
                 radius: 10,
-                color: this.palette.isDark ? '#34000000' : '#12000000',
+                color: this.palette.shadowCard,
                 offsetX: 0,
                 offsetY: 2,
               })
@@ -5645,7 +5645,7 @@ export struct HerPane {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 10,
-        color: this.palette.isDark ? '#38000000' : '#14000000',
+        color: this.palette.shadowCard,
         offsetX: 0,
         offsetY: 3,
       })
@@ -6325,7 +6325,7 @@ export struct HerPane {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 11, bottom: 11 })
                 .enabled(this.quickAnsweringKey.length === 0 && this.herState.convUp)
-                .opacity(this.quickAnsweringKey.length === 0 && this.herState.convUp ? 1.0 : 0.4)
+                .opacity(this.quickAnsweringKey.length === 0 && this.herState.convUp ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.requestQuickQuestion(entry.item.key, opt);
                 })
@@ -6955,13 +6955,13 @@ export struct HerPane {
               HermeshSymbol({
                 name: 'bolt.fill',
                 sizeVp: 15,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
               })
             }
             Text(this.approvalPrimaryLabel(this.effectiveApprovalScope(this.herState.pendingApproval)))
               .fontSize(14.5)
               .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .width('100%')
           .height(44)
@@ -7146,7 +7146,7 @@ export struct HerPane {
                         HermeshSymbol({
                           name: 'xmark.circle.fill',
                           sizeVp: 18,
-                          color: '#FFFFFF',
+                          color: this.palette.fixedLight,
                         })
                       }
                       .width(20)
@@ -7293,7 +7293,7 @@ export struct HerPane {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 16,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.2,
             })
           }
@@ -7302,7 +7302,7 @@ export struct HerPane {
           .borderRadius(18)
           .backgroundColor(this.palette.brandAccent)
           .enabled(this.canSendComposer())
-          .opacity(this.canSendComposer() ? 1.0 : 0.4)
+          .opacity(this.canSendComposer() ? 1.0 : this.palette.disabledOpacity)
           .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
@@ -7755,7 +7755,7 @@ export struct HerPane {
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .enabled(this.canManageHerConfiguration())
-          .opacity(this.canManageHerConfiguration() ? 1.0 : 0.4)
+          .opacity(this.canManageHerConfiguration() ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             if (!this.canManageHerConfiguration()) return;
             this.moreMenuOpen = false;
@@ -7843,7 +7843,7 @@ export struct HerPane {
             .layoutWeight(1)
             .height(40)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .onClick(() => {
               this.submitRenameSession();
@@ -7880,7 +7880,7 @@ export struct HerPane {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.connectorsSheetOpen = false;
         })
@@ -7960,11 +7960,11 @@ export struct HerPane {
                         }
                         .width(30)
                         .height(30)
-                        .backgroundColor('#FFFFFF')
+                        .backgroundColor($r('app.color.fixed_light_bg'))
                         .borderRadius(8)
                         .border({
                           width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
+                          color: this.palette.badgeBorder,
                         })
                         .justifyContent(FlexAlign.Center)
                       } else if (c.iconDataUri.length > 0) {
@@ -7976,11 +7976,11 @@ export struct HerPane {
                         }
                         .width(30)
                         .height(30)
-                        .backgroundColor('#FFFFFF')
+                        .backgroundColor($r('app.color.fixed_light_bg'))
                         .borderRadius(8)
                         .border({
                           width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
+                          color: this.palette.badgeBorder,
                         })
                         .justifyContent(FlexAlign.Center)
                       } else if (c.isCommand) {
@@ -7997,7 +7997,7 @@ export struct HerPane {
                         .backgroundColor('#17171A')
                         .border({
                           width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
+                          color: this.palette.badgeBorder,
                         })
                         .justifyContent(FlexAlign.Center)
                       } else {
@@ -8158,7 +8158,7 @@ export struct HerPane {
                 maxCount: 99,
                 position: BadgePosition.RightTop,
                 style: {
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                   fontSize: 10.5,
                   badgeSize: 16,
                   badgeColor: this.palette.brandAccent,
@@ -8234,7 +8234,7 @@ export struct HerPane {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 24,
-        color: this.palette.isDark ? '#54000000' : '#22000000',
+        color: this.palette.shadowOverlay,
         offsetX: 0,
         offsetY: 8,
       })
@@ -8249,7 +8249,7 @@ export struct HerPane {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.addEnvSheetOpen = false;
         })
@@ -8301,7 +8301,7 @@ export struct HerPane {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.aiConsentDialogOpen = false;
           this.pendingConsentPayload = null;
@@ -8339,7 +8339,7 @@ export struct HerPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .onClick(() => {
               AppStore.instance.setBoolPref('her-ai-consent', true);
@@ -8440,7 +8440,7 @@ export struct HerPane {
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .onClick(() => {
                 this.commitMarkNote();
@@ -8458,7 +8458,7 @@ export struct HerPane {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.closePreview(true);
         })

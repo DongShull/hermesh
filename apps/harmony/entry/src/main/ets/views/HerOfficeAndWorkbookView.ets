@@ -1276,7 +1276,7 @@ export struct HerOfficeSheetView {
             .borderRadius(10)
             .border({
               width: 0.5,
-              color: this.palette.isDark ? '#4DFBBF24' : '#33B45309',
+              color: this.palette.warningBorder,
             })
           }
 
@@ -1285,13 +1285,13 @@ export struct HerOfficeSheetView {
               HermeshSymbol({
                 name: 'arrow.up',
                 sizeVp: 13.5,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 2.1,
               })
               Text(L('Sync'))
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .height(32)
             .padding({ left: 12, right: 13 })
@@ -1452,7 +1452,7 @@ export struct HerOfficeSheetView {
           Text(L('Replace'))
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
-            .fontColor(this.canSubmitReplace() ? '#FFFFFF' : this.palette.inkTertiary)
+            .fontColor(this.canSubmitReplace() ? this.palette.fixedLight : this.palette.inkTertiary)
         }
         .height(34)
         .padding({ left: 14, right: 14 })
@@ -1514,7 +1514,7 @@ export struct HerOfficeSheetView {
             }
             .width(this.hasFittedPaperSize() ? this.fittedPaperWidthVp() : '100%')
             .height(this.hasFittedPaperSize() ? this.fittedPaperHeightVp() : '100%')
-            .backgroundColor('#FFFFFF')
+            .backgroundColor($r('app.color.fixed_light_bg'))
             .borderRadius(4)
             .border({ width: 0.5, color: this.palette.border })
             .shadow({ radius: 16, color: '#22000000', offsetX: 0, offsetY: 4 })
@@ -1546,7 +1546,7 @@ export struct HerOfficeSheetView {
                     ? this.fittedPaperHeightVp()
                     : `${Math.round(this.zoomScale * 100)}%`
                 )
-                .backgroundColor('#FFFFFF')
+                .backgroundColor($r('app.color.fixed_light_bg'))
                 .borderRadius(4)
                 .border({ width: 0.5, color: this.palette.border })
                 .shadow({ radius: 16, color: '#22000000', offsetX: 0, offsetY: 4 })
@@ -1632,7 +1632,7 @@ export struct HerOfficeSheetView {
             .height(36)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .padding({ left: 18, right: 18 })
@@ -1828,13 +1828,13 @@ export struct HerOfficeSheetView {
               HermeshSymbol({
                 name: 'arrow.clockwise',
                 sizeVp: 13.5,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 2.0,
               })
               Text(L('Refresh'))
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .height(34)
             .padding({ left: 14, right: 14 })
@@ -1852,7 +1852,7 @@ export struct HerOfficeSheetView {
                     Text(L('Save original'))
                       .fontSize(13)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor(this.reviewBusy ? this.palette.inkTertiary : '#FFFFFF')
+                      .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.fixedLight)
                   }
                   .height(34)
                   .padding({ left: 14, right: 14 })
@@ -3038,20 +3038,20 @@ export struct HerWorkbookSheetView {
           .borderRadius(10)
           .border({
             width: 0.5,
-            color: this.palette.isDark ? '#4DFBBF24' : '#33B45309',
+            color: this.palette.warningBorder,
           })
 
           Row({ space: 5 }) {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 13,
-              color: this.canRunOfflineAction() ? '#FFFFFF' : this.palette.inkTertiary,
+              color: this.canRunOfflineAction() ? this.palette.fixedLight : this.palette.inkTertiary,
               strokeWidth: 2.1,
             })
             Text(L('Sync'))
               .fontSize(12.5)
               .fontWeight(FontWeight.Bold)
-              .fontColor(this.canRunOfflineAction() ? '#FFFFFF' : this.palette.inkTertiary)
+              .fontColor(this.canRunOfflineAction() ? this.palette.fixedLight : this.palette.inkTertiary)
           }
           .height(32)
           .padding({ left: 12, right: 13 })
@@ -3140,7 +3140,7 @@ export struct HerWorkbookSheetView {
           .borderRadius(10)
           .border({
             width: 0.5,
-            color: this.palette.isDark ? '#4DFBBF24' : '#33B45309',
+            color: this.palette.warningBorder,
           })
 
           Blank()
@@ -3150,7 +3150,7 @@ export struct HerWorkbookSheetView {
               Text(L('Save original'))
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Bold)
-                .fontColor(this.canSaveWorkbookOriginal() ? '#FFFFFF' : this.palette.inkTertiary)
+                .fontColor(this.canSaveWorkbookOriginal() ? this.palette.fixedLight : this.palette.inkTertiary)
             }
             .height(32)
             .padding({ left: 13, right: 13 })
@@ -3423,7 +3423,7 @@ export struct HerWorkbookSheetView {
           Text(L('Set cell'))
             .fontSize(12.5)
             .fontWeight(FontWeight.Bold)
-            .fontColor(this.canCommitCellEdit() ? '#FFFFFF' : this.palette.inkTertiary)
+            .fontColor(this.canCommitCellEdit() ? this.palette.fixedLight : this.palette.inkTertiary)
         }
         .height(38)
         .padding({ left: 14, right: 14 })
@@ -3681,7 +3681,7 @@ export struct HerWorkbookSheetView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.handleDismissStructureDialog();
           })

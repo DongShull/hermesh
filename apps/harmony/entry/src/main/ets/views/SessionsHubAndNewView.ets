@@ -402,7 +402,7 @@ function removeStringFromList(list: Array<string>, target: string): Array<string
 }
 
 function herAccentColor(palette: HermeshPalette): string {
-  return palette.isDark ? '#B3BCF2' : '#5362CC';
+  return palette.herAccent;
 }
 
 function gitMarkStrokeHex(gitMarkKind: string, gitPrState: string, palette: HermeshPalette): string {
@@ -905,9 +905,9 @@ struct SessionActionHost {
               .fontSize(14)
               .fontWeight(FontWeight.Bold)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(21)
-              .opacity(this.renameTitle.trim().length > 0 ? 1.0 : 0.4)
+              .opacity(this.renameTitle.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
               .enabled(this.renameTitle.trim().length > 0)
               .onClick(() => {
                 this.submitRenameSession();
@@ -926,7 +926,7 @@ struct SessionActionHost {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor('#52000000')
+      .backgroundColor($r('app.color.scrim_soft'))
       .justifyContent(FlexAlign.End)
       .onClick(() => {
         this.renameRow = null;
@@ -1863,7 +1863,7 @@ export struct SessionsHubView {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 16, right: 16, top: this.topInsetVp + 10, bottom: 8 })
-    .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+    .backgroundColor(this.palette.bar)
     .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
   }
 
@@ -3149,7 +3149,7 @@ export struct SessionsHubView {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#52000000')
+    .backgroundColor($r('app.color.scrim_soft'))
     .justifyContent(FlexAlign.End)
     .onClick(() => {
       this.showViewMenu = false;
@@ -4812,7 +4812,7 @@ export struct NewSessionView {
   }
 
   private thinkingThumbBg(): string {
-    return this.palette.isDark ? '#303038' : this.palette.surface;
+    return this.palette.thumb;
   }
 
   build() {
@@ -5166,7 +5166,7 @@ export struct NewSessionView {
         .width(19)
         .height(19)
         .borderRadius(9.5)
-        .backgroundColor('#FFFFFF')
+        .backgroundColor($r('app.color.fixed_light_bg'))
         .border({ width: 1.5, color: this.palette.bg })
         .justifyContent(FlexAlign.Center)
         .translate({ x: 18, y: 18 })
@@ -5572,7 +5572,7 @@ export struct NewSessionView {
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(19)
                 .padding({ left: 16, right: 16 })
                 .onClick(() => {
@@ -5596,7 +5596,7 @@ export struct NewSessionView {
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(19)
                 .padding({ left: 16, right: 16 })
                 .onClick(() => {
@@ -5957,7 +5957,7 @@ export struct NewSessionView {
                       HermeshSymbol({
                         name: 'xmark',
                         sizeVp: 10.5,
-                        color: '#FFFFFF',
+                        color: this.palette.fixedLight,
                         strokeWidth: 2.2,
                       })
                     }
@@ -6000,7 +6000,7 @@ export struct NewSessionView {
                       HermeshSymbol({
                         name: 'xmark',
                         sizeVp: 10.5,
-                        color: '#FFFFFF',
+                        color: this.palette.fixedLight,
                         strokeWidth: 2.2,
                       })
                     }
@@ -6219,7 +6219,7 @@ export struct NewSessionView {
           HermeshSymbol({
             name: 'arrow.up',
             sizeVp: 17,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 2.2,
           })
         }
@@ -6228,7 +6228,7 @@ export struct NewSessionView {
         .borderRadius(18)
         .backgroundColor(this.palette.brandAccent)
         .justifyContent(FlexAlign.Center)
-        .opacity(this.canSend() ? 1.0 : 0.4)
+        .opacity(this.canSend() ? 1.0 : this.palette.disabledOpacity)
         .enabled(this.canSend())
         .accessibilityText(L('Send'))
         .onClick(() => {
@@ -7413,7 +7413,7 @@ export struct NewSessionView {
                     .width('100%')
                     .alignItems(VerticalAlign.Top)
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-                    .opacity(this.currentSupportedRuntimeModes(this.catalog).includes(spec.id) ? 1.0 : 0.45)
+                    .opacity(this.currentSupportedRuntimeModes(this.catalog).includes(spec.id) ? 1.0 : this.palette.disabledOpacity)
                     .onClick(() => {
                       this.selectRuntimeMode(spec.id);
                     })
@@ -7504,7 +7504,7 @@ export struct NewSessionView {
             .fontSize(14)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(21)
             .onClick(() => {
               AppStore.instance.setBoolPref('her-ai-consent', true);
@@ -7525,7 +7525,7 @@ export struct NewSessionView {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#52000000')
+    .backgroundColor($r('app.color.scrim_soft'))
     .justifyContent(FlexAlign.End)
     .onClick(() => {
       this.showHerConsentModal = false;
@@ -7866,7 +7866,7 @@ export struct SessionSearchSheetView {
   }
 
   private matchedHighlightFg(): string {
-    return this.palette.isDark ? '#C4D1FF' : '#2440D4';
+    return this.palette.searchMatch;
   }
 
   private findMachineById(mid: string): MachineDto | null {
@@ -8346,7 +8346,7 @@ export struct SessionSearchSheetView {
                     HermeshSymbol({
                       name: 'archivebox',
                       sizeVp: 13.5,
-                      color: '#FFFFFF',
+                      color: this.palette.fixedLight,
                       strokeWidth: 1.9,
                     })
                     Text(
@@ -8357,7 +8357,7 @@ export struct SessionSearchSheetView {
                       .fontSize(12.5)
                       .fontWeight(FontWeight.Medium)
                       .fontFeature('"tnum" 1')
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                   }
                   .height(34)
                   .padding({ left: 14, right: 14 })
@@ -8885,7 +8885,7 @@ export struct SessionSearchSheetView {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#52000000')
+    .backgroundColor($r('app.color.scrim_soft'))
     .justifyContent(FlexAlign.End)
     .onClick(() => {
       this.activeFacetModal = '';
@@ -9599,7 +9599,7 @@ export struct ImportSessionsSheetView {
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(18)
           .padding({ left: 18, right: 18 })
           .onClick(() => {
@@ -9749,7 +9749,7 @@ export struct ImportSessionsSheetView {
             HermeshSymbol({
               name: 'minus',
               sizeVp: 12,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.4,
             })
           }
@@ -10035,10 +10035,10 @@ export struct ImportSessionsSheetView {
           .fontSize(13.5)
           .fontWeight(FontWeight.Bold)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(19)
           .padding({ left: 18, right: 18 })
-          .opacity(this.totalSelectedCount() > 0 && !this.startingImport ? 1.0 : 0.4)
+          .opacity(this.totalSelectedCount() > 0 && !this.startingImport ? 1.0 : this.palette.disabledOpacity)
           .enabled(this.totalSelectedCount() > 0 && !this.startingImport)
           .onClick(() => {
             this.startImport();

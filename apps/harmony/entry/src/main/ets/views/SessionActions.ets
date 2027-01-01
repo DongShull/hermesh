@@ -35,11 +35,11 @@ interface ResolvedContinueOnMenu {
 }
 
 export function gitPushedTone(palette: HermeshPalette): string {
-  return palette.isDark ? '#70A365' : '#2F7D4A';
+  return palette.gitAdd;
 }
 
 export function gitMergedTone(palette: HermeshPalette): string {
-  return palette.isDark ? '#907EC0' : '#6E59A5';
+  return palette.gitMergedBadge;
 }
 
 function resolveContinueOnMenuForRow(row: SessionTreeRowDto): ResolvedContinueOnMenu | null {
@@ -311,26 +311,26 @@ export struct SessionActions {
 
   private rowGitBoxBg(row: SessionTreeRowDto): string {
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.isDark ? '#1F907EC0' : '#146E59A5';
+      return this.palette.gitMergedBadgeSoft;
     }
     if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.isDark ? '#1F70A365' : '#142F7D4A';
+      return this.palette.gitAddSoft;
     }
     if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.isDark ? '#1FE29D46' : '#14B56812';
+      return this.palette.gitDirtySoft;
     }
     return this.palette.surfaceElevated;
   }
 
   private rowGitBoxBorder(row: SessionTreeRowDto): string {
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.isDark ? '#38907EC0' : '#2E6E59A5';
+      return this.palette.gitMergedBadgeBorder;
     }
     if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.isDark ? '#3870A365' : '#2E2F7D4A';
+      return this.palette.gitAddBorder;
     }
     if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.isDark ? '#38E29D46' : '#2EB56812';
+      return this.palette.gitDirtyBorder;
     }
     return this.palette.borderSubtle;
   }
@@ -924,13 +924,13 @@ export struct SessionActions {
                   HermeshSymbol({
                     name: spec.icon,
                     sizeVp: 17,
-                    color: spec.disabled ? this.palette.inkTertiary : this.palette.ink,
+                    color: spec.disabled ? this.palette.disabledInk : this.palette.ink,
                     strokeWidth: 1.85,
                   })
                   Column({ space: 2 }) {
                     Text(spec.label)
                       .fontSize(15)
-                      .fontColor(spec.disabled ? this.palette.inkTertiary : this.palette.ink)
+                      .fontColor(spec.disabled ? this.palette.disabledInk : this.palette.ink)
                     if (spec.subtitle !== undefined && spec.subtitle.length > 0) {
                       Text(spec.subtitle)
                         .fontSize(12)
@@ -1013,7 +1013,7 @@ export struct SessionActions {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor('#52000000')
+      .backgroundColor($r('app.color.scrim_soft'))
       .justifyContent(FlexAlign.End)
       .onClick(() => {
         this.onClose();
@@ -1265,7 +1265,7 @@ export struct ArchiveConfirmModal {
               .fontSize(14.5)
               .fontWeight(FontWeight.Bold)
               .backgroundColor(this.alsoDeleteFiles ? this.palette.danger : this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(22)
               .onClick(() => {
                 this.onConfirm(this.alsoDeleteFiles ? this.check!.localFiles : []);
@@ -1293,7 +1293,7 @@ export struct ArchiveConfirmModal {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor('#52000000')
+        .backgroundColor($r('app.color.scrim_soft'))
         .justifyContent(FlexAlign.End)
         .onClick(() => {
           this.onClose();

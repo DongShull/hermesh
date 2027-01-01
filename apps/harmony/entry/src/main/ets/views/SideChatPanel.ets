@@ -372,7 +372,7 @@ export struct SideChatPanel {
               .width(2.5)
               .borderRadius(1.5)
               .alignSelf(ItemAlign.Stretch)
-              .backgroundColor(q.mark ? (this.palette.isDark ? '#FFC400' : '#E8A000') : this.palette.brandAccent)
+              .backgroundColor(q.mark ? this.palette.mark : this.palette.brandAccent)
             Text(q.text)
               .fontSize(12)
               .fontColor(this.palette.inkSecondary)
@@ -703,7 +703,7 @@ export struct SideChatPanel {
               Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
             }
             Button({ type: ButtonType.Circle }) {
-              SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor(['#FFFFFF'])
+              SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor([$r('app.color.fixed_light_content')])
             }.width(40).height(40).id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
               .enabled(!this.isMachineOffline() && (this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0))
               .onClick(() => { this.act('send'); })
@@ -826,7 +826,7 @@ export struct SideChatPanel {
                               Text(eff)
                                 .fontSize(11.5)
                                 .fontWeight(this.model?.reasoningEffort === eff ? FontWeight.Bold : FontWeight.Medium)
-                                .fontColor(this.model?.reasoningEffort === eff ? '#FFFFFF' : this.palette.ink)
+                                .fontColor(this.model?.reasoningEffort === eff ? this.palette.fixedLight : this.palette.ink)
                                 .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                                 .margin({ right: 6, bottom: 4 })
                                 .backgroundColor(

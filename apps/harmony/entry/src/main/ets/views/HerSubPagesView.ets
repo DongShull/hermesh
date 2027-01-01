@@ -855,7 +855,7 @@ struct HerSubPageHeader {
             HermeshSymbol({
               name: this.trailingIcon,
               sizeVp: 17,
-              color: this.trailingActive ? '#FFFFFF' : this.palette.ink,
+              color: this.trailingActive ? this.palette.fixedLight : this.palette.ink,
             })
           }
           .width(40)
@@ -876,12 +876,12 @@ struct HerSubPageHeader {
             HermeshSymbol({
               name: this.trailingIcon,
               sizeVp: 15,
-              color: this.trailingActive ? '#FFFFFF' : this.palette.ink,
+              color: this.trailingActive ? this.palette.fixedLight : this.palette.ink,
             })
             Text(this.trailingLabel)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.trailingActive ? '#FFFFFF' : this.palette.ink)
+              .fontColor(this.trailingActive ? this.palette.fixedLight : this.palette.ink)
               .maxLines(1)
           }
           .height(40)
@@ -1191,7 +1191,7 @@ struct HerInlineApprovalPanelView {
         .fontWeight(FontWeight.Bold)
         .enabled(!this.submitting)
         .backgroundColor(this.effectiveScope() === 'fullAccess' ? this.palette.warning : this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(14)
         .onClick(() => {
           this.submitDecision(this.effectiveScope());
@@ -1727,7 +1727,7 @@ struct HerProgressPageView {
                 Text(herL('Review'))
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .backgroundColor(this.palette.brandAccent)
                   .borderRadius(12)
                   .padding({ left: 11, right: 11, top: 5, bottom: 5 })
@@ -1826,7 +1826,7 @@ struct HerProgressPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.selectedOriginPost = null;
           })
@@ -2012,7 +2012,7 @@ struct HerProgressPageView {
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(20)
                   .onClick(() => {
                     const r: AppRouteEntry = createRouteEntry(
@@ -2397,7 +2397,7 @@ struct HerProgressAgentPageView {
             Column()
               .width('100%')
               .height('100%')
-              .backgroundColor('#66000000')
+              .backgroundColor($r('app.color.scrim'))
               .onClick(() => {
                 this.infoOpen = false;
               })
@@ -2557,7 +2557,7 @@ struct HerProgressAgentPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.originOpen = false;
           })
@@ -2757,7 +2757,7 @@ struct HerRoutinesPageView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(19)
               .onClick(() => {
                 draftPromptIntoHerChat(herL('Set up a scheduled task for me: '));
@@ -3202,7 +3202,7 @@ struct HerRoutineDetailPageView {
                 .fontWeight(FontWeight.Medium)
                 .enabled(!this.busy)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
                 .onClick(() => {
                   this.confirmAction = 'run';
@@ -3803,7 +3803,7 @@ struct HerRoutineRunPageView {
                   .fontWeight(FontWeight.Medium)
                   .enabled(!this.actionBusy)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
                   .onClick(() => {
                     this.confirmRetryOpen = true;
@@ -4642,7 +4642,7 @@ struct HerFilesPageView {
                           .width('100%')
                           .padding({ left: 14, right: 14, top: 10, bottom: 10 })
                           .enabled(this.deliverableCanOpen(f))
-                          .opacity(this.deliverableCanOpen(f) ? 1.0 : 0.45)
+                          .opacity(this.deliverableCanOpen(f) ? 1.0 : this.palette.disabledOpacity)
                           .onClick(() => {
                             if (!this.deliverableCanOpen(f)) {
                               this.deliverableOpenToast();
@@ -4742,7 +4742,7 @@ struct HerFilesPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.sourcePickerOpen = false;
           })
@@ -4997,7 +4997,7 @@ struct HerFilesPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.selectedFile = null;
           })
@@ -5081,7 +5081,7 @@ struct HerFilesPageView {
                     Text(herL('Version %lld', (this.selectedFile?.versions.length ?? 1) - vIdx))
                       .fontSize(12)
                       .fontWeight(this.selectedVersionIdx === vIdx ? FontWeight.Bold : FontWeight.Regular)
-                      .fontColor(this.selectedVersionIdx === vIdx ? '#FFFFFF' : this.palette.ink)
+                      .fontColor(this.selectedVersionIdx === vIdx ? this.palette.fixedLight : this.palette.ink)
                       .backgroundColor(
                         this.selectedVersionIdx === vIdx
                           ? this.palette.brandAccent
@@ -5116,7 +5116,7 @@ struct HerFilesPageView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .onClick(() => {
                 const f = this.selectedFile;
@@ -5211,7 +5211,7 @@ struct HerConnectorTileView {
       .width(this.sizeVp)
       .height(this.sizeVp)
       .borderRadius(this.tileRadius())
-      .backgroundColor('#FFFFFF')
+      .backgroundColor($r('app.color.fixed_light_bg'))
       .clip(true)
       .border({ width: 0.5, color: this.palette.border })
       .justifyContent(FlexAlign.Center)
@@ -5226,7 +5226,7 @@ struct HerConnectorTileView {
       .width(this.sizeVp)
       .height(this.sizeVp)
       .borderRadius(this.tileRadius())
-      .backgroundColor('#FFFFFF')
+      .backgroundColor($r('app.color.fixed_light_bg'))
       .clip(true)
       .border({ width: 0.5, color: this.palette.border })
       .justifyContent(FlexAlign.Center)
@@ -5481,7 +5481,7 @@ struct HerSettingsPageView {
   }
 
   private pastelColor(hex6: string): string {
-    const baseHex: string = this.palette.isDark ? '#17171A' : '#FFFFFF';
+    const baseHex: string = this.palette.surface;
     const alpha: number = this.palette.isDark ? 0.28 : 0.26;
     return blendHexOverBase(hex6, baseHex, alpha);
   }
@@ -5793,7 +5793,7 @@ struct HerSettingsPageView {
     .backgroundColor(this.activeTab === id ? this.palette.surface : 'transparent')
     .shadow(
       this.activeTab === id
-        ? { radius: 8, color: this.palette.isDark ? '#38000000' : '#14000000', offsetX: 0, offsetY: 2 }
+        ? { radius: 8, color: this.palette.shadowCard, offsetX: 0, offsetY: 2 }
         : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
     )
     .justifyContent(FlexAlign.Center)
@@ -5879,7 +5879,7 @@ struct HerSettingsPageView {
     .border({ width: 0.5, color: this.palette.border })
     .shadow({
       radius: 14,
-      color: this.palette.isDark ? '#33000000' : '#104B4660',
+      color: this.palette.shadowCard,
       offsetX: 0,
       offsetY: 4,
     })
@@ -5906,7 +5906,7 @@ struct HerSettingsPageView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .onClick(() => {
               AppStore.instance.pushRoute(createRouteEntry('Progress'));
@@ -6119,7 +6119,7 @@ struct HerSettingsPageView {
     .border({ width: 0.5, color: this.palette.border })
     .shadow({
       radius: 14,
-      color: this.palette.isDark ? '#33000000' : '#104B4660',
+      color: this.palette.shadowCard,
       offsetX: 0,
       offsetY: 4,
     })
@@ -6231,7 +6231,7 @@ struct HerSettingsPageView {
     .border({ width: 0.5, color: this.palette.border })
     .shadow({
       radius: 14,
-      color: this.palette.isDark ? '#33000000' : '#104B4660',
+      color: this.palette.shadowCard,
       offsetX: 0,
       offsetY: 4,
     })
@@ -6314,7 +6314,7 @@ struct HerSettingsPageView {
             .fontColor(this.palette.accentText)
             .borderRadius(12)
             .enabled(!this.grantingHer && this.isHerMachineOnline())
-            .opacity(!this.grantingHer && this.isHerMachineOnline() ? 1 : 0.45)
+            .opacity(!this.grantingHer && this.isHerMachineOnline() ? 1 : this.palette.disabledOpacity)
             .onClick(() => {
               this.allowHerMesh();
             })
@@ -6552,7 +6552,7 @@ struct HerThinkingChipsView {
         backgroundColor: this.palette.surfaceElevated,
         fontColor: this.palette.ink,
         selectedBackgroundColor: this.palette.brandAccent,
-        selectedFontColor: '#FFFFFF',
+        selectedFontColor: this.palette.fixedLight,
       },
       selectedIndexes: this.selectedIdx(),
       multiple: false,
@@ -7163,7 +7163,7 @@ struct HerModelPageView {
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.oauthBusy)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(16)
                     .onClick(() => {
                       this.signInSubscription('chatgpt');
@@ -7241,7 +7241,7 @@ struct HerModelPageView {
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.oauthBusy)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(16)
                     .onClick(() => {
                       this.signInSubscription('opencode');
@@ -7447,7 +7447,7 @@ struct HerModelPageView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.apiKeyDraft = '';
           this.keyModalOpen = false;
@@ -7579,7 +7579,7 @@ struct HerModelPageView {
           .fontWeight(FontWeight.Medium)
           .enabled(!this.savingKey && this.apiKeyDraft.trim().length > 0)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(12)
           .onClick(() => {
             this.saveProviderKey();
@@ -8017,7 +8017,7 @@ struct HerProviderPageView {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               if (!this.replaceBusy) {
                 this.replaceKeyDraft = '';
@@ -8096,7 +8096,7 @@ struct HerProviderPageView {
                 .height(38)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(10)
                 .enabled(!this.replaceBusy && this.replaceKeyDraft.trim().length > 0)
                 .onClick(() => {
@@ -8551,7 +8551,7 @@ struct HerMemoryPageView {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               this.pagePreviewTitle = '';
             })
@@ -8861,9 +8861,9 @@ struct HerSkillsPageView {
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .enabled(!this.uploading && this.isMachineOnline())
-          .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+          .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .onClick(() => {
             this.pickAndDryRunUpload();
@@ -8943,7 +8943,7 @@ struct HerSkillsPageView {
                   Toggle({ type: ToggleType.Switch, isOn: s.enabled })
                     .selectedColor(this.palette.brandAccent)
                     .enabled(this.isMachineOnline())
-                    .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+                    .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
                     .onChange((isOn: boolean) => {
                       const eng = AppStore.instance.getEngine();
                       if (eng !== null && isOn !== s.enabled && this.isMachineOnline()) {
@@ -8982,7 +8982,7 @@ struct HerSkillsPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.dryRunResult = null;
           })
@@ -9054,7 +9054,7 @@ struct HerSkillsPageView {
               .fontWeight(FontWeight.Medium)
               .enabled(this.dryRunResult.skill !== null)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(10)
               .onClick(() => {
                 this.confirmInstallSkill();
@@ -9080,7 +9080,7 @@ struct HerSkillsPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.brokenOpen = false;
           })
@@ -9264,7 +9264,7 @@ struct HerSkillDetailPageView {
                   .height(40)
                   .fontSize(14)
                   .enabled(this.isMachineOnline())
-                  .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+                  .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
                   .backgroundColor(this.palette.dangerSoft)
                   .fontColor(this.palette.danger)
                   .borderRadius(12)
@@ -9334,7 +9334,7 @@ struct HerSkillDetailPageView {
           Toggle({ type: ToggleType.Switch, isOn: this.skillItem.enabled })
             .selectedColor(this.palette.brandAccent)
             .enabled(this.isMachineOnline())
-            .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+            .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
             .onChange((isOn: boolean) => {
               const eng = AppStore.instance.getEngine();
               const cur = this.skillItem;
@@ -9484,7 +9484,7 @@ struct HerSkillDetailPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.fileModalOpen = false;
           })
@@ -9777,7 +9777,7 @@ struct HerConnectorConnectModal {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.tokenInput = '';
           this.onClose();
@@ -9840,7 +9840,7 @@ struct HerConnectorConnectModal {
                 this.addressProblem().length === 0
               )
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
               .onClick(() => {
                 this.runProbeOnly();
@@ -9904,7 +9904,7 @@ struct HerConnectorConnectModal {
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
               .onClick(() => {
                 const way = this.connectWay();
@@ -10013,7 +10013,7 @@ struct HerConnectorConnectModal {
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy && this.tokenInput.trim().length > 0)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
               .onClick(() => {
                 this.saveWithMode('token');
@@ -10056,7 +10056,7 @@ struct HerConnectorConnectModal {
             .height(40)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(20)
             .onClick(() => {
               this.onClose();
@@ -10098,7 +10098,7 @@ struct HerConnectorConnectModal {
               .height(40)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
               .onClick(() => {
                 if (this.connectWay() === 'token' && this.lastSaveMode === 'token') {
@@ -11112,7 +11112,7 @@ struct HerConnectorDetailPageView {
                     ? this.palette.warning
                     : this.palette.danger
                 )
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(18)
                 .onClick(() => {
                   const eng = AppStore.instance.getEngine();
@@ -12134,7 +12134,7 @@ struct HerChannelAddPageView {
         .height(42)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(21)
         .onClick(() => {
           AppStore.instance.popRoute();
@@ -12277,7 +12277,7 @@ struct HerChannelAddPageView {
           .fontWeight(FontWeight.Medium)
           .enabled(!this.submittingDigits && this.wxDigits.length > 0)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .onClick(() => {
             this.submitWeChatDigits();
@@ -12315,7 +12315,7 @@ struct HerChannelAddPageView {
           .height(40)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(20)
           .onClick(() => {
             this.startQrRegistration();
@@ -12352,7 +12352,7 @@ struct HerChannelAddPageView {
             .height(210)
             .borderRadius(16)
             .padding(10)
-            .backgroundColor('#FFFFFF')
+            .backgroundColor($r('app.color.fixed_light_bg'))
             .border({ width: 0.5, color: this.palette.border })
             .opacity(this.regStatus?.state === 'scanned' ? 0.55 : 1.0)
         } else {
@@ -12385,7 +12385,7 @@ struct HerChannelAddPageView {
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
             .onClick(() => {
               AppStore.instance.openExternalUrl(this.regUrl);
@@ -12519,7 +12519,7 @@ struct HerChannelAddPageView {
           .fontWeight(FontWeight.Medium)
           .enabled(!this.busy && this.botTokenInput.trim().length > 0)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .onClick(() => {
             this.connectManualChannel();
@@ -12640,7 +12640,7 @@ struct HerChannelAddPageView {
           .fontWeight(FontWeight.Medium)
           .enabled(!this.busy && this.appIdInput.trim().length > 0 && this.appSecretInput.trim().length > 0)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .onClick(() => {
             this.connectManualChannel();
@@ -12834,7 +12834,7 @@ struct HerChannelAccountPageView {
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
                 .onClick(() => {
                   AppStore.instance.pushRoute(createRouteEntry('HerChannelAdd', 'weixin'));
@@ -13799,7 +13799,7 @@ struct HerSearchPageView {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
           .enabled(this.searchData.enabled)
-          .opacity(this.searchData.enabled ? 1.0 : 0.5)
+          .opacity(this.searchData.enabled ? 1.0 : this.palette.disabledOpacity)
         }
         .width('100%')
         .padding(16)
@@ -13817,7 +13817,7 @@ struct HerSearchPageView {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.keyDraft = '';
             this.keyError = '';
@@ -13900,7 +13900,7 @@ struct HerSearchPageView {
               .fontWeight(FontWeight.Medium)
               .enabled(!this.savingKey && this.keyDraft.trim().length > 0)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(10)
               .onClick(() => {
                 this.saveAndTestKey();
@@ -14303,7 +14303,7 @@ struct HerLiveBrowserView {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.accentText)
           .enabled(this.controlsInteractive())
-          .opacity(this.controlsInteractive() ? 1.0 : 0.45)
+          .opacity(this.controlsInteractive() ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.finishLiveBrowser();
           })
@@ -14357,7 +14357,7 @@ struct HerLiveBrowserView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(18)
               .onClick(() => {
                 this.errorText = '';
@@ -14445,7 +14445,7 @@ struct HerLiveBrowserView {
           HermeshSymbol({
             name: 'arrow.up',
             sizeVp: 17,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
           })
         }
           .width(42)
@@ -14496,7 +14496,7 @@ struct HerLiveBrowserView {
       .padding({ left: 12, right: 12, top: 8, bottom: 10 })
       .backgroundColor(this.palette.surface)
       .border({ width: { top: 0.5 }, color: this.palette.border })
-      .opacity(this.controlsInteractive() ? 1.0 : 0.55)
+      .opacity(this.controlsInteractive() ? 1.0 : this.palette.disabledOpacity)
     }
     .width('100%')
     .height('100%')
@@ -14932,7 +14932,7 @@ struct HerBrowserPageView {
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.installing)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(12)
                     .onClick(() => {
                       this.startInstallBuiltinBrowser();
@@ -15050,7 +15050,7 @@ struct HerBrowserPageView {
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.newSiteInput.trim().length > 0)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(10)
                   .onClick(() => {
                     this.addSiteException();
@@ -15068,7 +15068,7 @@ struct HerBrowserPageView {
           }
           .width('100%')
           .enabled(this.settings.controlling)
-          .opacity(this.settings.controlling ? 1.0 : 0.5)
+          .opacity(this.settings.controlling ? 1.0 : this.palette.disabledOpacity)
         }
         .width('100%')
         .padding(16)
@@ -15205,7 +15205,7 @@ struct HerEnvironmentPageView {
                           maxCount: 99,
                           position: BadgePosition.RightTop,
                           style: {
-                            color: '#FFFFFF',
+                            color: this.palette.fixedLight,
                             fontSize: 10.5,
                             badgeSize: 16,
                             badgeColor: this.palette.brandAccent,
@@ -15323,7 +15323,7 @@ struct HerEnvironmentPageView {
               .padding(16)
               .alignItems(VerticalAlign.Center)
               .enabled(this.isMachineOnline())
-              .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+              .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
               .onClick(() => {
                 if (this.isMachineOnline()) {
                   AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
@@ -15341,7 +15341,7 @@ struct HerEnvironmentPageView {
               .height(42)
               .fontSize(14.5)
               .enabled(!this.busy && this.isMachineOnline())
-              .opacity(this.isMachineOnline() ? 1.0 : 0.45)
+              .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(14)
@@ -15367,7 +15367,7 @@ struct HerEnvironmentPageView {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               this.addMachineOpen = false;
             })
@@ -15431,7 +15431,7 @@ struct HerEnvironmentPageView {
                       .fontWeight(FontWeight.Medium)
                       .enabled(m.canEnable)
                       .backgroundColor(this.palette.brandAccent)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(17)
                       .onClick(() => {
                         const eng = AppStore.instance.getEngine();

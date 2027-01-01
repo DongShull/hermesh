@@ -455,7 +455,7 @@ struct AccountAvatarBadgeView {
           Text(hostedAccountInitial(this.world))
             .fontSize(Math.round(this.sizeVp * 0.4))
             .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
         } else {
           HermeshSymbol({
             name: 'person.fill',
@@ -662,7 +662,7 @@ export struct DrawerSidebarView {
   }
 
   private drawerBgHex(): string {
-    return this.palette.isDark ? '#121212' : '#FFFFFF';
+    return this.palette.sidebar;
   }
 
   private openSearchSheet(): void {
@@ -1822,7 +1822,7 @@ export struct DrawerSidebarView {
     .width(276)
     .constraintSize({ maxHeight: 420 })
     .scrollBar(BarState.Off)
-    .backgroundColor(this.palette.isDark ? '#242429' : '#FFFFFF')
+    .backgroundColor(this.palette.menu)
     .borderRadius(16)
     .border({ width: 0.5, color: this.palette.border })
     .shadow({ radius: 22, color: 'rgba(0, 0, 0, 0.22)', offsetX: 0, offsetY: 6 })
@@ -2526,7 +2526,7 @@ export struct DrawerSidebarView {
       })
     }
     .width(236)
-    .backgroundColor(this.palette.isDark ? '#242429' : '#FFFFFF')
+    .backgroundColor(this.palette.menu)
     .borderRadius(16)
     .border({ width: 0.5, color: this.palette.border })
     .shadow({ radius: 20, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 })
@@ -2595,7 +2595,7 @@ export struct DrawerSidebarView {
             .fontWeight(FontWeight.Bold)
             .enabled(this.renameDraftTitle.trim().length > 0 && row.sessionId.length > 0)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(10)
             .onClick(() => {
               this.submitRenameRow();
@@ -2613,7 +2613,7 @@ export struct DrawerSidebarView {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#66000000')
+    .backgroundColor($r('app.color.scrim'))
     .justifyContent(FlexAlign.Center)
     .onClick(() => {
       this.renameModalRow = null;
@@ -2677,11 +2677,11 @@ export struct CompactRailView {
   }
 
   private railBgHex(): string {
-    return this.palette.isDark ? '#121212' : '#FFFFFF';
+    return this.palette.sidebar;
   }
 
   private popoverBgHex(): string {
-    return this.palette.isDark ? '#242429' : '#FFFFFF';
+    return this.palette.menu;
   }
 
   private openSearchSheet(): void {
@@ -3711,7 +3711,7 @@ export struct OverviewPane {
   }
 
   private liveMapStrokeHex(): string {
-    return this.palette.isDark ? '#A7B1C7' : '#5F6B85';
+    return this.palette.linkLine;
   }
 
   private drawLinkMapCanvas(): void {
@@ -4247,7 +4247,7 @@ export struct OverviewPane {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.topInsetVp + 8, bottom: 10 })
-      .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+      .backgroundColor(this.palette.bar)
       .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
 
       // Trailing '+' Popover Menu with full-screen transparent outside-tap backdrop
@@ -4297,7 +4297,7 @@ export struct OverviewPane {
     }
     .width(240)
     .margin({ top: this.topInsetVp + 58, right: 16 })
-    .backgroundColor(this.palette.isDark ? '#242429' : '#FFFFFF')
+    .backgroundColor(this.palette.menu)
     .borderRadius(16)
     .border({ width: 0.5, color: this.palette.border })
     .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
@@ -4390,7 +4390,7 @@ export struct OverviewPane {
         Text(L('Run Demo Task'))
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
       }
       .height(40)
       .padding({ left: 18, right: 18 })
@@ -4865,7 +4865,7 @@ export struct OverviewPane {
         .width(50)
         .height(50)
         .borderRadius(25)
-        .backgroundColor(this.palette.isDark ? this.palette.surfaceElevated : '#FFFFFF')
+        .backgroundColor(this.palette.menu)
         .border({ width: 0.8, color: hexWithAlpha(this.palette.ink, 0.1) })
         .shadow({ radius: 14, color: 'rgba(0, 0, 0, 0.14)', offsetX: 0, offsetY: 2 })
         .justifyContent(FlexAlign.Center)
@@ -4946,7 +4946,7 @@ export struct OverviewPane {
             .width(24)
             .height(24)
             .borderRadius(6.5)
-            .backgroundColor(this.palette.isDark ? '#2E2E35' : '#E9EAF1')
+            .backgroundColor(this.palette.selection)
             .justifyContent(FlexAlign.Center)
           } else {
             AgentLogoView({
@@ -6764,7 +6764,7 @@ export struct UsageLimitsSheetView {
             }
             .width(this.calloutTooltipWidthVp())
             .padding({ left: 11, right: 11, top: 8, bottom: 8 })
-            .backgroundColor(this.palette.isDark ? '#2C2C32' : '#FFFFFF')
+            .backgroundColor(this.palette.popover)
             .borderRadius(13)
             .border({ width: 0.5, color: this.palette.border })
             .shadow({ radius: 16, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 4 })

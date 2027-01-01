@@ -3435,21 +3435,21 @@ describe("iOS Parity Alignment Batches 1–3 & Her Return Positioning", () => {
   });
 });
 
-describe("Harmony Crash-Hardening Regression Suite", () => {
-  function listEtsFiles(dir: string): string[] {
-    const out: string[] = [];
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        if (ent.name === "gen") continue;
-        out.push(...listEtsFiles(full));
-      } else if (ent.name.endsWith(".ets")) {
-        out.push(full);
-      }
+function listEtsFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (ent.name === "gen") continue;
+      out.push(...listEtsFiles(full));
+    } else if (ent.name.endsWith(".ets")) {
+      out.push(full);
     }
-    return out;
   }
+  return out;
+}
 
+describe("Harmony Crash-Hardening Regression Suite", () => {
   test("1) Smart grip defers @kit.MultimodalAwarenessKit load, gates on API >= 20 + canIUse, shares one subscription across all session views, and isolates errors", async () => {
     // Every view with a Scroll-to-bottom button must bind GripHoldManager with symmetric margins and safe lifecycle cleanup
     const scrollBottomFiles = listEtsFiles(etsRootDir).filter((file) =>
@@ -10522,4 +10522,61 @@ test("dark surfaces suppress material and HDS lighting while light surfaces reta
     assert.equal(effect(false, active).bloom, active ? 0.42 : 0.24);
     assert.equal(effect(false, active).pressed, true);
   }
+});
+
+describe("Harmony API 26 theme resources", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const palette = read("design/Palette.ets");
+  const colors = (mode: string) => {
+    const rows = JSON.parse(read("../resources/" + mode + "/element/color.json")).color as
+      { name: string; value: string }[];
+    return new Map(rows.map(({ name, value }) => [name, value]));
+  };
+
+  test("both qualifiers define every app color used by ArkUI", () => {
+    const light = colors("base");
+    const dark = colors("dark");
+    assert.deepEqual([...light.keys()].sort(), [...dark.keys()].sort());
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const [, key] of src.matchAll(/\$r\('app\.color\.(\w+)'\)/g)) {
+        assert.ok(light.has(key!), key);
+      }
+    }
+    const ability = read("entryability/EntryAbility.ets");
+    assert.match(ability, /initializePalettes\(this.context.resourceManager\)[^]*AppStore.instance.boot\(/);
+    assert.match(read("pages/Index.ets"), /WithTheme\(\{[^]*colorMode: this.darkMode \? ThemeColorMode.DARK : ThemeColorMode.LIGHT/);
+  });
+
+  test("forced modes resolve distinct resources and preserve alpha when system colors are unavailable", () => {
+    const api = runInNewContext(stripTypeScriptTypes(palette.replace(/^import .*$/gm, "").replace(/^export /gm, "")) +
+      "\n({initializePalettes, paletteForMode, appTheme})", {
+      resourceManager: { ColorMode: { DARK: 0, LIGHT: 1 } },
+      $r: (id: string) => ({ id }),
+    });
+    api.initializePalettes({
+      getOverrideConfiguration: () => ({ colorMode: 1 }),
+      getOverrideResourceManager: ({ colorMode }: { colorMode: number }) => {
+        const table = colors(colorMode === 0 ? "dark" : "base");
+        return {
+          getColorSync(id: string) {
+            if (id === "sys.color.font_primary") return colorMode === 0 ? 0xffeeeeee : 0xff222222;
+            if (id.startsWith("sys.")) throw new Error("Unavailable");
+            const hex = table.get(id.slice("app.color.".length))!.slice(1);
+            return Number.parseInt(hex.length === 6 ? "FF" + hex : hex, 16) | 0;
+          },
+          getNumber: () => 0.38,
+        };
+      },
+    });
+    for (const dark of [false, true, false]) {
+      const p = api.paletteForMode(dark);
+      assert.equal(p.isDark, dark);
+      assert.equal(p.bg, dark ? "#0B0B0D" : "#F2F2F7");
+      assert.equal(p.ink, dark ? "#EEEEEE" : "#222222");
+      assert.equal(p.brandAccentSoft, dark ? "#295B79FF" : "#1A3D5BFF");
+      assert.equal(p.disabledOpacity, 0.38);
+      assert.equal(api.appTheme(dark).colors.brand, p.brandAccent);
+    }
+  });
 });

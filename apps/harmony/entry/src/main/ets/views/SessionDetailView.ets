@@ -2300,7 +2300,7 @@ export struct SessionDetailView {
               .fontSize(12.5)
               .fontWeight(FontWeight.Bold)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(9)
               .onClick(() => {
                 AppStore.instance.clearMigrationJob(this.sessionId);
@@ -5660,7 +5660,7 @@ export struct SessionDetailView {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(14)
         .onClick(() => {
@@ -5705,9 +5705,9 @@ export struct SessionDetailView {
                     if (this.detail.pendingRequests[0]?.kind === 'question' || this.detail.pendingRequests[0]?.kind === 'plan_review') {
                       AgentLogoView({ agentId: this.agentRawId(), sizeVp: 18, isDark: this.palette.isDark })
                     }
-                    Text(this.bottomLabel()).fontSize(13).fontColor('#FFFFFF').maxLines(1)
+                    Text(this.bottomLabel()).fontSize(13).fontColor($r('app.color.fixed_light_content')).maxLines(1)
                   }
-                  SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor(['#FFFFFF'])
+                  SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([$r('app.color.fixed_light_content')])
                 }.padding({ left: 11, right: 11 })
               }
                 .id('session-bottom')
@@ -6024,7 +6024,7 @@ export struct SessionDetailView {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: this.topInsetVp + 6, bottom: 8 })
-    .backgroundColor(this.palette.isDark ? '#B80B0B0D' : '#C8F2F2F7')
+    .backgroundColor(this.palette.bar)
     .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
   }
 
@@ -6041,7 +6041,7 @@ export struct SessionDetailView {
                   Text(avatarInitialForName(v.name))
                     .fontSize(11)
                     .fontWeight(FontWeight.Bold)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                 }
                 .width(24)
                 .height(24)
@@ -6101,7 +6101,7 @@ export struct SessionDetailView {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 6,
-        color: this.palette.isDark ? '#26000000' : '#0D000000',
+        color: this.palette.shadowSmall,
         offsetX: 0,
         offsetY: 2,
       })
@@ -6136,7 +6136,7 @@ export struct SessionDetailView {
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
     .id(iconName === 'bubble.left' ? 'session-side-chat' : '')
-    .opacity(enabled ? 1.0 : 0.45)
+    .opacity(enabled ? 1.0 : this.palette.disabledOpacity)
     .enabled(enabled)
     .onClick(() => {
       action();
@@ -6241,9 +6241,9 @@ export struct SessionDetailView {
                           gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
                             ? this.palette.gitDirty
                             : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
-                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              ? this.palette.gitMergedBadge
                               : gm.state === 'pushed' || gm.pullRequests.length > 0
-                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                ? this.palette.gitAdd
                                 : this.palette.inkSecondary
                         )
                       if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
@@ -6813,7 +6813,7 @@ export struct SessionDetailView {
               )
                 .fontSize(9.5)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .width(16)
             .height(16)
@@ -6865,7 +6865,7 @@ export struct SessionDetailView {
                     .alignSelf(ItemAlign.Stretch)
                     .backgroundColor(
                       q.mark
-                        ? (this.palette.isDark ? '#FFC400' : '#E8A000')
+                        ? this.palette.mark
                         : (entry.item.isMine ? this.palette.bubbleText : this.palette.brandAccent)
                     )
                   Column({ space: 2 }) {
@@ -7001,7 +7001,7 @@ export struct SessionDetailView {
                     HermeshSymbol({
                       name: 'globe',
                       sizeVp: 14,
-                      color: this.palette.isDark ? '#F78C45' : '#D4590F',
+                      color: this.palette.fileOrange,
                     })
                   } else {
                     SessionFileIconView({
@@ -7032,7 +7032,7 @@ export struct SessionDetailView {
               .border({ width: 0.5, color: this.palette.border })
               .shadow({
                 radius: 3,
-                color: this.palette.isDark ? '#28000000' : '#0E000000',
+                color: this.palette.shadowSmall,
                 offsetX: 0,
                 offsetY: 1,
               })
@@ -7379,7 +7379,7 @@ export struct SessionDetailView {
                 .border({ width: 0.5, color: this.palette.border })
                 .shadow({
                   radius: 2,
-                  color: this.palette.isDark ? '#22000000' : '#0A000000',
+                  color: this.palette.shadowSmall,
                   offsetX: 0,
                   offsetY: 1,
                 })
@@ -8490,9 +8490,9 @@ export struct SessionDetailView {
                           gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
                             ? this.palette.gitDirty
                             : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
-                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              ? this.palette.gitMergedBadge
                               : gm.state === 'pushed' || gm.pullRequests.length > 0
-                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                ? this.palette.gitAdd
                                 : this.palette.inkSecondary
                         )
                       if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
@@ -8985,7 +8985,7 @@ export struct SessionDetailView {
                         Text(avatarInitialForName(prop.authorName))
                           .fontSize(10)
                           .fontWeight(FontWeight.Bold)
-                          .fontColor('#FFFFFF')
+                          .fontColor($r('app.color.fixed_light_content'))
                       }
                       .width(20)
                       .height(20)
@@ -9030,7 +9030,7 @@ export struct SessionDetailView {
                                   .alignSelf(ItemAlign.Stretch)
                                   .backgroundColor(
                                     q.mark
-                                      ? (this.palette.isDark ? '#FFC400' : '#E8A000')
+                                      ? this.palette.mark
                                       : this.palette.brandAccent
                                   )
                                 Column({ space: 2 }) {
@@ -9152,7 +9152,7 @@ export struct SessionDetailView {
                             .fontSize(12)
                             .fontWeight(FontWeight.Bold)
                             .backgroundColor(this.palette.brandAccent)
-                            .fontColor('#FFFFFF')
+                            .fontColor($r('app.color.fixed_light_content'))
                             .borderRadius(9)
                             .enabled(this.proposalBusyId !== prop.proposalId)
                             .onClick(() => {
@@ -9197,7 +9197,7 @@ export struct SessionDetailView {
                       Text(avatarInitialForName(prop.authorName))
                         .fontSize(10)
                         .fontWeight(FontWeight.Bold)
-                        .fontColor('#FFFFFF')
+                        .fontColor($r('app.color.fixed_light_content'))
                     }
                     .width(20)
                     .height(20)
@@ -9244,7 +9244,7 @@ export struct SessionDetailView {
           .border({ width: 0.5, color: this.palette.border })
           .shadow({
             radius: 12,
-            color: this.palette.isDark ? '#30000000' : '#10000000',
+            color: this.palette.shadowCard,
             offsetX: 0,
             offsetY: 3,
           })
@@ -9259,7 +9259,7 @@ export struct SessionDetailView {
                 Text(avatarInitialForName(this.detail?.shareInfo.sharedByName ?? ''))
                   .fontSize(10)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
               }
               .width(20)
               .height(20)
@@ -9634,7 +9634,7 @@ export struct SessionDetailView {
                       .fontSize(13)
                       .fontWeight(FontWeight.Bold)
                       .backgroundColor(this.palette.brandAccent)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(12)
                       .onClick(() => {
                         this.advanceToNextUnansweredQuestion();
@@ -9665,7 +9665,7 @@ export struct SessionDetailView {
                       .fontSize(13)
                       .fontWeight(FontWeight.Bold)
                       .backgroundColor(this.palette.brandAccent)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .opacity(
                         !this.requestSubmitting &&
                           this.areAllRequiredQuestionsAnswered(this.detail.pendingRequests[0].questionSteps)
@@ -9699,7 +9699,7 @@ export struct SessionDetailView {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 12,
-        color: this.palette.isDark ? '#2E000000' : '#0E000000',
+        color: this.palette.shadowCard,
         offsetX: 0,
         offsetY: 3,
       })
@@ -9792,7 +9792,7 @@ export struct SessionDetailView {
               }
               .width('100%')
               .padding({ left: 11, right: 11, top: 9, bottom: 9 })
-              .opacity(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) ? 1.0 : 0.45)
+              .opacity(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) ? 1.0 : this.palette.disabledOpacity)
               .backgroundColor(
                 spec.id === 'full_access' && this.approvalPickedFullInModes
                   ? this.palette.warningSoft
@@ -9847,12 +9847,12 @@ export struct SessionDetailView {
               HermeshSymbol({
                 name: 'bolt.fill',
                 sizeVp: 15,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
               })
               Text(L('Turn On Full Access & Allow'))
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .width('100%')
             .height(44)
@@ -9992,7 +9992,7 @@ export struct SessionDetailView {
                 HermeshSymbol({
                   name: 'bolt.fill',
                   sizeVp: 15,
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                 })
               }
               Text(
@@ -10004,7 +10004,7 @@ export struct SessionDetailView {
               )
                 .fontSize(14)
                 .fontWeight(FontWeight.Bold)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .width('100%')
             .height(44)
@@ -10080,7 +10080,7 @@ export struct SessionDetailView {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 16,
-        color: this.palette.isDark ? '#38000000' : '#12000000',
+        color: this.palette.shadowCard,
         offsetX: 0,
         offsetY: 4,
       })
@@ -10243,8 +10243,8 @@ export struct SessionDetailView {
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
-                .opacity(!this.requestSubmitting && this.planFeedbackText.trim().length > 0 ? 1.0 : 0.42)
+                .fontColor($r('app.color.fixed_light_content'))
+                .opacity(!this.requestSubmitting && this.planFeedbackText.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .borderRadius(12)
                 .enabled(!this.requestSubmitting && this.planFeedbackText.trim().length > 0)
                 .onClick(() => {
@@ -10271,7 +10271,7 @@ export struct SessionDetailView {
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
                 .enabled(!this.requestSubmitting)
                 .onClick(() => {
@@ -10289,7 +10289,7 @@ export struct SessionDetailView {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 12,
-        color: this.palette.isDark ? '#2E000000' : '#0E000000',
+        color: this.palette.shadowCard,
         offsetX: 0,
         offsetY: 3,
       })
@@ -10408,8 +10408,8 @@ export struct SessionDetailView {
               .fontSize(13)
               .fontWeight(FontWeight.Bold)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
-              .opacity(!this.requestSubmitting && this.secretInputText.trim().length > 0 ? 1.0 : 0.42)
+              .fontColor($r('app.color.fixed_light_content'))
+              .opacity(!this.requestSubmitting && this.secretInputText.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
               .borderRadius(12)
               .enabled(!this.requestSubmitting && this.secretInputText.trim().length > 0)
               .onClick(() => {
@@ -10426,7 +10426,7 @@ export struct SessionDetailView {
       .border({ width: 0.5, color: this.palette.border })
       .shadow({
         radius: 16,
-        color: this.palette.isDark ? '#38000000' : '#12000000',
+        color: this.palette.shadowCard,
         offsetX: 0,
         offsetY: 4,
       })
@@ -10506,7 +10506,7 @@ export struct SessionDetailView {
             .border({ width: 0.5, color: this.palette.border })
             .shadow({
               radius: 16,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
+              color: this.palette.shadowCard,
               offsetX: 0,
               offsetY: 4,
             })
@@ -10569,7 +10569,7 @@ export struct SessionDetailView {
                             HermeshSymbol({
                               name: 'xmark',
                               sizeVp: 10.5,
-                              color: '#FFFFFF',
+                              color: this.palette.fixedLight,
                               strokeWidth: 2.2,
                             })
                           }
@@ -10821,7 +10821,7 @@ export struct SessionDetailView {
                   Text(this.editingProposalTarget() !== null ? L('Save') : L('Submit'))
                     .fontSize(13)
                     .fontWeight(FontWeight.Bold)
-                    .fontColor(this.canSendComposer() ? '#FFFFFF' : this.palette.inkTertiary)
+                    .fontColor(this.canSendComposer() ? this.palette.fixedLight : this.palette.inkTertiary)
                 }
                 .height(36)
                 .padding({ left: 14, right: 14 })
@@ -10838,7 +10838,7 @@ export struct SessionDetailView {
                   HermeshSymbol({
                     name: 'arrow.up',
                     sizeVp: 16,
-                    color: this.canSendComposer() ? '#FFFFFF' : this.palette.inkTertiary,
+                    color: this.canSendComposer() ? this.palette.fixedLight : this.palette.inkTertiary,
                     strokeWidth: 2.2,
                   })
                 }
@@ -10961,14 +10961,14 @@ export struct SessionDetailView {
           .width(3)
           .borderRadius(1.5)
           .alignSelf(ItemAlign.Stretch)
-          .backgroundColor(this.palette.isDark ? '#FFC400' : '#E8A000')
+          .backgroundColor(this.palette.mark)
 
         Column({ space: 2 }) {
           Row({ space: 5 }) {
             Text(L('%lld Marked', this.draftQuotes.length))
               .fontSize(12)
               .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.isDark ? '#FFC400' : '#C88400')
+              .fontColor(this.palette.markText)
             HermeshSymbol({
               name: 'chevron.down',
               sizeVp: 10.5,
@@ -11013,7 +11013,7 @@ export struct SessionDetailView {
           Text(L('%lld Marked', this.draftQuotes.length))
             .fontSize(12)
             .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.isDark ? '#FFC400' : '#C88400')
+            .fontColor(this.palette.markText)
           HermeshSymbol({
             name: 'chevron.up',
             sizeVp: 10.5,
@@ -11036,7 +11036,7 @@ export struct SessionDetailView {
                 .borderRadius(1.5)
                 .alignSelf(ItemAlign.Stretch)
                 .backgroundColor(
-                  q.mark ? (this.palette.isDark ? '#FFC400' : '#E8A000') : this.palette.brandAccent
+                  q.mark ? this.palette.mark : this.palette.brandAccent
                 )
 
               Column({ space: 2 }) {
@@ -11349,7 +11349,7 @@ export struct SessionDetailView {
                     .height(28)
                     .fontSize(11.5)
                     .backgroundColor(this.palette.danger)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(9)
                     .onClick(() => {
                       this.confirmStopAllBg = false;
@@ -11497,7 +11497,7 @@ export struct SessionDetailView {
               .width(3)
               .borderRadius(1.5)
               .alignSelf(ItemAlign.Stretch)
-              .backgroundColor(this.palette.isDark ? '#FFC400' : '#E8A000')
+              .backgroundColor(this.palette.mark)
 
             Text(`“${this.markTargetQuote.text}”`)
               .fontSize(13)
@@ -11562,7 +11562,7 @@ export struct SessionDetailView {
                   Text(`#${turnStep.turn}`)
                     .fontSize(12)
                     .fontWeight(this.rewindTurnOrdinal === turnStep.turn ? FontWeight.Bold : FontWeight.Medium)
-                    .fontColor(this.rewindTurnOrdinal === turnStep.turn ? '#FFFFFF' : this.palette.ink)
+                    .fontColor(this.rewindTurnOrdinal === turnStep.turn ? this.palette.fixedLight : this.palette.ink)
                     .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                     .backgroundColor(
                       this.rewindTurnOrdinal === turnStep.turn
@@ -11712,7 +11712,7 @@ export struct SessionDetailView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .enabled(!this.rewindBusy)
             .onClick(() => {
@@ -11884,7 +11884,7 @@ export struct SessionDetailView {
                     }
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-                    .opacity(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) ? 1.0 : 0.42)
+                    .opacity(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) ? 1.0 : this.palette.disabledOpacity)
                     .onClick(() => {
                       if (isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode)) {
                         this.applyRuntimeMode(spec.id);
@@ -12184,9 +12184,9 @@ export struct SessionDetailView {
                           gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
                             ? this.palette.gitDirty
                             : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
-                              ? (this.palette.isDark ? '#907EC0' : '#6E59A5')
+                              ? this.palette.gitMergedBadge
                               : gm.state === 'pushed' || gm.pullRequests.length > 0
-                                ? (this.palette.isDark ? '#70A365' : '#2F7D4A')
+                                ? this.palette.gitAdd
                                 : this.palette.inkSecondary
                         )
                       if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
@@ -12434,7 +12434,7 @@ export struct SessionDetailView {
         .border({ width: 0.5, color: this.palette.border })
         .shadow({
           radius: 26,
-          color: this.palette.isDark ? '#66000000' : '#26000000',
+          color: this.palette.shadowOverlay,
           offsetX: 0,
           offsetY: 8,
         })
@@ -12512,7 +12512,7 @@ export struct SessionDetailView {
                 .height(40)
                 .fontWeight(FontWeight.Bold)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
                 .onClick(() => {
                   this.confirmPendingProviderSwitch();
@@ -12787,7 +12787,7 @@ export struct SessionDetailView {
             .height(42)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .enabled(!this.actionModalBusy)
             .onClick(() => {
@@ -12838,7 +12838,7 @@ export struct SessionDetailView {
             .height(42)
             .fontWeight(FontWeight.Bold)
             .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
             .enabled(!this.actionModalBusy)
             .onClick(() => {
@@ -13515,7 +13515,7 @@ export struct SessionFileRouteView {
           .border({ width: 0.5, color: this.palette.border })
           .shadow({
             radius: 26,
-            color: this.palette.isDark ? '#54000000' : '#24000000',
+            color: this.palette.shadowOverlay,
             offsetX: 0,
             offsetY: 10,
           })
@@ -13755,13 +13755,13 @@ export struct SessionFileRouteView {
             HermeshSymbol({
               name: 'square.and.arrow.up',
               sizeVp: 15,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.0,
             })
             Text(this.exporting ? L('Reading the session…') : L('Share…'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .height(40)
           .padding({ left: 18, right: 18 })
@@ -15117,13 +15117,13 @@ export struct SessionAttachmentRouteView {
             HermeshSymbol({
               name: 'square.and.arrow.up',
               sizeVp: 15,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.0,
             })
             Text(L('Share…'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .height(40)
           .padding({ left: 18, right: 18 })

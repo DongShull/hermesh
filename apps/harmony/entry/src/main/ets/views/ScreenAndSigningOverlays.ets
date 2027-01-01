@@ -2130,10 +2130,10 @@ export struct ScreenControlOverlay {
               Text(L('Reconnecting…'))
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -2150,12 +2150,12 @@ export struct ScreenControlOverlay {
               })
               Text(this.watchOnlyText())
                 .fontSize(12.5)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .textAlign(TextAlign.Center)
                 .constraintSize({ maxWidth: 360 })
             }
             .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -2166,10 +2166,10 @@ export struct ScreenControlOverlay {
             Text(this.flashedText)
               .fontSize(12.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .textAlign(TextAlign.Center)
               .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-              .backgroundColor('#A6141418')
+              .backgroundColor($r('app.color.screen_control_bg'))
               .backdropBlur(28)
               .border({ width: 0.5, color: '#29FFFFFF' })
               .borderRadius(22)
@@ -2187,7 +2187,7 @@ export struct ScreenControlOverlay {
               )
                 .fontSize(12)
                 .lineHeight(17)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .layoutWeight(1)
 
               Stack({ alignContent: Alignment.Center }) {
@@ -2210,7 +2210,7 @@ export struct ScreenControlOverlay {
             .width('92%')
             .constraintSize({ maxWidth: 420 })
             .padding({ left: 15, right: 8, top: 10, bottom: 10 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -2236,7 +2236,7 @@ export struct ScreenControlOverlay {
           }
           .width(228)
           .padding(6)
-          .backgroundColor('#A6141418')
+          .backgroundColor($r('app.color.screen_control_bg'))
           .backdropBlur(28)
           .border({ width: 0.5, color: '#29FFFFFF' })
           .borderRadius(18)
@@ -2363,7 +2363,7 @@ export struct ScreenControlOverlay {
         Text(this.config.machineName)
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
         Text(this.screenMode === 'trackpad' ? L('Trackpad Mode') : L('Direct Touch'))
           .fontSize(12)
           .fontColor('#CBD5E1')
@@ -2409,7 +2409,7 @@ export struct ScreenControlOverlay {
           HermeshSymbol({
             name: this.centerNoticeIconName(),
             sizeVp: 21,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 1.85,
           })
         }
@@ -2422,7 +2422,7 @@ export struct ScreenControlOverlay {
         Text(this.stateNoticeTitle())
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .textAlign(TextAlign.Center)
 
         if (this.stateNoticeDetail().length > 0) {
@@ -2438,13 +2438,13 @@ export struct ScreenControlOverlay {
             HermeshSymbol({
               name: 'arrow.clockwise',
               sizeVp: 14,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.0,
             })
             Text(L('Reconnect'))
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
         }
         .height(38)
@@ -2458,7 +2458,7 @@ export struct ScreenControlOverlay {
       .width('86%')
       .constraintSize({ maxWidth: 420 })
       .padding(24)
-      .backgroundColor('#A6141418')
+      .backgroundColor($r('app.color.screen_control_bg'))
       .backdropBlur(28)
       .border({ width: 0.5, color: '#29FFFFFF' })
       .borderRadius(22)
@@ -2472,7 +2472,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: 'expand.diagonal',
         sizeVp: 16,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.9,
       })
 
@@ -2486,7 +2486,7 @@ export struct ScreenControlOverlay {
     }
     .width(44)
     .height(44)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2513,7 +2513,7 @@ export struct ScreenControlOverlay {
       this.renderBarCloseButton()
     }
     .padding(3)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2536,7 +2536,7 @@ export struct ScreenControlOverlay {
       this.renderBarCloseButton()
     }
     .padding(3)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2611,7 +2611,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: this.screenMode === 'trackpad' ? 'cursor.motion' : 'hand.tap',
         sizeVp: 17,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.85,
       })
     }
@@ -2630,7 +2630,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: 'hand.raised',
         sizeVp: 17,
-        color: this.panning ? '#FFFFFF' : '#CCFFFFFF',
+        color: this.panning ? this.palette.fixedLight : '#CCFFFFFF',
         strokeWidth: 1.85,
       })
     }
@@ -2650,7 +2650,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: 'viewfinder',
         sizeVp: 17,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.85,
       })
     }
@@ -2669,7 +2669,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: 'keyboard',
         sizeVp: 17,
-        color: this.showKeyboardBar ? '#FFFFFF' : '#CCFFFFFF',
+        color: this.showKeyboardBar ? this.palette.fixedLight : '#CCFFFFFF',
         strokeWidth: 1.85,
       })
     }
@@ -2718,7 +2718,7 @@ export struct ScreenControlOverlay {
           HermeshSymbol({
             name: 'checkmark',
             sizeVp: 14,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 2.2,
           })
         }
@@ -2728,7 +2728,7 @@ export struct ScreenControlOverlay {
 
       Text(isTerminalOption ? L('Terminal (Ctrl+Shift+V)') : L('App (Ctrl+V)'))
         .fontSize(13)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .layoutWeight(1)
     }
     .width('100%')
@@ -2750,7 +2750,7 @@ export struct ScreenControlOverlay {
           .layoutWeight(1)
           .height(36)
           .fontSize(13.5)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .placeholderColor('#8E8E93')
           .backgroundColor('#1FFFFFFF')
           .border({ width: 0.5, color: '#29FFFFFF' })
@@ -2774,7 +2774,7 @@ export struct ScreenControlOverlay {
           .fontWeight(FontWeight.Medium)
           .padding({ left: 14, right: 14 })
           .backgroundColor(this.textToSend.length > 0 ? this.palette.brandAccent : '#1FFFFFFF')
-          .fontColor(this.textToSend.length > 0 ? '#FFFFFF' : '#8E8E93')
+          .fontColor(this.textToSend.length > 0 ? this.palette.fixedLight : '#8E8E93')
           .borderRadius(17)
           .onClick(() => {
             this.submitKeyboardText();
@@ -2795,7 +2795,7 @@ export struct ScreenControlOverlay {
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .iconSize(14)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .iconColor('#FFFFFF')
             .backgroundColor('#2C2C32')
             .borderWidth(0.5)
@@ -2836,7 +2836,7 @@ export struct ScreenControlOverlay {
             HermeshSymbol({
               name: 'keyboard.chevron.down',
               sizeVp: 17,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 1.85,
             })
           }
@@ -2861,7 +2861,7 @@ export struct ScreenControlOverlay {
       .width('100%')
     }
     .width('100%')
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: { top: 0.5 }, color: '#29FFFFFF' })
     .shadow({ radius: 20, color: '#55000000', offsetX: 0, offsetY: -6 })
@@ -2874,14 +2874,14 @@ export struct ScreenControlOverlay {
         HermeshSymbol({
           name: this.keyIconName(keyId),
           sizeVp: 15,
-          color: '#FFFFFF',
+          color: this.palette.fixedLight,
           strokeWidth: 1.9,
         })
       } else {
         Text(this.keyLabelText(keyId))
           .fontSize(13)
           .fontWeight(this.isKeyActive(keyId) ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.isKeyActive(keyId) ? '#111113' : '#FFFFFF')
+          .fontColor(this.isKeyActive(keyId) ? '#111113' : this.palette.fixedLight)
           .maxLines(1)
         if (keyId === 'paste_style') {
           HermeshSymbol({
@@ -2897,7 +2897,7 @@ export struct ScreenControlOverlay {
     .height(34)
     .padding({ left: 11, right: 11 })
     .backgroundColor(this.isKeyActive(keyId) ? '#FFFFFF' : '#24FFFFFF')
-    .border({ width: 0.5, color: this.isKeyActive(keyId) ? '#FFFFFF' : '#29FFFFFF' })
+    .border({ width: 0.5, color: this.isKeyActive(keyId) ? this.palette.fixedLight : '#29FFFFFF' })
     .borderRadius(10)
     .justifyContent(FlexAlign.Center)
     .onClick(() => {
@@ -3675,7 +3675,7 @@ export struct PairingApprovalSheetView {
       .borderRadius(18)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({ radius: 10, color: this.palette.isDark ? '#33000000' : '#10000000', offsetX: 0, offsetY: 3 })
+      .shadow({ radius: 10, color: this.palette.shadowCard, offsetX: 0, offsetY: 3 })
     } else {
       Stack({ alignContent: Alignment.BottomEnd }) {
         AgentLogoView({
@@ -4003,7 +4003,7 @@ export struct PairingApprovalSheetView {
                               ? this.palette.brandAccent
                               : this.palette.surfaceElevated
                           )
-                          .fontColor(this.scopeChoice.ttlDays === days ? '#FFFFFF' : this.palette.ink)
+                          .fontColor(this.scopeChoice.ttlDays === days ? this.palette.fixedLight : this.palette.ink)
                           .borderRadius(10)
                           .onClick(() => {
                             this.selectTtlDays(days);
@@ -4079,13 +4079,13 @@ export struct PairingApprovalSheetView {
                 HermeshSymbol({
                   name: 'faceid',
                   sizeVp: 18,
-                  color: this.canApprove(this.mustPairing()) ? '#FFFFFF' : this.palette.inkTertiary,
+                  color: this.canApprove(this.mustPairing()) ? this.palette.fixedLight : this.palette.inkTertiary,
                   strokeWidth: 1.9,
                 })
                 Text(L('Approve'))
                   .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.canApprove(this.mustPairing()) ? '#FFFFFF' : this.palette.inkTertiary)
+                  .fontColor(this.canApprove(this.mustPairing()) ? this.palette.fixedLight : this.palette.inkTertiary)
               }
             }
             .width('100%')
@@ -4480,7 +4480,7 @@ export struct PairingApprovalSheetView {
               .fontWeight(FontWeight.Medium)
               .margin({ top: 10 })
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(24)
               .onClick(() => {
                 this.openJoinedMachineNow();
@@ -4548,7 +4548,7 @@ export struct PairingApprovalSheetView {
             HermeshSymbol({
               name: 'checkmark',
               sizeVp: 12,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.4,
             })
           }
@@ -4599,13 +4599,13 @@ export struct PairingApprovalSheetView {
               HermeshSymbol({
                 name: 'play.fill',
                 sizeVp: 14,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 1.9,
               })
               Text(L('Run Demo Task'))
                 .fontSize(15.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
           }
           .width('100%')
@@ -4622,13 +4622,13 @@ export struct PairingApprovalSheetView {
                 HermeshSymbol({
                   name: 'doc.on.doc',
                   sizeVp: 16,
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                   strokeWidth: 1.85,
                 })
                 Text(L('Copy'))
                   .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
               }
             }
             .layoutWeight(1)
@@ -4759,7 +4759,7 @@ export struct SigningModalOverlay {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           if (!this.busy) {
             AppStore.instance.cancelCurrentSigningBatch();
@@ -5094,13 +5094,13 @@ export struct SigningModalOverlay {
                 HermeshSymbol({
                   name: 'faceid',
                   sizeVp: 18,
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                   strokeWidth: 1.9,
                 })
                 Text(this.busy ? kitL('Signing…') : L('Approve'))
                   .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
               }
             }
             .layoutWeight(1.4)
@@ -5156,7 +5156,7 @@ export struct JoinMatchOverlay {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           AppStore.instance.dismissJoinMatchOverlay();
         })
@@ -5220,7 +5220,7 @@ export struct JoinMatchOverlay {
             .borderRadius(18)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({ radius: 10, color: this.palette.isDark ? '#33000000' : '#10000000', offsetX: 0, offsetY: 3 })
+            .shadow({ radius: 10, color: this.palette.shadowCard, offsetX: 0, offsetY: 3 })
           }
 
           Text(
@@ -5247,7 +5247,7 @@ export struct JoinMatchOverlay {
             .backgroundColor(this.palette.surface)
             .border({ width: 1, color: this.palette.border })
             .borderRadius(22)
-            .shadow({ radius: 14, color: this.palette.isDark ? '#38000000' : '#12000000', offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 14, color: this.palette.shadowCard, offsetX: 0, offsetY: 4 })
             .justifyContent(FlexAlign.Center)
 
             Row() {
@@ -5262,7 +5262,7 @@ export struct JoinMatchOverlay {
             .backgroundColor(this.palette.surface)
             .border({ width: 1, color: this.palette.border })
             .borderRadius(22)
-            .shadow({ radius: 14, color: this.palette.isDark ? '#38000000' : '#12000000', offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 14, color: this.palette.shadowCard, offsetX: 0, offsetY: 4 })
             .justifyContent(FlexAlign.Center)
           }
 
@@ -5292,7 +5292,7 @@ export struct JoinMatchOverlay {
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(24)
               .onClick(() => {
                 AppStore.instance.dismissJoinMatchOverlay();

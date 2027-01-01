@@ -535,12 +535,12 @@ struct AccountAvatarView {
             Text(accountHostedInitial(this.status))
               .fontSize(this.fontSizeFp)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           } else {
             HermeshSymbol({
               name: 'person.fill',
               sizeVp: Math.round(this.sizeVp * 0.44),
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
           }
         }
@@ -2198,10 +2198,10 @@ struct SharingSettingsRoutePane {
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
                         .backgroundColor(this.palette.brandAccent)
-                        .fontColor('#FFFFFF')
+                        .fontColor($r('app.color.fixed_light_content'))
                         .borderRadius(19)
                         .enabled(!this.savingName && this.draftName.trim().length > 0)
-                        .opacity(!this.savingName && this.draftName.trim().length > 0 ? 1.0 : 0.42)
+                        .opacity(!this.savingName && this.draftName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                         .onClick(() => {
                           this.saveAccountName();
                         })
@@ -2438,7 +2438,7 @@ struct SharingSettingsRoutePane {
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(18)
             .enabled(!this.busyAction)
             .onClick(() => {
@@ -2565,7 +2565,7 @@ struct SharingSettingsRoutePane {
         .fontSize(12.5)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(16)
         .onClick(() => {
           this.openAcceptShareInvite(inv.link);
@@ -2586,7 +2586,7 @@ struct SharingSettingsRoutePane {
           Text(item.sharerName.length > 0 ? item.sharerName.slice(0, 1).toUpperCase() : '?')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
         }
         .width(30)
         .height(30)
@@ -3487,7 +3487,7 @@ struct NotificationsRoutePane {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('#66000000')
+          .backgroundColor($r('app.color.scrim'))
           .onClick(() => {
             this.asksOnlyInUse = false;
             this.onlyInUseToggleOn = this.prefs.onlyInUse;
@@ -3528,7 +3528,7 @@ struct NotificationsRoutePane {
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(21)
               .onClick(() => {
                 this.asksOnlyInUse = false;
@@ -4146,13 +4146,13 @@ struct NetworkDiagnosticsRoutePane {
               HermeshSymbol({
                 name: 'arrow.clockwise',
                 sizeVp: 16,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 2.0,
               })
               Text(L('Reconnect Now'))
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .alignItems(VerticalAlign.Center)
           }
@@ -4233,7 +4233,7 @@ struct NetworkDiagnosticsRoutePane {
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
-                .opacity(this.diagnosticsText.length > 0 ? 1.0 : 0.42)
+                .opacity(this.diagnosticsText.length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   copyTextToClipboard(this.diagnosticsText);
                   AppStore.instance.showToast(L('Copied'));
@@ -4258,7 +4258,7 @@ struct NetworkDiagnosticsRoutePane {
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
-                .opacity(this.diagnosticsText.length > 0 ? 1.0 : 0.42)
+                .opacity(this.diagnosticsText.length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.saveDiagnosticsToFile();
                 })
@@ -4918,10 +4918,10 @@ struct TwoStepEraseRoutePane {
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.danger)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(this.confirmationMatches() && this.itemsLoaded && !this.working)
-        .opacity(this.confirmationMatches() && this.itemsLoaded && !this.working ? 1.0 : 0.42)
+        .opacity(this.confirmationMatches() && this.itemsLoaded && !this.working ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
           this.startTwoStepWipe();
         })
@@ -5008,7 +5008,7 @@ struct TwoStepEraseRoutePane {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .onClick(() => {
             this.finishSecondStep();
@@ -5438,13 +5438,13 @@ struct AddMachineSheetPane {
                     HermeshSymbol({
                       name: 'qrcode.viewfinder',
                       sizeVp: 17,
-                      color: '#FFFFFF',
+                      color: this.palette.fixedLight,
                       strokeWidth: 1.9,
                     })
                     Text(L('Scan the Code'))
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                   }
                   .alignItems(VerticalAlign.Center)
                 }
@@ -5761,10 +5761,10 @@ struct EnterPairingCodeSheetPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(!this.busy && this.codeInput.trim().length > 0)
-            .opacity(!this.busy && this.codeInput.trim().length > 0 ? 1.0 : 0.42)
+            .opacity(!this.busy && this.codeInput.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.lookupCode();
             })
@@ -5904,10 +5904,10 @@ struct ScanPairingQrSheetPane {
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(!this.scanning)
-        .opacity(!this.scanning ? 1.0 : 0.42)
+        .opacity(!this.scanning ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
           this.launchScanner();
         })
@@ -6077,7 +6077,7 @@ struct AddTrustedDeviceSheetPane {
                     .objectFit(ImageFit.Contain)
                 }
                 .padding(14)
-                .backgroundColor('#FFFFFF')
+                .backgroundColor($r('app.color.fixed_light_bg'))
                 .borderRadius(18)
                 .border({ width: 0.5, color: this.palette.border })
               } else if (this.loadingInvite) {
@@ -6127,12 +6127,12 @@ struct AddTrustedDeviceSheetPane {
                         HermeshSymbol({
                           name: 'doc.on.doc',
                           sizeVp: 15,
-                          color: '#FFFFFF',
+                          color: this.palette.fixedLight,
                         })
                         Text(L('Copy Invite Link'))
                           .fontSize(14)
                           .fontWeight(FontWeight.Medium)
-                          .fontColor('#FFFFFF')
+                          .fontColor($r('app.color.fixed_light_content'))
                       }
                       .alignItems(VerticalAlign.Center)
                     }
@@ -6247,7 +6247,7 @@ struct AddTrustedDeviceSheetPane {
       .fontSize(14.5)
       .fontWeight(FontWeight.Medium)
       .backgroundColor(this.palette.brandAccent)
-      .fontColor('#FFFFFF')
+      .fontColor($r('app.color.fixed_light_content'))
       .borderRadius(23)
       .onClick(() => {
         this.openIncomingDevicePairing();
@@ -6745,7 +6745,7 @@ struct AddProjectSheetPane {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               this.typePathModalOpen = false;
             })
@@ -6784,10 +6784,10 @@ struct AddProjectSheetPane {
                 .height(42)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(21)
                 .enabled(this.typedPathDraft.trim().length > 0)
-                .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : 0.42)
+                .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.submitTypedPathModal();
                 })
@@ -6811,7 +6811,7 @@ struct AddProjectSheetPane {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               if (!this.creatingFolder) {
                 this.newFolderModalOpen = false;
@@ -6857,10 +6857,10 @@ struct AddProjectSheetPane {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(21)
                 .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : 0.42)
+                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.createFolderAndEnter(true);
                 })
@@ -6874,7 +6874,7 @@ struct AddProjectSheetPane {
                 .fontColor(this.palette.ink)
                 .borderRadius(21)
                 .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : 0.42)
+                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.createFolderAndEnter(false);
                 })
@@ -6971,10 +6971,10 @@ struct AddProjectSheetPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(this.canSaveProject())
-            .opacity(this.canSaveProject() ? 1.0 : 0.42)
+            .opacity(this.canSaveProject() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveProject();
             })
@@ -7427,7 +7427,7 @@ struct AddProjectSheetPane {
       Text(m.name.length > 0 ? m.name : m.machineId)
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
-        .fontColor(this.selectedMachineId === m.machineId ? '#FFFFFF' : this.palette.ink)
+        .fontColor(this.selectedMachineId === m.machineId ? this.palette.fixedLight : this.palette.ink)
     }
     .padding({ left: 13, right: 13, top: 8, bottom: 8 })
     .backgroundColor(this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.surface)
@@ -7557,7 +7557,7 @@ struct AddProjectSheetPane {
           )
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.defaultBranch.length === 0 ? '#FFFFFF' : this.palette.ink)
+            .fontColor(this.defaultBranch.length === 0 ? this.palette.fixedLight : this.palette.ink)
             .backgroundColor(this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.surface)
             .borderRadius(999)
             .border({
@@ -7575,7 +7575,7 @@ struct AddProjectSheetPane {
               Text(br)
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.defaultBranch === br ? '#FFFFFF' : this.palette.ink)
+                .fontColor(this.defaultBranch === br ? this.palette.fixedLight : this.palette.ink)
                 .backgroundColor(this.defaultBranch === br ? this.palette.brandAccent : this.palette.surface)
                 .borderRadius(999)
                 .border({
@@ -7658,7 +7658,7 @@ struct AddProjectSheetPane {
             .fontColor(this.palette.ink)
             .borderRadius(15)
             .enabled(this.browserListing !== null)
-            .opacity(this.browserListing !== null ? 1.0 : 0.42)
+            .opacity(this.browserListing !== null ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.newFolderName = '';
               this.newFolderModalOpen = true;
@@ -7805,10 +7805,10 @@ struct AddProjectSheetPane {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .enabled(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath))
-          .opacity(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath) ? 1.0 : 0.42)
+          .opacity(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath) ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.browserListing !== null) {
               this.chooseFolder(this.browserListing.path, this.browserListing);
@@ -7970,7 +7970,7 @@ struct AddProjectSheetPane {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.protectedPromptFolder = null;
         })
@@ -8005,7 +8005,7 @@ struct AddProjectSheetPane {
             .height(42)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(21)
             .onClick(() => {
               this.confirmOpenProtectedFolder();
@@ -8364,10 +8364,10 @@ struct AddProjectGroupSheetPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(this.canSaveGroup())
-            .opacity(this.canSaveGroup() ? 1.0 : 0.42)
+            .opacity(this.canSaveGroup() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveGroup();
             })
@@ -8868,10 +8868,10 @@ struct GrantScopeSheetPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(!this.saving && this.isChoiceComplete())
-            .opacity(!this.saving && this.isChoiceComplete() ? 1.0 : 0.42)
+            .opacity(!this.saving && this.isChoiceComplete() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveScope();
             })
@@ -9258,10 +9258,10 @@ struct RenewGrantSheetPane {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(15)
               .enabled(!this.busy)
-              .opacity(!this.busy ? 1.0 : 0.42)
+              .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
               .onClick(() => {
                 this.confirmRenew();
               })
@@ -9635,7 +9635,7 @@ struct ClientWakeSheetPane {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('#66000000')
+            .backgroundColor($r('app.color.scrim'))
             .onClick(() => {
               this.confirmStopOpen = false;
             })
@@ -9667,10 +9667,10 @@ struct ClientWakeSheetPane {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(21)
                 .enabled(!this.busy)
-                .opacity(!this.busy ? 1.0 : 0.42)
+                .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.stopWakingNow();
                 })
@@ -9792,10 +9792,10 @@ struct ClientWakeSheetPane {
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(this.urlInput.trim().length > 0 && !this.busy)
-        .opacity(this.urlInput.trim().length > 0 && !this.busy ? 1.0 : 0.42)
+        .opacity(this.urlInput.trim().length > 0 && !this.busy ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
           this.saveAndWakeOnce(false);
         })
@@ -9899,7 +9899,7 @@ struct ClientWakeSheetPane {
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(15)
                 .onClick(() => {
                   copyTextToClipboard(this.signingSecret);
@@ -9922,7 +9922,7 @@ struct ClientWakeSheetPane {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(23)
             .onClick(() => {
               AppStore.instance.closeSheet();
@@ -9947,7 +9947,7 @@ struct ClientWakeSheetPane {
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(22)
                 .onClick(() => {
                   this.saveAndWakeOnce(true);
@@ -9975,10 +9975,10 @@ struct ClientWakeSheetPane {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .enabled(!this.busy)
-          .opacity(!this.busy ? 1.0 : 0.42)
+          .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.testExistingWake();
           })
@@ -10362,7 +10362,7 @@ struct ConnectAgentSheetPane {
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(23)
               .onClick(() => {
                 this.openMcpDisclosureSheet();
@@ -10540,12 +10540,12 @@ struct ConnectAgentSheetPane {
                     HermeshSymbol({
                       name: 'doc.on.doc',
                       sizeVp: 16,
-                      color: '#FFFFFF',
+                      color: this.palette.fixedLight,
                     })
                     Text(L('Copy'))
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                   }
                   .justifyContent(FlexAlign.Center)
                   .alignItems(VerticalAlign.Center)
@@ -10722,7 +10722,7 @@ struct ConnectAgentSheetPane {
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(22)
         .onClick(() => {
           this.connectMethod = this.connectMethod === 'cli' ? 'mcp' : 'cli';
@@ -10878,12 +10878,12 @@ struct McpOnDisclosureSheetPane {
             HermeshSymbol({
               name: 'lock',
               sizeVp: 16,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
             Text(L('Turn On'))
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .width('100%')
           .height(46)
@@ -10892,7 +10892,7 @@ struct McpOnDisclosureSheetPane {
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .enabled(this.understood && !this.busy)
-          .opacity(this.understood && !this.busy ? 1.0 : 0.42)
+          .opacity(this.understood && !this.busy ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.turnOnMcp();
           })

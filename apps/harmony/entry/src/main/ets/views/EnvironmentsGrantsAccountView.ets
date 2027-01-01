@@ -585,7 +585,7 @@ struct EnvRouteHeaderBar {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
           }
           .width(40)
@@ -603,7 +603,7 @@ struct EnvRouteHeaderBar {
           Text(this.trailingText)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.trailingFilled ? '#FFFFFF' : this.palette.ink)
+            .fontColor(this.trailingFilled ? this.palette.fixedLight : this.palette.ink)
             .backgroundColor(
               this.trailingFilled ? this.palette.brandAccent : this.palette.surfaceElevated
             )
@@ -1273,7 +1273,7 @@ struct MachineDetailRouteView {
               .fontSize(12.5)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.indicatorOrange)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
               .onClick(() => {
                 const eng = AppStore.instance.getEngine();
@@ -1384,7 +1384,7 @@ struct MachineDetailRouteView {
           .width('100%')
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .opacity(this.mustMachine().online ? 1 : 0.55)
+          .opacity(this.mustMachine().online ? 1 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.mustMachine().online) {
               AppStore.instance.pushRoute(createRouteEntry('Projects', this.machineId, this.machineId));
@@ -1459,7 +1459,7 @@ struct MachineDetailRouteView {
             .width('100%')
             .constraintSize({ minHeight: 50 })
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-            .opacity(this.mustMachine().online ? 1 : 0.55)
+            .opacity(this.mustMachine().online ? 1 : this.palette.disabledOpacity)
             .onClick(() => {
               if (this.mustMachine().online) {
                 AppStore.instance.pushRoute(
@@ -1496,7 +1496,7 @@ struct MachineDetailRouteView {
           .width('100%')
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .opacity(this.mustMachine().online ? 1 : 0.55)
+          .opacity(this.mustMachine().online ? 1 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.mustMachine().online) {
               AppStore.instance.pushRoute(
@@ -1568,7 +1568,7 @@ struct MachineDetailRouteView {
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Medium)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(15)
                   .onClick(() => {
                     if (this.canRemoteUpdateDaemon(this.mustMachine(), this.getDetail())) {
@@ -1615,7 +1615,7 @@ struct MachineDetailRouteView {
           .width('100%')
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .opacity(this.mustMachine().online ? 1 : 0.55)
+          .opacity(this.mustMachine().online ? 1 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.mustMachine().online) {
               AppStore.instance.pushRoute(createRouteEntry('Storage', this.machineId, this.machineId));
@@ -1671,7 +1671,7 @@ struct MachineDetailRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showReconnectHelp = false;
         })
@@ -1808,7 +1808,7 @@ struct MachineDetailRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showManualUpdateHelp = false;
         })
@@ -2259,12 +2259,12 @@ struct EnvironmentHerRouteView {
             HermeshSymbol({
               name: 'bubble.left',
               sizeVp: 17,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
             Text(L('Go to Her Chat'))
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .width('100%')
           .height(46)
@@ -2506,12 +2506,12 @@ struct RemoteDesktopRouteView {
               HermeshSymbol({
                 name: 'display',
                 sizeVp: 17,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
               })
               Text(L('Open Remote Desktop'))
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .width('100%')
             .height(46)
@@ -2519,7 +2519,7 @@ struct RemoteDesktopRouteView {
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(14)
             .enabled(this.mustMachine().online)
-            .opacity(this.mustMachine().online ? 1 : 0.45)
+            .opacity(this.mustMachine().online ? 1 : this.palette.disabledOpacity)
             .onClick(() => {
               const m: MachineDto | null = this.findMachine();
               if (m !== null && m.online) {
@@ -2627,7 +2627,7 @@ struct HerProviderAction {
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .backgroundColor('#E57C23')
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .onClick(() => {
                 const session = this.linked();
                 if (session) AppStore.instance.openSession(session);
@@ -2637,7 +2637,7 @@ struct HerProviderAction {
               if (this.linked()!.status === 'running') {
                 LoadingProgress().width(14).height(14).color('#FFFFFF')
               }
-              Text(L('View Chat')).fontSize(13).fontColor('#FFFFFF')
+              Text(L('View Chat')).fontSize(13).fontColor($r('app.color.fixed_light_content'))
             }
             .height(34)
             .padding({ left: 12, right: 12 })
@@ -3116,7 +3116,7 @@ struct ProvidersRouteView {
                       .fontSize(12)
                       .fontWeight(FontWeight.Medium)
                       .backgroundColor(this.palette.brandAccent)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(14)
                       .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
                       .onClick(() => {
@@ -3411,7 +3411,7 @@ struct ProvidersRouteView {
           .width('100%')
           .constraintSize({ minHeight: 50 })
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .opacity(this.findMachine()?.online === true ? 1 : 0.55)
+          .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.findMachine()?.online === true) {
               AppStore.instance.pushRoute(createRouteEntry('Network', this.machineId, this.machineId));
@@ -3590,7 +3590,7 @@ struct ProvidersRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.installConfirmAgent = '';
         })
@@ -3706,7 +3706,7 @@ struct ProvidersRouteView {
           .height(44)
           .fontWeight(FontWeight.Medium)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
           .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
           .onClick(() => {
@@ -4381,7 +4381,7 @@ struct MachineAgentRouteView {
                 .height(42)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
                 .enabled(
                   this.findMachine()?.online === true &&
@@ -5001,7 +5001,7 @@ struct MachineAgentRouteView {
                     .fontSize(14)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(14)
                     .onClick(() => {
                       this.saveCustomProviderProxy();
@@ -5172,7 +5172,7 @@ struct MachineAgentRouteView {
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(15)
                     .enabled(this.findMachine()?.online === true && !this.maintaining)
                     .onClick(() => {
@@ -5212,7 +5212,7 @@ struct MachineAgentRouteView {
                     .fontSize(14)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(14)
                     .enabled(
                       !this.testing &&
@@ -5957,7 +5957,7 @@ struct NetworkRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showNetworkHelp = false;
         })
@@ -6317,7 +6317,7 @@ struct NetworkRouteView {
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(14)
                   .enabled(this.findMachine()?.online === true)
                   .onClick(() => {
@@ -6357,17 +6357,17 @@ struct NetworkRouteView {
                 HermeshSymbol({
                   name: 'plus',
                   sizeVp: 11,
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                 })
                 Text(L('Add'))
                   .fontSize(12)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
               }
               .padding({ left: 10, right: 11, top: 5, bottom: 5 })
               .backgroundColor(this.palette.brandAccent)
               .borderRadius(13)
-              .opacity(this.findMachine()?.online === true ? 1 : 0.45)
+              .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
               .onClick(() => {
                 if (this.findMachine()?.online === true) {
                   this.showAddExceptionPicker = true;
@@ -6466,7 +6466,7 @@ struct NetworkRouteView {
                       .backgroundColor(this.palette.surfaceElevated)
                       .borderRadius(8)
                       .enabled(this.findMachine()?.online === true)
-                      .opacity(this.findMachine()?.online === true ? 1 : 0.5)
+                      .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
                       .bindMenu(this.renderExceptionRowMenu(p.name))
                     }
                     .width('100%')
@@ -6565,7 +6565,7 @@ struct NetworkRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showAddExceptionPicker = false;
         })
@@ -6669,7 +6669,7 @@ struct NetworkRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.editingExceptionAgent = '';
         })
@@ -6888,7 +6888,7 @@ struct NetworkRouteView {
             .height(42)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
             .onClick(() => {
               this.saveExceptionCustom();
@@ -7110,10 +7110,10 @@ struct ProjectsRouteView {
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
                 .enabled(this.findMachine()?.online === true)
-                .opacity(this.findMachine()?.online === true ? 1 : 0.45)
+                .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
                 .onClick(() => {
                   AppStore.instance.openSheet(createSheetEntry('AddProject', this.machineId, this.machineId));
                 })
@@ -7137,7 +7137,7 @@ struct ProjectsRouteView {
                 .borderRadius(14)
                 .border({ width: 0.5, color: this.palette.borderSubtle })
                 .enabled(this.findMachine()?.online === true)
-                .opacity(this.findMachine()?.online === true ? 1 : 0.45)
+                .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
                 .onClick(() => {
                   AppStore.instance.openSheet(createSheetEntry('AddGroup', this.machineId, this.machineId));
                 })
@@ -7557,7 +7557,7 @@ struct ProjectDetailRouteView {
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.findMachine()?.online === true)
-          .opacity(this.findMachine()?.online === true ? 1 : 0.45)
+          .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
           .onClick(() => {
             const p: ProjectDto | null = this.findProject();
             if (p !== null && this.findMachine()?.online === true) {
@@ -7665,7 +7665,7 @@ struct ProjectDetailRouteView {
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
               .enabled(this.findMachine()?.online === true)
               .onClick(() => {
@@ -7836,7 +7836,7 @@ struct ProjectDetailRouteView {
           .fontColor(this.palette.danger)
           .borderRadius(14)
           .enabled(this.findMachine()?.online === true)
-          .opacity(this.findMachine()?.online === true ? 1.0 : 0.45)
+          .opacity(this.findMachine()?.online === true ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.showConfirmRemove = true;
           })
@@ -7855,7 +7855,7 @@ struct ProjectDetailRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showAddRepoModal = false;
         })
@@ -8393,7 +8393,7 @@ struct StorageRouteView {
     if (revWt > 0) colors.push('#FF9500');
     if (dbBytes > 0) colors.push('#5856D6');
     if (cacheBytes > 0) colors.push('#0D9488');
-    if (otherBytes > 0) colors.push(this.palette.isDark ? '#475569' : '#CBD5E1');
+    if (otherBytes > 0) colors.push(this.palette.storageOther);
     return colors.length > 0 ? colors : [this.palette.surfaceElevated];
   }
 
@@ -8930,7 +8930,7 @@ struct StorageRouteView {
                   backgroundColor: this.palette.surfaceElevated,
                   fontColor: this.palette.ink,
                   selectedBackgroundColor: this.palette.brandAccent,
-                  selectedFontColor: '#FFFFFF',
+                  selectedFontColor: this.palette.fixedLight,
                 },
                 selectedIndexes: [this.projectFilterSelectedIndex()],
                 multiple: false,
@@ -9119,7 +9119,7 @@ struct StorageRouteView {
     Text(label)
       .fontSize(12)
       .fontWeight(FontWeight.Medium)
-      .fontColor(this.projectFilter === projectKey ? '#FFFFFF' : this.palette.ink)
+      .fontColor(this.projectFilter === projectKey ? this.palette.fixedLight : this.palette.ink)
       .backgroundColor(
         this.projectFilter === projectKey ? this.palette.brandAccent : this.palette.surface
       )
@@ -9158,7 +9158,7 @@ struct StorageRouteView {
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.danger)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(18)
         .enabled(
           this.selectedItems().length > 0 &&
@@ -9267,7 +9267,7 @@ struct StorageRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.detailWorkspace = null;
         })
@@ -9425,12 +9425,12 @@ struct StorageRouteView {
             HermeshSymbol({
               name: 'bubble.left',
               sizeVp: 16,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
             Text(L('Open Session'))
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .width('100%')
           .height(44)
@@ -9461,7 +9461,7 @@ struct StorageRouteView {
             .height(44)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
             .onClick(() => {
               const target: MachineWorkspaceItemDto | null = this.detailWorkspace;
@@ -9754,7 +9754,7 @@ struct GrantsListRouteView {
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .backgroundColor(this.palette.brandAccent)
-                    .fontColor('#FFFFFF')
+                    .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(15)
                     .onClick(() => {
                       this.inheritedSeen = true;
@@ -10342,7 +10342,7 @@ struct GrantDetailRouteView {
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
               .onClick(() => {
                 AppStore.instance.openSheet(createSheetEntry('Renew', this.grantId));
@@ -10523,7 +10523,7 @@ struct GrantDetailRouteView {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           this.showRenameModal = false;
         })
@@ -10571,7 +10571,7 @@ struct GrantDetailRouteView {
             .height(42)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
             .enabled(this.draftLabel.trim().length > 0)
             .onClick(() => {
