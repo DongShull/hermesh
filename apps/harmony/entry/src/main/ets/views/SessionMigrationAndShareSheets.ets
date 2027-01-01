@@ -1382,18 +1382,18 @@ export struct SessionInfoSheetView {
           .constraintSize({ maxWidth: '68%' })
 
         Row() {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
@@ -1475,18 +1475,18 @@ export struct SessionInfoSheetView {
                     .layoutWeight(1)
 
                   if (!this.detail.shareInfo.isSharedWithMe) {
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'pencil',
                         sizeVp: 14,
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .padding(0)
                     .width(30)
                     .height(30)
                     .borderRadius(15)
                     .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
                     .accessibilityText(L('Rename Session'))
                     .onClick(() => {
                       this.beginTitleEdit();
@@ -1901,27 +1901,32 @@ export struct SessionInfoSheetView {
                           .strokeWidth(0.5)
                           .margin({ left: 12 })
                       }
-                      Row({ space: 8 }) {
-                        Text(m.name)
-                          .fontSize(13.5)
-                          .fontWeight(
-                            this.selectedModelSlug === m.slug
-                              ? FontWeight.Medium
-                              : FontWeight.Regular
-                          )
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                        if (this.selectedModelSlug === m.slug) {
-                          HermeshSymbol({
-                            name: 'checkmark',
-                            sizeVp: 15,
-                            color: this.palette.brandAccent,
-                          })
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Row({ space: 8 }) {
+                          Text(m.name)
+                            .fontSize(13.5)
+                            .fontWeight(
+                              this.selectedModelSlug === m.slug
+                                ? FontWeight.Medium
+                                : FontWeight.Regular
+                            )
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (this.selectedModelSlug === m.slug) {
+                            HermeshSymbol({
+                              name: 'checkmark',
+                              sizeVp: 15,
+                              color: this.palette.brandAccent,
+                            })
+                          }
                         }
+                        .width('100%')
                       }
+                      .borderRadius(0)
+                      .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                      .alignItems(VerticalAlign.Center)
+                      .accessibilitySelected(this.selectedModelSlug === m.slug)
                       .onClick(() => {
                         this.selectModelFromList(m);
                       })
@@ -3118,18 +3123,18 @@ export struct SessionChangesSheetView {
           .constraintSize({ maxWidth: '68%' })
 
         Row() {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
@@ -3492,18 +3497,18 @@ export struct SessionChangesSheetView {
       .alignItems(HorizontalAlign.Center)
 
       Row({ space: 8 }) {
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 15,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Changes'))
         .onClick(() => {
           this.backToFilesList();
@@ -3511,7 +3516,7 @@ export struct SessionChangesSheetView {
 
         Blank()
 
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           Text(L('Open'))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
@@ -3521,23 +3526,22 @@ export struct SessionChangesSheetView {
         .padding({ left: 12, right: 12 })
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
-        .alignItems(VerticalAlign.Center)
         .onClick(() => {
           this.openFileAndCloseSheet(this.selectedFilePath);
         })
 
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
             color: this.palette.inkSecondary,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.sheetBackHandler = null;
@@ -4571,42 +4575,47 @@ export struct MigrateSessionSheetView {
                         .strokeWidth(0.5)
                         .margin({ left: 44 })
                     }
-                    Row({ space: 10 }) {
-                      EnvironmentBadgeView({
-                        platform: this.machinePlatformById(tgt.machineId),
-                        machineName: tgt.machineName,
-                        online: tgt.online || tgt.local,
-                        sizeVp: 20,
-                        tiled: false,
-                        showDot: true,
-                        isDark: this.palette.isDark,
-                      })
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row({ space: 10 }) {
+                        EnvironmentBadgeView({
+                          platform: this.machinePlatformById(tgt.machineId),
+                          machineName: tgt.machineName,
+                          online: tgt.online || tgt.local,
+                          sizeVp: 20,
+                          tiled: false,
+                          showDot: true,
+                          isDark: this.palette.isDark,
+                        })
 
-                      Column({ space: 2 }) {
-                        Text(tgt.machineName)
-                          .fontSize(14)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(tgt.level === 'blocked' ? this.palette.inkTertiary : this.palette.ink)
-                        if (tgt.blockReason.length > 0) {
-                          Text(tgt.blockReason)
-                            .fontSize(11.5)
-                            .fontColor(this.palette.inkTertiary)
+                        Column({ space: 2 }) {
+                          Text(tgt.machineName)
+                            .fontSize(14)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(tgt.level === 'blocked' ? this.palette.inkTertiary : this.palette.ink)
+                          if (tgt.blockReason.length > 0) {
+                            Text(tgt.blockReason)
+                              .fontSize(11.5)
+                              .fontColor(this.palette.inkTertiary)
+                          }
+                        }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
+
+                        if (this.chosenMachineId === tgt.machineId) {
+                          HermeshSymbol({
+                            name: 'checkmark',
+                            sizeVp: 15,
+                            color: this.palette.brandAccent,
+                          })
                         }
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
-
-                      if (this.chosenMachineId === tgt.machineId) {
-                        HermeshSymbol({
-                          name: 'checkmark',
-                          sizeVp: 15,
-                          color: this.palette.brandAccent,
-                        })
-                      }
+                      .width('100%')
                     }
+                    .borderRadius(0)
+                    .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-                    .alignItems(VerticalAlign.Center)
+                    .accessibilitySelected(this.chosenMachineId === tgt.machineId)
                     .onClick(() => {
                       if (tgt.level !== 'blocked') {
                         this.chosenMachineId = tgt.machineId;
@@ -4779,28 +4788,33 @@ export struct MigrateSessionSheetView {
                       .strokeWidth(0.5)
                       .margin({ left: 44 })
                   }
-                  Row({ space: 10 }) {
-                    AgentLogoView({
-                      agentId: ag,
-                      sizeVp: 20,
-                      isDark: this.palette.isDark,
-                    })
-                    Text(codingAgentTitle(ag))
-                      .fontSize(14)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
-                      .layoutWeight(1)
-                    if (this.chosenProviderId === ag) {
-                      HermeshSymbol({
-                        name: 'checkmark',
-                        sizeVp: 15,
-                        color: this.palette.brandAccent,
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 10 }) {
+                      AgentLogoView({
+                        agentId: ag,
+                        sizeVp: 20,
+                        isDark: this.palette.isDark,
                       })
+                      Text(codingAgentTitle(ag))
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .layoutWeight(1)
+                      if (this.chosenProviderId === ag) {
+                        HermeshSymbol({
+                          name: 'checkmark',
+                          sizeVp: 15,
+                          color: this.palette.brandAccent,
+                        })
+                      }
                     }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-                  .alignItems(VerticalAlign.Center)
+                  .accessibilitySelected(this.chosenProviderId === ag)
                   .onClick(() => {
                     this.chosenProviderId = ag;
                     this.chosenModelSlug = '';
@@ -4886,30 +4900,35 @@ export struct MigrateSessionSheetView {
 
   @Builder
   renderRunningPolicyRow(policyId: string, title: string, subtitle: string) {
-    Row({ space: 10 }) {
-      Column({ space: 2 }) {
-        Text(title)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-        Text(subtitle)
-          .fontSize(11.5)
-          .fontColor(this.palette.inkSecondary)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 10 }) {
+        Column({ space: 2 }) {
+          Text(title)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+          Text(subtitle)
+            .fontSize(11.5)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
 
-      if (this.runningPolicy === policyId) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 15,
-          color: this.palette.brandAccent,
-        })
+        if (this.runningPolicy === policyId) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+          })
+        }
       }
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-    .alignItems(VerticalAlign.Center)
+    .accessibilitySelected(this.runningPolicy === policyId)
     .onClick(() => {
       this.runningPolicy = policyId;
     })
@@ -5352,18 +5371,18 @@ export struct SessionShareSheetView {
           .constraintSize({ maxWidth: '62%' })
 
         Row() {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
@@ -5892,18 +5911,18 @@ export struct SessionShareSheetView {
                     })
 
                     // 32x32 Copy button ('doc.on.doc')
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'doc.on.doc',
                         sizeVp: 15,
                         color: this.palette.ink,
                       })
                     }
+                    .padding(0)
                     .width(32)
                     .height(32)
                     .borderRadius(16)
                     .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
                     .accessibilityText(L('Copy Link'))
                     .onClick(() => {
                       this.copyCurrentInviteLink();
@@ -5932,36 +5951,36 @@ export struct SessionShareSheetView {
                     })
 
                     // 32x32 System Share button
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'square.and.arrow.up',
                         sizeVp: 15,
                         color: this.palette.ink,
                       })
                     }
+                    .padding(0)
                     .width(32)
                     .height(32)
                     .borderRadius(16)
                     .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
                     .accessibilityText(L('Share…'))
                     .onClick(() => {
                       this.shareCurrentInviteLink();
                     })
 
                     // 32x32 Clear invite link button ('trash')
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'trash',
                         sizeVp: 15,
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .padding(0)
                     .width(32)
                     .height(32)
                     .borderRadius(16)
                     .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
                     .onClick(() => {
                       this.clearCurrentInviteLink();
                     })
@@ -5989,21 +6008,24 @@ export struct SessionShareSheetView {
                 .border({ width: 0.5, color: this.palette.border })
                 .alignItems(HorizontalAlign.Center)
               } else {
-                Row({ space: 8 }) {
-                  HermeshSymbol({
-                    name: 'link',
-                    sizeVp: 16,
-                    color: this.palette.fixedLight,
-                  })
-                  Text(L('Copy Invite Link'))
-                    .fontSize(14.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.fixed_light_content'))
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'link',
+                      sizeVp: 16,
+                      color: this.palette.fixedLight,
+                    })
+                    Text(L('Copy Invite Link'))
+                      .fontSize(14.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.fixed_light_content'))
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Center)
                 }
+                .padding(0)
                 .width('100%')
                 .height(46)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
                 .backgroundColor(this.palette.brandAccent)
                 .borderRadius(14)
                 .opacity(this.busy ? 0.55 : 1.0)
@@ -6328,21 +6350,25 @@ export struct SessionShareSheetView {
                             .color(this.palette.borderSubtle)
                             .strokeWidth(0.5)
 
-                          Row({ space: 8 }) {
-                            HermeshSymbol({
-                              name: 'trash',
-                              sizeVp: 14,
-                              color: this.palette.danger,
-                            })
-                            Text(L('Stop Sharing'))
-                              .fontSize(13)
-                              .fontWeight(FontWeight.Medium)
-                              .fontColor(this.palette.danger)
-                              .layoutWeight(1)
+                          Button({ type: ButtonType.Normal, stateEffect: true }) {
+                            Row({ space: 8 }) {
+                              HermeshSymbol({
+                                name: 'trash',
+                                sizeVp: 14,
+                                color: this.palette.danger,
+                              })
+                              Text(L('Stop Sharing'))
+                                .fontSize(13)
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.palette.danger)
+                                .layoutWeight(1)
+                            }
+                            .width('100%')
                           }
+                          .borderRadius(0)
+                          .backgroundColor(Color.Transparent)
                           .width('100%')
                           .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                          .alignItems(VerticalAlign.Center)
                           .onClick(() => {
                             this.revokingShareId = sh.shareId;
                           })
@@ -6542,24 +6568,29 @@ export struct SessionShareSheetView {
 
   @Builder
   renderCollaboratorMenuOption(sh: SessionShareEntryDto, roleId: string, label: string) {
-    Row({ space: 8 }) {
-      Text(label)
-        .fontSize(13)
-        .fontWeight(sh.role === roleId ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.palette.ink)
-        .layoutWeight(1)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 8 }) {
+        Text(label)
+          .fontSize(13)
+          .fontWeight(sh.role === roleId ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
 
-      if (sh.role === roleId) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 14,
-          color: this.palette.brandAccent,
-        })
+        if (sh.role === roleId) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 14,
+            color: this.palette.brandAccent,
+          })
+        }
       }
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .alignItems(VerticalAlign.Center)
+    .accessibilitySelected(sh.role === roleId)
     .onClick(() => {
       if (sh.role === roleId) {
         this.expandedShareId = '';
@@ -6692,18 +6723,18 @@ export struct AcceptShareSheetView {
           .constraintSize({ maxWidth: '68%' })
 
         Row() {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
@@ -7300,18 +7331,18 @@ export struct PublishSessionSheetView {
         .alignItems(HorizontalAlign.Center)
 
         Row() {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
@@ -7404,36 +7435,36 @@ export struct PublishSessionSheetView {
         })
 
         // 32x32 System Share button
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'square.and.arrow.up',
             sizeVp: 15,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(32)
         .height(32)
         .borderRadius(16)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Share…'))
         .onClick(() => {
           this.sharePublishedUrl();
         })
 
         // 32x32 Open button
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'arrow.up.right',
             sizeVp: 15,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(32)
         .height(32)
         .borderRadius(16)
         .backgroundColor(this.palette.surfaceElevated)
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Open'))
         .onClick(() => {
           this.openPublishedUrl();

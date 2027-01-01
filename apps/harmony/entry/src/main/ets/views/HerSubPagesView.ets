@@ -827,20 +827,19 @@ struct HerSubPageHeader {
       }
 
       Row() {
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 18,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(40)
         .height(40)
         .backgroundColor(this.palette.surface)
         .borderRadius(20)
         .border({ width: 0.5, color: this.palette.border })
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
         .accessibilityText(L('Back'))
         .onClick(() => {
           this.onBack();
@@ -851,13 +850,14 @@ struct HerSubPageHeader {
         if (this.trailingIcon.length === 0 && this.trailingLabel.length === 0) {
           Row().width(40).height(40)
         } else if (this.trailingIcon.length > 0 && this.trailingLabel.length === 0) {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: this.trailingIcon,
               sizeVp: 17,
               color: this.trailingActive ? this.palette.fixedLight : this.palette.ink,
             })
           }
+          .padding(0)
           .width(40)
           .height(40)
           .backgroundColor(this.trailingActive ? this.palette.brandAccent : this.palette.surface)
@@ -866,23 +866,24 @@ struct HerSubPageHeader {
             width: 0.5,
             color: this.trailingActive ? this.palette.brandAccent : this.palette.border,
           })
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.onTrailing();
           })
         } else if (this.trailingIcon.length > 0 && this.trailingLabel.length > 0) {
-          Row({ space: 6 }) {
-            HermeshSymbol({
-              name: this.trailingIcon,
-              sizeVp: 15,
-              color: this.trailingActive ? this.palette.fixedLight : this.palette.ink,
-            })
-            Text(this.trailingLabel)
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.trailingActive ? this.palette.fixedLight : this.palette.ink)
-              .maxLines(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 6 }) {
+              HermeshSymbol({
+                name: this.trailingIcon,
+                sizeVp: 15,
+                color: this.trailingActive ? this.palette.fixedLight : this.palette.ink,
+              })
+              Text(this.trailingLabel)
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.trailingActive ? this.palette.fixedLight : this.palette.ink)
+                .maxLines(1)
+            }
+            .justifyContent(FlexAlign.Center)
           }
           .height(40)
           .padding({ left: 13, right: 14 })
@@ -892,13 +893,11 @@ struct HerSubPageHeader {
             width: 0.5,
             color: this.trailingActive ? this.palette.brandAccent : this.palette.border,
           })
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.onTrailing();
           })
         } else {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             Text(this.trailingLabel)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
@@ -911,8 +910,6 @@ struct HerSubPageHeader {
           .backgroundColor(this.palette.surface)
           .borderRadius(20)
           .border({ width: 0.5, color: this.palette.border })
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.onTrailing();
           })
@@ -1293,16 +1290,20 @@ struct HerStepsListView {
                 palette: this.palette,
               })
               if (step.detail.trim().length > 0) {
-                Row({ space: 4 }) {
-                  HermeshSymbol({
-                    name: 'doc.on.doc',
-                    sizeVp: 11,
-                    color: this.palette.inkTertiary,
-                  })
-                  Text(L('Copy'))
-                    .fontSize(11.5)
-                    .fontColor(this.palette.inkSecondary)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 4 }) {
+                    HermeshSymbol({
+                      name: 'doc.on.doc',
+                      sizeVp: 11,
+                      color: this.palette.inkTertiary,
+                    })
+                    Text(L('Copy'))
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkSecondary)
+                  }
                 }
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
                 .padding({ top: 2 })
                 .onClick(() => {
                   copyTextToClipboard(step.detail);
@@ -1333,19 +1334,24 @@ struct HerStepsListView {
             .alignItems(VerticalAlign.Center)
           } else if (step.kind === 'thinking') {
             Column({ space: 4 }) {
-              Row({ space: 6 }) {
-                HermeshSymbol({
-                  name: this.isExpanded(step) ? 'chevron.down' : 'chevron.right',
-                  sizeVp: 12,
-                  color: this.palette.inkTertiary,
-                })
-                Text(step.title.length > 0 ? step.title : herL('Thinking'))
-                  .fontSize(13)
-                  .fontColor(this.palette.inkSecondary)
-                  .layoutWeight(1)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 6 }) {
+                  HermeshSymbol({
+                    name: this.isExpanded(step) ? 'chevron.down' : 'chevron.right',
+                    sizeVp: 12,
+                    color: this.palette.inkTertiary,
+                  })
+                  Text(step.title.length > 0 ? step.title : herL('Thinking'))
+                    .fontSize(13)
+                    .fontColor(this.palette.inkSecondary)
+                    .layoutWeight(1)
+                }
+                .width('100%')
               }
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .padding(0)
               .width('100%')
-              .alignItems(VerticalAlign.Center)
               .onClick(() => {
                 this.toggleKey(step.key);
               })
@@ -1780,18 +1786,18 @@ struct HerProgressPageView {
               } else {
                 Blank()
               }
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'info.circle',
                   sizeVp: 17,
                   color: this.palette.inkSecondary,
                 })
               }
+              .backgroundColor(Color.Transparent)
+              .padding(0)
               .width(34)
               .height(34)
               .borderRadius(17)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
               .enabled(post.originKind !== 'earlier' || post.originSaid.length > 0)
               .opacity(post.originKind !== 'earlier' || post.originSaid.length > 0 ? 1.0 : 0.35)
               .onClick(() => {
@@ -4382,19 +4388,18 @@ struct HerFilesPageView {
                 .fontColor(this.palette.brandAccent)
                 .maxLines(1)
                 .layoutWeight(1)
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 12,
                   color: this.palette.brandAccent,
                 })
               }
+              .padding(0)
               .width(28)
               .height(28)
               .borderRadius(14)
               .backgroundColor(this.palette.brandAccentSoft)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
               .accessibilityText(herL('Show All Sources'))
               .onClick(() => {
                 this.sourceKey = '';
@@ -4431,17 +4436,17 @@ struct HerFilesPageView {
 
   @Builder
   renderFilterTab(kind: string, label: string) {
-    Row() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(label)
         .fontSize(13)
         .fontWeight(this.filterKind === kind ? FontWeight.Bold : FontWeight.Regular)
         .fontColor(this.filterKind === kind ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(30)
     .borderRadius(9)
     .backgroundColor(this.filterKind === kind ? this.palette.surface : 'transparent')
-    .justifyContent(FlexAlign.Center)
     .onClick(() => {
       if (this.filterKind !== kind) {
         this.filterKind = kind;
@@ -4865,41 +4870,44 @@ struct HerFilesPageView {
 
   @Builder
   renderSourceRow(key: string, name: string, count: number, deleted: boolean, icon: string = '') {
-    Row({ space: 8 }) {
-      if (icon.length > 0) {
-        HermeshSymbol({
-          name: icon,
-          sizeVp: 16,
-          color: this.palette.inkSecondary,
-        })
-      }
-      Column({ space: 1 }) {
-        Text(name)
-          .fontSize(14.5)
-          .fontWeight(this.sourceKey === key ? FontWeight.Bold : FontWeight.Regular)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-        if (deleted) {
-          Text(L('Deleted'))
-            .fontSize(11)
-            .fontColor(this.palette.inkTertiary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 8 }) {
+        if (icon.length > 0) {
+          HermeshSymbol({
+            name: icon,
+            sizeVp: 16,
+            color: this.palette.inkSecondary,
+          })
+        }
+        Column({ space: 1 }) {
+          Text(name)
+            .fontSize(14.5)
+            .fontWeight(this.sourceKey === key ? FontWeight.Bold : FontWeight.Regular)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+          if (deleted) {
+            Text(L('Deleted'))
+              .fontSize(11)
+              .fontColor(this.palette.inkTertiary)
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (count >= 0) {
+          Text(`${count}`)
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
+        }
+        if (this.sourceKey === key) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+          })
         }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      if (count >= 0) {
-        Text(`${count}`)
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-      }
-      if (this.sourceKey === key) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 15,
-          color: this.palette.brandAccent,
-        })
-      }
+      .width('100%')
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -4907,6 +4915,7 @@ struct HerFilesPageView {
     .borderRadius(12)
     .opacity(count === 0 && this.sourceKey !== key ? 0.45 : 1.0)
     .enabled(count !== 0 || this.sourceKey === key)
+    .accessibilitySelected(this.sourceKey === key)
     .onClick(() => {
       this.sourceKey = key;
       this.sourceLabel = name;
@@ -6445,11 +6454,14 @@ struct HerSettingsPageView {
       })
 
       // Clear Conversation Row
-      Row() {
-        Text(herL('Clear Conversation'))
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.danger)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row() {
+          Text(herL('Clear Conversation'))
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.danger)
+        }
+        .width('100%')
       }
       .width('100%')
       .padding(16)
@@ -6465,17 +6477,17 @@ struct HerSettingsPageView {
 
   @Builder
   renderModeChoice(modeId: string, label: string) {
-    Row() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(label)
         .fontSize(12.5)
         .fontWeight(this.normalizedPermissionMode() === modeId ? FontWeight.Bold : FontWeight.Regular)
         .fontColor(this.normalizedPermissionMode() === modeId ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(30)
     .borderRadius(9)
     .backgroundColor(this.normalizedPermissionMode() === modeId ? this.palette.surface : 'transparent')
-    .justifyContent(FlexAlign.Center)
     .onClick(() => {
       if (modeId === 'bypass-permissions') {
         this.fullAccessConfirmOpen = true;
@@ -7353,20 +7365,24 @@ struct HerModelPageView {
                 if (this.settings.configuredProviders.length > 0) {
                   Divider().color(this.palette.borderSubtle).strokeWidth(0.5).margin({ left: 58 })
                 }
-                Row({ space: 8 }) {
-                  HermeshSymbol({
-                    name: 'plus',
-                    sizeVp: 15,
-                    color: this.palette.accentText,
-                  })
-                  Text(herL('Add an API Service'))
-                    .fontSize(14.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.accentText)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'plus',
+                      sizeVp: 15,
+                      color: this.palette.accentText,
+                    })
+                    Text(herL('Add an API Service'))
+                      .fontSize(14.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.accentText)
+                  }
+                  .width('100%')
                 }
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding(14)
-                .alignItems(VerticalAlign.Center)
                 .onClick(() => {
                   const keys: Array<HerProviderRowDto> = this.settings?.availableKeyProviders ?? [];
                   this.keyModalIsPlan = false;
@@ -7686,26 +7702,29 @@ struct HerModelChoicePageView {
       Scroll() {
         Column({ space: 14 }) {
           if (this.target === HER_SUB_AGENTS && this.query.length === 0) {
-            Row({ space: 10 }) {
-              Text(L('Same as Main Conversation'))
-                .fontSize(14.5)
-                .fontWeight(this.currentModel.length === 0 ? FontWeight.Bold : FontWeight.Regular)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              if (this.currentModel.length === 0) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 16,
-                  color: this.palette.brandAccent,
-                })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 10 }) {
+                Text(L('Same as Main Conversation'))
+                  .fontSize(14.5)
+                  .fontWeight(this.currentModel.length === 0 ? FontWeight.Bold : FontWeight.Regular)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                if (this.currentModel.length === 0) {
+                  HermeshSymbol({
+                    name: 'checkmark',
+                    sizeVp: 16,
+                    color: this.palette.brandAccent,
+                  })
+                }
               }
+              .width('100%')
             }
             .width('100%')
             .padding(14)
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
-            .alignItems(VerticalAlign.Center)
+            .accessibilitySelected(this.currentModel.length === 0)
             .onClick(() => {
               this.choose('');
             })
@@ -7736,31 +7755,36 @@ struct HerModelChoicePageView {
                         if (idx > 0) {
                           Divider().color(this.palette.borderSubtle).strokeWidth(0.5).margin({ left: 14 })
                         }
-                        Row({ space: 10 }) {
-                          Column({ space: 2 }) {
-                            Text(m.name)
-                              .fontSize(14.5)
-                              .fontWeight(m.id === this.currentModel ? FontWeight.Bold : FontWeight.Regular)
-                              .fontColor(this.palette.ink)
-                            Text(m.id)
-                              .fontSize(11.5)
-                              .fontFamily('monospace')
-                              .fontColor(this.palette.inkTertiary)
-                          }
-                          .layoutWeight(1)
-                          .alignItems(HorizontalAlign.Start)
+                        Button({ type: ButtonType.Normal, stateEffect: true }) {
+                          Row({ space: 10 }) {
+                            Column({ space: 2 }) {
+                              Text(m.name)
+                                .fontSize(14.5)
+                                .fontWeight(m.id === this.currentModel ? FontWeight.Bold : FontWeight.Regular)
+                                .fontColor(this.palette.ink)
+                              Text(m.id)
+                                .fontSize(11.5)
+                                .fontFamily('monospace')
+                                .fontColor(this.palette.inkTertiary)
+                            }
+                            .layoutWeight(1)
+                            .alignItems(HorizontalAlign.Start)
 
-                          if (m.id === this.currentModel) {
-                            HermeshSymbol({
-                              name: 'checkmark',
-                              sizeVp: 16,
-                              color: this.palette.brandAccent,
-                            })
+                            if (m.id === this.currentModel) {
+                              HermeshSymbol({
+                                name: 'checkmark',
+                                sizeVp: 16,
+                                color: this.palette.brandAccent,
+                              })
+                            }
                           }
+                          .width('100%')
                         }
+                        .borderRadius(0)
+                        .backgroundColor(Color.Transparent)
                         .width('100%')
                         .padding(14)
-                        .alignItems(VerticalAlign.Center)
+                        .accessibilitySelected(m.id === this.currentModel)
                         .onClick(() => {
                           this.choose(m.id, m.name);
                         })
@@ -12553,15 +12577,18 @@ struct HerChannelAddPageView {
         Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
 
         if (this.manualScopesJson.length > 0) {
-          Row() {
-            Text(herL('Permission list'))
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            Text(L('Copy'))
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.accentText)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(herL('Permission list'))
+                .fontSize(14)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              Text(L('Copy'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+            }
+            .width('100%')
           }
           .width('100%')
           .padding(12)
@@ -12574,15 +12601,18 @@ struct HerChannelAddPageView {
         }
 
         if (this.manualEventsText.length > 0) {
-          Row() {
-            Text(herL('Events and callbacks'))
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            Text(L('Copy'))
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.accentText)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(herL('Events and callbacks'))
+                .fontSize(14)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              Text(L('Copy'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+            }
+            .width('100%')
           }
           .width('100%')
           .padding(12)
@@ -13671,7 +13701,7 @@ struct HerSearchPageView {
 
                         if (this.reorderingSources) {
                           Row({ space: 4 }) {
-                            Row() {
+                            Button({ type: ButtonType.Normal, stateEffect: true }) {
                               HermeshSymbol({
                                 name: 'chevron.up',
                                 sizeVp: 14,
@@ -13679,17 +13709,17 @@ struct HerSearchPageView {
                                 strokeWidth: 2.0,
                               })
                             }
+                            .padding(0)
                             .width(30)
                             .height(30)
                             .borderRadius(8)
-                            .justifyContent(FlexAlign.Center)
                             .backgroundColor(this.palette.surfaceElevated)
                             .opacity(idx === 0 ? 0.35 : 1.0)
                             .enabled(idx > 0 && !this.movingSource)
                             .onClick(() => {
                               this.moveSearchSource(src.id, -1);
                             })
-                            Row() {
+                            Button({ type: ButtonType.Normal, stateEffect: true }) {
                               HermeshSymbol({
                                 name: 'chevron.down',
                                 sizeVp: 14,
@@ -13697,10 +13727,10 @@ struct HerSearchPageView {
                                 strokeWidth: 2.0,
                               })
                             }
+                            .padding(0)
                             .width(30)
                             .height(30)
                             .borderRadius(8)
-                            .justifyContent(FlexAlign.Center)
                             .backgroundColor(this.palette.surfaceElevated)
                             .opacity(idx === this.searchSourceCount() - 1 ? 0.35 : 1.0)
                             .enabled(idx < this.searchSourceCount() - 1 && !this.movingSource)
@@ -15081,7 +15111,7 @@ struct HerBrowserPageView {
 
   @Builder
   renderAllSitesChoice(lv: string, label: string) {
-    Row() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(label)
         .fontSize(12)
         .fontWeight((this.settings?.allSitesLevel ?? '') === lv ? FontWeight.Bold : FontWeight.Regular)
@@ -15089,11 +15119,11 @@ struct HerBrowserPageView {
           (this.settings?.allSitesLevel ?? '') === lv ? this.palette.ink : this.palette.inkSecondary
         )
     }
+    .padding(0)
     .layoutWeight(1)
     .height(30)
     .borderRadius(9)
     .backgroundColor((this.settings?.allSitesLevel ?? '') === lv ? this.palette.surface : 'transparent')
-    .justifyContent(FlexAlign.Center)
     .onClick(() => {
       const cur = this.settings;
       if (cur !== null && cur.allSitesLevel !== lv) {
@@ -15199,44 +15229,49 @@ struct HerEnvironmentPageView {
                       if (idx > 0) {
                         Divider().color(this.palette.borderSubtle).strokeWidth(0.5).margin({ left: 14 })
                       }
-                      Row({ space: 10 }) {
-                        Badge({
-                          count: m.unreadCount,
-                          maxCount: 99,
-                          position: BadgePosition.RightTop,
-                          style: {
-                            color: this.palette.fixedLight,
-                            fontSize: 10.5,
-                            badgeSize: 16,
-                            badgeColor: this.palette.brandAccent,
-                          },
-                        }) {
-                          EnvironmentBadgeView({
-                            platform: m.platform,
-                            machineName: m.machineName,
-                            online: m.online,
-                            sizeVp: 20,
-                            tiled: false,
-                            showDot: true,
-                            isDark: this.palette.isDark,
-                          })
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Row({ space: 10 }) {
+                          Badge({
+                            count: m.unreadCount,
+                            maxCount: 99,
+                            position: BadgePosition.RightTop,
+                            style: {
+                              color: this.palette.fixedLight,
+                              fontSize: 10.5,
+                              badgeSize: 16,
+                              badgeColor: this.palette.brandAccent,
+                            },
+                          }) {
+                            EnvironmentBadgeView({
+                              platform: m.platform,
+                              machineName: m.machineName,
+                              online: m.online,
+                              sizeVp: 20,
+                              tiled: false,
+                              showDot: true,
+                              isDark: this.palette.isDark,
+                            })
+                          }
+                          Text(m.machineName)
+                            .fontSize(15)
+                            .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (m.machineId === this.herState.machineId) {
+                            HermeshSymbol({
+                              name: 'checkmark',
+                              sizeVp: 16,
+                              color: this.palette.brandAccent,
+                            })
+                          }
                         }
-                        Text(m.machineName)
-                          .fontSize(15)
-                          .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                        if (m.machineId === this.herState.machineId) {
-                          HermeshSymbol({
-                            name: 'checkmark',
-                            sizeVp: 16,
-                            color: this.palette.brandAccent,
-                          })
-                        }
+                        .width('100%')
                       }
+                      .borderRadius(0)
+                      .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding(14)
-                      .alignItems(VerticalAlign.Center)
+                      .accessibilitySelected(m.machineId === this.herState.machineId)
                       .onClick(() => {
                         const eng = AppStore.instance.getEngine();
                         if (eng !== null) {
@@ -15250,20 +15285,24 @@ struct HerEnvironmentPageView {
 
                 Divider().color(this.palette.borderSubtle).strokeWidth(0.5).margin({ left: 14 })
 
-                Row({ space: 8 }) {
-                  HermeshSymbol({
-                    name: 'plus',
-                    sizeVp: 15,
-                    color: this.palette.accentText,
-                  })
-                  Text(L('Turn On Her on Another Machine…'))
-                    .fontSize(14.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.accentText)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'plus',
+                      sizeVp: 15,
+                      color: this.palette.accentText,
+                    })
+                    Text(L('Turn On Her on Another Machine…'))
+                      .fontSize(14.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.accentText)
+                  }
+                  .width('100%')
                 }
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding(14)
-                .alignItems(VerticalAlign.Center)
                 .onClick(() => {
                   this.addMachineOpen = true;
                 })

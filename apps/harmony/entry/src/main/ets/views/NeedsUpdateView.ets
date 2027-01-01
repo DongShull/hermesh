@@ -30,6 +30,7 @@ export struct NeedsUpdateView {
     .padding(24)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .accessibilityGroup(true)
     .id('needs-update')
   }
 }

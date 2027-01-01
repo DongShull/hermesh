@@ -1350,17 +1350,18 @@ struct HerSecureCardView {
                     })
 
                   if (f.secret) {
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: this.isRevealed(f.id) ? 'eye.slash' : 'eye',
                         sizeVp: 16,
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .backgroundColor(Color.Transparent)
+                    .padding(0)
                     .width(28)
                     .height(28)
                     .borderRadius(8)
-                    .justifyContent(FlexAlign.Center)
                     .enabled(!this.isFormBusy() && this.convOnline)
                     .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
                     .onClick(() => {
@@ -4563,7 +4564,7 @@ export struct HerPane {
                 if (this.readingFile) void this.downloadAndPreviewFile(this.readingFile);
               })
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 11,
@@ -4571,13 +4572,13 @@ export struct HerPane {
                   strokeWidth: 2.0,
                 })
               }
+              .padding(0)
               .id('her-put-away-close')
               .width(32)
               .height(32)
               .borderRadius(16)
               .backgroundColor(this.palette.surfaceElevated)
               .border({ width: 0.5, color: this.palette.borderSubtle })
-              .justifyContent(FlexAlign.Center)
               .accessibilityText(L('Close'))
               .onClick(() => {
                 this.readingFile = null;
@@ -4848,13 +4849,14 @@ export struct HerPane {
         // Left & Right Action Buttons
         Row() {
           if (this.showBackButton) {
-            Row() {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'chevron.left',
                 sizeVp: 18,
                 color: this.palette.ink,
               })
             }
+            .padding(0)
             .width(44)
             .height(44)
             .borderRadius(22)
@@ -4862,7 +4864,7 @@ export struct HerPane {
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
             .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
-            .justifyContent(FlexAlign.Center)
+            .accessibilityText(L('Back'))
             .onClick(() => {
               AppStore.instance.closeSession();
             })
@@ -4965,7 +4967,7 @@ export struct HerPane {
                 this.cycleCapsuleTask();
               })
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: this.taskListOpen ? 'chevron.up' : 'chevron.down',
                   sizeVp: 12,
@@ -4973,11 +4975,11 @@ export struct HerPane {
                   strokeWidth: 2.0,
                 })
               }
+              .padding(0)
               .width(34)
               .height(30)
               .borderRadius(15)
               .backgroundColor(this.palette.surfaceElevated)
-              .justifyContent(FlexAlign.Center)
               .onClick(() => {
                 this.taskListOpen = !this.taskListOpen;
               })
@@ -5583,17 +5585,20 @@ export struct HerPane {
   renderBubbleActionBar(entry: HerListEntry, own: boolean) {
     if (this.activeActionRowKey === entry.item.key && (entry.item.channel?.text ?? entry.item.text).trim().length > 0) {
       Row({ space: 2 }) {
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'arrowshape.turn.up.left',
-            sizeVp: 13,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Reply'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'arrowshape.turn.up.left',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+            })
+            Text(L('Reply'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
@@ -5601,17 +5606,20 @@ export struct HerPane {
           this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', false);
         })
 
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'highlighter',
-            sizeVp: 13,
-            color: '#E8A000',
-          })
-          Text(L('Mark'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'highlighter',
+              sizeVp: 13,
+              color: '#E8A000',
+            })
+            Text(L('Mark'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
@@ -5619,17 +5627,20 @@ export struct HerPane {
           this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', true);
         })
 
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'doc.on.doc',
-            sizeVp: 13,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Copy'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'doc.on.doc',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+            })
+            Text(L('Copy'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
@@ -5831,16 +5842,18 @@ export struct HerPane {
           ForEach(
             entry.item.files,
             (f: HerAttachmentFileDto, idx: number) => {
-              Row({ space: 5 }) {
-                HermeshSymbol({
-                  name: 'doc',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                })
-                Text(f.name)
-                  .fontSize(12.5)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  HermeshSymbol({
+                    name: 'doc',
+                    sizeVp: 13,
+                    color: this.palette.inkSecondary,
+                  })
+                  Text(f.name)
+                    .fontSize(12.5)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                }
               }
               .padding({ left: 10, right: 12, top: 6, bottom: 6 })
               .backgroundColor(this.palette.surfaceElevated)
@@ -5878,21 +5891,24 @@ export struct HerPane {
             entry.item.replies,
             (q: HerReplyQuoteDto, qIdx: number) => {
               if (!q.mark && !q.partial) {
-                Row({ space: 6 }) {
-                  HermeshSymbol({
-                    name: 'arrowshape.turn.up.left',
-                    sizeVp: 11.5,
-                    color: '#E0E7FF',
-                  })
-                  Text(q.own ? L('You') : this.herState.botName)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.palette.bubbleText)
-                  Text(q.text)
-                    .fontSize(12)
-                    .fontColor('#D9FFFFFF')
-                    .maxLines(1)
-                    .layoutWeight(1)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'arrowshape.turn.up.left',
+                      sizeVp: 11.5,
+                      color: '#E0E7FF',
+                    })
+                    Text(q.own ? L('You') : this.herState.botName)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.palette.bubbleText)
+                    Text(q.text)
+                      .fontSize(12)
+                      .fontColor('#D9FFFFFF')
+                      .maxLines(1)
+                      .layoutWeight(1)
+                  }
+                  .width('100%')
                 }
                 .width('100%')
                 .padding({ left: 8, right: 8, top: 5, bottom: 5 })
@@ -6223,24 +6239,34 @@ export struct HerPane {
                 })
 
                 if (file.isLiveOfficeDoc) {
-                  Row({ space: 5 }) {
-                    Text(herL('View current document'))
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.brandAccent)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 5 }) {
+                      Text(herL('View current document'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.brandAccent)
+                    }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
                   .onClick(() => {
                     this.openLiveOfficeSheet(file);
                   })
                 } else if (file.isLiveWorkbook) {
-                  Row({ space: 5 }) {
-                    Text(herL('Open current workbook'))
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.brandAccent)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 5 }) {
+                      Text(herL('Open current workbook'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.brandAccent)
+                    }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
                   .onClick(() => {
@@ -7099,17 +7125,18 @@ export struct HerPane {
                     }
                   })
 
-                  Row() {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     HermeshSymbol({
                       name: 'xmark.circle.fill',
                       sizeVp: 17,
                       color: this.palette.inkTertiary,
                     })
                   }
+                  .backgroundColor(Color.Transparent)
+                  .padding(0)
                   .width(32)
                   .height(32)
                   .borderRadius(16)
-                  .justifyContent(FlexAlign.Center)
                   .onClick(() => {
                     this.stagedQuotes = this.stagedQuotes.filter(
                       (_item: HerReplyQuoteDto, idx: number) => idx !== qIdx
@@ -7184,17 +7211,18 @@ export struct HerPane {
                         .fontSize(12.5)
                         .fontColor(this.palette.ink)
                         .maxLines(1)
-                      Row() {
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
                         HermeshSymbol({
                           name: 'xmark.circle.fill',
                           sizeVp: 16,
                           color: this.palette.inkTertiary,
                         })
                       }
+                      .backgroundColor(Color.Transparent)
+                      .padding(0)
                       .width(28)
                       .height(28)
                       .borderRadius(14)
-                      .justifyContent(FlexAlign.Center)
                       .onClick(() => {
                         this.stagedFiles = this.stagedFiles.filter(
                           (x: StagedComposerFile) => x.id !== fi.id
@@ -7252,7 +7280,7 @@ export struct HerPane {
 
         // Input Row (`+` | Auto-Growing 1-6 Line TextArea | Send `↑`)
         Row({ space: 8 }) {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
@@ -7260,13 +7288,14 @@ export struct HerPane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .enabled(this.herState.statusPhase !== 'noModel' && !AppStore.instance.isDemo)
           .opacity(this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo ? 0.45 : 1.0)
+          .accessibilityText(L('Add'))
           .onClick(() => {
             if (this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo) return;
             this.attachPopoverOpen = !this.attachPopoverOpen;
@@ -7289,7 +7318,7 @@ export struct HerPane {
               this.handleComposerTextChange(v);
             })
 
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 16,
@@ -7297,6 +7326,7 @@ export struct HerPane {
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
@@ -7304,7 +7334,6 @@ export struct HerPane {
           .enabled(this.canSendComposer())
           .opacity(this.canSendComposer() ? 1.0 : this.palette.disabledOpacity)
           .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
-          .justifyContent(FlexAlign.Center)
           .onClick(() => {
             this.requestSendComposer();
           })
@@ -7339,34 +7368,44 @@ export struct HerPane {
         })
 
       Column() {
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'photo',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Photos'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 12 }) {
+            HermeshSymbol({
+              name: 'photo',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Photos'))
+              .fontSize(15)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
           this.pickAndStagePhotos();
         })
 
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'folder',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Files'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 12 }) {
+            HermeshSymbol({
+              name: 'folder',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Files'))
+              .fontSize(15)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
@@ -7378,34 +7417,44 @@ export struct HerPane {
           .strokeWidth(0.5)
           .margin({ top: 4, bottom: 4 })
 
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'powerplug',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Connectors'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 12 }) {
+            HermeshSymbol({
+              name: 'powerplug',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Connectors'))
+              .fontSize(15)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
           this.openConnectorsQuickSheet();
         })
 
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'plus',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(herL('Add a Custom Connector…'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 12 }) {
+            HermeshSymbol({
+              name: 'plus',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(herL('Add a Custom Connector…'))
+              .fontSize(15)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
@@ -7536,18 +7585,18 @@ export struct HerPane {
                     )
 
                     // Secondary button to open the delegated task directly
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'arrow.up.right.square',
                         sizeVp: 15,
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .padding(0)
                     .width(32)
                     .height(32)
                     .borderRadius(16)
                     .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
                     .onClick(() => {
                       this.taskListOpen = false;
                       AppStore.instance.openSessionById(t.sessionId, '');
@@ -7595,17 +7644,22 @@ export struct HerPane {
       Column() {
         if (this.boundSessionCard() !== null) {
           if (this.boundSessionCard()?.status !== 'archived' && this.continueOnMenuKind() !== 'hidden') {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'arrow.left.arrow.right',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(L('Continue On'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 11 }) {
+                HermeshSymbol({
+                  name: 'arrow.left.arrow.right',
+                  sizeVp: 17,
+                  color: this.palette.ink,
+                })
+                Text(L('Continue On'))
+                  .fontSize(14.5)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+              }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             .onClick(() => {
@@ -7618,17 +7672,22 @@ export struct HerPane {
               .strokeWidth(0.5)
           }
 
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'pencil',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Rename'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'pencil',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(L('Rename'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
@@ -7642,17 +7701,22 @@ export struct HerPane {
             .color(this.palette.borderSubtle)
             .strokeWidth(0.5)
 
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: this.boundSessionCard()?.pinned ? 'pin.slash' : 'pin',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: this.boundSessionCard()?.pinned ? 'pin.slash' : 'pin',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
@@ -7664,17 +7728,22 @@ export struct HerPane {
             .color(this.palette.borderSubtle)
             .strokeWidth(0.5)
 
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'archivebox',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'archivebox',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
@@ -7686,17 +7755,22 @@ export struct HerPane {
             .color(this.palette.borderSubtle)
             .strokeWidth(0.5)
 
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'trash',
-              sizeVp: 17,
-              color: this.palette.danger,
-            })
-            Text(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
-              .fontSize(14.5)
-              .fontColor(this.palette.danger)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'trash',
+                sizeVp: 17,
+                color: this.palette.danger,
+              })
+              Text(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
+                .fontSize(14.5)
+                .fontColor(this.palette.danger)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
@@ -7710,17 +7784,22 @@ export struct HerPane {
         }
 
         if (this.canOpenRemoteDesktop()) {
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'display',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Remote Desktop'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'display',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(L('Remote Desktop'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
@@ -7741,17 +7820,22 @@ export struct HerPane {
         }
 
         if (this.sessionId.length === 0) {
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'arrow.up.right.square',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Manage Configuration'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 11 }) {
+              HermeshSymbol({
+                name: 'arrow.up.right.square',
+                sizeVp: 17,
+                color: this.palette.ink,
+              })
+              Text(L('Manage Configuration'))
+                .fontSize(14.5)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .enabled(this.canManageHerConfiguration())
@@ -7767,17 +7851,22 @@ export struct HerPane {
             .strokeWidth(0.5)
         }
 
-        Row({ space: 11 }) {
-          HermeshSymbol({
-            name: 'gearshape',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Her’s Settings'))
-            .fontSize(14.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 11 }) {
+            HermeshSymbol({
+              name: 'gearshape',
+              sizeVp: 17,
+              color: this.palette.ink,
+            })
+            Text(L('Her’s Settings'))
+              .fontSize(14.5)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {
@@ -8152,44 +8241,50 @@ export struct HerPane {
         ForEach(
           this.herEnabledMachines(),
           (m: HerMachineOptionDto) => {
-            Row({ space: 10 }) {
-              Badge({
-                count: m.unreadCount,
-                maxCount: 99,
-                position: BadgePosition.RightTop,
-                style: {
-                  color: this.palette.fixedLight,
-                  fontSize: 10.5,
-                  badgeSize: 16,
-                  badgeColor: this.palette.brandAccent,
-                },
-              }) {
-                EnvironmentBadgeView({
-                  platform: this.machinePlatformForId(m.machineId),
-                  machineName: m.machineName,
-                  online: m.online,
-                  sizeVp: 20,
-                  tiled: false,
-                  showDot: true,
-                  isDark: this.palette.isDark,
-                })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 10 }) {
+                Badge({
+                  count: m.unreadCount,
+                  maxCount: 99,
+                  position: BadgePosition.RightTop,
+                  style: {
+                    color: this.palette.fixedLight,
+                    fontSize: 10.5,
+                    badgeSize: 16,
+                    badgeColor: this.palette.brandAccent,
+                  },
+                }) {
+                  EnvironmentBadgeView({
+                    platform: this.machinePlatformForId(m.machineId),
+                    machineName: m.machineName,
+                    online: m.online,
+                    sizeVp: 20,
+                    tiled: false,
+                    showDot: true,
+                    isDark: this.palette.isDark,
+                  })
+                }
+                Text(m.machineName)
+                  .fontSize(14.5)
+                  .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                if (m.machineId === this.herState.machineId) {
+                  HermeshSymbol({
+                    name: 'checkmark',
+                    sizeVp: 14,
+                    color: this.palette.brandAccent,
+                    strokeWidth: 2.1,
+                  })
+                }
               }
-              Text(m.machineName)
-                .fontSize(14.5)
-                .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              if (m.machineId === this.herState.machineId) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 14,
-                  color: this.palette.brandAccent,
-                  strokeWidth: 2.1,
-                })
-              }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .accessibilitySelected(m.machineId === this.herState.machineId)
             .onClick(() => {
               this.envPickerOpen = false;
               const eng = AppStore.instance.getEngine();
@@ -8206,19 +8301,24 @@ export struct HerPane {
           .strokeWidth(0.5)
           .margin({ top: 4, bottom: 4 })
 
-        Row({ space: 10 }) {
-          HermeshSymbol({
-            name: 'plus',
-            sizeVp: 15,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.0,
-          })
-          Text(L('Add Environment…'))
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 10 }) {
+            HermeshSymbol({
+              name: 'plus',
+              sizeVp: 15,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.0,
+            })
+            Text(L('Add Environment…'))
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+              .layoutWeight(1)
+          }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .width('100%')
         .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .onClick(() => {

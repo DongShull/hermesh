@@ -835,7 +835,7 @@ struct AccountSettingsRootPane {
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
 
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -843,10 +843,12 @@ struct AccountSettingsRootPane {
             strokeWidth: 2.1,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           if (AppStore.instance.accountSheetOpen) {
             AppStore.instance.closeAccountSettings();
@@ -1616,14 +1618,19 @@ struct AccountDetailRoutePane {
                   .padding({ left: 12 })
 
                 Column() {
-                  Row() {
-                    Text(L('Sign Out…'))
-                      .fontSize(15)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.danger)
-                      .textAlign(TextAlign.Center)
-                      .width('100%')
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row() {
+                      Text(L('Sign Out…'))
+                        .fontSize(15)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.danger)
+                        .textAlign(TextAlign.Center)
+                        .width('100%')
+                    }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                   .onClick(() => {
@@ -1638,14 +1645,19 @@ struct AccountDetailRoutePane {
                     }
                     .width('100%')
 
-                    Row() {
-                      Text(L('Delete Account…'))
-                        .fontSize(15)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.danger)
-                        .textAlign(TextAlign.Center)
-                        .width('100%')
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row() {
+                        Text(L('Delete Account…'))
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.danger)
+                          .textAlign(TextAlign.Center)
+                          .width('100%')
+                      }
+                      .width('100%')
                     }
+                    .borderRadius(0)
+                    .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
@@ -1664,14 +1676,19 @@ struct AccountDetailRoutePane {
                     }
                     .width('100%')
 
-                    Row() {
-                      Text(L('Erase Everything…'))
-                        .fontSize(15)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.danger)
-                        .textAlign(TextAlign.Center)
-                        .width('100%')
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row() {
+                        Text(L('Erase Everything…'))
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.danger)
+                          .textAlign(TextAlign.Center)
+                          .width('100%')
+                      }
+                      .width('100%')
                     }
+                    .borderRadius(0)
+                    .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
@@ -1763,7 +1780,7 @@ struct AccountDetailRoutePane {
   @Builder
   renderSubHeader(title: string) {
     Row() {
-      Stack({ alignContent: Alignment.Center }) {
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         HermeshSymbol({
           name: 'chevron.left',
           sizeVp: 17,
@@ -1771,10 +1788,12 @@ struct AccountDetailRoutePane {
           strokeWidth: 2.0,
         })
       }
+      .padding(0)
       .width(36)
       .height(36)
       .borderRadius(18)
       .backgroundColor(this.palette.surfaceElevated)
+      .accessibilityText(L('Back'))
       .onClick(() => {
         AppStore.instance.popRoute();
       })
@@ -2128,7 +2147,7 @@ struct SharingSettingsRoutePane {
         }
 
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -2136,10 +2155,12 @@ struct SharingSettingsRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
             AppStore.instance.popRoute();
           })
@@ -2747,7 +2768,7 @@ struct TrustedDevicesRoutePane {
         }
 
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -2755,10 +2776,12 @@ struct TrustedDevicesRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
             AppStore.instance.popRoute();
           })
@@ -2897,22 +2920,23 @@ struct TrustedDevicesRoutePane {
         .alignItems(HorizontalAlign.Start)
 
         if (!this.isThisDevice(d)) {
-          Row({ space: 4 }) {
-            HermeshSymbol({
-              name: 'trash',
-              sizeVp: 13,
-              color: this.palette.danger,
-            })
-            Text(L('Remove'))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.danger)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'trash',
+                sizeVp: 13,
+                color: this.palette.danger,
+              })
+              Text(L('Remove'))
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.danger)
+            }
           }
           .height(30)
           .padding({ left: 10, right: 12 })
           .backgroundColor(this.palette.dangerSoft)
           .borderRadius(15)
-          .alignItems(VerticalAlign.Center)
           .onClick(() => {
             this.removingDevice = d;
           })
@@ -2993,7 +3017,7 @@ struct AppearanceRoutePane {
       }
 
       Row() {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
@@ -3001,10 +3025,12 @@ struct AppearanceRoutePane {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(36)
         .height(36)
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Back'))
         .onClick(() => {
           AppStore.instance.popRoute();
         })
@@ -3255,7 +3281,7 @@ struct NotificationsRoutePane {
         }
 
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -3263,10 +3289,12 @@ struct NotificationsRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
             AppStore.instance.popRoute();
           })
@@ -4040,7 +4068,7 @@ struct NetworkDiagnosticsRoutePane {
       }
 
       Row() {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
@@ -4048,10 +4076,12 @@ struct NetworkDiagnosticsRoutePane {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(36)
         .height(36)
         .borderRadius(18)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Back'))
         .onClick(() => {
           AppStore.instance.popRoute();
         })
@@ -4732,7 +4762,7 @@ struct TwoStepEraseRoutePane {
       // Header (Back button hidden while erase is in progress)
       Row() {
         if (this.eraseId.length === 0 && !this.working && !AppStore.instance.eraseInProgress) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -4740,10 +4770,12 @@ struct TwoStepEraseRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
             AppStore.instance.popRoute();
           })
@@ -5556,7 +5588,7 @@ struct AddMachineSheetPane {
 
   @Builder
   renderModeTab(isAppTab: boolean, label: string) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(label)
         .fontSize(12.5)
         .fontWeight(this.isViaApp() === isAppTab ? FontWeight.Medium : FontWeight.Medium)
@@ -5568,11 +5600,12 @@ struct AddMachineSheetPane {
               : this.palette.inkSecondary
         )
     }
+    .padding(0)
     .layoutWeight(1)
     .height(34)
-    .justifyContent(FlexAlign.Center)
     .backgroundColor(this.isViaApp() === isAppTab ? this.palette.surface : 'transparent')
     .borderRadius(8)
+    .accessibilitySelected(this.isViaApp() === isAppTab)
     .onClick(() => {
       this.selectInstallMode(isAppTab);
     })
@@ -5614,43 +5647,45 @@ struct AddMachineSheetPane {
         .layoutWeight(1)
 
       Row({ space: 6 }) {
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'doc.on.doc',
-            sizeVp: 13,
-            color: this.palette.ink,
-          })
-          Text(L('Copy'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'doc.on.doc',
+              sizeVp: 13,
+              color: this.palette.ink,
+            })
+            Text(L('Copy'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
         .height(30)
         .padding({ left: 10, right: 12 })
         .backgroundColor(this.palette.surfaceElevated)
         .borderRadius(15)
-        .alignItems(VerticalAlign.Center)
         .onClick(() => {
           copyTextToClipboard(this.codeCardCopyValue(kind));
           AppStore.instance.showToast(L('Copied'));
         })
 
-        Row({ space: 4 }) {
-          HermeshSymbol({
-            name: 'square.and.arrow.up',
-            sizeVp: 13,
-            color: this.palette.brandAccent,
-          })
-          Text(L('Send…'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'square.and.arrow.up',
+              sizeVp: 13,
+              color: this.palette.brandAccent,
+            })
+            Text(L('Send…'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
         }
         .height(30)
         .padding({ left: 10, right: 10 })
         .backgroundColor(this.palette.surfaceElevated)
         .borderRadius(15)
-        .alignItems(VerticalAlign.Center)
         .onClick(() => {
           AppStore.instance.shareText(this.codeCardCopyValue(kind));
         })
@@ -5729,7 +5764,7 @@ struct EnterPairingCodeSheetPane {
 
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -5737,10 +5772,12 @@ struct EnterPairingCodeSheetPane {
               strokeWidth: 2.1,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
           })
@@ -6932,7 +6969,7 @@ struct AddProjectSheetPane {
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -6940,10 +6977,12 @@ struct AddProjectSheetPane {
               strokeWidth: 2.1,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
           })
@@ -7495,30 +7534,36 @@ struct AddProjectSheetPane {
   @Builder
   renderWorkspaceChoiceRow(worktreeVal: boolean, title: string, desc: string, showDivider: boolean) {
     Column() {
-      Row({ space: 12 }) {
-        Column({ space: 2 }) {
-          Text(title)
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-          Text(desc)
-            .fontSize(12)
-            .fontColor(this.palette.inkSecondary)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 12 }) {
+          Column({ space: 2 }) {
+            Text(title)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+            Text(desc)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
 
-        if (this.useWorktree === worktreeVal) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.2,
-          })
+          if (this.useWorktree === worktreeVal) {
+            HermeshSymbol({
+              name: 'checkmark',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.2,
+            })
+          }
         }
+        .width('100%')
       }
+      .borderRadius(0)
+      .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .accessibilitySelected(this.useWorktree === worktreeVal)
       .onClick(() => {
         this.useWorktree = worktreeVal;
       })
@@ -7617,7 +7662,7 @@ struct AddProjectSheetPane {
       // Browser Top Bar
       Row({ space: 8 }) {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -7625,10 +7670,12 @@ struct AddProjectSheetPane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
             this.browserOpen = false;
           })
@@ -7675,7 +7722,7 @@ struct AddProjectSheetPane {
       Column({ space: 8 }) {
         Row({ space: 8 }) {
           if (parentFolderPath(this.browsePath) !== this.browsePath) {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'arrow.up',
                 sizeVp: 14,
@@ -7683,6 +7730,7 @@ struct AddProjectSheetPane {
                 strokeWidth: 2.0,
               })
             }
+            .padding(0)
             .width(28)
             .height(28)
             .backgroundColor(this.palette.surfaceElevated)
@@ -8325,7 +8373,7 @@ struct AddProjectGroupSheetPane {
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -8333,10 +8381,12 @@ struct AddProjectGroupSheetPane {
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
           })
@@ -8834,7 +8884,7 @@ struct GrantScopeSheetPane {
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -8842,10 +8892,12 @@ struct GrantScopeSheetPane {
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
             AppStore.instance.closeSheet();
           })
@@ -9224,7 +9276,7 @@ struct RenewGrantSheetPane {
       Column({ space: 18 }) {
         Row() {
           Row() {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'xmark',
                 sizeVp: 14,
@@ -9232,10 +9284,12 @@ struct RenewGrantSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(30)
             .height(30)
             .borderRadius(15)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Close'))
             .onClick(() => {
               AppStore.instance.closeSheet();
             })
@@ -9300,18 +9354,19 @@ struct RenewGrantSheetPane {
 
   @Builder
   renderDayOption(days: number) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(L('%lld days', days))
         .fontSize(13.5)
         .fontFeature('"tnum" 1')
         .fontWeight(this.selectedDays === days ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.selectedDays === days ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(38)
-    .justifyContent(FlexAlign.Center)
     .backgroundColor(this.selectedDays === days ? this.palette.surface : 'transparent')
     .borderRadius(10)
+    .accessibilitySelected(this.selectedDays === days)
     .onClick(() => {
       this.selectedDays = days;
     })
@@ -9560,7 +9615,7 @@ struct ClientWakeSheetPane {
         // Header
         Row() {
           if (this.canStepBack()) {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'chevron.left',
                 sizeVp: 16,
@@ -9568,10 +9623,12 @@ struct ClientWakeSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(36)
             .height(36)
             .borderRadius(18)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Back'))
             .onClick(() => {
               this.sheetBackHandler();
             })
@@ -9589,7 +9646,7 @@ struct ClientWakeSheetPane {
             .layoutWeight(1)
 
           Row() {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'xmark',
                 sizeVp: 14,
@@ -9597,10 +9654,12 @@ struct ClientWakeSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(30)
             .height(30)
             .borderRadius(15)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Close'))
             .onClick(() => {
               AppStore.instance.closeSheet();
             })
@@ -10283,7 +10342,7 @@ struct ConnectAgentSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -10291,10 +10350,12 @@ struct ConnectAgentSheetPane {
             strokeWidth: 2.2,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           AppStore.instance.closeSheet();
         })
@@ -10621,17 +10682,18 @@ struct ConnectAgentSheetPane {
 
   @Builder
   renderConnectorSubTab(useConnector: boolean) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(useConnector ? L('Connector') : L('Message'))
         .fontSize(12.5)
         .fontWeight(this.preferConnectorUrl === useConnector ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.preferConnectorUrl === useConnector ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(32)
-    .justifyContent(FlexAlign.Center)
     .backgroundColor(this.preferConnectorUrl === useConnector ? this.palette.surface : 'transparent')
     .borderRadius(8)
+    .accessibilitySelected(this.preferConnectorUrl === useConnector)
     .onClick(() => {
       this.preferConnectorUrl = useConnector;
     })
@@ -10792,7 +10854,7 @@ struct McpOnDisclosureSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -10800,10 +10862,12 @@ struct McpOnDisclosureSheetPane {
             strokeWidth: 2.2,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.returnOrClose(false);
         })
@@ -10874,21 +10938,24 @@ struct McpOnDisclosureSheetPane {
             this.understood = !this.understood;
           })
 
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'lock',
-              sizeVp: 16,
-              color: this.palette.fixedLight,
-            })
-            Text(L('Turn On'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.fixed_light_content'))
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'lock',
+                sizeVp: 16,
+                color: this.palette.fixedLight,
+              })
+              Text(L('Turn On'))
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.fixed_light_content'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
+          .padding(0)
           .width('100%')
           .height(46)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .enabled(this.understood && !this.busy)

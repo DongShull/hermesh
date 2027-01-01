@@ -504,13 +504,14 @@ struct EnvRouteHeaderBar {
   build() {
     Row({ space: 10 }) {
       if (this.showBack()) {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(40)
         .height(40)
         .borderRadius(20)
@@ -521,13 +522,14 @@ struct EnvRouteHeaderBar {
           AppStore.instance.popRoute();
         })
       } else if (this.showMenu()) {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'sidebar.left',
             sizeVp: 17,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(40)
         .height(40)
         .borderRadius(20)
@@ -559,13 +561,14 @@ struct EnvRouteHeaderBar {
       .alignItems(HorizontalAlign.Start)
 
       if (this.trailingSymbol.length > 0) {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: this.trailingSymbol,
             sizeVp: 17,
             color: this.palette.ink,
           })
         }
+        .padding(0)
         .width(40)
         .height(40)
         .borderRadius(20)
@@ -581,19 +584,21 @@ struct EnvRouteHeaderBar {
         })
       } else if (this.trailingText.length > 0) {
         if (this.trailingText === '+') {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
               color: this.palette.fixedLight,
             })
           }
+          .padding(0)
           .width(40)
           .height(40)
           .borderRadius(20)
           .backgroundColor(this.palette.brandAccent)
           .opacity(this.trailingDisabled ? 0.4 : 1)
           .enabled(!this.trailingDisabled)
+          .accessibilityText(L('Add'))
           .onClick(() => {
             if (!this.trailingDisabled) {
               this.onTrailingClick();
@@ -1193,16 +1198,18 @@ struct MachineDetailRouteView {
 
           if (this.mustMachine().online) {
             Row({ space: 8 }) {
-              Row({ space: 6 }) {
-                HermeshSymbol({
-                  name: 'square.and.pencil',
-                  sizeVp: 14,
-                  color: this.palette.ink,
-                })
-                Text(L('New Session'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 6 }) {
+                  HermeshSymbol({
+                    name: 'square.and.pencil',
+                    sizeVp: 14,
+                    color: this.palette.ink,
+                  })
+                  Text(L('New Session'))
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                }
               }
               .height(34)
               .padding({ left: 14, right: 14 })
@@ -1214,16 +1221,18 @@ struct MachineDetailRouteView {
               })
 
               if (machineSupportsRemoteDesktop(this.mustMachine())) {
-                Row({ space: 6 }) {
-                  HermeshSymbol({
-                    name: 'display',
-                    sizeVp: 14,
-                    color: this.palette.ink,
-                  })
-                  Text(L('Remote Desktop'))
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'display',
+                      sizeVp: 14,
+                      color: this.palette.ink,
+                    })
+                    Text(L('Remote Desktop'))
+                      .fontSize(12.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                  }
                 }
                 .height(34)
                 .padding({ left: 14, right: 14 })
@@ -1684,13 +1693,14 @@ struct MachineDetailRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -1719,33 +1729,43 @@ struct MachineDetailRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
           Row({ space: 12 }) {
-            Row({ space: 4 }) {
-              HermeshSymbol({
-                name: 'doc.on.doc',
-                sizeVp: 13,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Copy'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                HermeshSymbol({
+                  name: 'doc.on.doc',
+                  sizeVp: 13,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Copy'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
             .onClick(() => {
               copyTextToClipboard('hermeshd status');
               AppStore.instance.showToast(L('Copied'));
             })
 
-            Row({ space: 4 }) {
-              HermeshSymbol({
-                name: 'square.and.arrow.up',
-                sizeVp: 13,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Send…'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                HermeshSymbol({
+                  name: 'square.and.arrow.up',
+                  sizeVp: 13,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Send…'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
             .onClick(() => {
               AppStore.instance.shareText('hermeshd status');
             })
@@ -1821,13 +1841,14 @@ struct MachineDetailRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -1852,33 +1873,43 @@ struct MachineDetailRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
           Row({ space: 12 }) {
-            Row({ space: 4 }) {
-              HermeshSymbol({
-                name: 'doc.on.doc',
-                sizeVp: 13,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Copy'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                HermeshSymbol({
+                  name: 'doc.on.doc',
+                  sizeVp: 13,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Copy'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
             .onClick(() => {
               copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
               AppStore.instance.showToast(L('Copied'));
             })
 
-            Row({ space: 4 }) {
-              HermeshSymbol({
-                name: 'square.and.arrow.up',
-                sizeVp: 13,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Send…'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                HermeshSymbol({
+                  name: 'square.and.arrow.up',
+                  sizeVp: 13,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Send…'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
             .onClick(() => {
               AppStore.instance.shareText(manualUpdateCommandForPlatform(this.mustMachine().platform));
             })
@@ -2255,20 +2286,24 @@ struct EnvironmentHerRouteView {
         .width('100%')
 
         if (this.mustMachine().herEnabled) {
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'bubble.left',
-              sizeVp: 17,
-              color: this.palette.fixedLight,
-            })
-            Text(L('Go to Her Chat'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.fixed_light_content'))
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'bubble.left',
+                sizeVp: 17,
+                color: this.palette.fixedLight,
+              })
+              Text(L('Go to Her Chat'))
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.fixed_light_content'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
+          .padding(0)
           .width('100%')
           .height(46)
-          .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(14)
           .onClick(() => {
@@ -2502,20 +2537,24 @@ struct RemoteDesktopRouteView {
               .fontSize(12.5).fontColor(this.palette.inkSecondary).width('100%')
           }
           Column({ space: 8 }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'display',
-                sizeVp: 17,
-                color: this.palette.fixedLight,
-              })
-              Text(L('Open Remote Desktop'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.fixed_light_content'))
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 8 }) {
+                HermeshSymbol({
+                  name: 'display',
+                  sizeVp: 17,
+                  color: this.palette.fixedLight,
+                })
+                Text(L('Open Remote Desktop'))
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.fixed_light_content'))
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
             }
+            .padding(0)
             .width('100%')
             .height(46)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(14)
             .enabled(this.mustMachine().online)
@@ -4508,17 +4547,22 @@ struct MachineAgentRouteView {
                   .fontSize(13)
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
-                Row({ space: 4 }) {
-                  HermeshSymbol({
-                    name: 'doc.on.doc',
-                    sizeVp: 13,
-                    color: this.palette.brandAccent,
-                  })
-                  Text(L('Copy'))
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 4 }) {
+                    HermeshSymbol({
+                      name: 'doc.on.doc',
+                      sizeVp: 13,
+                      color: this.palette.brandAccent,
+                    })
+                    Text(L('Copy'))
+                      .fontSize(12.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
                 }
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
+                .padding(0)
                 .onClick(() => {
                   copyTextToClipboard(providerLoginCommand(this.mustProvider().name));
                   AppStore.instance.showToast(L('Copied'));
@@ -5308,22 +5352,28 @@ struct MachineAgentRouteView {
 
   @Builder
   renderProxyModeChoiceRow(modeKey: string, label: string) {
-    Row({ space: 8 }) {
-      Text(label)
-        .fontSize(15)
-        .fontColor(this.palette.ink)
-        .layoutWeight(1)
-      if (this.proxyMode === modeKey) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 15,
-          color: this.palette.brandAccent,
-        })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 8 }) {
+        Text(label)
+          .fontSize(15)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        if (this.proxyMode === modeKey) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+          })
+        }
       }
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .constraintSize({ minHeight: 50 })
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .accessibilitySelected(this.proxyMode === modeKey)
     .onClick(() => {
       if (this.findMachine()?.online === true && this.proxyMode !== modeKey) {
         this.applyProviderProxyMode(modeKey);
@@ -6353,16 +6403,18 @@ struct NetworkRouteView {
               .layoutWeight(1)
 
             if (this.availableExceptionChoices(this.getDetail()).length > 0) {
-              Row({ space: 4 }) {
-                HermeshSymbol({
-                  name: 'plus',
-                  sizeVp: 11,
-                  color: this.palette.fixedLight,
-                })
-                Text(L('Add'))
-                  .fontSize(12)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.fixed_light_content'))
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 4 }) {
+                  HermeshSymbol({
+                    name: 'plus',
+                    sizeVp: 11,
+                    color: this.palette.fixedLight,
+                  })
+                  Text(L('Add'))
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.fixed_light_content'))
+                }
               }
               .padding({ left: 10, right: 11, top: 5, bottom: 5 })
               .backgroundColor(this.palette.brandAccent)
@@ -6578,13 +6630,14 @@ struct NetworkRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -6689,13 +6742,14 @@ struct NetworkRouteView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -7119,20 +7173,24 @@ struct ProjectsRouteView {
                 })
 
               if (this.findMachine()?.abilities.includes('project_groups') === true) {
-                Row({ space: 8 }) {
-                  HermeshSymbol({
-                    name: 'square.stack.3d.up',
-                    sizeVp: 16,
-                    color: this.palette.brandAccent,
-                  })
-                  Text(L('New Project Group…'))
-                    .fontSize(14.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'square.stack.3d.up',
+                      sizeVp: 16,
+                      color: this.palette.brandAccent,
+                    })
+                    Text(L('New Project Group…'))
+                      .fontSize(14.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.Center)
                 }
+                .padding(0)
                 .width('100%')
                 .height(46)
-                .justifyContent(FlexAlign.Center)
                 .backgroundColor(this.palette.surface)
                 .borderRadius(14)
                 .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -7475,22 +7533,28 @@ struct ProjectDetailRouteView {
             .width('100%')
 
           Column() {
-            Row({ space: 8 }) {
-              Text(L('Separate Worktree: Each Session on Its Own Branch'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              if (this.mustProject().useWorktree) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 16,
-                  color: this.palette.brandAccent,
-                })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 8 }) {
+                Text(L('Separate Worktree: Each Session on Its Own Branch'))
+                  .fontSize(14.5)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                if (this.mustProject().useWorktree) {
+                  HermeshSymbol({
+                    name: 'checkmark',
+                    sizeVp: 16,
+                    color: this.palette.brandAccent,
+                  })
+                }
               }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .accessibilitySelected(this.mustProject().useWorktree)
             .onClick(() => {
               const p: ProjectDto | null = this.findProject();
               if (p !== null && this.findMachine()?.online === true) {
@@ -7503,22 +7567,28 @@ struct ProjectDetailRouteView {
               .color(this.palette.separator)
               .margin({ left: 16 })
 
-            Row({ space: 8 }) {
-              Text(L('In Place: Change This Folder Directly'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              if (!this.mustProject().useWorktree) {
-                HermeshSymbol({
-                  name: 'checkmark',
-                  sizeVp: 16,
-                  color: this.palette.brandAccent,
-                })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 8 }) {
+                Text(L('In Place: Change This Folder Directly'))
+                  .fontSize(14.5)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                if (!this.mustProject().useWorktree) {
+                  HermeshSymbol({
+                    name: 'checkmark',
+                    sizeVp: 16,
+                    color: this.palette.brandAccent,
+                  })
+                }
               }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .accessibilitySelected(!this.mustProject().useWorktree)
             .onClick(() => {
               const p: ProjectDto | null = this.findProject();
               if (p !== null && this.findMachine()?.online === true) {
@@ -7539,20 +7609,24 @@ struct ProjectDetailRouteView {
           !this.mustProject().isRepo &&
           this.findMachine()?.abilities.includes('project_group_in_place') === true
         ) {
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'square.stack.3d.up',
-              sizeVp: 16,
-              color: this.palette.brandAccent,
-            })
-            Text(L('Make It a Project Group…'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'square.stack.3d.up',
+                sizeVp: 16,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Make It a Project Group…'))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
+          .padding(0)
           .width('100%')
           .height(46)
-          .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.surface)
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -7781,26 +7855,31 @@ struct ProjectDetailRouteView {
               .color(this.palette.separator)
               .margin({ left: 16 })
 
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'plus',
-                sizeVp: 15,
-                color:
-                  this.addableReposForGroup(this.mustProject()).length > 0 &&
-                    this.findMachine()?.online === true
-                    ? this.palette.brandAccent
-                    : this.palette.inkTertiary,
-              })
-              Text(L('Add Repository…'))
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(
-                  this.addableReposForGroup(this.mustProject()).length > 0 &&
-                    this.findMachine()?.online === true
-                    ? this.palette.brandAccent
-                    : this.palette.inkTertiary
-                )
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 8 }) {
+                HermeshSymbol({
+                  name: 'plus',
+                  sizeVp: 15,
+                  color:
+                    this.addableReposForGroup(this.mustProject()).length > 0 &&
+                      this.findMachine()?.online === true
+                      ? this.palette.brandAccent
+                      : this.palette.inkTertiary,
+                })
+                Text(L('Add Repository…'))
+                  .fontSize(14.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(
+                    this.addableReposForGroup(this.mustProject()).length > 0 &&
+                      this.findMachine()?.online === true
+                      ? this.palette.brandAccent
+                      : this.palette.inkTertiary
+                  )
+              }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -7868,13 +7947,14 @@ struct ProjectDetailRouteView {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -9286,13 +9366,14 @@ struct StorageRouteView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
               color: this.palette.inkSecondary,
             })
           }
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
@@ -9307,16 +9388,21 @@ struct StorageRouteView {
 
         Column() {
           if (this.detailWorkspace!.projectId.length > 0) {
-            Row() {
-              Text(L('Project'))
-                .fontSize(13.5)
-                .fontColor(this.palette.inkSecondary)
-                .layoutWeight(1)
-              Text(this.detailWorkspace!.projectId)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Project'))
+                  .fontSize(13.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .layoutWeight(1)
+                Text(this.detailWorkspace!.projectId)
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .width('100%')
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .onClick(() => {
@@ -9421,20 +9507,24 @@ struct StorageRouteView {
         .width('100%')
 
         if (this.hasSessionInWorld(this.detailWorkspace!.sessionId)) {
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'bubble.left',
-              sizeVp: 16,
-              color: this.palette.fixedLight,
-            })
-            Text(L('Open Session'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.fixed_light_content'))
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'bubble.left',
+                sizeVp: 16,
+                color: this.palette.fixedLight,
+              })
+              Text(L('Open Session'))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.fixed_light_content'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
+          .padding(0)
           .width('100%')
           .height(44)
-          .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(14)
           .onClick(() => {

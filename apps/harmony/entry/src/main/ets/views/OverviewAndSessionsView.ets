@@ -1166,38 +1166,38 @@ export struct DrawerSidebarView {
 
           Blank()
 
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'magnifyingglass',
               sizeVp: 18,
               color: this.palette.ink,
             })
           }
+          .padding(0)
           .width(44)
           .height(44)
           .borderRadius(22)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.border })
-          .justifyContent(FlexAlign.Center)
           .accessibilityText(L('Search'))
           .onClick(() => {
             this.openSearchSheet();
           })
 
           if (this.wideLayout) {
-            Row() {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'sidebar.left',
                 sizeVp: 18,
                 color: this.palette.ink,
               })
             }
+            .padding(0)
             .width(44)
             .height(44)
             .borderRadius(22)
             .backgroundColor(this.palette.surfaceElevated)
             .border({ width: 0.5, color: this.palette.border })
-            .justifyContent(FlexAlign.Center)
             .onClick(() => {
               if (this.sidebarExpanded) {
                 AppStore.instance.setMenuRail(true);
@@ -1354,16 +1354,18 @@ export struct DrawerSidebarView {
                 .fontColor(this.palette.inkSecondary)
                 .layoutWeight(1)
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'arrow.up.arrow.down',
                   sizeVp: 15,
                   color: this.viewMenuOpen ? this.palette.brandAccent : this.palette.inkSecondary,
                 })
               }
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .padding(0)
               .width(44)
               .height(44)
-              .justifyContent(FlexAlign.Center)
               .accessibilityText(L('View Options'))
               .onClick(() => {
                 this.viewMenuOpen = !this.viewMenuOpen;
@@ -1468,7 +1470,7 @@ export struct DrawerSidebarView {
           Blank()
 
           if (this.sidebarExpanded) {
-            Row() {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'plus',
                 sizeVp: 19,
@@ -1479,12 +1481,12 @@ export struct DrawerSidebarView {
                 strokeWidth: 2.0,
               })
             }
+            .padding(0)
             .width(44)
             .height(44)
             .borderRadius(22)
             .backgroundColor(this.palette.surfaceElevated)
             .border({ width: 0.5, color: this.palette.border })
-            .justifyContent(FlexAlign.Center)
             .accessibilityText(L('New'))
             .onClick(() => {
               AppStore.instance.openRoot('NewSession');
@@ -1624,62 +1626,83 @@ export struct DrawerSidebarView {
           .fontSize(11.5)
           .fontColor(this.palette.inkTertiary)
         Column({ space: 2 }) {
-          Row() {
-            Text(this.sortLabel('default'))
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (this.sortBase === 'default') {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 14,
-                color: this.palette.brandAccent,
-                strokeWidth: 2.2,
-              })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(this.sortLabel('default'))
+                .fontSize(13)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (this.sortBase === 'default') {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.2,
+                })
+              }
             }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width('100%')
           .height(30)
+          .accessibilitySelected(this.sortBase === 'default')
           .onClick(() => {
             this.setSortBaseMode('default');
           })
 
-          Row() {
-            Text(this.sortLabel('created'))
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (this.sortBase === 'created') {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 14,
-                color: this.palette.brandAccent,
-                strokeWidth: 2.2,
-              })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(this.sortLabel('created'))
+                .fontSize(13)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (this.sortBase === 'created') {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.2,
+                })
+              }
             }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width('100%')
           .height(30)
+          .accessibilitySelected(this.sortBase === 'created')
           .onClick(() => {
             this.setSortBaseMode('created');
           })
 
-          Row() {
-            Text(this.sortLabel('updated'))
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (this.sortBase === 'updated') {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 14,
-                color: this.palette.brandAccent,
-                strokeWidth: 2.2,
-              })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(this.sortLabel('updated'))
+                .fontSize(13)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (this.sortBase === 'updated') {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.2,
+                })
+              }
             }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width('100%')
           .height(30)
+          .accessibilitySelected(this.sortBase === 'updated')
           .onClick(() => {
             this.setSortBaseMode('updated');
           })
@@ -1690,42 +1713,56 @@ export struct DrawerSidebarView {
           .fontSize(11.5)
           .fontColor(this.palette.inkTertiary)
         Column({ space: 2 }) {
-          Row() {
-            Text(L('Newest First'))
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (this.newestFirst) {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 14,
-                color: this.palette.brandAccent,
-                strokeWidth: 2.2,
-              })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(L('Newest First'))
+                .fontSize(13)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (this.newestFirst) {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.2,
+                })
+              }
             }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width('100%')
           .height(30)
+          .accessibilitySelected(this.newestFirst)
           .onClick(() => {
             this.setSortNewestFirst(true);
           })
 
-          Row() {
-            Text(L('Oldest First'))
-              .fontSize(13)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-            if (!this.newestFirst) {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 14,
-                color: this.palette.brandAccent,
-                strokeWidth: 2.2,
-              })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row() {
+              Text(L('Oldest First'))
+                .fontSize(13)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (!this.newestFirst) {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.2,
+                })
+              }
             }
+            .width('100%')
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width('100%')
           .height(30)
+          .accessibilitySelected(!this.newestFirst)
           .onClick(() => {
             this.setSortNewestFirst(false);
           })
@@ -1733,12 +1770,18 @@ export struct DrawerSidebarView {
           if (AppStore.instance.hasCustomSessionOrder()) {
             Divider().strokeWidth(0.5).color(this.palette.border)
 
-            Row() {
-              Text(L('Reset Custom Order'))
-                .fontSize(13)
-                .fontColor(this.palette.brandAccent)
-                .layoutWeight(1)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Reset Custom Order'))
+                  .fontSize(13)
+                  .fontColor(this.palette.brandAccent)
+                  .layoutWeight(1)
+              }
+              .width('100%')
             }
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
+            .padding(0)
             .width('100%')
             .height(30)
             .onClick(() => {
@@ -1755,62 +1798,83 @@ export struct DrawerSidebarView {
           .fontSize(11.5)
           .fontColor(this.palette.inkTertiary)
 
-        Row() {
-          Text(L('Metadata'))
-            .fontSize(13)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          if (this.showMetadata) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 14,
-              color: this.palette.brandAccent,
-              strokeWidth: 2.2,
-            })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row() {
+            Text(L('Metadata'))
+              .fontSize(13)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+            if (this.showMetadata) {
+              HermeshSymbol({
+                name: 'checkmark',
+                sizeVp: 14,
+                color: this.palette.brandAccent,
+                strokeWidth: 2.2,
+              })
+            }
           }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
+        .padding(0)
         .width('100%')
         .height(30)
+        .accessibilitySelected(this.showMetadata)
         .onClick(() => {
           this.toggleDrawerMetadata();
         })
 
-        Row() {
-          Text(L('Nest subtasks'))
-            .fontSize(13)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          if (this.nestSubtasks) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 14,
-              color: this.palette.brandAccent,
-              strokeWidth: 2.2,
-            })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row() {
+            Text(L('Nest subtasks'))
+              .fontSize(13)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+            if (this.nestSubtasks) {
+              HermeshSymbol({
+                name: 'checkmark',
+                sizeVp: 14,
+                color: this.palette.brandAccent,
+                strokeWidth: 2.2,
+              })
+            }
           }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
+        .padding(0)
         .width('100%')
         .height(30)
+        .accessibilitySelected(this.nestSubtasks)
         .onClick(() => {
           this.toggleNestSubtasks();
         })
 
-        Row() {
-          Text(L('Show Archived'))
-            .fontSize(13)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          if (this.showArchived) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 14,
-              color: this.palette.brandAccent,
-              strokeWidth: 2.2,
-            })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row() {
+            Text(L('Show Archived'))
+              .fontSize(13)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+            if (this.showArchived) {
+              HermeshSymbol({
+                name: 'checkmark',
+                sizeVp: 14,
+                color: this.palette.brandAccent,
+                strokeWidth: 2.2,
+              })
+            }
           }
+          .width('100%')
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
+        .padding(0)
         .width('100%')
         .height(30)
+        .accessibilitySelected(this.showArchived)
         .onClick(() => {
           this.toggleShowArchived();
         })
@@ -1971,7 +2035,7 @@ export struct DrawerSidebarView {
           .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true, false))
       }
       if (sec.canStartScoped) {
-          Row() {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 13.5,
@@ -1979,10 +2043,12 @@ export struct DrawerSidebarView {
               strokeWidth: 2.0,
             })
           }
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width(32)
           .height(32)
           .borderRadius(16)
-          .justifyContent(FlexAlign.Center)
+          .accessibilityText(L('Add'))
           .onClick(() => {
             AppStore.instance.openRoot(
               'NewSession',
@@ -2290,12 +2356,17 @@ export struct DrawerSidebarView {
 
   @Builder
   renderShowMoreRow(hiddenCount: number, isChild: boolean, onTap: () => void) {
-    Row() {
-      Text(L('Show more (%lld)', hiddenCount))
-        .fontSize(12.5)
-        .fontFeature('"tnum" 1')
-        .fontColor(this.palette.inkSecondary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row() {
+        Text(L('Show more (%lld)', hiddenCount))
+          .fontSize(12.5)
+          .fontFeature('"tnum" 1')
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .constraintSize({ minHeight: isChild ? 34 : 36 })
     .border({ width: { left: isChild ? 1.5 : 0 }, color: hexWithAlpha(this.palette.ink, 0.14) })
@@ -4226,7 +4297,7 @@ export struct OverviewPane {
         }
 
         // Trailing 44x44 '+' menu button
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'plus',
             sizeVp: 19,
@@ -4234,13 +4305,14 @@ export struct OverviewPane {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(44)
         .height(44)
         .borderRadius(22)
         .backgroundColor(this.palette.surface)
         .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
         .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
-        .justifyContent(FlexAlign.Center)
+        .accessibilityText(L('Add'))
         .onClick(() => {
           this.plusMenuOpen = !this.plusMenuOpen;
         })
@@ -4381,16 +4453,18 @@ export struct OverviewPane {
         .lineHeight(20)
         .fontColor(this.palette.inkSecondary)
 
-      Row({ space: 6 }) {
-        HermeshSymbol({
-          name: 'play.fill',
-          sizeVp: 12.5,
-          color: '#FFFFFF',
-        })
-        Text(L('Run Demo Task'))
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.fixed_light_content'))
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 6 }) {
+          HermeshSymbol({
+            name: 'play.fill',
+            sizeVp: 12.5,
+            color: '#FFFFFF',
+          })
+          Text(L('Run Demo Task'))
+            .fontSize(14)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.fixed_light_content'))
+        }
       }
       .height(40)
       .padding({ left: 18, right: 18 })
@@ -4810,24 +4884,29 @@ export struct OverviewPane {
 
   @Builder
   renderFirstEmptySessionCard() {
-    Column({ space: 4 }) {
-      Row({ space: 6 }) {
-        HermeshSymbol({
-          name: 'plus',
-          sizeVp: 15,
-          color: this.palette.brandAccent,
-          strokeWidth: 2.2,
-        })
-        Text(L('New Session'))
-          .fontSize(15)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.brandAccent)
-      }
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 4 }) {
+        Row({ space: 6 }) {
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+            strokeWidth: 2.2,
+          })
+          Text(L('New Session'))
+            .fontSize(15)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.brandAccent)
+        }
 
-      Text(L('Sessions from Her, a connected agent or you all show here.'))
-        .fontSize(12.5)
-        .fontColor(this.palette.inkSecondary)
+        Text(L('Sessions from Her, a connected agent or you all show here.'))
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
     }
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 18, right: 18, top: 16, bottom: 16 })
     .borderRadius(26)
@@ -4836,7 +4915,6 @@ export struct OverviewPane {
       color: this.palette.inkTertiary,
       style: BorderStyle.Dashed,
     })
-    .alignItems(HorizontalAlign.Start)
     .onClick(() => {
       AppStore.instance.openRoot('NewSession');
     })
@@ -6471,33 +6549,39 @@ export struct UsageLimitsSheetView {
 
   @Builder
   renderFilterChoiceRow(title: string, subtitle: string, checked: boolean, onTap: () => void) {
-    Row({ space: 8 }) {
-      Column({ space: 1 }) {
-        Text(title)
-          .fontSize(13.5)
-          .fontWeight(checked ? FontWeight.Bold : FontWeight.Regular)
-          .fontColor(checked ? this.palette.brandAccent : this.palette.ink)
-        if (subtitle.length > 0) {
-          Text(subtitle)
-            .fontSize(11.5)
-            .fontFeature('"tnum" 1')
-            .fontColor(this.palette.inkSecondary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 8 }) {
+        Column({ space: 1 }) {
+          Text(title)
+            .fontSize(13.5)
+            .fontWeight(checked ? FontWeight.Bold : FontWeight.Regular)
+            .fontColor(checked ? this.palette.brandAccent : this.palette.ink)
+          if (subtitle.length > 0) {
+            Text(subtitle)
+              .fontSize(11.5)
+              .fontFeature('"tnum" 1')
+              .fontColor(this.palette.inkSecondary)
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        if (checked) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 14,
+            color: this.palette.brandAccent,
+            strokeWidth: 2.2,
+          })
         }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      if (checked) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 14,
-          color: this.palette.brandAccent,
-          strokeWidth: 2.2,
-        })
-      }
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ top: 6, bottom: 6 })
+    .accessibilitySelected(checked)
     .onClick(() => {
       onTap();
     })

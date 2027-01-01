@@ -622,7 +622,7 @@ export struct SessionActions {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -630,11 +630,11 @@ export struct SessionActions {
                   strokeWidth: 2.1,
                 })
               }
+              .padding(0)
               .width(30)
               .height(30)
               .borderRadius(15)
               .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
               .accessibilityText(L('Close'))
               .onClick(() => {
                 this.onClose();
@@ -685,7 +685,7 @@ export struct SessionActions {
                     .layoutWeight(1)
 
                   if (this.actionMenuRow.gitPrUrl.length > 0) {
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'arrow.up.right',
                         sizeVp: 12,
@@ -693,9 +693,11 @@ export struct SessionActions {
                         strokeWidth: 2.0,
                       })
                     }
+                    .borderRadius(0)
+                    .backgroundColor(Color.Transparent)
+                    .padding(0)
                     .width(24)
                     .height(22)
-                    .justifyContent(FlexAlign.Center)
                     .onClick(() => {
                       this.openActionRowPrUrl();
                     })
@@ -762,7 +764,7 @@ export struct SessionActions {
 
                     Blank()
 
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: 'doc.on.doc',
                         sizeVp: 12.5,
@@ -770,11 +772,11 @@ export struct SessionActions {
                         strokeWidth: 1.8,
                       })
                     }
+                    .padding(0)
                     .width(26)
                     .height(24)
                     .borderRadius(7)
                     .backgroundColor(this.palette.fill)
-                    .justifyContent(FlexAlign.Center)
                     .accessibilityText(L('Copy'))
                     .onClick(() => {
                       this.copyActionRowBranch();
@@ -980,18 +982,21 @@ export struct SessionActions {
           .clip(true)
 
           // Destructive Delete card
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'trash',
-              sizeVp: 17,
-              color: this.palette.danger,
-              strokeWidth: 1.85,
-            })
-            Text(L('Delete…'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.danger)
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 12 }) {
+              HermeshSymbol({
+                name: 'trash',
+                sizeVp: 17,
+                color: this.palette.danger,
+                strokeWidth: 1.85,
+              })
+              Text(L('Delete…'))
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.danger)
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -1133,7 +1138,7 @@ export struct ArchiveConfirmModal {
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -1141,11 +1146,12 @@ export struct ArchiveConfirmModal {
                   strokeWidth: 2.1,
                 })
               }
+              .padding(0)
               .width(30)
               .height(30)
               .borderRadius(15)
               .backgroundColor(this.palette.fill2)
-              .justifyContent(FlexAlign.Center)
+              .accessibilityText(L('Close'))
               .onClick(() => {
                 this.onClose();
               })

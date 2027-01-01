@@ -2724,7 +2724,7 @@ describe("Logo & brand asset parity", () => {
     assert.match(wordmark, /height="70\.183"/);
 
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
-    assert.match(theme, /globalCompositeOperation = this\.isDark \? 'lighter' : 'multiply'/);
+    assert.match(theme, /this\.isDark \? BlendMode\.PLUS : BlendMode\.MULTIPLY/);
     const agentLogoBody = theme.split("export struct AgentLogoView")[1]?.split("export struct ")[0] ?? "";
     assert.ok(agentLogoBody);
     assert.doesNotMatch(agentLogoBody, /\.backgroundColor\('#FFFFFF'\)/);
@@ -3096,13 +3096,13 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     assert.match(progress, /\.id\('progress-earlier'\)/);
   });
 
-  test("Harmony native icons preserve button IDs and limit Canvas to custom symbols", () => {
+  test("Harmony native icons preserve button IDs and use native symbols and business vectors", () => {
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
-    for (const name of ["git.branch", "faceid", "terminal"]) {
-      assert.ok(renderer.includes(`n === '${name}'`), name);
-      assert.ok(!theme.includes(`case '${name}':`), name);
-    }
+    assert.match(theme, /case 'faceid':\s+return \$r\('sys\.symbol\.person_filled_viewfinder'\)/);
+    assert.match(renderer, /'git.branch', 'arrow.triangle.branch'[^]*?SharedGitDeliveryGlyphView/);
+    assert.match(renderer, /=== 'terminal'[^]*?Path\(\).commands/);
+    assert.doesNotMatch(renderer, /Canvas/);
     for (const name of [
       "brain", "macwindow", "browser", "code",
       "person.crop.circle.fill", "clock.arrow.circlepath", "arrow.up.arrow.down", "globe",
@@ -3726,7 +3726,7 @@ describe("Harmony Crash-Hardening Regression Suite", () => {
     // Any new sys.symbol.* added to ETS must be registered here and verified against local sysResource.js.
     const API26_MAX_SYMBOL_ID = 125836725;
     const VERIFIED_API26_SYMBOLS = new Set<string>([
-      "AI_deep_thinking", "code", "website",
+      "AI_deep_thinking", "code", "website", "person_filled_viewfinder", "circle",
       "archivebox", "arrow_clockwise", "arrow_counterclockwise", "arrow_counterclockwise_clock",
       "arrow_down", "arrow_down_circle",
       "arrow_down_right_and_arrow_up_left", "arrow_left", "arrow_left_arrow_right",
@@ -6348,9 +6348,9 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
     assert.ok(hub.includes("No network connection"));
     assert.ok(hub.includes("Reset Custom Order"));
     const theme = read("design/Theme.ets");
-    assert.ok(theme.includes("@Prop @Watch('redraw') connectionState: string = ''"));
+    assert.ok(theme.includes("@Prop connectionState: string = ''"));
     assert.ok(theme.includes("state === 'unreachable'"));
-    assert.ok(theme.includes("state === 'connecting'"));
+    assert.ok(theme.includes("this.visualState() === 'connecting'"));
     assert.ok(theme.includes("state === 'slow' || state === 'paused'"));
   });
 
@@ -7231,22 +7231,45 @@ describe("High-Priority Group I: mid-priority gaps 17-22 regression contracts", 
     assert.ok(cpp.includes("sps != lastSps"));
   });
 
+  test("Native composer buttons retain disabled, long press and selected states", () => {
+    const detail = read("views/SessionDetailView.ets");
+    const buttons = detail.split("Button({ type: ButtonType.Normal, stateEffect: true })").slice(1);
+    const send = buttons.find((part) => part.includes(".id('session-send')"));
+    assert.match(send ?? "", /\.enabled\(this.canSendComposer\(\)\)[^]*?\.onClick\(/);
+    assert.ok(buttons.some((part) => part.includes(".bindContextMenu(this.renderSendAltMenu(), ResponseType.LongPress)")));
+    assert.ok(buttons.some((part) => part.includes(".accessibilitySelected(this.planMode)")));
+    assert.match(read("views/NeedsUpdateView.ets"), /accessibilityGroup\(true\)\s+\.id\('needs-update'\)/);
+  });
+
+  test("Native selection and empty-state actions preserve their entry points", () => {
+    const overview = read("views/OverviewAndSessionsView.ets");
+    const empty = overview.split("renderFirstEmptySessionCard() {")[1]?.split("\n  }")[0] ?? "";
+    assert.match(empty, /Button\([\s\S]*?L\('New Session'\)[\s\S]*?openRoot\('NewSession'\)/);
+    const migration = read("views/SessionMigrationAndShareSheets.ets");
+    assert.match(migration, /accessibilitySelected\(this\.selectedModelSlug === m\.slug\)\s*\.onClick\(\(\) => \{\s*this\.selectModelFromList\(m\)/);
+    const hub = read("views/SessionsHubAndNewView.ets");
+    assert.match(hub, /struct NewSessionAuroraView[^]*?radialGradient[^]*?duration: 12000, iterations: -1/);
+    assert.doesNotMatch(hub, /driftTimer/);
+  });
+
   test("20. environment badge states/devices and background-paused animations", () => {
     const theme = read("design/Theme.ets");
     assert.ok(theme.includes("import { AppStore } from '../model/AppModel'"));
     assert.ok(theme.includes("AppStore.instance.isBackgrounded"));
-    assert.ok(theme.includes("private startTimer(): void"));
-    assert.ok(theme.includes("private stopDotTimer(): void"));
-    assert.ok(theme.includes("private syncDotTimer(): void"));
+    assert.doesNotMatch(theme, /setInterval\(|dotTimerId/);
+    assert.match(theme, /this.backgroundPaused \? '' : this.motion/);
+    assert.match(theme, /this.visualState\(\) === 'connecting'[^]*?LoadingProgress\(\)/);
     for (const token of [
       "linux_ubuntu", "linux_debian", "linux_arch", "linux_nixos",
       "mac_studio", "mac_mini", "mac_pro", "kind === 'desktop'",
       "state === 'online'", "state === 'slow' || state === 'paused'",
-      "state === 'connecting'", "state === 'unreachable'", "dotPhase",
-      "// A bright pulse runs along each beam", "// Beams light up in turn",
-      "// Waiting: the beams hover apart", "this.elapsedMs += 45",
+      "state === 'unreachable'", "this.motion === 'pulse'", "this.motion === 'seq'",
+      "this.motion === 'wait'", "iterations: -1, delay: this.beam * 400", "playMode: PlayMode.Alternate",
     ]) assert.ok(theme.includes(token), token);
-    assert.ok(theme.includes("Canvas(this.ctx)"));
+    assert.doesNotMatch(theme, /CanvasRenderingContext2D|\bCanvas\(/);
+    for (const symbol of ["desktop", "externaldrive_3", "pc"]) {
+      assert.ok(theme.split("export struct EnvironmentBadgeView")[1]?.split("export struct ")[0]?.includes(`sys.symbol.${symbol}'`));
+    }
   });
 
   test("21. localization keys and hardcoded Plan/Code copy", () => {
@@ -9042,8 +9065,8 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(overview, /railUrgencyRank\(a\) - this\.railUrgencyRank\(b\)/);
     assert.match(overview, /railSessionStatusSubtitle\(s\)/);
     const theme = read("design/Theme.ets");
-    assert.match(theme, /createConicGradient/);
-    assert.match(theme, /duration: 1650, iterations: -1/);
+    assert.match(theme, /if \(this.running\)[^]*?ProgressType.Ring[^]*?ProgressStatus.LOADING[^]*?shadow: false/);
+    assert.doesNotMatch(theme, /createConicGradient/);
   });
 
   test("P2-4 SessionsHub last online banner, diagnostics menu item and scroll interaction lock", () => {
@@ -9159,7 +9182,9 @@ describe("Harmony P2 polish and boundary parity", () => {
     const overview = view("OverviewAndSessionsView");
     assert.doesNotMatch(overview, /sweepPercent/);
     assert.match(overview, /ActivityBarView\(\{[^]*?paused: !this\.isLiveAwake\(\)/);
-    assert.match(read("design/Theme.ets"), /struct ActivityBarView[^]*?iterations: -1/);
+    const activity = read("design/Theme.ets").split("struct ActivitySweep")[1]?.split("struct RunningDot")[0] ?? "";
+    assert.match(activity, /duration: 1700, iterations: -1[^]*?if \(this.paused\)[^]*?ActivitySweep\(/);
+    assert.doesNotMatch(activity, /setTimeout/);
     assert.match(overview, /if \(!this\.isLiveAwake\(\) \|\| !this\.cachedLinkMapAtWork\) \{\s*this\.stopCometTimer\(\);[^]*?this\.cometClockSec \+= 0\.04;/);
   });
 
@@ -9805,7 +9830,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.doesNotMatch(env, /repoUrl\.length/);
     assert.match(env, /badge: p\.isRepo \|\| p\.useWorktree \? 'git' : ''/);
     assert.match(env, /this\.mustProject\(\)\.isRepo \|\| this\.mustProject\(\)\.useWorktree/);
-    assert.match(env, /if \(this\.findMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Row\(\{ space: 8 \}\) \{\s*HermeshSymbol\(\{\s*name: 'square\.stack\.3d\.up'/);
+    assert.match(env, /if \(this\.findMachine\(\)\?\.abilities\.includes\('project_groups'\) === true\) \{\s*Button\(\{ type: ButtonType.Normal, stateEffect: true \}\) \{\s*Row\(\{ space: 8 \}\) \{\s*HermeshSymbol\(\{\s*name: 'square\.stack\.3d\.up'/);
     assert.match(env, /!this\.mustProject\(\)\.useWorktree &&\s*!this\.mustProject\(\)\.isRepo &&\s*this\.findMachine\(\)\?\.abilities\.includes\('project_group_in_place'\) === true/);
 
     const base = {

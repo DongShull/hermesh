@@ -298,19 +298,7 @@ async function shareTextOrUrl(text: string): Promise<void> {
 
 @Component
 struct InkAuroraBackgroundView {
-  @Prop @Watch('redraw') spot: string = 'welcome';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private canvasW: number = 390;
-  private canvasH: number = 844;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawAurora();
-    }
-  }
+  @Prop spot: string = 'welcome';
 
   private orbsForSpot(): Array<AuroraOrbSpec> {
     if (this.spot === 'top') {
@@ -350,53 +338,24 @@ struct InkAuroraBackgroundView {
     ];
   }
 
-  private drawAurora(): void {
-    const w: number = Math.max(100, this.ctx.width > 0 ? this.ctx.width : this.canvasW);
-    const h: number = Math.max(100, this.ctx.height > 0 ? this.ctx.height : this.canvasH);
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.fillStyle = '#09090B';
-    this.ctx.fillRect(0, 0, w, h);
-
-    const cx: number = w * 0.5;
-    const cy: number = h * 0.5;
-    const orbs: Array<AuroraOrbSpec> = this.orbsForSpot();
-    for (let i: number = 0; i < orbs.length; i++) {
-      const orb: AuroraOrbSpec = orbs[i];
-      const ox: number = cx + orb.offsetX;
-      const oy: number = cy + orb.offsetY;
-      const rad: number = orb.radius;
-      const grad = this.ctx.createRadialGradient(ox, oy, 0, ox, oy, rad);
-      const midAlpha: string = (orb.peakAlpha * 0.45).toFixed(3);
-      grad.addColorStop(0.0, `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${orb.peakAlpha.toFixed(3)})`);
-      grad.addColorStop(0.45, `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${midAlpha})`);
-      grad.addColorStop(1.0, `rgba(${orb.r}, ${orb.g}, ${orb.b}, 0)`);
-      this.ctx.fillStyle = grad;
-      this.ctx.beginPath();
-      this.ctx.arc(ox, oy, rad, 0, Math.PI * 2);
-      this.ctx.fill();
-    }
+  private tint(orb: AuroraOrbSpec, strength: number): string {
+    return `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${(orb.peakAlpha * strength).toFixed(3)})`;
   }
 
   build() {
-    Canvas(this.ctx)
-      .width('100%')
-      .height('100%')
-      .hitTestBehavior(HitTestMode.None)
-      .onReady(() => {
-        if (this.ctx.width > 0) this.canvasW = this.ctx.width;
-        if (this.ctx.height > 0) this.canvasH = this.ctx.height;
-        this.ready = true;
-        this.drawAurora();
+    Stack() {
+      ForEach(this.orbsForSpot(), (orb: AuroraOrbSpec) => {
+        Row()
+          .width(orb.radius * 2).height(orb.radius * 2)
+          .radialGradient({ center: ['50%', '50%'], radius: orb.radius,
+            colors: [[this.tint(orb, 1), 0], [this.tint(orb, 0.45), 0.45], [this.tint(orb, 0), 1]] })
+          .translate({ x: orb.offsetX, y: orb.offsetY })
       })
-      .onAreaChange((_oldVal: Area, newVal: Area) => {
-        const nw: number = Number(newVal.width);
-        const nh: number = Number(newVal.height);
-        if (nw > 0 && nh > 0) {
-          this.canvasW = nw;
-          this.canvasH = nh;
-          this.redraw();
-        }
-      })
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#09090B')
+    .clip(true)
+    .hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -404,61 +363,21 @@ struct InkAuroraBackgroundView {
 
 @Component
 struct LockScreenAuroraWallpaperView {
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private canvasW: number = 340;
-  private canvasH: number = 420;
-
-  private drawWallpaper(): void {
-    const w: number = Math.max(80, this.ctx.width > 0 ? this.ctx.width : this.canvasW);
-    const h: number = Math.max(80, this.ctx.height > 0 ? this.ctx.height : this.canvasH);
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.fillStyle = '#0A0F21';
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Top-left bright teal glow
-    const g1 = this.ctx.createRadialGradient(w * 0.15, h * 0.12, 0, w * 0.15, h * 0.12, 220);
-    g1.addColorStop(0.0, 'rgba(33, 224, 201, 0.48)');
-    g1.addColorStop(1.0, 'rgba(33, 224, 201, 0)');
-    this.ctx.fillStyle = g1;
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Upper-right violet glow
-    const g2 = this.ctx.createRadialGradient(w * 0.92, h * 0.3, 0, w * 0.92, h * 0.3, 260);
-    g2.addColorStop(0.0, 'rgba(122, 97, 255, 0.62)');
-    g2.addColorStop(1.0, 'rgba(122, 97, 255, 0)');
-    this.ctx.fillStyle = g2;
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Bottom-center royal blue glow
-    const g3 = this.ctx.createRadialGradient(w * 0.5, h, 0, w * 0.5, h, 320);
-    g3.addColorStop(0.0, 'rgba(61, 122, 255, 0.68)');
-    g3.addColorStop(1.0, 'rgba(61, 122, 255, 0)');
-    this.ctx.fillStyle = g3;
-    this.ctx.fillRect(0, 0, w, h);
-  }
-
   build() {
-    Canvas(this.ctx)
-      .width('100%')
-      .height('100%')
-      .hitTestBehavior(HitTestMode.None)
-      .onReady(() => {
-        if (this.ctx.width > 0) this.canvasW = this.ctx.width;
-        if (this.ctx.height > 0) this.canvasH = this.ctx.height;
-        this.ready = true;
-        this.drawWallpaper();
-      })
-      .onAreaChange((_oldVal: Area, newVal: Area) => {
-        const nw: number = Number(newVal.width);
-        const nh: number = Number(newVal.height);
-        if (nw > 0 && nh > 0) {
-          this.canvasW = nw;
-          this.canvasH = nh;
-          if (this.ready) this.drawWallpaper();
-        }
-      })
+    Stack() {
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['15%', '12%'], radius: 220,
+          colors: [['rgba(33, 224, 201, 0.48)', 0], ['rgba(33, 224, 201, 0)', 1]] })
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['92%', '30%'], radius: 260,
+          colors: [['rgba(122, 97, 255, 0.62)', 0], ['rgba(122, 97, 255, 0)', 1]] })
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['50%', '100%'], radius: 320,
+          colors: [['rgba(61, 122, 255, 0.68)', 0], ['rgba(61, 122, 255, 0)', 1]] })
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#0A0F21')
+    .hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -1360,7 +1279,7 @@ export struct OnboardingView {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -1368,9 +1287,12 @@ export struct OnboardingView {
                   strokeWidth: 2.0,
                 })
               }
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .padding(0)
               .width(24)
               .height(24)
-              .justifyContent(FlexAlign.Center)
+              .accessibilityText(L('Close'))
               .onClick(() => {
                 this.dismissErasedNote();
               })
@@ -1392,16 +1314,18 @@ export struct OnboardingView {
                 .fontColor(INK_TEXT)
             }
             Blank()
-            Row({ space: 5 }) {
-              HermeshSymbol({
-                name: 'play.circle',
-                sizeVp: 15,
-                color: '#BFFFFFFF',
-              })
-              Text(L('Try It'))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#EBFFFFFF')
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 5 }) {
+                HermeshSymbol({
+                  name: 'play.circle',
+                  sizeVp: 15,
+                  color: '#BFFFFFFF',
+                })
+                Text(L('Try It'))
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#EBFFFFFF')
+              }
             }
             .height(32)
             .padding({ left: 13, right: 13 })

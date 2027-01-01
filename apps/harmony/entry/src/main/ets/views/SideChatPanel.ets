@@ -391,9 +391,11 @@ export struct SideChatPanel {
           })
         })
         ForEach(step.attachments, (file: AttachmentRefDto) => {
-          Row({ space: 5 }) {
-            SymbolGlyph($r('sys.symbol.doc')).fontSize(14).fontColor([this.palette.brandAccent])
-            Text(file.name).fontSize(13).fontColor(this.palette.brandAccent).maxLines(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 5 }) {
+              SymbolGlyph($r('sys.symbol.doc')).fontSize(14).fontColor([this.palette.brandAccent])
+              Text(file.name).fontSize(13).fontColor(this.palette.brandAccent).maxLines(1)
+            }
           }
           .padding({ left: 8, right: 10, top: 5, bottom: 5 })
           .backgroundColor(this.palette.surface)
@@ -752,20 +754,24 @@ export struct SideChatPanel {
 
         Scroll() {
           Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              Text(L('Default'))
-                .fontSize(14)
-                .fontWeight(this.model === undefined ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-              if (this.model === undefined) {
-                HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 8 }) {
+                Text(L('Default'))
+                  .fontSize(14)
+                  .fontWeight(this.model === undefined ? FontWeight.Bold : FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+                  .layoutWeight(1)
+                if (this.model === undefined) {
+                  HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+                }
               }
+              .width('100%')
             }
             .width('100%')
             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
             .backgroundColor(this.model === undefined ? this.palette.brandAccentSoft : this.palette.fill)
             .borderRadius(12)
+            .accessibilitySelected(this.model === undefined)
             .onClick(() => {
               this.model = undefined;
               this.modelPickerOpen = false;
@@ -794,21 +800,28 @@ export struct SideChatPanel {
                     this.sideModelsForProvider(this.filteredSideModels(), pid),
                     (m: SideModelDto) => {
                       Column({ space: 6 }) {
-                        Row({ space: 8 }) {
-                          Text(m.label)
-                            .fontSize(13.5)
-                            .fontWeight(
-                              this.model?.instanceId === m.instanceId && this.model?.model === m.model
-                                ? FontWeight.Bold
-                                : FontWeight.Medium
-                            )
-                            .fontColor(this.palette.ink)
-                            .layoutWeight(1)
-                          if (this.model?.instanceId === m.instanceId && this.model?.model === m.model) {
-                            HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+                        Button({ type: ButtonType.Normal, stateEffect: true }) {
+                          Row({ space: 8 }) {
+                            Text(m.label)
+                              .fontSize(13.5)
+                              .fontWeight(
+                                this.model?.instanceId === m.instanceId && this.model?.model === m.model
+                                  ? FontWeight.Bold
+                                  : FontWeight.Medium
+                              )
+                              .fontColor(this.palette.ink)
+                              .layoutWeight(1)
+                            if (this.model?.instanceId === m.instanceId && this.model?.model === m.model) {
+                              HermeshSymbol({ name: 'checkmark', sizeVp: 14, color: this.palette.brandAccent })
+                            }
                           }
+                          .width('100%')
                         }
+                        .borderRadius(0)
+                        .backgroundColor(Color.Transparent)
+                        .padding(0)
                         .width('100%')
+                        .accessibilitySelected(this.model?.instanceId === m.instanceId && this.model?.model === m.model)
                         .onClick(() => {
                           this.pickModel(m);
                           if ((m.efforts ?? []).length === 0) {

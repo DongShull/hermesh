@@ -199,107 +199,97 @@ export function rawfileIconForChannel(kind: string): string {
   return '';
 }
 
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const cr: number = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + cr, y);
-  ctx.lineTo(x + w - cr, y);
-  ctx.arcTo(x + w, y, x + w, y + cr, cr);
-  ctx.lineTo(x + w, y + h - cr);
-  ctx.arcTo(x + w, y + h, x + w - cr, y + h, cr);
-  ctx.lineTo(x + cr, y + h);
-  ctx.arcTo(x, y + h, x, y + h - cr, cr);
-  ctx.lineTo(x, y + cr);
-  ctx.arcTo(x, y, x + cr, y, cr);
-  ctx.closePath();
-}
-
 // --- Signature 3-Beam Hermesh Mark (Components.swift:423-448) ---
 
 @Component
-export struct HermeshMarkView {
-  @Prop @Watch('redraw') sizeVp: number = 22;
-  @Prop @Watch('redraw') mono: boolean = false;
-  @Prop @Watch('redraw') monoHex: string = '#8E8E93';
-  @Prop @Watch('redraw') isDark: boolean = false;
+struct MarkBeam {
+  @Prop sizeVp: number;
+  @Prop beam: number;
+  @Prop motion: string;
+  @Prop isDark: boolean;
+  @Prop mono: boolean;
+  @Prop monoHex: string;
+  @State private phase: number = 0;
 
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawMark();
+  private start(): void {
+    if (this.motion === '') return;
+    if (this.motion === 'seq') {
+      this.getUIContext().keyframeAnimateTo({ iterations: -1, delay: this.beam * 400 }, [
+        { duration: 360, curve: Curve.Linear, event: () => { this.phase = 1; } },
+        { duration: 360, curve: Curve.Linear, event: () => { this.phase = 0; } },
+        { duration: 480, event: () => { this.phase = 0; } },
+      ]);
+    } else if (this.motion === 'wait') {
+      this.getUIContext().animateTo({ duration: 2400, iterations: -1, playMode: PlayMode.Alternate,
+        curve: Curve.EaseInOut }, () => { this.phase = 1; });
+    } else {
+      this.getUIContext().animateTo({ duration: 1600, iterations: -1, curve: Curve.EaseInOut },
+        () => { this.phase = 1; });
     }
   }
 
-  private drawMark(): void {
-    const s: number = Math.max(10, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    this.ctx.translate(s / 2.0, s / 2.0);
-    const k: number = s / 104.0;
-    this.ctx.scale(k, k);
-    this.ctx.lineCap = 'round';
-    this.ctx.lineWidth = 12.0;
+  private beamOpacity(): number {
+    const base = this.mono ? 1 : this.isDark ? 0.6 : 0.72;
+    if (this.motion === 'wait') return base * (0.6 + 0.4 * this.phase);
+    if (this.motion === 'seq') return (0.28 + 0.72 * this.phase) * (this.mono ? 1 : base / 0.72);
+    if (this.motion === 'pulse') return this.mono ? 0.28 : 0.26;
+    return this.mono ? (this.beam === 1 ? 0.68 : 0.88) : this.isDark ? 0.66 : 0.78;
+  }
 
-    for (let i = 0; i < 3; i++) {
-      const a: number = (i * Math.PI) / 3.0;
-      const dx: number = Math.cos(a);
-      const dy: number = Math.sin(a);
-      const nx: number = -dy;
-      const ny: number = dx;
-      const mx: number = nx * 10.0;
-      const my: number = ny * 10.0;
-      const x0: number = mx - dx * 37.0;
-      const y0: number = my - dy * 37.0;
-      const x1: number = mx + dx * 37.0;
-      const y1: number = my + dy * 37.0;
-
-      if (this.mono) {
-        this.ctx.globalCompositeOperation = 'source-over';
-        this.ctx.strokeStyle = this.monoHex;
-        this.ctx.globalAlpha = i === 1 ? 0.68 : 0.88;
-      } else {
-        this.ctx.globalCompositeOperation = this.isDark ? 'lighter' : 'multiply';
-        const g = this.ctx.createLinearGradient(x0, y0, x1, y1);
-        if (this.isDark) {
-          g.addColorStop(0, '#22E1C9');
-          g.addColorStop(0.5, '#3E7BFF');
-          g.addColorStop(1, '#7B61FF');
-          this.ctx.globalAlpha = 0.66;
-        } else {
-          g.addColorStop(0, '#0891B2');
-          g.addColorStop(0.5, '#2F6BF0');
-          g.addColorStop(1, '#6D3CF0');
-          this.ctx.globalAlpha = 0.78;
-        }
-        this.ctx.strokeStyle = g;
-      }
-      this.ctx.beginPath();
-      this.ctx.moveTo(x0, y0);
-      this.ctx.lineTo(x1, y1);
-      this.ctx.stroke();
-    }
-
-    this.ctx.restore();
+  @Builder
+  bar(length: number) {
+    Row()
+      .width(this.sizeVp * length / 104)
+      .height(this.sizeVp * 12 / 104)
+      .borderRadius(this.sizeVp * 6 / 104)
+      .linearGradient({ direction: GradientDirection.Right, colors: [
+        [this.mono ? this.monoHex : this.isDark ? '#22E1C9' : '#0891B2', 0],
+        [this.mono ? this.monoHex : this.isDark ? '#3E7BFF' : '#2F6BF0', 0.5],
+        [this.mono ? this.monoHex : this.isDark ? '#7B61FF' : '#6D3CF0', 1],
+      ] })
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawMark();
-      })
+    Stack() {
+      Stack() {
+        Stack() {
+          this.bar(86)
+        }.opacity(this.beamOpacity())
+        if (this.motion === 'pulse') {
+          Stack() {
+            this.bar(31)
+          }.translate({ x: this.sizeVp * 60 / 104 * (2 * this.phase - 1) })
+        }
+      }
+      .borderRadius(this.sizeVp * 6 / 104)
+      .clip(true)
+      .translate({ y: this.sizeVp * (10 + (this.motion === 'wait' ? 9 * (1 - 0.65 * this.phase) : 0)) / 104 })
+    }
+    .width(this.sizeVp).height(this.sizeVp)
+    .rotate({ angle: this.beam * 60 })
+    .blendMode(this.mono || this.motion !== '' ? BlendMode.SRC_OVER : this.isDark ? BlendMode.PLUS : BlendMode.MULTIPLY)
+    .onAppear(() => { this.start(); })
+  }
+}
+
+@Component
+export struct HermeshMarkView {
+  @Prop sizeVp: number = 22;
+  @Prop mono: boolean = false;
+  @Prop monoHex: string = '#8E8E93';
+  @Prop isDark: boolean = false;
+
+  @Prop motion: string = '';
+
+  build() {
+    Stack() {
+      ForEach([0, 1, 2], (beam: number) => {
+        MarkBeam({ beam: beam, sizeVp: this.sizeVp, mono: this.mono, monoHex: this.monoHex,
+          isDark: this.isDark, motion: this.motion })
+      }, (beam: number) => this.motion + beam.toString())
+    }
+    .width(this.sizeVp).height(this.sizeVp)
+    .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
   }
 }
 
@@ -307,167 +297,32 @@ export struct HermeshMarkView {
 
 @Component
 export struct MovingMarkView {
-  @Prop @Watch('redraw') sizeVp: number = 22;
-  @Prop @Watch('redraw') motion: string = 'pulse'; // 'pulse' | 'seq' | 'wait'
-  @Prop @Watch('redraw') isDark: boolean = false;
-  @Prop @Watch('redraw') mono: boolean = false;
-  @Prop @Watch('redraw') monoHex: string = '#8E8E93';
+  @Prop sizeVp: number = 22;
+  @Prop motion: string = 'pulse'; // 'pulse' | 'seq' | 'wait'
+  @Prop isDark: boolean = false;
+  @Prop mono: boolean = false;
+  @Prop monoHex: string = '#8E8E93';
 
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private timerId: number = -1;
-  private elapsedMs: number = 0;
-  private backgroundPaused: boolean = false;
+  @State private backgroundPaused: boolean = false;
   private storeUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
     this.backgroundPaused = AppStore.instance.isBackgrounded;
-    if (!this.backgroundPaused) this.startTimer();
     this.storeUnsub = AppStore.instance.subscribe(() => {
-      const paused = AppStore.instance.isBackgrounded;
-      if (paused === this.backgroundPaused) return;
-      this.backgroundPaused = paused;
-      if (paused) this.stopTimer();
-      else this.startTimer();
+      this.backgroundPaused = AppStore.instance.isBackgrounded;
     });
   }
 
   aboutToDisappear(): void {
-    this.stopTimer();
     if (this.storeUnsub !== null) {
       this.storeUnsub();
       this.storeUnsub = null;
     }
   }
 
-  private startTimer(): void {
-    this.stopTimer();
-    if (this.backgroundPaused) return;
-    this.timerId = setInterval(() => {
-      this.elapsedMs += 45;
-      if (this.elapsedMs > 600000) {
-        this.elapsedMs = 0;
-      }
-      if (this.ready) {
-        this.drawMoving();
-      }
-    }, 45);
-  }
-
-  private stopTimer(): void {
-    if (this.timerId !== -1) {
-      clearInterval(this.timerId);
-      this.timerId = -1;
-    }
-  }
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawMoving();
-    }
-  }
-
-  private ease(x: number): number {
-    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  }
-
-  private strokeBeam(
-    dx: number,
-    dy: number,
-    nx: number,
-    ny: number,
-    from: number,
-    to: number,
-    opacity: number,
-    shift: number
-  ): void {
-    const mx: number = nx * (10.0 + shift);
-    const my: number = ny * (10.0 + shift);
-    const x0: number = mx - dx * 37.0;
-    const y0: number = my - dy * 37.0;
-    const x1: number = mx + dx * 37.0;
-    const y1: number = my + dy * 37.0;
-    const sx: number = x0 + (x1 - x0) * from;
-    const sy: number = y0 + (y1 - y0) * from;
-    const ex: number = x0 + (x1 - x0) * to;
-    const ey: number = y0 + (y1 - y0) * to;
-    this.ctx.globalAlpha = opacity;
-    if (this.mono) {
-      this.ctx.strokeStyle = this.monoHex;
-    } else {
-      const g = this.ctx.createLinearGradient(sx, sy, ex, ey);
-      if (this.isDark) {
-        g.addColorStop(0, '#22E1C9');
-        g.addColorStop(0.5, '#3E7BFF');
-        g.addColorStop(1, '#7B61FF');
-      } else {
-        g.addColorStop(0, '#0891B2');
-        g.addColorStop(0.5, '#2F6BF0');
-        g.addColorStop(1, '#6D3CF0');
-      }
-      this.ctx.strokeStyle = g;
-    }
-    this.ctx.beginPath();
-    this.ctx.moveTo(sx, sy);
-    this.ctx.lineTo(ex, ey);
-    this.ctx.stroke();
-  }
-
-  private drawMoving(): void {
-    const s: number = Math.max(10, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    this.ctx.translate(s / 2.0, s / 2.0);
-    const k: number = s / 104.0;
-    this.ctx.scale(k, k);
-    this.ctx.lineCap = 'round';
-    this.ctx.lineWidth = 12.0;
-    const base: number = this.mono ? 1.0 : this.isDark ? 0.6 : 0.72;
-    const t: number = this.elapsedMs / 1000.0;
-    const mode: string = this.motion === 'seq' || this.motion === 'wait' ? this.motion : 'pulse';
-
-    for (let i = 0; i < 3; i++) {
-      const a: number = (i * Math.PI) / 3.0;
-      const dx: number = Math.cos(a);
-      const dy: number = Math.sin(a);
-      const nx: number = -dy;
-      const ny: number = dx;
-      if (mode === 'pulse') {
-        // A bright pulse runs along each beam over 1.6 s.
-        this.strokeBeam(dx, dy, nx, ny, 0, 1, this.mono ? 0.28 : 0.26, 0);
-        const p: number = (t / 1.6) % 1;
-        const start: number = -0.28 + 1.3 * this.ease(p);
-        const from: number = Math.max(0, start);
-        const to: number = Math.min(1, start + 0.26);
-        if (to > from) this.strokeBeam(dx, dy, nx, ny, from, to, 1, 0);
-      } else if (mode === 'seq') {
-        // Beams light up in turn over 1.2 s.
-        let p: number = ((t - 0.4 * i) / 1.2) % 1;
-        if (p < 0) p += 1;
-        const lit: number = p < 0.3 ? p / 0.3 : p < 0.6 ? (0.6 - p) / 0.3 : 0;
-        const opacity: number = (0.28 + 0.72 * Math.max(0, lit)) * (this.mono ? 1 : base / 0.72);
-        this.strokeBeam(dx, dy, nx, ny, 0, 1, opacity, 0);
-      } else {
-        // Waiting: the beams hover apart and breathe over 4.8 s.
-        let p: number = (t / 2.4) % 2;
-        if (p > 1) p = 2 - p;
-        const e: number = this.ease(p);
-        const opacity: number = base * (0.6 + 0.4 * e);
-        this.strokeBeam(dx, dy, nx, ny, 0, 1, opacity, 9 * (1 - 0.65 * e));
-      }
-    }
-    this.ctx.restore();
-  }
-
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawMoving();
-      })
+    HermeshMarkView({ sizeVp: this.sizeVp, mono: this.mono, monoHex: this.monoHex, isDark: this.isDark,
+      motion: this.backgroundPaused ? '' : this.motion === 'seq' || this.motion === 'wait' ? this.motion : 'pulse' })
   }
 }
 
@@ -475,129 +330,23 @@ export struct MovingMarkView {
 
 @Component
 export struct HerSmallCatView {
-  @Prop @Watch('redraw') sizeVp: number = 20;
-  @Prop @Watch('redraw') strokeHex: string = '#111113';
-  @Prop @Watch('redraw') filled: boolean = false;
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawCat();
-    }
-  }
-
-  private drawCat(): void {
-    const s: number = Math.max(10, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
-    if (this.filled) {
-      // Exact 120-grid small HerCat matching Android HerAvatar.kt:179-189
-      const k: number = s / 104.0;
-      this.ctx.scale(k, k);
-      this.ctx.translate(-8.0, -16.0);
-
-      // Left & right rounded-join triangular ears
-      this.ctx.fillStyle = '#CBD3FB';
-      this.ctx.strokeStyle = '#CBD3FB';
-      this.ctx.lineWidth = 8.0;
-      this.ctx.lineCap = 'butt';
-      this.ctx.lineJoin = 'round';
-      for (let side = 0; side < 2; side++) {
-        this.ctx.save();
-        if (side === 1) {
-          this.ctx.translate(120.0, 0.0);
-          this.ctx.scale(-1.0, 1.0);
-        }
-        this.ctx.beginPath();
-        this.ctx.moveTo(30.0, 53.0);
-        this.ctx.lineTo(26.0, 25.0);
-        this.ctx.lineTo(50.0, 37.0);
-        this.ctx.closePath();
-        this.ctx.fill();
-        this.ctx.stroke();
-        this.ctx.restore();
-      }
-
-      // Body coat radial gradient (#F1F3FF -> #D7DDFF -> #B3BCF2)
-      const coat = this.ctx.createRadialGradient(44.0, 50.0, 0.0, 44.0, 50.0, 72.0);
-      coat.addColorStop(0, '#F1F3FF');
-      coat.addColorStop(0.55, '#D7DDFF');
-      coat.addColorStop(1, '#B3BCF2');
-      this.ctx.fillStyle = coat;
-      this.ctx.beginPath();
-      this.ctx.moveTo(60.0, 30.0);
-      this.ctx.bezierCurveTo(84.0, 30.0, 100.0, 48.0, 103.0, 72.0);
-      this.ctx.bezierCurveTo(106.0, 96.0, 92.0, 110.0, 60.0, 110.0);
-      this.ctx.bezierCurveTo(28.0, 110.0, 14.0, 96.0, 17.0, 72.0);
-      this.ctx.bezierCurveTo(20.0, 48.0, 36.0, 30.0, 60.0, 30.0);
-      this.ctx.closePath();
-      this.ctx.fill();
-
-      // Face patch (#FAFBFF)
-      this.ctx.fillStyle = '#FAFBFF';
-      this.ctx.beginPath();
-      this.ctx.moveTo(46.0, 47.0);
-      this.ctx.lineTo(74.0, 47.0);
-      this.ctx.bezierCurveTo(86.0, 47.0, 92.0, 55.0, 92.0, 65.5);
-      this.ctx.bezierCurveTo(92.0, 80.0, 82.0, 88.0, 60.0, 88.0);
-      this.ctx.bezierCurveTo(38.0, 88.0, 28.0, 80.0, 28.0, 65.5);
-      this.ctx.bezierCurveTo(28.0, 55.0, 34.0, 47.0, 46.0, 47.0);
-      this.ctx.closePath();
-      this.ctx.fill();
-
-      // Larger oval dark plum eyes (#3C2F3A)
-      this.ctx.fillStyle = '#3C2F3A';
-      this.ctx.beginPath();
-      this.ctx.ellipse(47.5, 64.0, 5.2, 5.9, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.beginPath();
-      this.ctx.ellipse(72.5, 64.0, 5.2, 5.9, 0, 0, Math.PI * 2);
-      this.ctx.fill();
-    } else {
-      // Crisp monochrome cat outline matching Android CustomSymbols.kt:23-49 (20-unit grid)
-      const k: number = s / 20.0;
-      this.ctx.scale(k, k);
-      this.ctx.strokeStyle = this.strokeHex;
-      this.ctx.fillStyle = this.strokeHex;
-      this.ctx.lineWidth = 1.65;
-
-      this.ctx.beginPath();
-      this.ctx.moveTo(5.2, 7.2);
-      this.ctx.lineTo(4.3, 3.4);
-      this.ctx.lineTo(7.9, 5.4);
-      this.ctx.quadraticCurveTo(10.0, 4.85, 12.1, 5.4);
-      this.ctx.lineTo(15.7, 3.4);
-      this.ctx.lineTo(14.8, 7.2);
-      this.ctx.quadraticCurveTo(16.35, 9.1, 16.6, 12.0);
-      this.ctx.bezierCurveTo(16.6, 15.1, 14.0, 16.8, 10.0, 16.8);
-      this.ctx.bezierCurveTo(6.0, 16.8, 3.4, 15.1, 3.4, 12.0);
-      this.ctx.quadraticCurveTo(3.65, 9.1, 5.2, 7.2);
-      this.ctx.closePath();
-      this.ctx.stroke();
-
-      this.ctx.beginPath();
-      this.ctx.arc(7.8, 11.3, 1.05, 0, Math.PI * 2);
-      this.ctx.arc(12.2, 11.3, 1.05, 0, Math.PI * 2);
-      this.ctx.fill();
-    }
-
-    this.ctx.restore();
-  }
+  @Prop sizeVp: number = 20;
+  @Prop strokeHex: string = '#111113';
+  @Prop filled: boolean = false;
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawCat();
-      })
+    if (this.filled) {
+      Image($r('app.media.her_cat')).width(this.sizeVp).height(this.sizeVp)
+    } else {
+      Shape() {
+        Path().commands('M5.2 7.2L4.3 3.4L7.9 5.4Q10 4.85 12.1 5.4L15.7 3.4L14.8 7.2Q16.35 9.1 16.6 12C16.6 15.1 14 16.8 10 16.8C6 16.8 3.4 15.1 3.4 12Q3.65 9.1 5.2 7.2Z')
+          .fill(Color.Transparent).stroke(this.strokeHex).strokeWidth(1.65).strokeLineJoin(LineJoinStyle.Round)
+        Path().commands('M6.75 11.3a1.05 1.05 0 1 0 2.1 0a1.05 1.05 0 1 0 -2.1 0ZM11.15 11.3a1.05 1.05 0 1 0 2.1 0a1.05 1.05 0 1 0 -2.1 0Z')
+          .fill(this.strokeHex)
+      }
+      .viewPort({ x: 0, y: 0, width: 20, height: 20 })
+      .width(this.sizeVp).height(this.sizeVp)
+    }
   }
 }
 
@@ -607,15 +356,9 @@ export struct HerSmallCatView {
 export struct AgentLogoView {
   @Prop agentId: string = '';
   @Prop sizeVp: number = 24;
-  @Prop @Watch('onOrbitStyleChanged') isDark: boolean = false;
-  @Prop @Watch('onOrbitStyleChanged') running: boolean = false;
+  @Prop isDark: boolean = false;
+  @Prop running: boolean = false;
   @Prop elevatedShadow: boolean = false;
-  @State private orbitAngle: number = 0;
-  private orbitSettings: RenderingContextSettings = new RenderingContextSettings(true);
-  private orbitCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.orbitSettings);
-  private orbitReady: boolean = false;
-  private orbitStarted: boolean = false;
-
   private radiusVp(): number {
     return Math.max(4, Math.round(this.sizeVp * 0.26));
   }
@@ -626,64 +369,6 @@ export struct AgentLogoView {
 
   private iconPath(): string {
     return rawfileIconForAgent(this.agentId);
-  }
-
-  private onOrbitStyleChanged(): void {
-    if (!this.running) {
-      this.orbitStarted = false;
-      return;
-    }
-    if (this.orbitReady) this.drawOrbitRing();
-    this.startOrbit();
-  }
-
-  private startOrbit(): void {
-    if (!this.running || this.orbitStarted) return;
-    this.orbitStarted = true;
-    this.orbitAngle = 0;
-    this.getUIContext().animateTo(
-      { duration: 1650, iterations: -1, curve: Curve.Linear },
-      () => {
-        this.orbitAngle = 360;
-      }
-    );
-  }
-
-  private drawOrbitRing(): void {
-    const canvasSize: number = this.sizeVp + 4;
-    const lineWidth: number = 1.35;
-    const outset: number = 1.25;
-    const center: number = canvasSize / 2;
-    const ringSize: number = this.sizeVp + outset * 2;
-    const ringRadius: number = Math.max(1, this.radiusVp() + outset);
-    const ctx = this.orbitCtx;
-    ctx.clearRect(0, 0, canvasSize, canvasSize);
-    const x: number = (canvasSize - ringSize) / 2;
-    const y: number = (canvasSize - ringSize) / 2;
-    // Track ring under the moving light.
-    ctx.beginPath();
-    ctx.roundRect(x, y, ringSize, ringSize, ringRadius);
-    ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = this.isDark ? 'rgba(245,245,247,0.07)' : 'rgba(17,17,19,0.05)';
-    ctx.stroke();
-    // A brand-blue light orbits the logo (AgentLogo running ring).
-    const accent: number[] = this.isDark ? [74, 102, 255] : [61, 91, 255];
-    const crest: number[] = this.isDark ? [184, 199, 255] : [3, 133, 199];
-    const rgba = (rgb: number[], alpha: number): string =>
-      `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
-    const grad = ctx.createConicGradient(-Math.PI / 2, center, center);
-    grad.addColorStop(0, rgba(accent, 0));
-    grad.addColorStop(0.12, rgba(accent, 0.18));
-    grad.addColorStop(0.27, rgba(accent, 0.65));
-    grad.addColorStop(0.34, rgba(crest, 1));
-    grad.addColorStop(0.36, rgba(accent, 1));
-    grad.addColorStop(0.38, rgba(accent, 0));
-    grad.addColorStop(1, rgba(accent, 0));
-    ctx.beginPath();
-    ctx.roundRect(x, y, ringSize, ringSize, ringRadius);
-    ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = grad;
-    ctx.stroke();
   }
 
   @Builder
@@ -742,16 +427,14 @@ export struct AgentLogoView {
     Stack({ alignContent: Alignment.Center }) {
       this.renderLogoBody()
       if (this.running) {
-        Canvas(this.orbitCtx)
+        Progress({ value: 0, type: ProgressType.Ring })
+          .style({ status: ProgressStatus.LOADING, strokeWidth: 1.35, shadow: false })
+          .color($r('sys.color.ohos_id_color_emphasize'))
+          .backgroundColor(Color.Transparent)
           .width(this.sizeVp + 4)
           .height(this.sizeVp + 4)
           .hitTestBehavior(HitTestMode.None)
-          .rotate({ angle: this.orbitAngle })
-          .onReady(() => {
-            this.orbitReady = true;
-            this.drawOrbitRing();
-            this.startOrbit();
-          })
+          .accessibilityLevel('no')
       }
     }
     .width(this.sizeVp)
@@ -764,69 +447,14 @@ export struct AgentLogoView {
 
 @Component
 export struct EnvironmentBadgeView {
-  @Prop @Watch('redraw') platform: string = 'macos';
-  @Prop @Watch('redraw') machineName: string = '';
-  @Prop @Watch('redraw') online: boolean = true;
-  @Prop @Watch('redraw') connectionState: string = '';
-  @Prop @Watch('redraw') sizeVp: number = 34;
-  @Prop @Watch('redraw') tiled: boolean = true;
-  @Prop @Watch('redraw') showDot: boolean = true;
-  @Prop @Watch('redraw') isDark: boolean = false;
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private dotTimerId: number = -1;
-  private dotPhase: number = 0;
-  private backgroundPaused: boolean = false;
-  private storeUnsub: (() => void) | null = null;
-
-  aboutToAppear(): void {
-    this.backgroundPaused = AppStore.instance.isBackgrounded;
-    this.syncDotTimer();
-    this.storeUnsub = AppStore.instance.subscribe(() => {
-      const paused = AppStore.instance.isBackgrounded;
-      if (paused === this.backgroundPaused) return;
-      this.backgroundPaused = paused;
-      this.syncDotTimer();
-    });
-  }
-
-  aboutToDisappear(): void {
-    this.stopDotTimer();
-    if (this.storeUnsub !== null) {
-      this.storeUnsub();
-      this.storeUnsub = null;
-    }
-  }
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawBadge();
-      this.syncDotTimer();
-    }
-  }
-
-  private stopDotTimer(): void {
-    if (this.dotTimerId !== -1) {
-      clearInterval(this.dotTimerId);
-      this.dotTimerId = -1;
-    }
-  }
-
-  private syncDotTimer(): void {
-    const shouldPulse = this.visualState() === 'connecting' && !this.backgroundPaused && this.showDot;
-    if (!shouldPulse) {
-      this.stopDotTimer();
-      if (this.ready) this.drawBadge();
-      return;
-    }
-    if (this.dotTimerId !== -1) return;
-    this.dotTimerId = setInterval(() => {
-      this.dotPhase = (this.dotPhase + 0.11) % (Math.PI * 2);
-      if (this.ready) this.drawBadge();
-    }, 40);
-  }
+  @Prop platform: string = 'macos';
+  @Prop machineName: string = '';
+  @Prop online: boolean = true;
+  @Prop connectionState: string = '';
+  @Prop sizeVp: number = 34;
+  @Prop tiled: boolean = true;
+  @Prop showDot: boolean = true;
+  @Prop isDark: boolean = false;
 
   private detectKind(): string {
     const plat: string = this.platform.trim().toLowerCase();
@@ -868,285 +496,133 @@ export struct EnvironmentBadgeView {
     return st === 'online' || st === 'slow' || st === 'connecting' || st === 'paused';
   }
 
-  private drawBadge(): void {
-    const s: number = Math.max(14, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    const k: number = s / 36.0;
-    this.ctx.scale(k, k);
-    const lit: boolean = this.isLitVisual();
-    const state: string = this.visualState();
-    const oldAlpha: number = this.ctx.globalAlpha;
-    if (state === 'connecting' || state === 'paused') this.ctx.globalAlpha = 0.9;
+  private foreground(): string {
+    if (this.isLitVisual()) return this.isDark ? '#E8ECF6' : '#273042';
+    return this.isDark ? '#787882' : '#8E8E96';
+  }
 
-    const tileBgCutout: string = this.isDark ? '#17171A' : '#FFFFFF';
-    if (this.tiled) {
-      drawRoundedRectPath(this.ctx, 1.0, 1.0, 34.0, 34.0, 9.5);
-      if (lit) {
-        const g = this.ctx.createLinearGradient(18, 1, 18, 35);
-        if (this.isDark) {
-          g.addColorStop(0, '#282A34');
-          g.addColorStop(1, '#1C1D24');
-        } else {
-          g.addColorStop(0, '#FFFFFF');
-          g.addColorStop(1, '#EDF2FA');
+  private tileColor(top: boolean): string {
+    if (!this.isLitVisual()) return this.isDark ? '#1D1D22' : '#F3F3F7';
+    if (this.isDark) return top ? '#282A34' : '#1C1D24';
+    return top ? '#FFFFFF' : '#EDF2FA';
+  }
+
+  private distroColor(kind: string): string {
+    if (!this.isLitVisual()) return this.isDark ? '#3D3D44' : '#C9C9D1';
+    if (kind === 'linux_ubuntu') return '#E95420';
+    if (kind === 'linux_debian') return '#D70A53';
+    if (kind === 'linux_arch') return '#1793D1';
+    return '#5277C3';
+  }
+
+  private distroInk(kind: string): string {
+    if (this.isLitVisual()) return '#FFFFFF';
+    if (!this.isDark) return '#F3F3F7';
+    return kind === 'linux_arch' || kind === 'linux_nixos' ? '#A6A6AE' : '#8E8E96';
+  }
+
+  // Preserve the distinct distribution and enclosure marks in their original 36 vp viewport.
+  @Builder
+  device(kind: string) {
+    if (kind === 'desktop' || kind === 'macbook' || kind === 'linux') {
+      SymbolGlyph(kind === 'desktop' ? $r('sys.symbol.desktop') :
+        kind === 'linux' ? $r('sys.symbol.externaldrive_3') : $r('sys.symbol.pc'))
+        .fontSize(this.sizeVp * 0.64)
+        .fontColor([this.foreground()])
+    } else if (kind.startsWith('linux_')) {
+      Stack() {
+        Circle().width(this.sizeVp * 0.6).height(this.sizeVp * 0.6).fill(this.distroColor(kind))
+        Shape() {
+          if (kind === 'linux_ubuntu') {
+            Path().commands('M11 18a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z')
+              .fill(Color.Transparent).stroke(this.distroInk(kind)).strokeWidth(1.7)
+            Path().commands('M18 11h0.01M11.94 21.5h0.01M24.06 21.5h0.01')
+              .stroke(this.distroInk(kind)).strokeWidth(3.6).strokeLineCap(LineCapStyle.Round)
+          } else if (kind === 'linux_arch') {
+            Path().commands('M18 9.6L26 26L20.8 23.4L18 26.8L15.2 23.4L10 26Z')
+              .fill(this.distroInk(kind))
+          } else {
+            Path().commands(kind === 'linux_debian' ?
+              'M12.3 15.09A6.4 6.4 0 1 1 12.3 20.91M21.04 18.99A3.2 3.2 0 1 1 18 14.8' :
+              'M11.94 14.5L24.06 21.5M18 11V25M24.06 14.5L11.94 21.5')
+              .fill(Color.Transparent).stroke(this.distroInk(kind)).strokeWidth(1.8).strokeLineCap(LineCapStyle.Round)
+          }
         }
-        this.ctx.fillStyle = g;
-      } else {
-        this.ctx.fillStyle = this.isDark ? '#1D1D22' : '#F3F3F7';
+        .viewPort({ x: 0, y: 0, width: 36, height: 36 })
+        .width(this.sizeVp).height(this.sizeVp)
       }
-      this.ctx.fill();
-
-      this.ctx.strokeStyle = this.isDark ? (lit ? '#3A3D4A' : '#2A2A32') : (lit ? '#D5DCE8' : '#E3E3E9');
-      this.ctx.lineWidth = 0.8;
-      this.ctx.stroke();
-    }
-
-    const fg: string = lit
-      ? (this.isDark ? '#E8ECF6' : '#273042')
-      : (this.isDark ? '#787882' : '#8E8E96');
-    const screenFill: string = lit
-      ? (this.isDark ? '#3B5BDB' : '#4C6EF5')
-      : 'transparent';
-
-    this.ctx.strokeStyle = fg;
-    this.ctx.fillStyle = fg;
-    this.ctx.lineWidth = 1.65;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
-    const kind: string = this.detectKind();
-    if (kind === 'linux_ubuntu') {
-      this.ctx.fillStyle = lit ? '#E95420' : (this.isDark ? '#3D3D44' : '#C9C9D1');
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
-      this.ctx.lineWidth = 1.7;
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 7.0, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.fillStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
-      for (let i = 0; i < 3; i++) {
-        const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
-        this.ctx.beginPath();
-        this.ctx.arc(18.0 + Math.cos(a) * 7.0, 18.0 + Math.sin(a) * 7.0, 1.8, 0, Math.PI * 2);
-        this.ctx.fill();
-      }
-    } else if (kind === 'linux_debian') {
-      this.ctx.fillStyle = lit ? '#D70A53' : (this.isDark ? '#3D3D44' : '#C9C9D1');
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#8E8E96' : '#F3F3F7');
-      this.ctx.lineWidth = 1.8;
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 6.4, -Math.PI * 0.85, Math.PI * 0.85);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 3.2, Math.PI * 0.1, Math.PI * 1.5);
-      this.ctx.stroke();
-    } else if (kind === 'linux_arch') {
-      this.ctx.fillStyle = lit ? '#1793D1' : (this.isDark ? '#3D3D44' : '#C9C9D1');
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.fillStyle = lit ? '#FFFFFF' : (this.isDark ? '#A6A6AE' : '#F3F3F7');
-      this.ctx.beginPath();
-      this.ctx.moveTo(18.0, 9.6);
-      this.ctx.lineTo(26.0, 26.0);
-      this.ctx.lineTo(20.8, 23.4);
-      this.ctx.lineTo(18.0, 26.8);
-      this.ctx.lineTo(15.2, 23.4);
-      this.ctx.lineTo(10.0, 26.0);
-      this.ctx.closePath();
-      this.ctx.fill();
-    } else if (kind === 'linux_nixos') {
-      this.ctx.fillStyle = lit ? '#5277C3' : (this.isDark ? '#3D3D44' : '#C9C9D1');
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 18.0, 10.8, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.strokeStyle = lit ? '#FFFFFF' : (this.isDark ? '#A6A6AE' : '#F3F3F7');
-      this.ctx.lineWidth = 1.8;
-      for (let i = 0; i < 3; i++) {
-        const a = (i * Math.PI) / 3 + Math.PI / 6;
-        this.ctx.beginPath();
-        this.ctx.moveTo(18.0 - Math.cos(a) * 7.0, 18.0 - Math.sin(a) * 7.0);
-        this.ctx.lineTo(18.0 + Math.cos(a) * 7.0, 18.0 + Math.sin(a) * 7.0);
-        this.ctx.stroke();
-      }
-    } else if (kind === 'linux') {
-      // Stacked dual server chassis with lit/unlit LEDs.
-      drawRoundedRectPath(this.ctx, 8.5, 9.5, 19.0, 7.2, 2.2);
-      this.ctx.stroke();
-      drawRoundedRectPath(this.ctx, 8.5, 19.3, 19.0, 7.2, 2.2);
-      this.ctx.stroke();
-      this.ctx.fillStyle = lit ? '#22C55E' : fg;
-      this.ctx.beginPath();
-      this.ctx.arc(12.2, 13.1, 1.1, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.fillStyle = lit ? '#22D3EE' : fg;
-      this.ctx.beginPath();
-      this.ctx.arc(12.2, 22.9, 1.1, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.strokeStyle = fg;
-      this.ctx.beginPath();
-      this.ctx.moveTo(20.5, 13.1);
-      this.ctx.lineTo(24.2, 13.1);
-      this.ctx.moveTo(20.5, 22.9);
-      this.ctx.lineTo(24.2, 22.9);
-      this.ctx.stroke();
-    } else if (kind === 'windows') {
-      // Monitor with 4-pane window grid.
-      drawRoundedRectPath(this.ctx, 8.5, 9.0, 19.0, 13.5, 2.2);
-      this.ctx.stroke();
-      this.ctx.lineWidth = 1.2;
-      this.ctx.beginPath();
-      this.ctx.moveTo(18.0, 11.8);
-      this.ctx.lineTo(18.0, 19.7);
-      this.ctx.moveTo(12.5, 15.75);
-      this.ctx.lineTo(23.5, 15.75);
-      this.ctx.stroke();
-      this.ctx.lineWidth = 1.65;
-      this.ctx.beginPath();
-      this.ctx.moveTo(18.0, 22.5);
-      this.ctx.lineTo(18.0, 26.2);
-      this.ctx.moveTo(13.5, 26.2);
-      this.ctx.lineTo(22.5, 26.2);
-      this.ctx.stroke();
-    } else if (kind === 'mac_studio') {
-      // Sleek aluminum Mac Studio chassis + front slot & status LED.
-      drawRoundedRectPath(this.ctx, 7.4, 12.2, 21.2, 11.2, 3.2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(11.0, 17.8);
-      this.ctx.lineTo(16.2, 17.8);
-      this.ctx.stroke();
-      this.ctx.fillStyle = lit ? '#22C55E' : fg;
-      this.ctx.beginPath();
-      this.ctx.arc(23.8, 17.8, 1.15, 0, Math.PI * 2);
-      this.ctx.fill();
-    } else if (kind === 'mac_mini') {
-      // Compact square Mac mini with top light and front LED.
-      drawRoundedRectPath(this.ctx, 8.6, 12.8, 18.8, 10.4, 2.4);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 16.4, 1.6, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.fillStyle = lit ? '#22C55E' : fg;
-      this.ctx.beginPath();
-      this.ctx.arc(24.2, 19.6, 0.95, 0, Math.PI * 2);
-      this.ctx.fill();
-    } else if (kind === 'mac_pro') {
-      // Mac Pro tower with cheese-grater grid and top LED.
-      drawRoundedRectPath(this.ctx, 10.4, 7.2, 15.2, 21.6, 3.0);
-      this.ctx.stroke();
-      this.ctx.lineWidth = 1.05;
-      for (let r = 0; r < 3; r++) {
-        for (let c = 0; c < 2; c++) {
-          this.ctx.beginPath();
-          this.ctx.arc(15.2 + c * 5.6, 14.0 + r * 4.2, 1.35, 0, Math.PI * 2);
-          this.ctx.stroke();
-        }
-      }
-      this.ctx.fillStyle = lit ? '#22C55E' : fg;
-      this.ctx.beginPath();
-      this.ctx.arc(18.0, 10.0, 1.0, 0, Math.PI * 2);
-      this.ctx.fill();
-    } else if (kind === 'desktop') {
-      // iMac / desktop display with lit screen and stand.
-      this.ctx.save();
-      this.ctx.fillStyle = lit ? screenFill : 'transparent';
-      drawRoundedRectPath(this.ctx, 9.2, 8.2, 17.6, 12.0, 2.2);
-      this.ctx.fill();
-      this.ctx.restore();
-      drawRoundedRectPath(this.ctx, 8.6, 7.6, 18.8, 13.2, 2.4);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(18.0, 20.8);
-      this.ctx.lineTo(18.0, 24.6);
-      this.ctx.moveTo(13.4, 24.8);
-      this.ctx.lineTo(22.6, 24.8);
-      this.ctx.stroke();
     } else {
-      // Default MacBook silhouette with lit screen.
-      if (lit && this.tiled) {
-        this.ctx.save();
-        this.ctx.globalAlpha = this.isDark ? 0.25 : 0.14;
-        this.ctx.fillStyle = screenFill;
-        drawRoundedRectPath(this.ctx, 9.8, 10.3, 16.4, 11.2, 1.6);
-        this.ctx.fill();
-        this.ctx.restore();
+      Shape() {
+        if (kind === 'windows') {
+          Rect().width(19).height(13.5).radius(2.2).position({ x: 8.5, y: 9 })
+          Path().commands('M18 11.8V19.7M12.5 15.75H23.5').strokeWidth(1.2)
+          Path().commands('M18 22.5V26.2M13.5 26.2H22.5')
+        } else if (kind === 'mac_studio') {
+          Rect().width(21.2).height(11.2).radius(3.2).position({ x: 7.4, y: 12.2 })
+          Path().commands('M11 17.8H16.2')
+        } else if (kind === 'mac_mini') {
+          Rect().width(18.8).height(10.4).radius(2.4).position({ x: 8.6, y: 12.8 })
+          Circle().width(3.2).height(3.2).position({ x: 16.4, y: 14.8 })
+        } else {
+          Rect().width(15.2).height(21.6).radius(3).position({ x: 10.4, y: 7.2 })
+          ForEach([0, 1, 2, 3, 4, 5], (index: number) => {
+            Circle().width(2.7).height(2.7).strokeWidth(1.05)
+              .position({ x: 13.85 + (index % 2) * 5.6, y: 12.65 + Math.floor(index / 2) * 4.2 })
+          })
+        }
+        if (kind !== 'windows') {
+          Circle().width(2).height(2).strokeWidth(0).fill(this.isLitVisual() ? '#22C55E' : this.foreground())
+            .position({ x: kind === 'mac_pro' ? 17 : kind === 'mac_mini' ? 23.2 : 22.8,
+              y: kind === 'mac_pro' ? 9 : kind === 'mac_mini' ? 18.6 : 16.8 })
+        }
       }
-      drawRoundedRectPath(this.ctx, 9.2, 9.8, 17.6, 12.2, 2.0);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(6.4, 24.4);
-      this.ctx.lineTo(29.6, 24.4);
-      this.ctx.stroke();
+      .viewPort({ x: 0, y: 0, width: 36, height: 36 })
+      .width(this.sizeVp).height(this.sizeVp)
+      .fill(Color.Transparent).stroke(this.foreground()).strokeWidth(1.65).strokeLineCap(LineCapStyle.Round)
     }
-    this.ctx.globalAlpha = oldAlpha;
+  }
 
-    if (this.showDot) {
-      const cx: number = this.tiled ? 30.2 : 29.5;
-      const cy: number = this.tiled ? 30.2 : 29.5;
-      // Cutout halo
-      this.ctx.fillStyle = tileBgCutout;
-      this.ctx.beginPath();
-      this.ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
-      this.ctx.fill();
-
-      if (state === 'online') {
-        this.ctx.fillStyle = '#22C55E';
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
-        this.ctx.fill();
-      } else if (state === 'slow' || state === 'paused') {
-        this.ctx.fillStyle = '#F59E0B';
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
-        this.ctx.fill();
-      } else if (state === 'connecting') {
-        // Pulsing connecting dot (halo grows and fades; core breathes), paused with the app.
-        const pulse: number = this.backgroundPaused ? 0.5 : (0.5 + 0.5 * Math.sin(this.dotPhase));
-        const haloR: number = 3.6 * (1.0 + 0.715 * pulse);
-        this.ctx.save();
-        this.ctx.globalAlpha = 0.34 * (1.0 - pulse);
-        this.ctx.fillStyle = '#F59E0B';
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
-        this.ctx.fill();
-        this.ctx.globalAlpha = 0.48 + 0.52 * pulse;
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
-        this.ctx.fill();
-        this.ctx.restore();
-      } else if (state === 'unreachable') {
-        this.ctx.fillStyle = '#DC2626';
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
-        this.ctx.fill();
-      } else {
-        this.ctx.strokeStyle = this.isDark ? '#6E6E77' : '#9A9AA2';
-        this.ctx.lineWidth = 1.6;
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
-        this.ctx.stroke();
-      }
-    }
-
-    this.ctx.restore();
+  private dotColor(state: string): string {
+    if (state === 'online') return '#22C55E';
+    if (state === 'slow' || state === 'paused') return '#F59E0B';
+    if (state === 'unreachable') return '#DC2626';
+    return 'transparent';
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawBadge();
-        this.syncDotTimer();
-      })
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Stack() {
+        if (this.tiled) {
+          Row()
+            .width(this.sizeVp * 34 / 36).height(this.sizeVp * 34 / 36)
+            .linearGradient({ direction: GradientDirection.Bottom, colors: [[this.tileColor(true), 0], [this.tileColor(false), 1]] })
+            .border({ width: this.sizeVp * 0.8 / 36, radius: this.sizeVp * 9.5 / 36,
+              color: this.isDark ? (this.isLitVisual() ? '#3A3D4A' : '#2A2A32') : (this.isLitVisual() ? '#D5DCE8' : '#E3E3E9') })
+        }
+        this.device(this.detectKind())
+      }
+      .width(this.sizeVp).height(this.sizeVp)
+      .opacity(this.visualState() === 'connecting' || this.visualState() === 'paused' ? 0.9 : 1)
+      if (this.showDot) {
+        Stack() {
+          if (this.visualState() === 'connecting') {
+            LoadingProgress().color('#F59E0B').width('85%').height('85%')
+          } else {
+            Circle()
+              .width('69%').height('69%')
+              .fill(this.dotColor(this.visualState()))
+              .stroke(this.isDark ? '#6E6E77' : '#9A9AA2')
+              .strokeWidth(this.dotColor(this.visualState()) === 'transparent' ? this.sizeVp * 1.6 / 36 : 0)
+          }
+        }
+        .width(this.sizeVp * 10.4 / 36)
+        .height(this.sizeVp * 10.4 / 36)
+        .backgroundColor(this.isDark ? '#17171A' : '#FFFFFF')
+        .borderRadius(this.sizeVp)
+        .margin({ right: this.sizeVp * (this.tiled ? 0.6 : 1.3) / 36, bottom: this.sizeVp * (this.tiled ? 0.6 : 1.3) / 36 })
+        .hitTestBehavior(HitTestMode.None)
+      }
+    }
   }
 }
 
@@ -1223,20 +699,10 @@ export struct FolderBadgeIconView {
 
 @Component
 export struct SharedGitDeliveryGlyphView {
-  @Prop @Watch('redraw') state: string = 'branch'; // 'merged' | 'pr_open' | 'pushed' | 'unpushed' | 'dirty' | 'branch'
-  @Prop @Watch('redraw') sizeVp: number = 15;
-  @Prop @Watch('redraw') color: string = '';
-  @Prop @Watch('redraw') isDark: boolean = false;
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawGit();
-    }
-  }
+  @Prop state: string = 'branch'; // 'merged' | 'pr_open' | 'pushed' | 'unpushed' | 'dirty' | 'branch'
+  @Prop sizeVp: number = 15;
+  @Prop color: string = '';
+  @Prop isDark: boolean = false;
 
   private resolvedColor(): string {
     if (this.color.length > 0) return this.color;
@@ -1248,99 +714,26 @@ export struct SharedGitDeliveryGlyphView {
     return p.inkSecondary;
   }
 
-  private drawGit(): void {
-    const s: number = Math.max(11, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    this.ctx.save();
-    const k: number = s / 16.0;
-    this.ctx.scale(k, k);
-
-    const col: string = this.resolvedColor();
-    this.ctx.strokeStyle = col;
-    this.ctx.fillStyle = col;
-    this.ctx.lineWidth = 1.45;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
+  private commands(): string {
     if (this.state === 'merged') {
-      this.ctx.beginPath();
-      this.ctx.arc(4.2, 3.6, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(4.2, 12.4, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(11.8, 8.8, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(4.2, 5.3);
-      this.ctx.lineTo(4.2, 10.7);
-      this.ctx.moveTo(4.2, 5.3);
-      this.ctx.quadraticCurveTo(4.5, 8.8, 10.1, 8.8);
-      this.ctx.stroke();
+      return 'M2.5 3.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.5 12.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM10.1 8.8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.2 5.3L4.2 10.7M4.2 5.3Q4.5 8.8 10.1 8.8';
     } else if (this.state === 'pr_open' || this.state === 'open') {
-      this.ctx.beginPath();
-      this.ctx.arc(4.2, 3.6, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(4.2, 12.4, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(11.8, 12.4, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(4.2, 5.3);
-      this.ctx.lineTo(4.2, 10.7);
-      this.ctx.moveTo(11.8, 10.7);
-      this.ctx.lineTo(11.8, 5.6);
-      this.ctx.quadraticCurveTo(11.8, 3.6, 9.8, 3.6);
-      this.ctx.lineTo(7.8, 3.6);
-      this.ctx.moveTo(9.3, 2.1);
-      this.ctx.lineTo(7.6, 3.6);
-      this.ctx.lineTo(9.3, 5.1);
-      this.ctx.stroke();
+      return 'M2.5 3.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.5 12.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM10.1 12.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.2 5.3L4.2 10.7M11.8 10.7L11.8 5.6Q11.8 3.6 9.8 3.6L7.8 3.6M9.3 2.1L7.6 3.6L9.3 5.1';
     } else if (this.state === 'unpushed' || this.state === 'ahead' || this.state === 'dirty') {
-      // Git commit node with upward push arrow
-      this.ctx.beginPath();
-      this.ctx.arc(8.0, 10.6, 2.2, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(8.0, 8.4);
-      this.ctx.lineTo(8.0, 2.6);
-      this.ctx.moveTo(5.4, 5.1);
-      this.ctx.lineTo(8.0, 2.5);
-      this.ctx.lineTo(10.6, 5.1);
-      this.ctx.stroke();
+      return 'M5.8 10.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM8.0 8.4L8.0 2.6M5.4 5.1L8.0 2.5L10.6 5.1';
     } else {
-      // Standard git branch Octicon
-      this.ctx.beginPath();
-      this.ctx.arc(4.5, 3.5, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(4.5, 12.5, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.arc(11.5, 5.2, 1.7, 0, Math.PI * 2);
-      this.ctx.stroke();
-      this.ctx.beginPath();
-      this.ctx.moveTo(4.5, 5.2);
-      this.ctx.lineTo(4.5, 10.8);
-      this.ctx.moveTo(11.5, 6.9);
-      this.ctx.quadraticCurveTo(11.5, 9.4, 4.5, 9.6);
-      this.ctx.stroke();
+      return 'M2.8 3.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.8 12.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM9.8 5.2a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.5 5.2L4.5 10.8M11.5 6.9Q11.5 9.4 4.5 9.6';
     }
-
-    this.ctx.restore();
   }
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawGit();
-      })
+    Shape() {
+      Path().commands(this.commands())
+        .fill(Color.Transparent).stroke(this.resolvedColor()).strokeWidth(1.45)
+        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+    }
+    .viewPort({ x: 0, y: 0, width: 16, height: 16 })
+    .width(this.sizeVp).height(this.sizeVp)
   }
 }
 
@@ -1445,67 +838,36 @@ export struct RunningTitleView {
 // --- ActivityBarView: declarative sweeping activity bar (Overview running tile, 1.7s loop) ---
 
 @Component
+struct ActivitySweep {
+  @Prop fillColor: string;
+  @State private runX: string = '-38%';
+
+  build() {
+    Row()
+      .width('38%').height(3)
+      .borderRadius(1.5)
+      .backgroundColor(this.fillColor)
+      .margin({ left: this.runX })
+      .onAppear(() => {
+        this.getUIContext().animateTo({ duration: 1700, iterations: -1, curve: Curve.EaseInOut },
+          () => { this.runX = '100%'; });
+      })
+  }
+}
+
+@Component
 export struct ActivityBarView {
-  @Prop @Watch('onPausedChanged') paused: boolean = false;
+  @Prop paused: boolean = false;
   @Prop trackColor: string = '#F4F4F7';
   @Prop fillColor: string = '#5F6B85';
-  @State runX: string = '50%';
-  private started: boolean = false;
-  private startTimer: number = -1;
-
-  aboutToAppear(): void {
-    this.onPausedChanged();
-  }
-
-  aboutToDisappear(): void {
-    if (this.startTimer >= 0) {
-      clearTimeout(this.startTimer);
-      this.startTimer = -1;
-    }
-    this.started = false;
-  }
-
-  private onPausedChanged(): void {
-    if (this.paused) {
-      this.started = false;
-      if (this.startTimer >= 0) {
-        clearTimeout(this.startTimer);
-        this.startTimer = -1;
-      }
-      this.runX = '50%';
-      return;
-    }
-    this.startLoop();
-  }
-
-  private startLoop(): void {
-    if (this.started) return;
-    this.started = true;
-    if (this.startTimer >= 0) clearTimeout(this.startTimer);
-    this.runX = '-38%';
-    this.startTimer = setTimeout(() => {
-      this.startTimer = -1;
-      if (this.paused) {
-        this.started = false;
-        return;
-      }
-      this.getUIContext().animateTo(
-        { duration: 1700, iterations: -1, curve: Curve.EaseInOut },
-        () => {
-          this.runX = '100%';
-        }
-      );
-    }, 16);
-  }
 
   build() {
     Row() {
-      Row()
-        .width('38%')
-        .height(3)
-        .borderRadius(1.5)
-        .backgroundColor(this.fillColor)
-        .margin({ left: this.runX })
+      if (this.paused) {
+        Row().width('38%').height(3).borderRadius(1.5).backgroundColor(this.fillColor).margin({ left: '50%' })
+      } else {
+        ActivitySweep({ fillColor: this.fillColor })
+      }
     }
     .width('100%')
     .height(3)
@@ -1564,6 +926,8 @@ export struct RunningWaveDotsView {
 function resolveSystemSymbol(rawName: string): Resource | null {
   const n: string = rawName.trim().toLowerCase();
   switch (n) {
+    case 'faceid':
+      return $r('sys.symbol.person_filled_viewfinder');
     case 'arrow.clockwise':
     case 'refresh':
       return $r('sys.symbol.arrow_clockwise');
@@ -2031,81 +1395,14 @@ export struct HermeshSegmentControl {
   }
 }
 
-// --- Unified Crisp Vector Icon Component: HermeshSymbol (Native HarmonyOS SymbolGlyph + minimal Canvas fallback) ---
+// --- Unified Crisp Vector Icon Component: HermeshSymbol (Native HarmonyOS SymbolGlyph + business vectors) ---
 
 @Component
 export struct HermeshSymbol {
-  @Prop @Watch('redraw') name: string = '';
-  @Prop @Watch('redraw') sizeVp: number = 18;
-  @Prop @Watch('redraw') color: string = '#111113';
-  @Prop @Watch('redraw') strokeWidth: number = 1.75;
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  redraw(): void {
-    if (this.ready && resolveSystemSymbol(this.name) === null) {
-      this.drawSymbol();
-    }
-  }
-
-  private drawSymbol(): void {
-    const s: number = Math.max(8, this.sizeVp);
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, s, s);
-    ctx.save();
-    const k: number = s / 24.0;
-    ctx.scale(k, k);
-    ctx.strokeStyle = this.color;
-    ctx.fillStyle = this.color;
-    ctx.lineWidth = this.strokeWidth * (24.0 / Math.max(15.0, Math.min(24.0, s)));
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    const n: string = this.name.trim().toLowerCase();
-
-    if (n === 'faceid') {
-      ctx.beginPath();
-      ctx.moveTo(4.2, 8.2); ctx.lineTo(4.2, 5.8); ctx.quadraticCurveTo(4.2, 4.2, 5.8, 4.2); ctx.lineTo(8.2, 4.2);
-      ctx.moveTo(15.8, 4.2); ctx.lineTo(18.2, 4.2); ctx.quadraticCurveTo(19.8, 4.2, 19.8, 5.8); ctx.lineTo(19.8, 8.2);
-      ctx.moveTo(19.8, 15.8); ctx.lineTo(19.8, 18.2); ctx.quadraticCurveTo(19.8, 19.8, 18.2, 19.8); ctx.lineTo(15.8, 19.8);
-      ctx.moveTo(8.2, 19.8); ctx.lineTo(5.8, 19.8); ctx.quadraticCurveTo(4.2, 19.8, 4.2, 18.2); ctx.lineTo(4.2, 15.8);
-      ctx.moveTo(9.0, 9.2); ctx.lineTo(9.0, 11.0);
-      ctx.moveTo(15.0, 9.2); ctx.lineTo(15.0, 11.0);
-      ctx.moveTo(12.0, 9.4); ctx.lineTo(12.0, 13.0); ctx.lineTo(11.0, 13.0);
-      ctx.moveTo(9.0, 15.4); ctx.quadraticCurveTo(12.0, 17.6, 15.0, 15.4);
-      ctx.stroke();
-    } else if (n === 'git.branch' || n === 'arrow.triangle.branch') {
-      ctx.beginPath();
-      ctx.arc(7.0, 5.6, 2.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(7.0, 18.4, 2.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(17.0, 8.0, 2.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(7.0, 7.8); ctx.lineTo(7.0, 16.2);
-      ctx.moveTo(17.0, 10.2); ctx.quadraticCurveTo(17.0, 14.0, 7.0, 14.2);
-      ctx.stroke();
-    } else if (n === 'terminal') {
-      drawRoundedRectPath(ctx, 3.6, 4.8, 16.8, 14.4, 2.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(7.2, 9.2); ctx.lineTo(10.2, 12.0); ctx.lineTo(7.2, 14.8);
-      ctx.moveTo(12.2, 14.8); ctx.lineTo(16.4, 14.8);
-      ctx.stroke();
-    } else {
-      // Clean fallback circle dot so unknown symbol names never look broken
-      ctx.beginPath();
-      ctx.arc(12.0, 12.0, 5.0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }
+  @Prop name: string = '';
+  @Prop sizeVp: number = 18;
+  @Prop color: string = '#111113';
+  @Prop strokeWidth: number = 1.75;
 
   private hasCutout(): boolean {
     return ['xmark.circle.fill', 'checkmark.circle.fill', 'info.circle.fill', 'exclamationmark.circle.fill',
@@ -2127,14 +1424,20 @@ export struct HermeshSymbol {
         .renderingStrategy(this.hasCutout() ? SymbolRenderingStrategy.MULTIPLE_COLOR : SymbolRenderingStrategy.SINGLE)
         .fontColor(this.hasCutout() ? [this.color, '#FFFFFF'] : [this.color])
         .fontWeight(this.strokeWidth >= 1.75 ? FontWeight.Medium : FontWeight.Regular)
+    } else if (this.name.trim().toLowerCase() === 'terminal') {
+      Shape() {
+        Path().commands('M6.2 4.8H17.8Q20.4 4.8 20.4 7.4V16.6Q20.4 19.2 17.8 19.2H6.2Q3.6 19.2 3.6 16.6V7.4Q3.6 4.8 6.2 4.8ZM7.2 9.2L10.2 12L7.2 14.8M12.2 14.8H16.4')
+          .fill(Color.Transparent).stroke(this.color)
+          .strokeWidth(this.strokeWidth * 24 / Math.max(15, Math.min(24, this.sizeVp)))
+          .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+      }
+      .viewPort({ x: 0, y: 0, width: 24, height: 24 })
+      .width(this.sizeVp).height(this.sizeVp)
+    } else if (['git.branch', 'arrow.triangle.branch'].includes(this.name.trim().toLowerCase())) {
+      SharedGitDeliveryGlyphView({ sizeVp: this.sizeVp, color: this.color })
     } else {
-      Canvas(this.ctx)
-        .width(this.sizeVp)
-        .height(this.sizeVp)
-        .onReady(() => {
-          this.ready = true;
-          this.drawSymbol();
-        })
+      SymbolGlyph($r('sys.symbol.circle')).fontSize(this.sizeVp * 0.6).fontColor([this.color])
+        .width(this.sizeVp).height(this.sizeVp)
     }
   }
 }

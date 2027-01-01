@@ -2190,7 +2190,7 @@ export struct ScreenControlOverlay {
                 .fontColor($r('app.color.fixed_light_content'))
                 .layoutWeight(1)
 
-              Stack({ alignContent: Alignment.Center }) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -2198,6 +2198,7 @@ export struct ScreenControlOverlay {
                   strokeWidth: 2.0,
                 })
               }
+              .padding(0)
               .width(30)
               .height(30)
               .borderRadius(15)
@@ -2545,7 +2546,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarCollapseButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'collapse.diagonal',
         sizeVp: 16,
@@ -2553,6 +2554,8 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2607,7 +2610,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarModeButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: this.screenMode === 'trackpad' ? 'cursor.motion' : 'hand.tap',
         sizeVp: 17,
@@ -2615,6 +2618,8 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2626,7 +2631,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarPanButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'hand.raised',
         sizeVp: 17,
@@ -2634,6 +2639,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2646,7 +2652,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarFitButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'viewfinder',
         sizeVp: 17,
@@ -2654,6 +2660,8 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2665,7 +2673,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarKeyboardButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'keyboard',
         sizeVp: 17,
@@ -2673,6 +2681,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2693,7 +2702,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarCloseButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'xmark',
         sizeVp: 16,
@@ -2701,6 +2710,8 @@ export struct ScreenControlOverlay {
         strokeWidth: 2.0,
       })
     }
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2832,7 +2843,7 @@ export struct ScreenControlOverlay {
           this.renderKeyButton('backspace')
           this.renderKeyButton('return')
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'keyboard.chevron.down',
               sizeVp: 17,
@@ -2840,6 +2851,7 @@ export struct ScreenControlOverlay {
               strokeWidth: 1.85,
             })
           }
+          .padding(0)
           .width(40)
           .height(34)
           .backgroundColor('#1FFFFFFF')
@@ -3624,7 +3636,7 @@ export struct PairingApprovalSheetView {
 
       Row() {
         Blank()
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -3632,6 +3644,7 @@ export struct PairingApprovalSheetView {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
@@ -4125,18 +4138,22 @@ export struct PairingApprovalSheetView {
       this.renderSheetGrabber()
 
       Row() {
-        Row({ space: 4 }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.1,
-          })
-          Text(L('Back'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.1,
+            })
+            Text(L('Back'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
           this.subPage = '';
@@ -4225,41 +4242,47 @@ export struct PairingApprovalSheetView {
                                   .color(this.palette.separator)
                               }
 
-                              Row({ space: 12 }) {
-                                FolderBadgeIconView({
-                                  sizeVp: 24,
-                                  color: this.palette.brandAccent,
-                                  badge: this.projectFolderBadgeKind(proj),
-                                  cutoutHex: this.palette.surface,
-                                })
+                              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                                Row({ space: 12 }) {
+                                  FolderBadgeIconView({
+                                    sizeVp: 24,
+                                    color: this.palette.brandAccent,
+                                    badge: this.projectFolderBadgeKind(proj),
+                                    cutoutHex: this.palette.surface,
+                                  })
 
-                                Column({ space: 2 }) {
-                                  Text(proj.projectId)
-                                    .fontSize(14.5)
-                                    .fontWeight(FontWeight.Medium)
-                                    .fontColor(this.palette.ink)
-                                  if (proj.path.length > 0) {
-                                    Text(proj.path)
-                                      .fontFamily('monospace')
-                                      .fontSize(11.5)
-                                      .fontColor(this.palette.inkSecondary)
-                                      .maxLines(1)
+                                  Column({ space: 2 }) {
+                                    Text(proj.projectId)
+                                      .fontSize(14.5)
+                                      .fontWeight(FontWeight.Medium)
+                                      .fontColor(this.palette.ink)
+                                    if (proj.path.length > 0) {
+                                      Text(proj.path)
+                                        .fontFamily('monospace')
+                                        .fontSize(11.5)
+                                        .fontColor(this.palette.inkSecondary)
+                                        .maxLines(1)
+                                    }
+                                  }
+                                  .alignItems(HorizontalAlign.Start)
+                                  .layoutWeight(1)
+
+                                  if (this.isProjectChecked(`${proj.machineId}/${proj.projectId}`)) {
+                                    HermeshSymbol({
+                                      name: 'checkmark',
+                                      sizeVp: 16,
+                                      color: this.palette.brandAccent,
+                                      strokeWidth: 2.2,
+                                    })
                                   }
                                 }
-                                .alignItems(HorizontalAlign.Start)
-                                .layoutWeight(1)
-
-                                if (this.isProjectChecked(`${proj.machineId}/${proj.projectId}`)) {
-                                  HermeshSymbol({
-                                    name: 'checkmark',
-                                    sizeVp: 16,
-                                    color: this.palette.brandAccent,
-                                    strokeWidth: 2.2,
-                                  })
-                                }
+                                .width('100%')
                               }
+                              .borderRadius(0)
+                              .backgroundColor(Color.Transparent)
                               .width('100%')
                               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                              .accessibilitySelected(this.isProjectChecked(`${proj.machineId}/${proj.projectId}`))
                               .onClick(() => {
                                 this.toggleProjectKey(`${proj.machineId}/${proj.projectId}`);
                               })
@@ -4300,18 +4323,22 @@ export struct PairingApprovalSheetView {
       this.renderSheetGrabber()
 
       Row() {
-        Row({ space: 4 }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.1,
-          })
-          Text(L('Back'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.1,
+            })
+            Text(L('Back'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
           this.subPage = '';
@@ -4382,27 +4409,33 @@ export struct PairingApprovalSheetView {
                           .color(this.palette.separator)
                       }
 
-                      Row({ space: 12 }) {
-                        AgentLogoView({
-                          agentId: agId,
-                          sizeVp: 26,
-                          isDark: this.palette.isDark,
-                        })
-                        Text(codingAgentTitle(agId))
-                          .fontSize(14.5)
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                        if (this.isAgentChecked(agId)) {
-                          HermeshSymbol({
-                            name: 'checkmark',
-                            sizeVp: 16,
-                            color: this.palette.brandAccent,
-                            strokeWidth: 2.2,
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Row({ space: 12 }) {
+                          AgentLogoView({
+                            agentId: agId,
+                            sizeVp: 26,
+                            isDark: this.palette.isDark,
                           })
+                          Text(codingAgentTitle(agId))
+                            .fontSize(14.5)
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (this.isAgentChecked(agId)) {
+                            HermeshSymbol({
+                              name: 'checkmark',
+                              sizeVp: 16,
+                              color: this.palette.brandAccent,
+                              strokeWidth: 2.2,
+                            })
+                          }
                         }
+                        .width('100%')
                       }
+                      .borderRadius(0)
+                      .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                      .accessibilitySelected(this.isAgentChecked(agId))
                       .onClick(() => {
                         this.toggleAgentId(agId);
                       })
@@ -5173,7 +5206,7 @@ export struct JoinMatchOverlay {
         // Top-right 30x30 circular neutral dismiss button
         Row() {
           Blank()
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -5181,6 +5214,7 @@ export struct JoinMatchOverlay {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)

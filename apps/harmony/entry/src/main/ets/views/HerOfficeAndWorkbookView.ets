@@ -1185,7 +1185,7 @@ export struct HerOfficeSheetView {
         .margin({ top: 8, bottom: 4 })
 
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -1193,11 +1193,13 @@ export struct HerOfficeSheetView {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.handleClose();
         })
@@ -1221,7 +1223,7 @@ export struct HerOfficeSheetView {
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
 
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'arrow.clockwise',
             sizeVp: 15,
@@ -1229,12 +1231,14 @@ export struct HerOfficeSheetView {
             strokeWidth: 1.9,
           })
         }
+        .padding(0)
         .width(34)
         .height(34)
         .borderRadius(17)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .enabled(!this.working && !this.editing)
+        .accessibilityText(L('Refresh'))
         .onClick(() => {
           this.handleRefresh();
         })
@@ -1281,41 +1285,43 @@ export struct HerOfficeSheetView {
           }
 
           if (this.hasPendingUpdate) {
-            Row({ space: 5 }) {
-              HermeshSymbol({
-                name: 'arrow.up',
-                sizeVp: 13.5,
-                color: this.palette.fixedLight,
-                strokeWidth: 2.1,
-              })
-              Text(L('Sync'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.fixed_light_content'))
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 5 }) {
+                HermeshSymbol({
+                  name: 'arrow.up',
+                  sizeVp: 13.5,
+                  color: this.palette.fixedLight,
+                  strokeWidth: 2.1,
+                })
+                Text(L('Sync'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.fixed_light_content'))
+              }
             }
             .height(32)
             .padding({ left: 12, right: 13 })
-            .alignItems(VerticalAlign.Center)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .onClick(() => {
               this.handleSyncDraft();
             })
 
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'square.and.arrow.up',
-                sizeVp: 13.5,
-                color: this.palette.ink,
-              })
-              Text(L('Export offline copy'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'square.and.arrow.up',
+                  sizeVp: 13.5,
+                  color: this.palette.ink,
+                })
+                Text(L('Export offline copy'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
             }
             .height(32)
             .padding({ left: 11, right: 12 })
-            .alignItems(VerticalAlign.Center)
             .backgroundColor(this.palette.surface)
             .borderRadius(10)
             .border({ width: 0.5, color: this.palette.border })
@@ -1324,20 +1330,21 @@ export struct HerOfficeSheetView {
             })
           } else {
             if (this.openedStateJson.length > 0 && this.currentPixelMap !== null) {
-              Row({ space: 6 }) {
-                HermeshSymbol({
-                  name: 'checklist',
-                  sizeVp: 13.5,
-                  color: this.palette.ink,
-                })
-                Text(L('Review'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 6 }) {
+                  HermeshSymbol({
+                    name: 'checklist',
+                    sizeVp: 13.5,
+                    color: this.palette.ink,
+                  })
+                  Text(L('Review'))
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                }
               }
               .height(32)
               .padding({ left: 11, right: 12 })
-              .alignItems(VerticalAlign.Center)
               .backgroundColor(this.palette.surface)
               .borderRadius(10)
               .border({ width: 0.5, color: this.palette.border })
@@ -1347,20 +1354,21 @@ export struct HerOfficeSheetView {
             }
 
             if (this.currentPixelMap !== null) {
-              Row({ space: 6 }) {
-                HermeshSymbol({
-                  name: 'arrowshape.turn.up.left',
-                  sizeVp: 13.5,
-                  color: this.palette.brandAccent,
-                })
-                Text(L('Quote in chat'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 6 }) {
+                  HermeshSymbol({
+                    name: 'arrowshape.turn.up.left',
+                    sizeVp: 13.5,
+                    color: this.palette.brandAccent,
+                  })
+                  Text(L('Quote in chat'))
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.brandAccent)
+                }
               }
               .height(32)
               .padding({ left: 11, right: 12 })
-              .alignItems(VerticalAlign.Center)
               .backgroundColor(this.palette.surface)
               .borderRadius(10)
               .border({ width: 0.5, color: this.palette.border })
@@ -1371,20 +1379,21 @@ export struct HerOfficeSheetView {
           }
 
           if (this.openedStateJson.length > 0) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'magnifyingglass',
-                sizeVp: 13.5,
-                color: this.palette.ink,
-              })
-              Text(L('Replace'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'magnifyingglass',
+                  sizeVp: 13.5,
+                  color: this.palette.ink,
+                })
+                Text(L('Replace'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
             }
             .height(32)
             .padding({ left: 11, right: 12 })
-            .alignItems(VerticalAlign.Center)
             .backgroundColor(this.palette.surface)
             .borderRadius(10)
             .border({ width: 0.5, color: this.palette.border })
@@ -1448,7 +1457,7 @@ export struct HerOfficeSheetView {
 
         Blank()
 
-        Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           Text(L('Replace'))
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
@@ -1456,7 +1465,6 @@ export struct HerOfficeSheetView {
         }
         .height(34)
         .padding({ left: 14, right: 14 })
-        .alignItems(VerticalAlign.Center)
         .backgroundColor(this.canSubmitReplace() ? this.palette.brandAccent : this.palette.surfaceElevated)
         .borderRadius(9)
         .enabled(this.canSubmitReplace())
@@ -1563,7 +1571,7 @@ export struct HerOfficeSheetView {
         }
 
         Row({ space: 4 }) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'minus',
               sizeVp: 12,
@@ -1571,6 +1579,9 @@ export struct HerOfficeSheetView {
               strokeWidth: 2.0,
             })
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width(26)
           .height(26)
           .enabled(this.zoomScale > 1.01)
@@ -1588,7 +1599,7 @@ export struct HerOfficeSheetView {
               this.adjustZoom(0, true);
             })
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 12,
@@ -1596,9 +1607,13 @@ export struct HerOfficeSheetView {
               strokeWidth: 2.0,
             })
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
           .width(26)
           .height(26)
           .enabled(this.zoomScale < 3.99)
+          .accessibilityText(L('Zoom In'))
           .onClick(() => {
             this.adjustZoom(0.25, false);
           })
@@ -1687,20 +1702,23 @@ export struct HerOfficeSheetView {
   @Builder
   renderBottomPager() {
     Row() {
-      Row({ space: 4 }) {
-        HermeshSymbol({
-          name: 'chevron.left',
-          sizeVp: 14,
-          color: this.canGoPrevPage() ? this.palette.brandAccent : this.palette.inkTertiary,
-          strokeWidth: 2.0,
-        })
-        Text(L('Previous'))
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.canGoPrevPage() ? this.palette.brandAccent : this.palette.inkTertiary)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 4 }) {
+          HermeshSymbol({
+            name: 'chevron.left',
+            sizeVp: 14,
+            color: this.canGoPrevPage() ? this.palette.brandAccent : this.palette.inkTertiary,
+            strokeWidth: 2.0,
+          })
+          Text(L('Previous'))
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.canGoPrevPage() ? this.palette.brandAccent : this.palette.inkTertiary)
+        }
       }
+      .borderRadius(0)
+      .backgroundColor(Color.Transparent)
       .padding({ top: 6, bottom: 6, right: 12 })
-      .alignItems(VerticalAlign.Center)
       .enabled(this.canGoPrevPage())
       .onClick(() => {
         this.handleStepPage(-1);
@@ -1753,7 +1771,7 @@ export struct HerOfficeSheetView {
           .margin({ top: 8, bottom: 4 })
 
         Row({ space: 12 }) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -1761,12 +1779,14 @@ export struct HerOfficeSheetView {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(!this.reviewBusy)
+          .accessibilityText(L('Close'))
           .onClick(() => {
             this.handleCloseReview();
           })
@@ -1824,21 +1844,22 @@ export struct HerOfficeSheetView {
       Scroll() {
         Column({ space: 12 }) {
           if (this.reviewData!.revision !== this.revision) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'arrow.clockwise',
-                sizeVp: 13.5,
-                color: this.palette.fixedLight,
-                strokeWidth: 2.0,
-              })
-              Text(L('Refresh'))
-                .fontSize(13)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.fixed_light_content'))
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'arrow.clockwise',
+                  sizeVp: 13.5,
+                  color: this.palette.fixedLight,
+                  strokeWidth: 2.0,
+                })
+                Text(L('Refresh'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.fixed_light_content'))
+              }
             }
             .height(34)
             .padding({ left: 14, right: 14 })
-            .alignItems(VerticalAlign.Center)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .onClick(() => {
@@ -1867,20 +1888,21 @@ export struct HerOfficeSheetView {
                   })
                 }
                 if (this.reviewData!.lastUndoEdit !== null) {
-                  Row({ space: 6 }) {
-                    HermeshSymbol({
-                      name: 'arrow.uturn.backward',
-                      sizeVp: 13.5,
-                      color: this.reviewBusy ? this.palette.inkTertiary : this.palette.ink,
-                    })
-                    Text(`${L('Undo')} v${this.reviewData!.lastUndoEdit!}`)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.ink)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 6 }) {
+                      HermeshSymbol({
+                        name: 'arrow.uturn.backward',
+                        sizeVp: 13.5,
+                        color: this.reviewBusy ? this.palette.inkTertiary : this.palette.ink,
+                      })
+                      Text(`${L('Undo')} v${this.reviewData!.lastUndoEdit!}`)
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.ink)
+                    }
                   }
                   .height(34)
                   .padding({ left: 12, right: 13 })
-                  .alignItems(VerticalAlign.Center)
                   .backgroundColor(this.palette.surface)
                   .borderRadius(10)
                   .border({ width: 0.5, color: this.palette.border })
@@ -2012,21 +2034,22 @@ export struct HerOfficeSheetView {
   @Builder
   renderReviewDecisionRow(numericId: number) {
     Row({ space: 10 }) {
-      Row({ space: 6 }) {
-        HermeshSymbol({
-          name: 'checkmark',
-          sizeVp: 13.5,
-          color: this.reviewBusy ? this.palette.inkTertiary : this.palette.success,
-          strokeWidth: 2.1,
-        })
-        Text(L('Accept'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.success)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 6 }) {
+          HermeshSymbol({
+            name: 'checkmark',
+            sizeVp: 13.5,
+            color: this.reviewBusy ? this.palette.inkTertiary : this.palette.success,
+            strokeWidth: 2.1,
+          })
+          Text(L('Accept'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.success)
+        }
       }
       .height(34)
       .padding({ left: 14, right: 14 })
-      .alignItems(VerticalAlign.Center)
       .backgroundColor(this.reviewBusy ? this.palette.surfaceElevated : this.palette.successSoft)
       .borderRadius(10)
       .enabled(!this.reviewBusy)
@@ -2034,21 +2057,22 @@ export struct HerOfficeSheetView {
         this.commitReviewDecision(numericId, 'accept');
       })
 
-      Row({ space: 6 }) {
-        HermeshSymbol({
-          name: 'xmark',
-          sizeVp: 13,
-          color: this.reviewBusy ? this.palette.inkTertiary : this.palette.danger,
-          strokeWidth: 2.1,
-        })
-        Text(L('Reject'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.danger)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 6 }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 13,
+            color: this.reviewBusy ? this.palette.inkTertiary : this.palette.danger,
+            strokeWidth: 2.1,
+          })
+          Text(L('Reject'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.reviewBusy ? this.palette.inkTertiary : this.palette.danger)
+        }
       }
       .height(34)
       .padding({ left: 14, right: 14 })
-      .alignItems(VerticalAlign.Center)
       .backgroundColor(this.reviewBusy ? this.palette.surfaceElevated : this.palette.dangerSoft)
       .borderRadius(10)
       .enabled(!this.reviewBusy)
@@ -2952,7 +2976,7 @@ export struct HerWorkbookSheetView {
         .margin({ top: 8, bottom: 4 })
 
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -2960,11 +2984,13 @@ export struct HerWorkbookSheetView {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.handleClose();
         })
@@ -2988,7 +3014,7 @@ export struct HerWorkbookSheetView {
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
 
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'arrow.clockwise',
             sizeVp: 15,
@@ -2996,12 +3022,14 @@ export struct HerWorkbookSheetView {
             strokeWidth: 1.9,
           })
         }
+        .padding(0)
         .width(34)
         .height(34)
         .borderRadius(17)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .enabled(!this.busy)
+        .accessibilityText(L('Refresh'))
         .onClick(() => {
           this.handleRefreshWorkbook();
         })
@@ -3231,7 +3259,7 @@ export struct HerWorkbookSheetView {
     if (this.tile !== null) {
       Row() {
         Row({ space: 6 }) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 14,
@@ -3239,17 +3267,19 @@ export struct HerWorkbookSheetView {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(32)
           .height(28)
           .borderRadius(8)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.canStepColLeft())
+          .accessibilityText(L('Previous'))
           .onClick(() => {
             this.handleStepTileCol(-TILE_COL_STEP);
           })
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.right',
               sizeVp: 14,
@@ -3257,6 +3287,7 @@ export struct HerWorkbookSheetView {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(32)
           .height(28)
           .borderRadius(8)
@@ -3279,7 +3310,7 @@ export struct HerWorkbookSheetView {
         Blank()
 
         Row({ space: 6 }) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.up',
               sizeVp: 14,
@@ -3287,6 +3318,7 @@ export struct HerWorkbookSheetView {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(32)
           .height(28)
           .borderRadius(8)
@@ -3297,7 +3329,7 @@ export struct HerWorkbookSheetView {
             this.handleStepTileRow(-TILE_ROW_STEP);
           })
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.down',
               sizeVp: 14,
@@ -3305,6 +3337,7 @@ export struct HerWorkbookSheetView {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(32)
           .height(28)
           .borderRadius(8)
@@ -3338,21 +3371,24 @@ export struct HerWorkbookSheetView {
           .borderRadius(6)
           .border({ width: 0.5, color: this.palette.brandAccent })
 
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'arrowshape.turn.up.left',
-            sizeVp: 13,
-            color: this.canQuoteSelectedCell() ? this.palette.brandAccent : this.palette.inkTertiary,
-          })
-          Text(L('Quote in chat'))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(
-              this.canQuoteSelectedCell() ? this.palette.brandAccent : this.palette.inkTertiary
-            )
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'arrowshape.turn.up.left',
+              sizeVp: 13,
+              color: this.canQuoteSelectedCell() ? this.palette.brandAccent : this.palette.inkTertiary,
+            })
+            Text(L('Quote in chat'))
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(
+                this.canQuoteSelectedCell() ? this.palette.brandAccent : this.palette.inkTertiary
+              )
+          }
         }
+        .borderRadius(0)
+        .backgroundColor(Color.Transparent)
         .padding({ top: 4, bottom: 4, left: 4, right: 4 })
-        .alignItems(VerticalAlign.Center)
         .enabled(this.canQuoteSelectedCell())
         .onClick(() => {
           this.handleQuoteCellInChat();
@@ -3693,11 +3729,14 @@ export struct HerWorkbookSheetView {
             .fontColor(this.palette.ink)
 
           if (this.structureTarget!.isRow) {
-            Row() {
-              Text(L('Insert row above'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Insert row above'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .width('100%')
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3707,11 +3746,14 @@ export struct HerWorkbookSheetView {
               this.handleApplyStructureChange('insert_rows');
             })
 
-            Row() {
-              Text(L('Delete entire row'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.danger)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Delete entire row'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.danger)
+              }
+              .width('100%')
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3721,11 +3763,14 @@ export struct HerWorkbookSheetView {
               this.handleApplyStructureChange('delete_rows');
             })
           } else {
-            Row() {
-              Text(L('Insert column to the left'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Insert column to the left'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .width('100%')
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3735,11 +3780,14 @@ export struct HerWorkbookSheetView {
               this.handleApplyStructureChange('insert_columns');
             })
 
-            Row() {
-              Text(L('Delete entire column'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.danger)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row() {
+                Text(L('Delete entire column'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.danger)
+              }
+              .width('100%')
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
