@@ -827,12 +827,10 @@ struct HerSubPageHeader {
       }
 
       Row() {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 18,
-            color: this.palette.ink,
-          })
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.arrow_left'))
+            .fontSize(18)
+            .fontColor([this.palette.ink])
         }
         .padding(0)
         .width(40)
@@ -851,7 +849,7 @@ struct HerSubPageHeader {
         if (this.trailingIcon.length === 0 && this.trailingLabel.length === 0) {
           Row().width(40).height(40)
         } else if (this.trailingIcon.length > 0 && this.trailingLabel.length === 0) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: this.trailingIcon,
               sizeVp: 17,
@@ -872,7 +870,7 @@ struct HerSubPageHeader {
             this.onTrailing();
           })
         } else if (this.trailingIcon.length > 0 && this.trailingLabel.length > 0) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 6 }) {
               HermeshSymbol({
                 name: this.trailingIcon,
@@ -900,7 +898,7 @@ struct HerSubPageHeader {
             this.onTrailing();
           })
         } else {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Text(this.trailingLabel)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)

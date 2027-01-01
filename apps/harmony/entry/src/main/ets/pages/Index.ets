@@ -153,6 +153,7 @@ struct Index {
   @State selectedMachineId: string = AppStore.instance.selectedMachineId;
   @State routeStack: Array<AppRouteEntry> = AppStore.instance.routeStack;
   @State activeSheet: AppSheetEntry | null = AppStore.instance.activeSheet;
+  @State sheetHostOpen: boolean = false;
   @State accountSheetOpen: boolean = AppStore.instance.accountSheetOpen;
   @State accountRouteStack: Array<AppRouteEntry> = AppStore.instance.accountRouteStack;
   @State drawerOpen: boolean = AppStore.instance.drawerOpen;
@@ -343,7 +344,11 @@ struct Index {
     this.selectedSessionId = s.selectedSessionId;
     this.selectedMachineId = s.selectedMachineId;
     this.routeStack = s.routeStack;
-    this.activeSheet = s.activeSheet;
+    // Keep the large UsageLimits sheet and its content stable until native dismissal finishes.
+    this.sheetHostOpen = s.activeSheet !== null && s.phase === 'Ready';
+    if (s.activeSheet !== null || this.activeSheet?.kind !== 'UsageLimits') {
+      this.activeSheet = s.activeSheet;
+    }
     this.accountSheetOpen = s.accountSheetOpen;
     this.accountRouteStack = s.accountRouteStack;
     this.drawerOpen = s.drawerOpen;
@@ -583,10 +588,13 @@ struct Index {
         .height(0)
         .hitTestBehavior(HitTestMode.None)
         .bindSheet(
-          this.activeSheet !== null && this.phase === 'Ready',
+          $$this.sheetHostOpen,
           this.renderSheetHostModal(),
           {
             height: this.sheetHostHeight(),
+            onDisappear: () => {
+              if (AppStore.instance.activeSheet === null) this.activeSheet = null;
+            },
             detents: this.sheetHostDetents(),
             preferType: this.wideLayout ? SheetType.CENTER : SheetType.BOTTOM,
             dragBar: true,

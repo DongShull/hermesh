@@ -1490,7 +1490,7 @@ export struct DrawerSidebarView {
               Button({ type: ButtonType.Capsule, stateEffect: true }) {
                 Row({ space: 12 }) {
                   Row() {
-                    HerSmallCatView({ sizeVp: 20, strokeHex: this.palette.ink })
+                    HerSmallCatView({ sizeVp: 20, filled: true })
                   }
                   .width(28)
                   .justifyContent(FlexAlign.Center)
@@ -3278,7 +3278,7 @@ export struct CompactRailView {
                 },
               }) {
                 Button({ type: ButtonType.Normal, stateEffect: true }) {
-                  HerSmallCatView({ sizeVp: 20, strokeHex: this.palette.ink })
+                  HerSmallCatView({ sizeVp: 20, filled: true })
                 }
                 .padding(0)
                 .width(48)

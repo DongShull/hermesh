@@ -11093,6 +11093,94 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
   const has36x4Grabber = (src: string) =>
     /Row\(\)[\s\S]{0,80}\.width\(36\)[\s\S]{0,80}\.height\(4\)/.test(src);
 
+  test("Her drawer and compact rail entries match the Network Diagnostics cat", () => {
+    const diagnostics = read("views/AccountSettingsAndSheetsView.ets").split("renderDiagRow(p:")[1]?.split("} else")[0] ?? "";
+    const overview = read("views/OverviewAndSessionsView.ets");
+    const icon = /HerSmallCatView\(\{\s*sizeVp: 20,\s*filled: true,?\s*\}\)/;
+    assert.match(diagnostics, icon);
+    for (const view of ["DrawerSidebarView", "CompactRailView"]) {
+      assert.match(overview.split(`export struct ${view}`)[1]?.split("export struct")[0] ?? "", icon);
+    }
+  });
+
+  test("Her conversation header uses the original animated 72vp pet", () => {
+    const header = read("views/HerAndOfficeView.ets").split("renderTopHeader() {")[1]?.split("@Builder")[0] ?? "";
+    const pet = read("views/HerHeaderPetView.ets");
+    assert.match(header, /HerHeaderPetView\(\{\s*sizeVp: 72,\s*busy: this\.herState\..*\s*asleep: this\.herState\.statusPhase === 'offline',\s*greet: true/);
+    assert.match(pet, /Canvas\(this\.ctx\)/);
+    assert.match(pet, /this\.drawEar\(false,/);
+    assert.match(pet, /this\.drawEar\(true,/);
+    const her = read("views/HerAndOfficeView.ets");
+    assert.equal(her.match(/HerHeaderPetView\(/g)?.length, 1);
+    assert.match(her, /renderFirstRun\(\) \{[^]*?HerAvatarView\(\{\s*sizeVp: 112/);
+    for (const file of ["HerSubPagesView", "SessionsHubAndNewView"]) {
+      const other = read("views/" + file + ".ets");
+      assert.match(other, /HerAvatarView\(/);
+      assert.doesNotMatch(other, /HerHeaderPetView/);
+    }
+  });
+
+  const subPages = read("views/HerSubPagesView.ets");
+  const subHeader = subPages.split("struct HerSubPageHeader {")[1]?.split("\n}")[0] ?? "";
+  const buttons = subHeader.split("Button({ type: ButtonType.").slice(1);
+
+  test("Her Settings header has circular icon buttons and capsule text buttons", () => {
+    assert.match(subPages, /struct HerSettingsPageView[^]*?HerSubPageHeader\(\{[^}]*trailingIcon: this\.canRemoteDesktop/);
+    assert.deepEqual(buttons.map(button => button.split(",")[0]), ["Circle", "Circle", "Capsule", "Capsule"]);
+    assert.doesNotMatch(subHeader, /ButtonType\.Normal/);
+  });
+
+  test("Progress uses the circular system back arrow with the original back action", () => {
+    assert.match(subPages, /struct HerProgressPageView[^]*?HerSubPageHeader\(\{\s*title: herL\('Progress'\)/);
+    const back = buttons[0] ?? "";
+    assert.match(back, /^Circle,.*\{\s*SymbolGlyph\(\$r\('sys\.symbol\.arrow_left'\)\)/);
+    assert.match(back, /\.width\(40\)\s*\.height\(40\)/);
+    assert.match(back, /\.accessibilityText\(L\('Back'\)\)\s*\.onClick\(\(\) => \{\s*this\.onBack\(\)/);
+  });
+
+  test("Ubuntu badge matches the three separated arcs and three nodes of iOS ubuntuArt", () => {
+    const theme = read("design/Theme.ets");
+    assert.match(theme, /combined\.includes\('ubuntu'\)\) return 'linux_ubuntu'/);
+    assert.match(theme, /kind === 'linux_ubuntu'\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\)[^]*?Image\(\$r\('app\.media\.ubuntu_mark'\)\)\s*\.width\(this\.sizeVp \* 0\.6\)\.height\(this\.sizeVp \* 0\.6\)\s*\.fillColor\(this\.distroInk\(kind\)\)/);
+    assert.match(theme, /start \? '#FF6633' : '#DE4714'/);
+    const svg = read("../resources/base/media/ubuntu_mark.svg");
+    assert.match(svg, /viewBox="0 0 840 840"/);
+    assert.equal(svg.match(/<path d="M[\d.]+ [\d.]+ A210 210 0 0 1 [\d.]+ [\d.]+"[^>]*stroke-width="68"/g)?.length, 3);
+    assert.equal(svg.match(/<circle /g)?.length, 3);
+    for (const center of ["125.000 420.000", "567.500 164.523", "567.500 675.477"]) {
+      const [x, y] = center.split(" ");
+      assert.ok(svg.includes('cx="' + x + '" cy="' + y + '" r="64"'));
+    }
+  });
+
+  test("Usage and Limits close clears the store, dismisses the native sheet and releases its nonblocking host", () => {
+    const usage = read("views/OverviewAndSessionsView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
+    assert.match(usage, /\.accessibilityText\(L\('Close'\)\)\s*\.onClick\(\(\) => \{\s*AppStore\.instance\.closeSheet\(\)/);
+    assert.match(read("model/AppModel.ets"), /closeSheet\(\): void \{\s*this.sheetBackHandler = null;\s*this.activeSheet = null;\s*this.notify\(\)/);
+    const index = read("pages/Index.ets");
+    assert.match(index, /this.sheetHostOpen = s.activeSheet !== null && s.phase === 'Ready'/);
+    assert.match(index, /if \(s.activeSheet !== null \|\| this.activeSheet\?\.kind !== 'UsageLimits'\) \{\s*this.activeSheet = s.activeSheet/);
+    assert.match(index, /Column\(\)\s*\.width\(0\)\s*\.height\(0\)\s*\.hitTestBehavior\(HitTestMode.None\)\s*\.bindSheet\(\s*\$\$this.sheetHostOpen,\s*this.renderSheetHostModal\(\)/);
+    assert.match(index, /height: this.sheetHostHeight\(\),\s*onDisappear: \(\) => \{\s*if \(AppStore.instance.activeSheet === null\) this.activeSheet = null;/);
+  });
+
+  test("Her header buttons retain explicit native styles and palette backgrounds", () => {
+    assert.equal(buttons.length, 4);
+    for (const button of buttons) {
+      assert.match(button, /\.buttonStyle\(ButtonStyleMode.NORMAL\)\s*\.backgroundColor\((this.trailingActive \? this.palette.brandAccent : )?this.palette.surface\)/);
+    }
+    assert.match(read("views/HerAndOfficeView.ets"), /HerHeaderPetView\(\{[^}]*\}\)\s*\}\s*\.padding\(0\)\s*\.width\(72\)\s*\.height\(72\)\s*\.buttonStyle\(ButtonStyleMode.TEXTUAL\)\s*\.backgroundColor\(Color.Transparent\)/);
+  });
+
+  test("Her headers, pet and Ubuntu badge have no glow in dark mode", () => {
+    const badge = read("design/Theme.ets").split("export struct EnvironmentBadgeView")[1]?.split("\n}")[0] ?? "";
+    assert.ok(badge.includes("ubuntu_mark"));
+    for (const src of [subHeader, badge, read("views/HerHeaderPetView.ets")]) {
+      assert.doesNotMatch(src, /\.(shadow|shadowBlur|bloom|visualEffect|backdropBlur)\b/);
+    }
+    assert.match(subPages, /this.activeTab === id && !this.palette.isDark\s*\? \{ radius: 8,[^}]*\}\s*: \{ radius: 0, color: Color.Transparent/);
+  });
+
   test("N02-N07 Theme brand graphics and HerAvatarView eliminate Canvas 2D and setInterval in favor of native ArkUI components", () => {
     const theme = read("design/Theme.ets");
     const her = read("views/HerAndOfficeView.ets");
@@ -11139,16 +11227,18 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.ok((onboarding.match(/type:\s*ProgressType\.Linear/g) ?? []).length >= 2);
     assert.match(onboarding, /new LinearGradient\(/);
 
-    let totalCanvasCount = 0;
     for (const file of listEtsFiles(etsRootDir)) {
-      const src = fs.readFileSync(file, "utf8");
-      assert.equal(has36x4Grabber(src), false, `${path.relative(etsRootDir, file)} should not contain a hand-drawn 36x4 drag bar`);
-      const matches = src.match(/\bCanvas\(/g);
-      if (matches) {
-        totalCanvasCount += matches.length;
-        assert.ok(file.endsWith("ScreenAndSigningOverlays.ets"), `Only remote desktop marks overlay may retain Canvas, found in ${file}`);
+      assert.equal(has36x4Grabber(fs.readFileSync(file, "utf8")), false, path.relative(etsRootDir, file));
+    }
+  });
+
+  test("Only the Her header pet and remote desktop pointer use Canvas", () => {
+    const canvases: string[] = [];
+    for (const file of listEtsFiles(etsRootDir)) {
+      for (const match of fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "").matchAll(/\bCanvas\s*\(([^)]*)\)/g)) {
+        canvases.push(path.basename(file) + ":" + match[1]);
       }
     }
-    assert.equal(totalCanvasCount, 1, "Only the remote desktop trackpad/ripple Canvas should remain across all ETS files");
+    assert.deepEqual(canvases.sort(), ["HerHeaderPetView.ets:this.ctx", "ScreenAndSigningOverlays.ets:this.marksCtx"]);
   });
 });

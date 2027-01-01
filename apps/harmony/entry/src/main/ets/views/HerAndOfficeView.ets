@@ -1,3 +1,4 @@
+import { HerHeaderPetView } from './HerHeaderPetView';
 import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
@@ -4935,7 +4936,7 @@ export struct HerPane {
         // Center 72vp HerAvatar + Overlapping HerCapsule
         Column() {
           Button({ type: ButtonType.Circle, stateEffect: true }) {
-            HerAvatarView({
+            HerHeaderPetView({
               sizeVp: 72,
               busy: this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0,
               asleep: this.herState.statusPhase === 'offline',
