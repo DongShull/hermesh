@@ -11,7 +11,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
-import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, uiMaterial } from '@kit.ArkUI';
+import { curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
@@ -2380,7 +2380,6 @@ export struct HerPane {
 
   @State turningOnMachineId: string = '';
   @State taskListOpen: boolean = false;
-  @State moreMenuOpen: boolean = false;
   @State renameModalOpen: boolean = false;
   @State renameDraftTitle: string = '';
   @State archiveModalOpen: boolean = false;
@@ -2389,7 +2388,6 @@ export struct HerPane {
   @State deleteConfirmOpen: boolean = false;
   @State envPickerOpen: boolean = false;
   @State addEnvSheetOpen: boolean = false;
-  @State attachPopoverOpen: boolean = false;
   @State connectorsSheetOpen: boolean = false;
   @State connectorsLoading: boolean = false;
   @State quickConnectors: Array<HerConnectorItemDto> = [];
@@ -2669,7 +2667,6 @@ export struct HerPane {
     this.persistCurrentHerDraft(this.activeDraftKey);
     this.activeDraftKey = this.draftKey();
     this.taskListOpen = false;
-    this.moreMenuOpen = false;
     this.renameModalOpen = false;
     this.archiveModalOpen = false;
     this.archiveCheck = null;
@@ -3249,7 +3246,6 @@ export struct HerPane {
   }
 
   private openConnectorsQuickSheet(): void {
-    this.attachPopoverOpen = false;
     this.connectorsSheetOpen = true;
     this.reloadQuickConnectors();
   }
@@ -3599,7 +3595,6 @@ export struct HerPane {
   }
 
   private async pickAndStagePhotos(): Promise<void> {
-    this.attachPopoverOpen = false;
     const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickPhotosFromLibrary(10);
     if (picked.length === 0) return;
     const helper = new util.Base64Helper();
@@ -3618,7 +3613,6 @@ export struct HerPane {
   }
 
   private async pickAndStageFiles(): Promise<void> {
-    this.attachPopoverOpen = false;
     const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickDocumentsFromSystem(5);
     if (picked.length === 0) return;
     const next = this.stagedFiles.slice();
@@ -4119,10 +4113,11 @@ export struct HerPane {
               .fontSize(12)
               .lineHeight(19)
               .fontColor(this.palette.inkTertiary)
-            Column()
-              .width(0.5)
+            Divider()
+              .vertical(true)
+              .strokeWidth(0.5)
+              .color(this.palette.borderSubtle)
               .alignSelf(ItemAlign.Stretch)
-              .backgroundColor(this.palette.borderSubtle)
             Text() {
               if (tokens.length === 0) {
                 Span(' ')
@@ -4536,35 +4531,36 @@ export struct HerPane {
         } else {
           if (this.readingFile && !this.previewSheetOpen && this.previewBot === this.herState.botId && this.previewMachine === this.herState.machineId) {
             Row({ space: 6 }) {
-              Row({ space: 5 }) {
-                Text(this.readingFile.name)
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ maxWidth: 200 })
-                if (this.previewPlacePercent > 0) {
-                  Text('·')
-                    .fontSize(12.5)
-                    .fontColor(this.palette.inkSecondary)
-                  Text(L('Read %lld%%', this.previewPlacePercent))
-                    .fontSize(12.5)
-                    .fontColor(this.palette.inkSecondary)
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  Text(this.readingFile.name)
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
                     .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: 200 })
+                  if (this.previewPlacePercent > 0) {
+                    Text('·')
+                      .fontSize(12.5)
+                      .fontColor(this.palette.inkSecondary)
+                    Text(L('Read %lld%%', this.previewPlacePercent))
+                      .fontSize(12.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(1)
+                  }
                 }
               }
               .id('her-put-away')
               .height(32)
               .padding({ left: 12, right: 12 })
               .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(16)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
                 if (this.readingFile) void this.downloadAndPreviewFile(this.readingFile);
               })
 
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 11,
@@ -4576,7 +4572,6 @@ export struct HerPane {
               .id('her-put-away-close')
               .width(32)
               .height(32)
-              .borderRadius(16)
               .backgroundColor(this.palette.surfaceElevated)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .accessibilityText(L('Close'))
@@ -4599,44 +4594,9 @@ export struct HerPane {
       // Floating Top Header: Menu Button | 72vp HerAvatar + Overlapping HerCapsule | Progress + More
       this.renderTopHeader()
 
-      // HerTaskList Overlay (from HerCapsule chevron)
-      if (this.taskListOpen) {
-        this.renderTaskListOverlay()
-      }
-
-      // Header More Menu Overlay
-      if (this.moreMenuOpen) {
-        this.renderMoreMenuOverlay()
-      }
-
-      // Floating `+` Attachment Menu Popover
-      if (this.attachPopoverOpen) {
-        this.renderAttachPopoverOverlay()
-      }
-
-      // Environment Switcher Popover
-      if (this.envPickerOpen) {
-        this.renderEnvPickerOverlay()
-      }
-
-      // Add Environment Sheet
-      if (this.addEnvSheetOpen) {
-        this.renderAddEnvironmentModal()
-      }
-
-      // Inline Connectors Quick-Toggle Sheet (from `+` menu)
-      if (this.connectorsSheetOpen) {
-        this.renderConnectorsQuickSheet()
-      }
-
-      // First-Use AI Data Sharing Consent Alert
+      // First-Use AI Data Sharing Consent Alert (NativeConfirmDialogHost)
       if (this.aiConsentDialogOpen) {
         this.renderAiSharingConsentModal()
-      }
-
-      // Deliverable File Preview Modal (narrow screens; wide screens dock beside the conversation)
-      if (this.previewSheetOpen && !this.wideLayout) {
-        this.renderDeliverablePreviewModal()
       }
 
       // Her message images: swipe between them, Save to Photos and Share…
@@ -4668,12 +4628,53 @@ export struct HerPane {
       if (this.deleteConfirmOpen) {
         this.renderHerDeleteModal()
       }
+
+      // Native bindSheet host for Connectors Quick-Toggle & Add Environment sheets
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(this.connectorsSheetOpen || this.addEnvSheetOpen, this.renderHerAuxBottomSheet(), {
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.bg,
+          systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+          onWillDismiss: (action: DismissSheetAction) => {
+            this.connectorsSheetOpen = false;
+            this.addEnvSheetOpen = false;
+            action.dismiss();
+          },
+        })
+
+      // Native bindSheet host for narrow-screen Deliverable File Preview (wide screens dock beside the conversation)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(this.previewSheetOpen && !this.wideLayout, this.renderDeliverablePreviewSheet(), {
+          height: SheetSize.LARGE,
+          preferType: SheetType.BOTTOM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.surface,
+          systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+          onWillDismiss: (action: DismissSheetAction) => {
+            this.closePreview(true);
+            action.dismiss();
+          },
+        })
       }
       .layoutWeight(1)
       .height('100%')
       .bindSheet(this.renameModalOpen || this.markSheetQuote !== null, this.renderInputSheet(), {
-        preferType: SheetType.CENTER, height: SheetSize.FIT_CONTENT, showClose: false, dragBar: false,
+        preferType: SheetType.CENTER,
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        dragBar: false,
         backgroundColor: this.palette.surface,
+        systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
         onWillDismiss: (action: DismissSheetAction) => {
           this.renameModalOpen = false;
           this.editingStagedQuoteIndex = -1;
@@ -4706,37 +4707,35 @@ export struct HerPane {
 
   @Builder
   renderMenuButton() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row() {
+    Badge({
+      value: '',
+      position: BadgePosition.RightTop,
+      style: {
+        badgeSize: AppStore.instance.attentionCount() > 0 ? 8 : 0,
+        badgeColor: this.palette.indicatorOrange,
+      },
+    }) {
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
         HermeshSymbol({
           name: 'sidebar.left',
           sizeVp: 18,
           color: this.palette.ink,
         })
       }
+      .padding(0)
       .width(44)
       .height(44)
-      .borderRadius(22)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
       .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
       .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
-      .justifyContent(FlexAlign.Center)
-
-      if (AppStore.instance.attentionCount() > 0) {
-        Row()
-          .width(8)
-          .height(8)
-          .borderRadius(4)
-          .backgroundColor(this.palette.indicatorOrange)
-          .margin({ top: 7, right: 6 })
-      }
+      .accessibilityText(L('Sessions'))
+      .onClick(() => {
+        AppStore.instance.setDrawerOpen(true);
+      })
     }
     .width(44)
     .height(44)
-    .onClick(() => {
-      AppStore.instance.setDrawerOpen(true);
-    })
   }
 
   @Builder
@@ -4849,7 +4848,7 @@ export struct HerPane {
         // Left & Right Action Buttons
         Row() {
           if (this.showBackButton) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'chevron.left',
                 sizeVp: 18,
@@ -4859,7 +4858,6 @@ export struct HerPane {
             .padding(0)
             .width(44)
             .height(44)
-            .borderRadius(22)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -4874,7 +4872,17 @@ export struct HerPane {
           Blank()
           Row({ space: 8 }) {
             if (!(this.sessionId.length > 0 && this.herState.awaitingConversation)) {
-              Stack({ alignContent: Alignment.TopEnd }) {
+              Badge({
+                value: '',
+                position: BadgePosition.RightTop,
+                style: {
+                  badgeSize: this.progressDotKind().length > 0 ? 8 : 0,
+                  badgeColor:
+                    this.progressDotKind() === 'orange'
+                      ? this.palette.indicatorOrange
+                      : this.palette.brandAccent,
+                },
+              }) {
                 Button({ type: ButtonType.Circle, stateEffect: true }) {
                   HerEcgIconView({ sizeVp: 20, strokeHex: this.palette.ink })
                 }
@@ -4888,29 +4896,14 @@ export struct HerPane {
                 .accessibilityText(herL('Progress'))
                 .onClick(() => {
                   this.taskListOpen = false;
-                  this.moreMenuOpen = false;
                   AppStore.instance.pushRoute(createRouteEntry('Progress'));
                 })
-
-                if (this.progressDotKind().length > 0) {
-                  Row()
-                    .width(8)
-                    .height(8)
-                    .borderRadius(4)
-                    .backgroundColor(
-                      this.progressDotKind() === 'orange'
-                        ? this.palette.indicatorOrange
-                        : this.palette.brandAccent
-                    )
-                    .margin({ top: 9, right: 8 })
-                    .hitTestBehavior(HitTestMode.None)
-                }
               }
               .width(44)
               .height(44)
             }
 
-            // More button (`44x44vp`)
+            // More button (`44x44vp`) with native API 26 Menu
             Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'ellipsis',
@@ -4926,10 +4919,7 @@ export struct HerPane {
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
             .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
-            .onClick(() => {
-              this.taskListOpen = false;
-              this.moreMenuOpen = !this.moreMenuOpen;
-            })
+            .bindMenu(this.renderMoreMenu())
           }
         }
         .width('100%')
@@ -4937,7 +4927,7 @@ export struct HerPane {
 
         // Center 72vp HerAvatar + Overlapping HerCapsule
         Column() {
-          Row() {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HerAvatarView({
               sizeVp: 72,
               busy: this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0,
@@ -4945,6 +4935,11 @@ export struct HerPane {
               greet: true,
             })
           }
+          .padding(0)
+          .width(72)
+          .height(72)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText(L('Her’s Settings'))
           .onClick(() => {
             if (this.taskListOpen) {
               this.taskListOpen = false;
@@ -4957,17 +4952,19 @@ export struct HerPane {
           // `quiet`, `offline`, and `status` (`Typing…`) are non-tappable matching HerCapsule.swift.
           if (this.hasCapsuleTaskDropdown()) {
             Row({ space: 4 }) {
-              Row({ space: 7 }) {
-                this.renderCapsuleBodyContent()
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 7 }) {
+                  this.renderCapsuleBodyContent()
+                }
               }
               .height(30)
               .padding({ left: 11, right: 10 })
-              .borderRadius(15)
+              .backgroundColor(Color.Transparent)
               .onClick(() => {
                 this.cycleCapsuleTask();
               })
 
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
                 HermeshSymbol({
                   name: this.taskListOpen ? 'chevron.up' : 'chevron.down',
                   sizeVp: 12,
@@ -4978,8 +4975,8 @@ export struct HerPane {
               .padding(0)
               .width(34)
               .height(30)
-              .borderRadius(15)
               .backgroundColor(this.palette.surfaceElevated)
+              .accessibilityText(herL('Tasks from This Conversation'))
               .onClick(() => {
                 this.taskListOpen = !this.taskListOpen;
               })
@@ -4992,6 +4989,27 @@ export struct HerPane {
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
             .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .margin({ top: -16 })
+            .bindPopup(this.taskListOpen, {
+              builder: () => {
+                this.renderTaskListPopup();
+              },
+              placement: Placement.Bottom,
+              popupColor: this.palette.surface,
+              backgroundBlurStyle: BlurStyle.NONE,
+              enableArrow: false,
+              mask: true,
+              autoCancel: true,
+              radius: 26,
+              targetSpace: 8,
+              shadow: this.palette.isDark
+                ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                : { radius: 22, color: 'rgba(0, 0, 0, 0.18)', offsetX: 0, offsetY: 8 },
+              onStateChange: (e) => {
+                if (!e.isVisible && this.taskListOpen) {
+                  this.taskListOpen = false;
+                }
+              },
+            })
           } else {
             Row({ space: 7 }) {
               this.renderCapsuleBodyContent()
@@ -5018,12 +5036,16 @@ export struct HerPane {
               .backgroundColor(this.palette.surface)
               .borderRadius(14)
               .border({ width: 0.5, color: this.palette.border })
-              .shadow({
-                radius: 10,
-                color: this.palette.shadowCard,
-                offsetX: 0,
-                offsetY: 2,
-              })
+              .shadow(
+                this.palette.isDark
+                  ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                  : {
+                      radius: 10,
+                      color: this.palette.shadowCard,
+                      offsetX: 0,
+                      offsetY: 2,
+                    }
+              )
               .padding({ left: 12, right: 12, top: 5, bottom: 5 })
               .margin({ top: 6 })
           }
@@ -5378,20 +5400,22 @@ export struct HerPane {
                 .height(20)
                 .color(this.palette.inkSecondary)
             } else {
-              Text(L('Earlier'))
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-                .backgroundColor(this.palette.surface)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.border })
-                .onClick(() => {
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.loadEarlierHistory().catch(() => {});
-                  }
-                })
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Earlier'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .height(30)
+              .padding({ left: 14, right: 14 })
+              .backgroundColor(this.palette.surface)
+              .border({ width: 0.5, color: this.palette.border })
+              .onClick(() => {
+                const eng = AppStore.instance.getEngine();
+                if (eng !== null) {
+                  eng.her.loadEarlierHistory().catch(() => {});
+                }
+              })
             }
           }
           .width('100%')
@@ -5438,33 +5462,35 @@ export struct HerPane {
 
   @Builder
   renderConnectionBubble() {
-    Row({ space: 8 }) {
-      MovingMarkView({
-        sizeVp: 15,
-        motion: 'wait',
-        isDark: this.palette.isDark,
-      })
-      Text(
-        this.herState.reconnecting
-          ? L('Can’t reach Hermesh · Retrying')
-          : L('Connecting to %@…', this.herState.machineName)
-      )
-        .fontSize(14)
-        .fontColor(this.palette.inkSecondary)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-      HermeshSymbol({
-        name: 'chevron.right',
-        sizeVp: 12,
-        color: this.palette.inkTertiary,
-      })
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Row({ space: 8 }) {
+        MovingMarkView({
+          sizeVp: 15,
+          motion: 'wait',
+          isDark: this.palette.isDark,
+        })
+        Text(
+          this.herState.reconnecting
+            ? L('Can’t reach Hermesh · Retrying')
+            : L('Connecting to %@…', this.herState.machineName)
+        )
+          .fontSize(14)
+          .fontColor(this.palette.inkSecondary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        HermeshSymbol({
+          name: 'chevron.right',
+          sizeVp: 12,
+          color: this.palette.inkTertiary,
+        })
+      }
+      .width('100%')
     }
     .width('100%')
     .height(40)
     .padding({ left: 15, right: 13 })
     .backgroundColor(this.palette.surface)
-    .borderRadius(20)
     .border({ width: 0.5, color: this.palette.border })
     .margin({ bottom: 10 })
     .onClick(() => {
@@ -5499,13 +5525,15 @@ export struct HerPane {
         if (this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0) {
           Row() {
             if (this.herState.busyAgentIds.length > 0) {
-              Row({ space: 8 }) {
-                this.typingWords()
-                if (this.herState.busyAgentIds.length > 1) {
-                  Text(String(this.herState.busyAgentIds.length)).fontSize(12).fontColor(this.palette.inkSecondary)
-                  SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12)
-                } else {
-                  SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(12)
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 8 }) {
+                  this.typingWords()
+                  if (this.herState.busyAgentIds.length > 1) {
+                    Text(String(this.herState.busyAgentIds.length)).fontSize(12).fontColor(this.palette.inkSecondary)
+                    SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.palette.inkSecondary])
+                  } else {
+                    SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(12).fontColor([this.palette.inkSecondary])
+                  }
                 }
               }
               .onAppear(() => {
@@ -5526,7 +5554,6 @@ export struct HerPane {
               .height(44)
               .padding({ left: 15, right: 15 })
               .backgroundColor(this.palette.surface)
-              .borderRadius(22)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
                 if (this.herState.busyAgentIds.length === 1 && this.herState.busyAgentIds[0]?.length > 0) {
@@ -5557,23 +5584,27 @@ export struct HerPane {
 
   @Builder
   renderRoutineSourceHeader(src: HerRoutineSourceDto) {
-    Row({ space: 5 }) {
-      HermeshSymbol({
-        name: 'clock',
-        sizeVp: 12,
-        color: this.palette.inkSecondary,
-      })
-      Text(src.name)
-        .fontSize(12)
-        .fontColor(this.palette.inkSecondary)
-        .maxLines(1)
-      HermeshSymbol({
-        name: 'chevron.right',
-        sizeVp: 11,
-        color: this.palette.inkTertiary,
-      })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 5 }) {
+        HermeshSymbol({
+          name: 'clock',
+          sizeVp: 12,
+          color: this.palette.inkSecondary,
+        })
+        Text(src.name)
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .maxLines(1)
+        HermeshSymbol({
+          name: 'chevron.right',
+          sizeVp: 11,
+          color: this.palette.inkTertiary,
+        })
+      }
     }
-    .padding({ top: 2, bottom: 2 })
+    .backgroundColor(Color.Transparent)
+    .padding({ left: 2, right: 2, top: 2, bottom: 2 })
+    .borderRadius(8)
     .onClick(() => {
       const r: AppRouteEntry = createRouteEntry('RoutineRun', src.routineId, this.herState.machineId);
       r.extra = src.runId;
@@ -5611,7 +5642,7 @@ export struct HerPane {
             HermeshSymbol({
               name: 'highlighter',
               sizeVp: 13,
-              color: '#E8A000',
+              color: this.palette.mark,
             })
             Text(L('Mark'))
               .fontSize(12)
@@ -5654,12 +5685,16 @@ export struct HerPane {
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 10,
-        color: this.palette.shadowCard,
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 10,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 3,
+            }
+      )
     }
   }
 
@@ -6745,35 +6780,57 @@ export struct HerPane {
   @Builder
   renderEnvironmentSwitcherBar() {
     Row({ space: 8 }) {
-      Row({ space: 6 }) {
-        EnvironmentBadgeView({
-          platform: this.machinePlatformForId(this.herState.machineId),
-          machineName: this.herState.machineName,
-          online: this.herState.statusPhase !== 'offline',
-          sizeVp: 18,
-          tiled: false,
-          showDot: true,
-          isDark: this.palette.isDark,
-        })
-        Text(this.herState.machineName)
-          .fontSize(12.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.herState.statusPhase === 'offline' ? this.palette.inkSecondary : this.palette.ink)
-          .maxLines(1)
-        HermeshSymbol({
-          name: 'chevron.down',
-          sizeVp: 11,
-          color: this.palette.inkTertiary,
-          strokeWidth: 2.0,
-        })
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Row({ space: 6 }) {
+          EnvironmentBadgeView({
+            platform: this.machinePlatformForId(this.herState.machineId),
+            machineName: this.herState.machineName,
+            online: this.herState.statusPhase !== 'offline',
+            sizeVp: 18,
+            tiled: false,
+            showDot: true,
+            isDark: this.palette.isDark,
+          })
+          Text(this.herState.machineName)
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.herState.statusPhase === 'offline' ? this.palette.inkSecondary : this.palette.ink)
+            .maxLines(1)
+          HermeshSymbol({
+            name: 'chevron.down',
+            sizeVp: 11,
+            color: this.palette.inkTertiary,
+            strokeWidth: 2.0,
+          })
+        }
       }
       .height(32)
       .padding({ left: 10, right: 10 })
       .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(16)
       .opacity(this.followEnd || this.envPickerOpen ? 1 : 0.4)
       .onClick(() => {
-        this.envPickerOpen = true;
+        this.envPickerOpen = !this.envPickerOpen;
+      })
+      .bindPopup(this.envPickerOpen, {
+        builder: () => {
+          this.renderEnvPickerPopup();
+        },
+        placement: Placement.TopLeft,
+        popupColor: this.palette.surface,
+        backgroundBlurStyle: BlurStyle.NONE,
+        enableArrow: false,
+        mask: true,
+        autoCancel: true,
+        radius: 18,
+        targetSpace: 8,
+        shadow: this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : { radius: 22, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 },
+        onStateChange: (e) => {
+          if (!e.isVisible && this.envPickerOpen) {
+            this.envPickerOpen = false;
+          }
+        },
       })
 
       this.renderUnreadElsewhereChip()
@@ -6786,31 +6843,32 @@ export struct HerPane {
   @Builder
   renderUnreadElsewhereChip() {
     if (this.unreadOtherMachine() !== null) {
-      Row({ space: 6 }) {
-        EnvironmentBadgeView({
-          platform: this.machinePlatformForId(this.unreadOtherMachine()?.machineId ?? ''),
-          machineName: this.unreadOtherMachine()?.machineName ?? '',
-          online: this.unreadOtherMachine()?.online ?? true,
-          sizeVp: 16,
-          tiled: false,
-          showDot: true,
-          isDark: this.palette.isDark,
-        })
-        Text(
-          L(
-            '%lld unread on %@',
-            this.unreadOtherMachine()?.unreadCount ?? 0,
-            this.unreadOtherMachine()?.machineName ?? ''
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Row({ space: 6 }) {
+          EnvironmentBadgeView({
+            platform: this.machinePlatformForId(this.unreadOtherMachine()?.machineId ?? ''),
+            machineName: this.unreadOtherMachine()?.machineName ?? '',
+            online: this.unreadOtherMachine()?.online ?? true,
+            sizeVp: 16,
+            tiled: false,
+            showDot: true,
+            isDark: this.palette.isDark,
+          })
+          Text(
+            L(
+              '%lld unread on %@',
+              this.unreadOtherMachine()?.unreadCount ?? 0,
+              this.unreadOtherMachine()?.machineName ?? ''
+            )
           )
-        )
-          .fontSize(12)
-          .fontColor(this.palette.inkSecondary)
-          .maxLines(1)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
       }
       .height(30)
       .padding({ left: 10, right: 10 })
       .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(15)
       .onClick(() => {
         const other = this.unreadOtherMachine();
         const eng = AppStore.instance.getEngine();
@@ -6976,18 +7034,21 @@ export struct HerPane {
             })
           }
 
-          Row({ space: 6 }) {
-            if (this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess') {
-              HermeshSymbol({
-                name: 'bolt.fill',
-                sizeVp: 15,
-                color: this.palette.fixedLight,
-              })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 6 }) {
+              if (this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess') {
+                HermeshSymbol({
+                  name: 'bolt.fill',
+                  sizeVp: 15,
+                  color: this.palette.fixedLight,
+                })
+              }
+              Text(this.approvalPrimaryLabel(this.effectiveApprovalScope(this.herState.pendingApproval)))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.fixed_light_content'))
             }
-            Text(this.approvalPrimaryLabel(this.effectiveApprovalScope(this.herState.pendingApproval)))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.fixed_light_content'))
+            .justifyContent(FlexAlign.Center)
           }
           .width('100%')
           .height(44)
@@ -6998,8 +7059,6 @@ export struct HerPane {
               ? this.palette.indicatorOrange
               : this.palette.brandAccent
           )
-          .borderRadius(22)
-          .justifyContent(FlexAlign.Center)
           .onClick(() => {
             const ap = this.herState.pendingApproval;
             if (ap !== null && !this.approvalSubmitting) {
@@ -7007,17 +7066,19 @@ export struct HerPane {
             }
           })
 
-          Text(L('Deny'))
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.danger)
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .padding({ top: 4, bottom: 4 })
-            .enabled(!this.approvalSubmitting && this.isHerConvOnline())
-            .onClick(() => {
-              this.submitApprovalDecision('deny');
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Deny'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger)
+          }
+          .width('100%')
+          .height(34)
+          .backgroundColor(Color.Transparent)
+          .enabled(!this.approvalSubmitting && this.isHerConvOnline())
+          .onClick(() => {
+            this.submitApprovalDecision('deny');
+          })
         }
         .width('100%')
         .padding(14)
@@ -7088,13 +7149,13 @@ export struct HerPane {
                     .width(3)
                     .height(32)
                     .borderRadius(1.5)
-                    .backgroundColor(q.mark ? '#E8A000' : this.palette.brandAccent)
+                    .backgroundColor(q.mark ? this.palette.mark : this.palette.brandAccent)
                   Column({ space: 1 }) {
                     Row({ space: 4 }) {
                       HermeshSymbol({
                         name: q.mark ? 'highlighter' : 'arrowshape.turn.up.left',
                         sizeVp: 11.5,
-                        color: q.mark ? '#E8A000' : this.palette.brandAccent,
+                        color: q.mark ? this.palette.mark : this.palette.brandAccent,
                       })
                       Text(
                         q.mark
@@ -7168,25 +7229,19 @@ export struct HerPane {
                       .height(56)
                       .borderRadius(12)
                       .objectFit(ImageFit.Cover)
-                    Row() {
-                      Row() {
-                        HermeshSymbol({
-                          name: 'xmark.circle.fill',
-                          sizeVp: 18,
-                          color: this.palette.fixedLight,
-                        })
-                      }
-                      .width(20)
-                      .height(20)
-                      .borderRadius(10)
-                      .backgroundColor('#88000000')
-                      .justifyContent(FlexAlign.Center)
+                    Button({ type: ButtonType.Circle, stateEffect: true }) {
+                      HermeshSymbol({
+                        name: 'xmark.circle.fill',
+                        sizeVp: 18,
+                        color: this.palette.fixedLight,
+                      })
                     }
-                    .width(30)
-                    .height(30)
-                    .padding(3)
-                    .justifyContent(FlexAlign.End)
-                    .alignItems(VerticalAlign.Top)
+                    .padding(0)
+                    .width(22)
+                    .height(22)
+                    .margin(3)
+                    .backgroundColor('#88000000')
+                    .accessibilityText(L('Remove'))
                     .onClick(() => {
                       this.stagedPhotos = this.stagedPhotos.filter(
                         (x: StagedComposerPhoto) => x.id !== ph.id
@@ -7235,14 +7290,18 @@ export struct HerPane {
                     .constraintSize({ maxWidth: 220 })
 
                     if (fi.isPasted && fi.pastedLength <= PASTE_TEXT_RESTORE_MAX) {
-                      Text(herL('Insert as Text'))
-                        .fontSize(12.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.brandAccent)
-                        .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-                        .onClick(() => {
-                          this.insertPastedFileAsText(fi);
-                        })
+                      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                        Text(herL('Insert as Text'))
+                          .fontSize(12.5)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.brandAccent)
+                      }
+                      .height(28)
+                      .padding({ left: 8, right: 8 })
+                      .backgroundColor(Color.Transparent)
+                      .onClick(() => {
+                        this.insertPastedFileAsText(fi);
+                      })
                     }
                   }
                 },
@@ -7280,7 +7339,7 @@ export struct HerPane {
 
         // Input Row (`+` | Auto-Growing 1-6 Line TextArea | Send `↑`)
         Row({ space: 8 }) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
@@ -7291,15 +7350,11 @@ export struct HerPane {
           .padding(0)
           .width(36)
           .height(36)
-          .borderRadius(18)
           .backgroundColor(this.palette.surfaceElevated)
           .enabled(this.herState.statusPhase !== 'noModel' && !AppStore.instance.isDemo)
           .opacity(this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo ? 0.45 : 1.0)
           .accessibilityText(L('Add'))
-          .onClick(() => {
-            if (this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo) return;
-            this.attachPopoverOpen = !this.attachPopoverOpen;
-          })
+          .bindMenu(this.renderAttachMenu())
 
           TextArea({
             text: this.composerText,
@@ -7318,7 +7373,7 @@ export struct HerPane {
               this.handleComposerTextChange(v);
             })
 
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 16,
@@ -7329,11 +7384,11 @@ export struct HerPane {
           .padding(0)
           .width(36)
           .height(36)
-          .borderRadius(18)
           .backgroundColor(this.palette.brandAccent)
           .enabled(this.canSendComposer())
           .opacity(this.canSendComposer() ? 1.0 : this.palette.disabledOpacity)
           .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
+          .accessibilityText(L('Send'))
           .onClick(() => {
             this.requestSendComposer();
           })
@@ -7353,166 +7408,76 @@ export struct HerPane {
     .padding({ left: 12, right: 12, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
   }
 
-  // --- Floating `+` Attachment Popover (`Photos`, `Files`, `Connectors`) ---
+  // --- Native `+` Attachment Menu (`Photos`, `Files`, `Connectors`) ---
 
   @Builder
-  renderAttachPopoverOverlay() {
-    Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#00000000')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.attachPopoverOpen = false;
-        })
-
-      Column() {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'photo',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Photos'))
-              .fontSize(15)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+  renderAttachMenu() {
+    Menu() {
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')).fontColor([this.palette.ink]),
+        content: L('Photos'),
+      })
         .onClick(() => {
           this.pickAndStagePhotos();
         })
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'folder',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Files'))
-              .fontSize(15)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')).fontColor([this.palette.ink]),
+        content: L('Files'),
+      })
         .onClick(() => {
           this.pickAndStageFiles();
         })
 
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
-          .margin({ top: 4, bottom: 4 })
-
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'powerplug',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Connectors'))
-              .fontSize(15)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.powercord')).fontColor([this.palette.ink]),
+        content: L('Connectors'),
+      })
         .onClick(() => {
           this.openConnectorsQuickSheet();
         })
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 12 }) {
-            HermeshSymbol({
-              name: 'plus',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(herL('Add a Custom Connector…'))
-              .fontSize(15)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontColor([this.palette.ink]),
+        content: herL('Add a Custom Connector…'),
+      })
         .onClick(() => {
-          this.attachPopoverOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
         })
-      }
-      .width(200)
-      .padding({ top: 6, bottom: 6 })
-      .margin({ left: 16, bottom: this.keyboardHeightVp > 0 ? 58 : 58 + Math.max(0, this.bottomInsetVp - 8) })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
     }
-    .width('100%')
-    .height('100%')
   }
 
-  // --- Overlays & Modals ---
+  // --- Native Popups, Menus & Sheets ---
 
   @Builder
-  renderTaskListOverlay() {
-    Stack({ alignContent: Alignment.Top }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.taskListOpen = false;
-        })
+  renderTaskListPopup() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text(herL('Tasks from This Conversation'))
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(`${this.herState.capsuleTasks.length}`)
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 4 })
 
-      Column({ space: 6 }) {
-        Row({ space: 6 }) {
-          Text(herL('Tasks from This Conversation'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Text(`${this.herState.capsuleTasks.length}`)
-            .fontSize(13)
-            .fontColor(this.palette.inkSecondary)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 14, bottom: 4 })
-
-        Scroll() {
-          Column() {
-            ForEach(
-              this.herState.capsuleTasks,
-              (t: HerDelegatedTaskRowDto, idx: number) => {
-                Column() {
-                  if (idx > 0 && this.taskGroup(this.herState.capsuleTasks[idx - 1]) !== this.taskGroup(t)) {
-                    Divider()
-                      .color(this.palette.borderSubtle)
-                      .strokeWidth(0.5)
-                      .margin({ left: 16, right: 16 })
-                  }
-                  Row({ space: 8 }) {
+      Scroll() {
+        Column() {
+          ForEach(
+            this.herState.capsuleTasks,
+            (t: HerDelegatedTaskRowDto, idx: number) => {
+              Column() {
+                if (idx > 0 && this.taskGroup(this.herState.capsuleTasks[idx - 1]) !== this.taskGroup(t)) {
+                  Divider()
+                    .color(this.palette.borderSubtle)
+                    .strokeWidth(0.5)
+                    .margin({ left: 16, right: 16 })
+                }
+                Row({ space: 8 }) {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     Row({ space: 10 }) {
                       Row() {
                         this.renderTaskMark(t, 18)
@@ -7571,239 +7536,126 @@ export struct HerPane {
                         }
                       }
                     }
-                    .layoutWeight(1)
-                    .padding({ top: 9, bottom: 9 })
-                    .onClick(() => {
-                      this.taskListOpen = false;
-                      this.scrollToSessionRow(t.sessionId);
-                    })
-                    .gesture(
-                      LongPressGesture().onAction(() => {
-                        this.taskListOpen = false;
-                        AppStore.instance.openSessionById(t.sessionId, '');
-                      })
-                    )
-
-                    // Secondary button to open the delegated task directly
-                    Button({ type: ButtonType.Normal, stateEffect: true }) {
-                      HermeshSymbol({
-                        name: 'arrow.up.right.square',
-                        sizeVp: 15,
-                        color: this.palette.inkSecondary,
-                      })
-                    }
-                    .padding(0)
-                    .width(32)
-                    .height(32)
-                    .borderRadius(16)
-                    .backgroundColor(this.palette.surfaceElevated)
-                    .onClick(() => {
+                    .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .padding({ top: 9, bottom: 9 })
+                  .borderRadius(10)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.taskListOpen = false;
+                    this.scrollToSessionRow(t.sessionId);
+                  })
+                  .gesture(
+                    LongPressGesture().onAction(() => {
                       this.taskListOpen = false;
                       AppStore.instance.openSessionById(t.sessionId, '');
                     })
+                  )
+
+                  // Secondary button to open the delegated task directly
+                  Button({ type: ButtonType.Circle, stateEffect: true }) {
+                    HermeshSymbol({
+                      name: 'arrow.up.right.square',
+                      sizeVp: 15,
+                      color: this.palette.inkSecondary,
+                    })
                   }
-                  .width('100%')
-                  .padding({ left: 16, right: 12 })
+                  .padding(0)
+                  .width(32)
+                  .height(32)
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .onClick(() => {
+                    this.taskListOpen = false;
+                    AppStore.instance.openSessionById(t.sessionId, '');
+                  })
                 }
                 .width('100%')
-              },
-              (t: HerDelegatedTaskRowDto) =>
-                `ct-${t.sessionId}-${t.status}-${t.updatedAtSec}-${this.isTaskUnread(t.sessionId)}-${this.palette.isDark ? 'd' : 'l'}`
-            )
-          }
-          .width('100%')
+                .padding({ left: 16, right: 12 })
+              }
+              .width('100%')
+            },
+            (t: HerDelegatedTaskRowDto) =>
+              `ct-${t.sessionId}-${t.status}-${t.updatedAtSec}-${this.isTaskUnread(t.sessionId)}-${this.palette.isDark ? 'd' : 'l'}`
+          )
         }
-        .align(Alignment.Top)
-        .constraintSize({ maxHeight: 320 })
+        .width('100%')
       }
-      .width('92%')
-      .constraintSize({ maxWidth: 420 })
-      .margin({ top: this.topInsetVp + 104 })
-      .padding({ bottom: 8 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(26)
-      .border({ width: 0.5, color: this.palette.border })
-      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: 320 })
     }
-    .width('100%')
-    .height('100%')
+    .width(340)
+    .constraintSize({ maxWidth: 420 })
+    .padding({ bottom: 8 })
+    .backgroundColor(this.palette.surface)
+    .borderRadius(26)
+    .border({ width: 0.5, color: this.palette.border })
   }
 
   @Builder
-  renderMoreMenuOverlay() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#00000000')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.moreMenuOpen = false;
-        })
-
-      Column() {
-        if (this.boundSessionCard() !== null) {
-          if (this.boundSessionCard()?.status !== 'archived' && this.continueOnMenuKind() !== 'hidden') {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 11 }) {
-                HermeshSymbol({
-                  name: 'arrow.left.arrow.right',
-                  sizeVp: 17,
-                  color: this.palette.ink,
-                })
-                Text(L('Continue On'))
-                  .fontSize(14.5)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-              }
-              .width('100%')
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .width('100%')
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+  renderMoreMenu() {
+    Menu() {
+      if (this.boundSessionCard() !== null) {
+        if (this.boundSessionCard()?.status !== 'archived' && this.continueOnMenuKind() !== 'hidden') {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_left_arrow_right')).fontColor([this.palette.ink]),
+            content: L('Continue On'),
+          })
             .onClick(() => {
-              this.moreMenuOpen = false;
+              this.taskListOpen = false;
               this.openContinueOnBoundSession();
             })
+        }
 
-            Divider()
-              .color(this.palette.borderSubtle)
-              .strokeWidth(0.5)
-          }
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'pencil',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(L('Rename'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.pencil_line')).fontColor([this.palette.ink]),
+          content: L('Rename'),
+        })
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             const card = this.boundSessionCard();
             this.renameDraftTitle = card !== null ? card.title : '';
             this.renameModalOpen = true;
           })
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: this.boundSessionCard()?.pinned ? 'pin.slash' : 'pin',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(
+            this.boundSessionCard()?.pinned ? $r('sys.symbol.pin_slash') : $r('sys.symbol.pin')
+          ).fontColor([this.palette.ink]),
+          content: this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'),
+        })
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             this.togglePinSession();
           })
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'archivebox',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.archivebox')).fontColor([this.palette.ink]),
+          content: this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'),
+        })
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             this.toggleArchiveSession();
           })
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'trash',
-                sizeVp: 17,
-                color: this.palette.danger,
-              })
-              Text(this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'))
-                .fontSize(14.5)
-                .fontColor(this.palette.danger)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([this.palette.danger]),
+          content: this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'),
+        })
+          .contentFontColor(this.palette.danger)
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             this.deleteConfirmOpen = true;
           })
+      }
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-        }
-
-        if (this.canOpenRemoteDesktop()) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'display',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(L('Remote Desktop'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      if (this.canOpenRemoteDesktop()) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.display')).fontColor([this.palette.ink]),
+          content: L('Remote Desktop'),
+        })
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             const m = this.activeMachineDto();
             if (m !== null) {
               AppStore.instance.openRemoteDesktopWithAuth(
@@ -7813,77 +7665,30 @@ export struct HerPane {
               );
             }
           })
+      }
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-        }
-
-        if (this.sessionId.length === 0) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            Row({ space: 11 }) {
-              HermeshSymbol({
-                name: 'arrow.up.right.square',
-                sizeVp: 17,
-                color: this.palette.ink,
-              })
-              Text(L('Manage Configuration'))
-                .fontSize(14.5)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
-            }
-            .width('100%')
-          }
-          .borderRadius(0)
-          .backgroundColor(Color.Transparent)
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      if (this.sessionId.length === 0) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_right_up_and_square')).fontColor([this.palette.ink]),
+          content: L('Manage Configuration'),
+        })
           .enabled(this.canManageHerConfiguration())
-          .opacity(this.canManageHerConfiguration() ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             if (!this.canManageHerConfiguration()) return;
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
             AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
           })
+      }
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-        }
-
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'gearshape',
-              sizeVp: 17,
-              color: this.palette.ink,
-            })
-            Text(L('Her’s Settings'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([this.palette.ink]),
+        content: L('Her’s Settings'),
+      })
         .onClick(() => {
-          this.moreMenuOpen = false;
+          this.taskListOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('HerSettings'));
         })
-      }
-      .width(236)
-      .padding({ top: 4, bottom: 4 })
-      .margin({ top: this.topInsetVp + 58, right: 16 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -7964,210 +7769,218 @@ export struct HerPane {
   }
 
   @Builder
-  renderConnectorsQuickSheet() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.connectorsSheetOpen = false;
-        })
+  renderHerAuxBottomSheet() {
+    Column() {
+      if (this.connectorsSheetOpen) {
+        this.renderConnectorsQuickSheetContent()
+      } else if (this.addEnvSheetOpen) {
+        this.renderAddEnvironmentSheetContent()
+      }
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
+  }
 
-      Column({ space: 12 }) {
-        Row() {
-          Text(L('Connectors'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Blank()
+  @Builder
+  renderConnectorsQuickSheetContent() {
+    Column({ space: 12 }) {
+      Row() {
+        Text(L('Connectors'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Blank()
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
           Text(L('Done'))
             .fontSize(14.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
-            .padding({ left: 8, right: 4, top: 4, bottom: 4 })
-            .onClick(() => {
-              this.connectorsSheetOpen = false;
-            })
+        }
+        .backgroundColor(Color.Transparent)
+        .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+        .onClick(() => {
+          this.connectorsSheetOpen = false;
+        })
+      }
+      .width('100%')
+
+      if (!this.isHerConvOnline()) {
+        Text(
+          L(
+            '%@ is offline. This is how things were last; changes can be made once it is back.',
+            this.herState.machineName
+          )
+        )
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+      }
+
+      if (this.connectorsLoading && this.quickConnectors.length === 0) {
+        Row() {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color(this.palette.inkSecondary)
         }
         .width('100%')
-
-        if (!this.isHerConvOnline()) {
-          Text(
-            L(
-              '%@ is offline. This is how things were last; changes can be made once it is back.',
-              this.herState.machineName
-            )
-          )
-            .fontSize(12.5)
+        .padding({ top: 20, bottom: 20 })
+        .justifyContent(FlexAlign.Center)
+      } else if (this.quickConnectors.length === 0) {
+        Row() {
+          Text(L('No connectors yet.'))
+            .fontSize(14)
             .fontColor(this.palette.inkSecondary)
-            .width('100%')
         }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(16)
+        .border({ width: 0.5, color: this.palette.border })
+      } else {
+        Scroll() {
+          Column() {
+            ForEach(
+              this.quickConnectors,
+              (c: HerConnectorItemDto, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    Divider()
+                      .color(this.palette.borderSubtle)
+                      .strokeWidth(0.5)
+                      .margin({ left: 56 })
+                  }
 
-        if (this.connectorsLoading && this.quickConnectors.length === 0) {
-          Row() {
-            LoadingProgress()
-              .width(24)
-              .height(24)
-              .color(this.palette.inkSecondary)
-          }
-          .width('100%')
-          .padding({ top: 20, bottom: 20 })
-          .justifyContent(FlexAlign.Center)
-        } else if (this.quickConnectors.length === 0) {
-          Row() {
-            Text(L('No connectors yet.'))
-              .fontSize(14)
-              .fontColor(this.palette.inkSecondary)
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.border })
-        } else {
-          Scroll() {
-            Column() {
-              ForEach(
-                this.quickConnectors,
-                (c: HerConnectorItemDto, idx: number) => {
-                  Column() {
-                    if (idx > 0) {
-                      Divider()
-                        .color(this.palette.borderSubtle)
-                        .strokeWidth(0.5)
-                        .margin({ left: 56 })
+                  Row({ space: 12 }) {
+                    if (rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name).length > 0) {
+                      Row() {
+                        Image($rawfile(rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name)))
+                          .width(22)
+                          .height(22)
+                          .objectFit(ImageFit.Contain)
+                      }
+                      .width(30)
+                      .height(30)
+                      .backgroundColor($r('app.color.fixed_light_bg'))
+                      .borderRadius(8)
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else if (c.iconDataUri.length > 0) {
+                      Row() {
+                        Image(c.iconDataUri)
+                          .width(22)
+                          .height(22)
+                          .objectFit(ImageFit.Contain)
+                      }
+                      .width(30)
+                      .height(30)
+                      .backgroundColor($r('app.color.fixed_light_bg'))
+                      .borderRadius(8)
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else if (c.isCommand) {
+                      Row() {
+                        HermeshSymbol({
+                          name: 'terminal',
+                          sizeVp: 16,
+                          color: '#34D399',
+                        })
+                      }
+                      .width(30)
+                      .height(30)
+                      .borderRadius(8)
+                      .backgroundColor('#17171A')
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else {
+                      Row() {
+                        Text(c.title.slice(0, 2).toUpperCase())
+                          .fontSize(11.5)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.palette.inkSecondary)
+                      }
+                      .width(30)
+                      .height(30)
+                      .borderRadius(8)
+                      .backgroundColor(this.palette.surfaceElevated)
+                      .justifyContent(FlexAlign.Center)
                     }
 
-                    Row({ space: 12 }) {
-                      if (rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name).length > 0) {
-                        Row() {
-                          Image($rawfile(rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name)))
-                            .width(22)
-                            .height(22)
-                            .objectFit(ImageFit.Contain)
-                        }
-                        .width(30)
-                        .height(30)
-                        .backgroundColor($r('app.color.fixed_light_bg'))
-                        .borderRadius(8)
-                        .border({
-                          width: 0.5,
-                          color: this.palette.badgeBorder,
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else if (c.iconDataUri.length > 0) {
-                        Row() {
-                          Image(c.iconDataUri)
-                            .width(22)
-                            .height(22)
-                            .objectFit(ImageFit.Contain)
-                        }
-                        .width(30)
-                        .height(30)
-                        .backgroundColor($r('app.color.fixed_light_bg'))
-                        .borderRadius(8)
-                        .border({
-                          width: 0.5,
-                          color: this.palette.badgeBorder,
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else if (c.isCommand) {
-                        Row() {
-                          HermeshSymbol({
-                            name: 'terminal',
-                            sizeVp: 16,
-                            color: '#34D399',
-                          })
-                        }
-                        .width(30)
-                        .height(30)
-                        .borderRadius(8)
-                        .backgroundColor('#17171A')
-                        .border({
-                          width: 0.5,
-                          color: this.palette.badgeBorder,
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else {
-                        Row() {
-                          Text(c.title.slice(0, 2).toUpperCase())
-                            .fontSize(11.5)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(this.palette.inkSecondary)
-                        }
-                        .width(30)
-                        .height(30)
-                        .borderRadius(8)
-                        .backgroundColor(this.palette.surfaceElevated)
-                        .justifyContent(FlexAlign.Center)
-                      }
-
-                      Column({ space: 2 }) {
-                        Text(c.title)
-                          .fontSize(14.5)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink)
+                    Column({ space: 2 }) {
+                      Text(c.title)
+                        .fontSize(14.5)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                      Row({ space: 5 }) {
+                        Row()
+                          .width(7)
+                          .height(7)
+                          .borderRadius(4)
+                          .backgroundColor(
+                            c.needsOwnerAction
+                              ? this.palette.indicatorOrange
+                              : c.statusLook === 'ok'
+                                ? this.palette.success
+                                : c.statusLook === 'failed'
+                                  ? this.palette.danger
+                                  : this.palette.inkTertiary
+                          )
+                        Text(c.statusLabel)
+                          .fontSize(12)
+                          .fontColor(
+                            c.needsOwnerAction
+                              ? this.palette.indicatorOrange
+                              : this.palette.inkSecondary
+                          )
                           .maxLines(1)
-                        Row({ space: 5 }) {
-                          Row()
-                            .width(7)
-                            .height(7)
-                            .borderRadius(4)
-                            .backgroundColor(
-                              c.needsOwnerAction
-                                ? this.palette.indicatorOrange
-                                : c.statusLook === 'ok'
-                                  ? this.palette.success
-                                  : c.statusLook === 'failed'
-                                    ? this.palette.danger
-                                    : this.palette.inkTertiary
-                            )
-                          Text(c.statusLabel)
-                            .fontSize(12)
-                            .fontColor(
-                              c.needsOwnerAction
-                                ? this.palette.indicatorOrange
-                                : this.palette.inkSecondary
-                            )
-                            .maxLines(1)
-                        }
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
-
-                      Toggle({ type: ToggleType.Switch, isOn: c.enabled })
-                        .selectedColor(this.palette.brandAccent)
-                        .enabled(this.isHerConvOnline() && c.editable)
-                        .onChange((isOn: boolean) => {
-                          if (isOn !== c.enabled) {
-                            this.toggleQuickConnector(c, isOn);
-                          }
-                        })
                     }
-                    .width('100%')
-                    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+
+                    Toggle({ type: ToggleType.Switch, isOn: c.enabled })
+                      .selectedColor(this.palette.brandAccent)
+                      .enabled(this.isHerConvOnline() && c.editable)
+                      .onChange((isOn: boolean) => {
+                        if (isOn !== c.enabled) {
+                          this.toggleQuickConnector(c, isOn);
+                        }
+                      })
                   }
                   .width('100%')
-                },
-                (c: HerConnectorItemDto) => `qc-${c.name}-${c.enabled}-${c.statusLook}`
-              )
-            }
-            .width('100%')
+                  .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                }
+                .width('100%')
+              },
+              (c: HerConnectorItemDto) => `qc-${c.name}-${c.enabled}-${c.statusLook}`
+            )
           }
-          .align(Alignment.Top)
-          .constraintSize({ maxHeight: 300 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-          .border({ width: 0.5, color: this.palette.border })
-
-          Text(L('Her stops using a connector turned off from her next step.'))
-            .fontSize(12)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-            .padding({ left: 4, right: 4 })
+          .width('100%')
         }
+        .align(Alignment.Top)
+        .constraintSize({ maxHeight: 300 })
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
 
+        Text(L('Her stops using a connector turned off from her next step.'))
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+          .padding({ left: 4, right: 4 })
+      }
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         Row({ space: 8 }) {
           Text(L('Manage Connectors'))
             .fontSize(14.5)
@@ -8181,17 +7994,20 @@ export struct HerPane {
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 13, bottom: 13 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(16)
-        .border({ width: 0.5, color: this.palette.border })
-        .onClick(() => {
-          this.connectorsSheetOpen = false;
-          const r = createRouteEntry('HerConnectors');
-          r.extra = 'add_custom';
-          AppStore.instance.pushRoute(r);
-        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+      .backgroundColor(this.palette.surface)
+      .borderRadius(16)
+      .border({ width: 0.5, color: this.palette.border })
+      .onClick(() => {
+        this.connectorsSheetOpen = false;
+        const r = createRouteEntry('HerConnectors');
+        r.extra = 'add_custom';
+        AppStore.instance.pushRoute(r);
+      })
 
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         Row({ space: 8 }) {
           Text(herL('Add a Custom Connector…'))
             .fontSize(14.5)
@@ -8205,263 +8021,184 @@ export struct HerPane {
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 13, bottom: 13 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(16)
-        .border({ width: 0.5, color: this.palette.border })
-        .onClick(() => {
-          this.connectorsSheetOpen = false;
-          const r = createRouteEntry('HerConnectors');
-          r.extra = 'add_custom';
-          AppStore.instance.pushRoute(r);
-        })
       }
       .width('100%')
-      .constraintSize({ maxWidth: 540 })
-      .padding({ left: 20, right: 20, top: 20, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 24, topRight: 24 })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  renderEnvPickerOverlay() {
-    Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#28000000')
-        .onClick(() => {
-          this.envPickerOpen = false;
-        })
-
-      Column() {
-        ForEach(
-          this.herEnabledMachines(),
-          (m: HerMachineOptionDto) => {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 10 }) {
-                Badge({
-                  count: m.unreadCount,
-                  maxCount: 99,
-                  position: BadgePosition.RightTop,
-                  style: {
-                    color: this.palette.fixedLight,
-                    fontSize: 10.5,
-                    badgeSize: 16,
-                    badgeColor: this.palette.brandAccent,
-                  },
-                }) {
-                  EnvironmentBadgeView({
-                    platform: this.machinePlatformForId(m.machineId),
-                    machineName: m.machineName,
-                    online: m.online,
-                    sizeVp: 20,
-                    tiled: false,
-                    showDot: true,
-                    isDark: this.palette.isDark,
-                  })
-                }
-                Text(m.machineName)
-                  .fontSize(14.5)
-                  .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-                if (m.machineId === this.herState.machineId) {
-                  HermeshSymbol({
-                    name: 'checkmark',
-                    sizeVp: 14,
-                    color: this.palette.brandAccent,
-                    strokeWidth: 2.1,
-                  })
-                }
-              }
-              .width('100%')
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .width('100%')
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-            .accessibilitySelected(m.machineId === this.herState.machineId)
-            .onClick(() => {
-              this.envPickerOpen = false;
-              const eng = AppStore.instance.getEngine();
-              if (eng !== null) {
-                eng.her.selectMachine(m.machineId);
-              }
-            })
-          },
-          (m: HerMachineOptionDto) => `ep-${m.machineId}-${m.online ? 'up' : 'dn'}`
-        )
-
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
-          .margin({ top: 4, bottom: 4 })
-
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 10 }) {
-            HermeshSymbol({
-              name: 'plus',
-              sizeVp: 15,
-              color: this.palette.brandAccent,
-              strokeWidth: 2.0,
-            })
-            Text(L('Add Environment…'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.brandAccent)
-              .layoutWeight(1)
-          }
-          .width('100%')
-        }
-        .borderRadius(0)
-        .backgroundColor(Color.Transparent)
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-        .onClick(() => {
-          this.envPickerOpen = false;
-          this.addEnvSheetOpen = true;
-        })
-      }
-      .width(260)
-      .padding({ top: 6, bottom: 6 })
-      .margin({ left: 16, bottom: 104 })
+      .padding({ left: 16, right: 16, top: 13, bottom: 13 })
       .backgroundColor(this.palette.surface)
-      .borderRadius(18)
+      .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.shadowOverlay,
-        offsetX: 0,
-        offsetY: 8,
+      .onClick(() => {
+        this.connectorsSheetOpen = false;
+        const r = createRouteEntry('HerConnectors');
+        r.extra = 'add_custom';
+        AppStore.instance.pushRoute(r);
       })
     }
     .width('100%')
-    .height('100%')
   }
 
   @Builder
-  renderAddEnvironmentModal() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.addEnvSheetOpen = false;
-        })
-
-      Column({ space: 14 }) {
-        Row({ space: 8 }) {
-          HerSmallCatView({
-            sizeVp: 22,
-            filled: true,
+  renderEnvPickerPopup() {
+    Column() {
+      ForEach(
+        this.herEnabledMachines(),
+        (m: HerMachineOptionDto) => {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 10 }) {
+              Badge({
+                count: m.unreadCount,
+                maxCount: 99,
+                position: BadgePosition.RightTop,
+                style: {
+                  color: this.palette.fixedLight,
+                  fontSize: 10.5,
+                  badgeSize: 16,
+                  badgeColor: this.palette.brandAccent,
+                },
+              }) {
+                EnvironmentBadgeView({
+                  platform: this.machinePlatformForId(m.machineId),
+                  machineName: m.machineName,
+                  online: m.online,
+                  sizeVp: 20,
+                  tiled: false,
+                  showDot: true,
+                  isDark: this.palette.isDark,
+                })
+              }
+              Text(m.machineName)
+                .fontSize(14.5)
+                .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
+                .fontColor(this.palette.ink)
+                .layoutWeight(1)
+              if (m.machineId === this.herState.machineId) {
+                HermeshSymbol({
+                  name: 'checkmark',
+                  sizeVp: 14,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 2.1,
+                })
+              }
+            }
+            .width('100%')
+          }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .accessibilitySelected(m.machineId === this.herState.machineId)
+          .onClick(() => {
+            this.envPickerOpen = false;
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.selectMachine(m.machineId);
+            }
           })
-          Text(L('Add an Environment'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Blank()
+        },
+        (m: HerMachineOptionDto) => `ep-${m.machineId}-${m.online ? 'up' : 'dn'}`
+      )
+
+      Divider()
+        .color(this.palette.borderSubtle)
+        .strokeWidth(0.5)
+        .margin({ top: 4, bottom: 4 })
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 10 }) {
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 15,
+            color: this.palette.brandAccent,
+            strokeWidth: 2.0,
+          })
+          Text(L('Add Environment…'))
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+            .layoutWeight(1)
+        }
+        .width('100%')
+      }
+      .borderRadius(0)
+      .backgroundColor(Color.Transparent)
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .onClick(() => {
+        this.envPickerOpen = false;
+        this.addEnvSheetOpen = true;
+      })
+    }
+    .width(260)
+    .padding({ top: 6, bottom: 6 })
+    .backgroundColor(this.palette.surface)
+    .borderRadius(18)
+    .border({ width: 0.5, color: this.palette.border })
+  }
+
+  @Builder
+  renderAddEnvironmentSheetContent() {
+    Column({ space: 14 }) {
+      Row({ space: 8 }) {
+        HerSmallCatView({
+          sizeVp: 22,
+          filled: true,
+        })
+        Text(L('Add an Environment'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Blank()
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
           Text(L('Close'))
             .fontSize(14)
             .fontColor(this.palette.inkSecondary)
-            .onClick(() => {
-              this.addEnvSheetOpen = false;
-            })
         }
-        .width('100%')
-
-        Text(L('Her’s conversations, files and model keys stay on that machine.'))
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
-
-        Scroll() {
-          this.renderMachineChoicesList()
-        }
-        .align(Alignment.Top)
-        .constraintSize({ maxHeight: 380 })
+        .backgroundColor(Color.Transparent)
+        .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+        .onClick(() => {
+          this.addEnvSheetOpen = false;
+        })
       }
       .width('100%')
-      .constraintSize({ maxWidth: 560 })
-      .padding({ left: 20, right: 20, top: 20, bottom: Math.max(20, this.bottomInsetVp + 12) })
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 24, topRight: 24 })
+
+      Text(L('Her’s conversations, files and model keys stay on that machine.'))
+        .fontSize(13.5)
+        .fontColor(this.palette.inkSecondary)
+        .width('100%')
+
+      Scroll() {
+        this.renderMachineChoicesList()
+      }
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: 380 })
     }
     .width('100%')
-    .height('100%')
   }
 
   @Builder
   renderAiSharingConsentModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.aiConsentDialogOpen = false;
-          this.pendingConsentPayload = null;
-          this.quickAnsweringKey = '';
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Share data with third-party AI?'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-
-        Text(this.consentDisclosureText())
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-
-        Row({ space: 10 }) {
-          Button(L('Don’t Allow'))
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(13.5)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .onClick(() => {
-              this.aiConsentDialogOpen = false;
-              this.pendingConsentPayload = null;
-              this.quickAnsweringKey = '';
-            })
-
-          Button(L('Allow AI Sharing'))
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(12)
-            .onClick(() => {
-              AppStore.instance.setBoolPref('her-ai-consent', true);
-              this.aiConsentDialogOpen = false;
-              const pending = this.pendingConsentPayload;
-              this.pendingConsentPayload = null;
-              if (pending !== null) {
-                this.dispatchPendingPayload(pending);
-              }
-            })
+    NativeConfirmDialogHost({
+      title: L('Share data with third-party AI?'),
+      message: this.consentDisclosureText(),
+      confirmLabel: L('Allow AI Sharing'),
+      cancelLabel: L('Don’t Allow'),
+      destructive: false,
+      palette: this.palette,
+      onConfirm: () => {
+        AppStore.instance.setBoolPref('her-ai-consent', true);
+        this.aiConsentDialogOpen = false;
+        const pending = this.pendingConsentPayload;
+        this.pendingConsentPayload = null;
+        if (pending !== null) {
+          this.dispatchPendingPayload(pending);
         }
-        .width('100%')
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        this.aiConsentDialogOpen = false;
+        this.pendingConsentPayload = null;
+        this.quickAnsweringKey = '';
+      },
+    })
   }
 
   @Builder
@@ -8478,7 +8215,7 @@ export struct HerPane {
               .width(3)
               .height(42)
               .borderRadius(1.5)
-              .backgroundColor('#E8A000')
+              .backgroundColor(this.palette.mark)
 
             Column({ space: 2 }) {
               Text(
@@ -8553,29 +8290,13 @@ export struct HerPane {
   }
 
   @Builder
-  renderDeliverablePreviewModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.closePreview(true);
-        })
-
-      Column() {
-        this.renderDeliverablePreviewBody(false)
-      }
-      .width('92%')
-      .constraintSize({ maxWidth: 600 })
-      .height('80%')
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-      .clip(true)
+  renderDeliverablePreviewSheet() {
+    Column() {
+      this.renderDeliverablePreviewBody(false)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.palette.surface)
   }
 
   @Builder
@@ -8610,44 +8331,60 @@ export struct HerPane {
             }
 
             if (this.previewLocalBytes !== null) {
-              Text(L('Share'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  const b = this.previewLocalBytes;
-                  if (b !== null) {
-                    AppStore.instance.shareBytes(this.previewTitle, b);
-                  }
-                })
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Share'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .onClick(() => {
+                const b = this.previewLocalBytes;
+                if (b !== null) {
+                  AppStore.instance.shareBytes(this.previewTitle, b);
+                }
+              })
 
-              Text(L('Save'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  const b = this.previewLocalBytes;
-                  if (b !== null) {
-                    AppStore.instance.saveBytesWithDocumentPicker(this.previewTitle, b);
-                  }
-                })
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Save'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .onClick(() => {
+                const b = this.previewLocalBytes;
+                if (b !== null) {
+                  AppStore.instance.saveBytesWithDocumentPicker(this.previewTitle, b);
+                }
+              })
             }
 
             if (this.readingFile) {
-              Text(L('Hide'))
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  this.closePreview(true);
-                })
-            }
-            Text(L('Close'))
-              .fontSize(14)
-              .fontColor(this.palette.inkSecondary)
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Hide'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
-                this.closePreview(false);
+                this.closePreview(true);
               })
+            }
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Text(L('Close'))
+                .fontSize(14)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+            .onClick(() => {
+              this.closePreview(false);
+            })
           }
           .width('100%')
         }

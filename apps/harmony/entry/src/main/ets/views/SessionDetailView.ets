@@ -6,7 +6,7 @@ import { ArchiveConfirmModal } from './SessionActions';
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { KeyboardAvoidMode, LengthMetrics, uiMaterial } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
@@ -23,6 +23,7 @@ import {
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
   triggerHaptic,
@@ -859,7 +860,7 @@ struct ExpandedToolsCard {
       })
 
       if (this.running && !this.follow && this.moreBelow()) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'arrow.down',
             sizeVp: 14,
@@ -870,10 +871,13 @@ struct ExpandedToolsCard {
         .padding(0)
         .width(30)
         .height(30)
-        .borderRadius(15)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
-        .shadow({ radius: 8, color: '#24000000', offsetX: 0, offsetY: 2 })
+        .shadow(
+          this.palette.isDark
+            ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+            : { radius: 8, color: '#24000000', offsetX: 0, offsetY: 2 }
+        )
         .margin({ right: 8, bottom: 8 })
         .accessibilityText(L('Back to the Bottom'))
         .onClick(() => {
@@ -1040,7 +1044,6 @@ export struct SessionDetailView {
   @State sideQuoteVersion: number = 0;
   @State sideWide: boolean = false;
   @State sidePanelMax: boolean = false;
-  @State sidePanelNewMenuOpen: boolean = false;
   @State sidePanelDrawerOpen: boolean = false;
   @State @Watch('syncPanelBeside') sidePanelOpen: boolean = false;
   @State sidePanelTabs: Array<SidePanelTabDto> = [];
@@ -1062,7 +1065,6 @@ export struct SessionDetailView {
       this.showingSide = false;
       this.sidePanelOpen = false;
       this.sidePanelMax = false;
-      this.sidePanelNewMenuOpen = false;
       return true;
     }
     if (this.actionModalBusy) return true;
@@ -1173,7 +1175,6 @@ export struct SessionDetailView {
     this.showingSide = false;
     this.sidePanelOpen = false;
     this.sidePanelMax = false;
-    this.sidePanelNewMenuOpen = false;
     this.sidePanelDrawerOpen = false;
     this.sidePanelTabs = [];
     this.sidePanelActiveTab = '';
@@ -5137,75 +5138,82 @@ export struct SessionDetailView {
           }.layoutWeight(1).height('100%')
         }
         if (this.sidePanelOpen && this.sideWide) {
-          Stack({ alignContent: Alignment.TopEnd }) {
+          Column() {
+            this.renderWideSidePanelStrip()
             Column() {
-              this.renderWideSidePanelStrip()
-              Column() {
-                this.renderWideSidePanelBody()
-              }.layoutWeight(1).width('100%')
-              .safeAreaPadding({ bottom: this.activeSideTab()?.kind === 'side' ? 0 : this.bottomInsetVp })
-            }
-            .width('100%')
-            .height('100%')
-            .safeAreaPadding({ top: this.topInsetVp })
-            .backgroundColor(this.palette.bg)
-
-            if (this.sidePanelNewMenuOpen) {
-              Stack({ alignContent: Alignment.TopEnd }) {
-                Column()
-                  .width('100%')
-                  .height('100%')
-                  .backgroundColor('rgba(0,0,0,0.02)')
-                  .onClick(() => {
-                    this.sidePanelNewMenuOpen = false;
-                  })
-                Column() {
-                  this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
-                    this.sidePanelNewMenuOpen = false;
-                    this.openWideSidePanel('changes');
-                  })
-                  if (!(this.detail?.shareInfo.isSharedWithMe ?? false)) {
-                    Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
-                    this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
-                      this.sidePanelNewMenuOpen = false;
-                      this.openWideSidePanel('files');
-                    })
-                  }
-                }
-                .width(196)
-                .margin({ top: 46, right: 10 })
-                .backgroundColor(this.palette.surface)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.border })
-                .shadow({ radius: 22, color: '#28000000', offsetX: 0, offsetY: 6 })
-              }
-              .width('100%')
-              .height('100%')
-            }
+              this.renderWideSidePanelBody()
+            }.layoutWeight(1).width('100%')
+            .safeAreaPadding({ bottom: this.activeSideTab()?.kind === 'side' ? 0 : this.bottomInsetVp })
           }
           .width(this.sidePanelMax ? '100%' : '45%')
           .constraintSize({ minWidth: 380 })
           .height('100%')
+          .safeAreaPadding({ top: this.topInsetVp })
+          .backgroundColor(this.palette.bg)
           .border({ width: { left: this.sidePanelMax ? 0 : 1 }, color: this.palette.border })
         }
       }.width('100%').height('100%')
-      if (this.showingSide && !this.sideWide && this.sideInfo !== null) {
-        Column().width('100%').height('100%').backgroundColor('#55000000')
-          .onClick(() => { this.showingSide = false; })
-        Column() {
-          this.sidePanel()
-        }.width('100%').height('82%').borderRadius({ topLeft: 22, topRight: 22 }).clip(true)
-      }
+
+      // Narrow-screen Side Chat hosted in native API 26 bindSheet
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(this.showingSide && !this.sideWide && this.sideInfo !== null, this.renderNarrowSideChatSheet(), {
+          height: '82%',
+          preferType: SheetType.BOTTOM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.bg,
+          systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+          onWillDismiss: (action: DismissSheetAction) => {
+            this.showingSide = false;
+            action.dismiss();
+          },
+        })
     }.width('100%').height('100%')
     .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
       // Allow opening when switching the sidebar to its 74vp rail makes room.
       this.sideWide = Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780;
       if (!this.sideWide) {
         this.sidePanelMax = false;
-        this.sidePanelNewMenuOpen = false;
         this.sidePanelOpen = false;
       }
     })
+  }
+
+  @Builder
+  renderNarrowSideChatSheet() {
+    Column() {
+      if (this.sideInfo !== null) {
+        this.sidePanel()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+  }
+
+  @Builder
+  renderSidePanelNewMenu() {
+    Menu() {
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.difference')).fontColor([this.palette.ink]),
+        content: L('Changes'),
+      })
+        .onClick(() => {
+          this.openWideSidePanel('changes');
+        })
+      if (!(this.detail?.shareInfo.isSharedWithMe ?? false)) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')).fontColor([this.palette.ink]),
+          content: L('Project Files'),
+        })
+          .onClick(() => {
+            this.openWideSidePanel('files');
+          })
+      }
+    }
   }
 
   @Builder
@@ -5251,7 +5259,7 @@ export struct SessionDetailView {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .constraintSize({ maxWidth: 140 })
                 if (this.sidePanelActiveTab === tab.id) {
-                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Button({ type: ButtonType.Circle, stateEffect: true }) {
                     HermeshSymbol({
                       name: 'xmark',
                       sizeVp: 10,
@@ -5263,7 +5271,6 @@ export struct SessionDetailView {
                   .padding(0)
                   .width(20)
                   .height(20)
-                  .borderRadius(10)
                   .accessibilityText(L('Close'))
                   .onClick(() => {
                     this.closeSidePanelTab(tab.id);
@@ -5294,7 +5301,7 @@ export struct SessionDetailView {
 
       // Trailing compact capsule (＋, Enlarge/Shrink, Hide) matching iOS SessionSidePanel.swift:296-322
       Row({ space: 2 }) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'plus',
             sizeVp: 15,
@@ -5307,13 +5314,10 @@ export struct SessionDetailView {
         .id('side-panel-new')
         .width(34)
         .height(34)
-        .borderRadius(17)
         .accessibilityText(L('New Tab'))
-        .onClick(() => {
-          this.sidePanelNewMenuOpen = !this.sidePanelNewMenuOpen;
-        })
+        .bindMenu(this.renderSidePanelNewMenu())
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: this.sidePanelMax ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right',
             sizeVp: 14,
@@ -5326,13 +5330,12 @@ export struct SessionDetailView {
         .id('side-panel-max')
         .width(34)
         .height(34)
-        .borderRadius(17)
         .accessibilityText(this.sidePanelMax ? L('Shrink') : L('Enlarge'))
         .onClick(() => {
           this.sidePanelMax = !this.sidePanelMax;
         })
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'sidebar.right',
             sizeVp: 15,
@@ -5345,13 +5348,11 @@ export struct SessionDetailView {
         .id('side-panel-hide')
         .width(34)
         .height(34)
-        .borderRadius(17)
         .accessibilityText(L('Hide Side Panel'))
         .onClick(() => {
           this.sidePanelOpen = false;
           this.showingSide = false;
           this.sidePanelMax = false;
-          this.sidePanelNewMenuOpen = false;
         })
       }
       .height(38)
@@ -5406,7 +5407,7 @@ export struct SessionDetailView {
         },
       })
     } else if (this.activeSideTab()!.kind === 'file') {
-      Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
         SessionFileRouteView({
           route: this.buildRouteForSideTab(this.activeSideTab()!),
           palette: this.palette,
@@ -5421,57 +5422,21 @@ export struct SessionDetailView {
             this.sidePanelDrawerOpen = true;
           },
         })
-        if (this.sidePanelDrawerOpen) {
-          Stack({ alignContent: Alignment.Bottom }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor('#38000000')
-              .onClick(() => {
-                this.sidePanelDrawerOpen = false;
-              })
-            Column() {
-              Row({ space: 8 }) {
-                Text(L('Project Files'))
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
-                  HermeshSymbol({
-                    name: 'chevron.down',
-                    sizeVp: 14,
-                    color: this.palette.inkSecondary,
-                  })
-                }
-                .padding(0)
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .backgroundColor(this.palette.surfaceElevated)
-                .onClick(() => {
-                  this.sidePanelDrawerOpen = false;
-                })
-              }
-              .width('100%')
-              .padding({ left: 14, right: 12, top: 10, bottom: 8 })
-              .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
-
-              this.renderSideFilesPanel(true)
-            }
-            .width('100%')
-            .height('64%')
-            .backgroundColor(this.palette.bg)
-            .borderRadius({ topLeft: 20, topRight: 20 })
-            .clip(true)
-            .shadow({ radius: 18, color: '#33000000', offsetX: 0, offsetY: -4 })
-          }
-          .width('100%')
-          .height('100%')
-        }
       }
       .width('100%')
       .height('100%')
+      .bindSheet(this.sidePanelDrawerOpen, this.renderSideFilesDrawerSheet(), {
+        height: '64%',
+        preferType: SheetType.BOTTOM,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.palette.bg,
+        systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.sidePanelDrawerOpen = false;
+          action.dismiss();
+        },
+      })
     } else if (this.activeSideTab()!.kind === 'attachment') {
       SessionAttachmentRouteView({
         route: this.buildRouteForSideTab(this.activeSideTab()!),
@@ -5488,6 +5453,30 @@ export struct SessionDetailView {
   }
 
   @Builder
+  renderSideFilesDrawerSheet() {
+    Column() {
+      Row({ space: 8 }) {
+        Text(L('Project Files'))
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        this.renderSheetCloseButton(() => {
+          this.sidePanelDrawerOpen = false;
+        })
+      }
+      .width('100%')
+      .padding({ left: 14, right: 12, top: 10, bottom: 8 })
+      .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
+
+      this.renderSideFilesPanel(true)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+  }
+
+  @Builder
   renderSideFilesPanel(inDrawer: boolean = false) {
     Column({ space: 0 }) {
       if (!inDrawer) {
@@ -5499,7 +5488,7 @@ export struct SessionDetailView {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'arrow.clockwise',
               sizeVp: 13,
@@ -5510,7 +5499,6 @@ export struct SessionDetailView {
           .padding(0)
           .width(28)
           .height(28)
-          .borderRadius(14)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Refresh'))
           .onClick(() => {
@@ -5557,38 +5545,43 @@ export struct SessionDetailView {
             this.buildSideTreeRows(),
             (row: SideTreeRow) => {
               ListItem() {
-                Row({ space: 8 }) {
-                  if (row.isDir) {
-                    HermeshSymbol({
-                      name: row.expanded ? 'chevron.down' : 'chevron.right',
-                      sizeVp: 10.5,
-                      color: this.palette.inkTertiary,
-                      strokeWidth: 2.0,
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    if (row.isDir) {
+                      HermeshSymbol({
+                        name: row.expanded ? 'chevron.down' : 'chevron.right',
+                        sizeVp: 10.5,
+                        color: this.palette.inkTertiary,
+                        strokeWidth: 2.0,
+                      })
+                    } else {
+                      Row().width(10.5)
+                    }
+                    SessionFileIconView({
+                      name: row.name,
+                      isDir: row.isDir,
+                      sizeVp: 16,
+                      isDark: this.palette.isDark,
                     })
-                  } else {
-                    Row().width(10.5)
+                    Text(row.name)
+                      .fontSize(13.5)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .layoutWeight(1)
+                    if (row.loading) {
+                      LoadingProgress().width(14).height(14).color(this.palette.inkTertiary)
+                    } else if (!row.isDir) {
+                      Text(formatByteCount(row.sizeBytes))
+                        .fontSize(11)
+                        .fontColor(this.palette.inkTertiary)
+                    }
                   }
-                  SessionFileIconView({
-                    name: row.name,
-                    isDir: row.isDir,
-                    sizeVp: 16,
-                    isDark: this.palette.isDark,
-                  })
-                  Text(row.name)
-                    .fontSize(13.5)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                  if (row.loading) {
-                    LoadingProgress().width(14).height(14).color(this.palette.inkTertiary)
-                  } else if (!row.isDir) {
-                    Text(formatByteCount(row.sizeBytes))
-                      .fontSize(11)
-                      .fontColor(this.palette.inkTertiary)
-                  }
+                  .width('100%')
                 }
                 .width('100%')
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
                 .padding({ left: 12 + row.depth * 16, right: 14, top: 9, bottom: 9 })
                 .onClick(() => {
                   if (row.isDir) {
@@ -5746,16 +5739,6 @@ export struct SessionDetailView {
       // Floating Frosted Top Bar (extends behind status bar)
       this.renderTopBar()
 
-      // Anchored Top-Right More Action Menu Popover
-      if (this.moreMenuOpen) {
-        this.renderMoreActionMenuOverlay()
-      }
-
-      // SessionGitPopoverCard Modal
-      if (this.gitPopoverOpen) {
-        this.renderSessionGitPopoverModal()
-      }
-
       if (this.archiveModalOpen) {
         ArchiveConfirmModal({
           title: this.sessionTitle(), check: this.archiveCheck, palette: this.palette,
@@ -5771,17 +5754,65 @@ export struct SessionDetailView {
           },
         })
       }
+
+      if (this.deleteModalOpen) {
+        NativeConfirmDialogHost({
+          title: L('Delete…'),
+          message: this.sessionTitle(),
+          confirmLabel: L('Delete'),
+          cancelLabel: L('Cancel'),
+          destructive: true,
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.actionModalBusy) {
+              this.deleteModalOpen = false;
+              void this.commitDeleteSessionFromMenu();
+            }
+          },
+          onCancel: () => {
+            if (!this.actionModalBusy) {
+              this.deleteModalOpen = false;
+            }
+          },
+        })
+      }
+
+      if (this.removeShareModalOpen) {
+        NativeConfirmDialogHost({
+          title: L('Remove This Share…'),
+          message: this.sessionTitle(),
+          confirmLabel: L('Remove'),
+          cancelLabel: L('Cancel'),
+          destructive: true,
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.actionModalBusy) {
+              this.removeShareModalOpen = false;
+              void this.commitRemoveThisShare();
+            }
+          },
+          onCancel: () => {
+            if (!this.actionModalBusy) {
+              this.removeShareModalOpen = false;
+            }
+          },
+        })
+      }
     }
     .width('100%')
     .height('100%')
-    .bindSheet(this.modelSheetOpen || this.renameModalOpen || this.deleteModalOpen || this.removeShareModalOpen ||
+    .bindSheet(this.modelSheetOpen || this.renameModalOpen ||
       (this.bgSheetOpen && this.detail !== null) || this.markModalOpen || this.rewindModalOpen || this.attachSheetOpen,
       this.renderSessionSheet(), {
-        height: SheetSize.FIT_CONTENT, dragBar: true, showClose: false,
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        dragBar: true,
+        showClose: false,
         backgroundColor: this.modelSheetOpen || this.bgSheetOpen ? this.palette.bg : this.palette.surface,
+        systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
         onWillDismiss: (action: DismissSheetAction) => {
           if ((this.rewindModalOpen && this.rewindBusy) ||
-            ((this.renameModalOpen || this.deleteModalOpen || this.removeShareModalOpen) && this.actionModalBusy)) return;
+            (this.renameModalOpen && this.actionModalBusy)) return;
           if (this.modelSheetOpen) this.pendingProviderSwitch = null;
           if (this.bgSheetOpen) {
             this.confirmStopAllBg = false;
@@ -5789,8 +5820,6 @@ export struct SessionDetailView {
           }
           this.modelSheetOpen = false;
           this.renameModalOpen = false;
-          this.deleteModalOpen = false;
-          this.removeShareModalOpen = false;
           this.bgSheetOpen = false;
           this.markModalOpen = false;
           this.rewindModalOpen = false;
@@ -5807,10 +5836,6 @@ export struct SessionDetailView {
         this.renderModelPickerModal()
       } else if (this.renameModalOpen) {
         this.renderRenameSessionModal()
-      } else if (this.deleteModalOpen) {
-        this.renderDeleteConfirmModal()
-      } else if (this.removeShareModalOpen) {
-        this.renderRemoveShareConfirmModal()
       } else if (this.bgSheetOpen) {
         this.renderBackgroundTasksSheet()
       } else if (this.markModalOpen) {
@@ -5842,7 +5867,7 @@ export struct SessionDetailView {
       // Layer 1: Left & Right 40vp circular vector action buttons
       Row({ space: 8 }) {
         if (this.showBackButton) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 18,
@@ -5853,7 +5878,6 @@ export struct SessionDetailView {
           .padding(0)
           .width(40)
           .height(40)
-          .borderRadius(20)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -5864,8 +5888,15 @@ export struct SessionDetailView {
             AppStore.instance.closeSession();
           })
         } else if (!this.sidebarExpanded && !this.railVisible) {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Row() {
+          Badge({
+            value: '',
+            position: BadgePosition.RightTop,
+            style: {
+              badgeSize: this.attentionBadgeCount > 0 ? 8.5 : 0,
+              badgeColor: this.palette.indicatorOrange,
+            },
+          }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'sidebar.left',
                 sizeVp: 18,
@@ -5873,31 +5904,21 @@ export struct SessionDetailView {
                 strokeWidth: 1.9,
               })
             }
+            .padding(0)
             .width(40)
             .height(40)
-            .borderRadius(20)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
             .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
-
-            if (this.attentionBadgeCount > 0) {
-              Row()
-                .width(8.5)
-                .height(8.5)
-                .borderRadius(4.25)
-                .backgroundColor(this.palette.indicatorOrange)
-                .border({ width: 1.5, color: this.palette.surface })
-            }
+            .id('session-sessions')
+            .accessibilityText(L('Sessions'))
+            .onClick(() => {
+              AppStore.instance.setDrawerOpen(true);
+            })
           }
           .width(40)
           .height(40)
-          .id('session-sessions')
-          .accessibilityText(L('Sessions'))
-          .onClick(() => {
-            AppStore.instance.setDrawerOpen(true);
-          })
         } else {
           Row()
             .width(40)
@@ -5908,7 +5929,7 @@ export struct SessionDetailView {
 
         Row({ space: 6 }) {
           if (this.isObserverOnly()) {
-            Button({ type: ButtonType.Circle }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({ name: 'plusminus', sizeVp: 18, color: this.palette.ink })
             }.width(40).height(40).backgroundColor(this.palette.surface)
               .accessibilityText(L('Changes')).onClick(() => { this.openSessionChangesSheet(0); })
@@ -5965,48 +5986,73 @@ export struct SessionDetailView {
             .onClick(() => {
               this.moreMenuOpen = !this.moreMenuOpen;
             })
+            .bindPopup(this.moreMenuOpen && this.detail !== null && this.detail.session !== null, {
+              builder: () => {
+                this.renderMoreActionMenuPopup();
+              },
+              placement: Placement.BottomRight,
+              popupColor: this.palette.surface,
+              backgroundBlurStyle: BlurStyle.NONE,
+              enableArrow: false,
+              mask: true,
+              autoCancel: true,
+              radius: 16,
+              targetSpace: 6,
+              shadow: this.palette.isDark
+                ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                : { radius: 22, color: 'rgba(0, 0, 0, 0.22)', offsetX: 0, offsetY: 6 },
+              onStateChange: (e) => {
+                if (!e.isVisible && this.moreMenuOpen) {
+                  this.moreMenuOpen = false;
+                }
+              },
+            })
           }
         }
       }
       .width('100%')
 
       // Layer 2: Mathematically centered 42vp Title Capsule -> SessionInfoSheet
-      Column({ space: 1 }) {
-        Text(this.sessionTitle())
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        if (this.syncText.length > 0) {
-          Text(this.syncText)
-            .fontSize(10.5)
-            .fontColor(this.syncOffline ? this.palette.warning : this.palette.inkSecondary)
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Column({ space: 1 }) {
+          Text(this.sessionTitle())
+            .fontSize(14)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-        } else if (this.detail !== null && this.detail.session !== null) {
-          Row({ space: 4 }) {
-            if (!this.isSessionMachineOnline(this.detail.session)) {
-              Row()
-                .width(5.5)
-                .height(5.5)
-                .borderRadius(3)
-                .backgroundColor(this.palette.indicatorOrange)
-            }
-            Text(
-              `${
-                this.detail.shareInfo.isSharedWithMe && this.detail.shareInfo.sharedByName.length > 0
-                  ? `${this.detail.shareInfo.sharedByName} · `
-                  : ''
-              }${this.detail.session.machineName}/${this.detail.session.projectId}`
-            )
+
+          if (this.syncText.length > 0) {
+            Text(this.syncText)
               .fontSize(10.5)
-              .fontColor(this.palette.inkSecondary)
+              .fontColor(this.syncOffline ? this.palette.warning : this.palette.inkSecondary)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+          } else if (this.detail !== null && this.detail.session !== null) {
+            Row({ space: 4 }) {
+              if (!this.isSessionMachineOnline(this.detail.session)) {
+                Row()
+                  .width(5.5)
+                  .height(5.5)
+                  .borderRadius(3)
+                  .backgroundColor(this.palette.indicatorOrange)
+              }
+              Text(
+                `${
+                  this.detail.shareInfo.isSharedWithMe && this.detail.shareInfo.sharedByName.length > 0
+                    ? `${this.detail.shareInfo.sharedByName} · `
+                    : ''
+                }${this.detail.session.machineName}/${this.detail.session.projectId}`
+              )
+                .fontSize(10.5)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
           }
         }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
       }
       .height(42)
       .padding({ left: 16, right: 16 })
@@ -6016,10 +6062,7 @@ export struct SessionDetailView {
             ? 166
             : 220,
       })
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
       .backgroundColor(this.palette.surface)
-      .borderRadius(21)
       .border({ width: 0.5, color: this.palette.border })
       .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
       .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
@@ -6036,80 +6079,85 @@ export struct SessionDetailView {
   @Builder
   renderPresenceCircles() {
     if (this.detail !== null && this.detail.presence.length > 0) {
-      Row({ space: -6 }) {
-        ForEach(
-          this.detail.presence.slice(0, 2),
-          (v: SessionViewerPresenceDto, idx: number) => {
-            Stack({ alignContent: Alignment.BottomEnd }) {
-              Stack() {
-                Row() {
-                  Text(avatarInitialForName(v.name))
-                    .fontSize(11)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor($r('app.color.fixed_light_content'))
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Row({ space: -6 }) {
+          ForEach(
+            this.detail.presence.slice(0, 2),
+            (v: SessionViewerPresenceDto, idx: number) => {
+              Stack({ alignContent: Alignment.BottomEnd }) {
+                Stack() {
+                  Row() {
+                    Text(avatarInitialForName(v.name))
+                      .fontSize(11)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor($r('app.color.fixed_light_content'))
+                  }
+                  .width(24)
+                  .height(24)
+                  .borderRadius(12)
+                  .justifyContent(FlexAlign.Center)
+                  .backgroundColor(avatarColorForSeed(v.ownerId.length > 0 ? v.ownerId : v.name))
+
+                  if (v.avatarUrl.trim().startsWith('https://')) {
+                    Image(v.avatarUrl.trim())
+                      .width(24)
+                      .height(24)
+                      .borderRadius(12)
+                      .objectFit(ImageFit.Cover)
+                  }
                 }
                 .width(24)
                 .height(24)
                 .borderRadius(12)
-                .justifyContent(FlexAlign.Center)
-                .backgroundColor(avatarColorForSeed(v.ownerId.length > 0 ? v.ownerId : v.name))
+                .clip(true)
+                .opacity(v.online ? 1.0 : 0.48)
+                .border({ width: 1.5, color: this.palette.surface })
 
-                if (v.avatarUrl.trim().startsWith('https://')) {
-                  Image(v.avatarUrl.trim())
-                    .width(24)
-                    .height(24)
-                    .borderRadius(12)
-                    .objectFit(ImageFit.Cover)
+                if (v.online) {
+                  Row()
+                    .width(8)
+                    .height(8)
+                    .borderRadius(4)
+                    .backgroundColor(this.palette.success)
+                    .border({ width: 1.2, color: this.palette.surface })
                 }
               }
-              .width(24)
-              .height(24)
-              .borderRadius(12)
-              .clip(true)
-              .opacity(v.online ? 1.0 : 0.48)
-              .border({ width: 1.5, color: this.palette.surface })
-
-              if (v.online) {
-                Row()
-                  .width(8)
-                  .height(8)
-                  .borderRadius(4)
-                  .backgroundColor(this.palette.success)
-                  .border({ width: 1.2, color: this.palette.surface })
-              }
+              .zIndex(10 - idx)
+            },
+            (v: SessionViewerPresenceDto, idx: number) => `pres-${v.ownerId}-${v.online}-${v.avatarUrl}-${idx}`
+          )
+          if (this.detail.presence.length > 2) {
+            Stack({ alignContent: Alignment.Center }) {
+              Text(`+${this.detail.presence.length - 2}`)
+                .fontSize(10)
+                .fontWeight(FontWeight.Bold)
+                .fontFeature('"tnum" 1')
+                .fontColor(this.palette.inkSecondary)
             }
-            .zIndex(10 - idx)
-          },
-          (v: SessionViewerPresenceDto, idx: number) => `pres-${v.ownerId}-${v.online}-${v.avatarUrl}-${idx}`
-        )
-        if (this.detail.presence.length > 2) {
-          Stack({ alignContent: Alignment.Center }) {
-            Text(`+${this.detail.presence.length - 2}`)
-              .fontSize(10)
-              .fontWeight(FontWeight.Bold)
-              .fontFeature('"tnum" 1')
-              .fontColor(this.palette.inkSecondary)
+            .width(24)
+            .height(24)
+            .borderRadius(12)
+            .backgroundColor(this.palette.surfaceElevated)
+            .border({ width: 1.5, color: this.palette.surface })
+            .zIndex(7)
           }
-          .width(24)
-          .height(24)
-          .borderRadius(12)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 1.5, color: this.palette.surface })
-          .zIndex(7)
         }
+        .alignItems(VerticalAlign.Center)
       }
       .height(40)
       .padding({ left: 8, right: 8 })
-      .alignItems(VerticalAlign.Center)
       .backgroundColor(this.palette.surface)
-      .borderRadius(20)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 6,
-        color: this.palette.shadowSmall,
-        offsetX: 0,
-        offsetY: 2,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 6,
+              color: this.palette.shadowSmall,
+              offsetX: 0,
+              offsetY: 2,
+            }
+      )
       .onClick(() => {
         this.openShareWhoSheet();
       })
@@ -6118,26 +6166,31 @@ export struct SessionDetailView {
 
   @Builder
   renderMoreMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void, enabled: boolean = true) {
-    Row({ space: 10 }) {
-      HermeshSymbol({
-        name: iconName,
-        sizeVp: 17,
-        color: destructive ? this.palette.danger : this.palette.inkSecondary,
-      })
-      Column({ space: 1 }) {
-        Text(label)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(destructive ? this.palette.danger : this.palette.ink)
-        if (subtitle.length > 0) {
-          Text(subtitle)
-            .fontSize(11)
-            .fontColor(this.palette.inkSecondary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 10 }) {
+        HermeshSymbol({
+          name: iconName,
+          sizeVp: 17,
+          color: destructive ? this.palette.danger : this.palette.inkSecondary,
+        })
+        Column({ space: 1 }) {
+          Text(label)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(destructive ? this.palette.danger : this.palette.ink)
+          if (subtitle.length > 0) {
+            Text(subtitle)
+              .fontSize(11)
+              .fontColor(this.palette.inkSecondary)
+          }
         }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      .width('100%')
     }
+    .borderRadius(0)
+    .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
     .id(iconName === 'bubble.left' ? 'session-side-chat' : '')
@@ -6149,32 +6202,18 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMoreActionMenuOverlay() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('rgba(0,0,0,0.02)')
-        .onClick(() => {
-          this.moreMenuOpen = false;
-        })
-
-      if (this.detail !== null && this.detail.session !== null) {
-        Scroll() {
-          this.moreActions()
-        }
-        .constraintSize({ maxHeight: '82%' })
-        .width(236)
-        .margin({ top: this.topInsetVp + 54, right: 14 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(16)
-        .clip(true)
-        .border({ width: 0.5, color: this.palette.border })
-        .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false))
+  renderMoreActionMenuPopup() {
+    if (this.detail !== null && this.detail.session !== null) {
+      Scroll() {
+        this.moreActions()
       }
+      .constraintSize({ maxHeight: 460 })
+      .width(236)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(16)
+      .clip(true)
+      .border({ width: 0.5, color: this.palette.border })
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -7035,12 +7074,16 @@ export struct SessionDetailView {
               .backgroundColor(this.palette.surface)
               .borderRadius(10)
               .border({ width: 0.5, color: this.palette.border })
-              .shadow({
-                radius: 3,
-                color: this.palette.shadowSmall,
-                offsetX: 0,
-                offsetY: 1,
-              })
+              .shadow(
+                this.palette.isDark
+                  ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                  : {
+                      radius: 3,
+                      color: this.palette.shadowSmall,
+                      offsetX: 0,
+                      offsetY: 1,
+                    }
+              )
               .onClick(() => {
                 this.pushFileRoute(deliv.path, entry.item.runId, 0, 0);
               })
@@ -7388,12 +7431,16 @@ export struct SessionDetailView {
                 .backgroundColor(this.palette.surface)
                 .borderRadius(9)
                 .border({ width: 0.5, color: this.palette.border })
-                .shadow({
-                  radius: 2,
-                  color: this.palette.shadowSmall,
-                  offsetX: 0,
-                  offsetY: 1,
-                })
+                .shadow(
+                  this.palette.isDark
+                    ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                    : {
+                        radius: 2,
+                        color: this.palette.shadowSmall,
+                        offsetX: 0,
+                        offsetY: 1,
+                      }
+                )
               } else if (qr.statusText.length > 0) {
                 Row({ space: 8 }) {
                   Row() {
@@ -8456,135 +8503,136 @@ export struct SessionDetailView {
     if (this.detail !== null && this.detail.session !== null) {
       Row({ space: 0 }) {
         // Left segment: #PR (in palette.ink) or branch name or Project Files -> opens SessionGitPopoverModal
-        Row({ space: 6 }) {
-          if (this.detail.session.gitPrNumber > 0) {
-            SharedGitDeliveryGlyphView({
-              state: this.gitGlyphState(this.detail.session),
-              sizeVp: 15,
-              color: this.gitToneHex(this.detail.session),
-              isDark: this.palette.isDark,
-            })
-            Text(`#${this.detail.session.gitPrNumber}`)
-              .fontFamily('monospace')
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-            if (this.detail.session.pullRequests.length > 1) {
-              Text(`+${this.detail.session.pullRequests.length - 1}`)
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          Row({ space: 6 }) {
+            if (this.detail.session.gitPrNumber > 0) {
+              SharedGitDeliveryGlyphView({
+                state: this.gitGlyphState(this.detail.session),
+                sizeVp: 15,
+                color: this.gitToneHex(this.detail.session),
+                isDark: this.palette.isDark,
+              })
+              Text(`#${this.detail.session.gitPrNumber}`)
                 .fontFamily('monospace')
-                .fontSize(11)
+                .fontSize(13.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.inkSecondary)
-                .padding({ left: 5, right: 5, top: 1.5, bottom: 1.5 })
-                .backgroundColor(this.palette.fill2)
-                .borderRadius(999)
-            }
-            if (this.detail.session.gitMembers.length > 0) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
-              Column({ space: 6 }) {
-                ForEach(
-                  this.detail.session.gitMembers,
-                  (gm: SessionGitMemberDto) => {
-                    Row({ space: 6 }) {
-                      Text(gm.projectId)
-                        .fontSize(12.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.ink)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1)
-                      Text(
-                        gm.pullRequests.length > 0
-                          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
-                          : gm.state === 'dirty' || gm.dirtyFiles > 0
-                            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
-                            : gm.state === 'unpushed' || gm.commitsAhead > 0
-                              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
-                              : gm.state === 'pushed'
-                                ? L('Committed & pushed')
-                                : gm.state === 'merged'
-                                  ? L('Merged')
-                                  : L('No code changes')
-                      )
-                        .fontSize(11.5)
-                        .fontColor(
-                          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
-                            ? this.palette.gitDirty
-                            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
-                              ? this.palette.gitMergedBadge
-                              : gm.state === 'pushed' || gm.pullRequests.length > 0
-                                ? this.palette.gitAdd
-                                : this.palette.inkSecondary
-                        )
-                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
-                        HermeshSymbol({
-                          name: 'arrow.up.right',
-                          sizeVp: 11,
-                          color: this.palette.inkSecondary,
-                          strokeWidth: 2.0,
-                        })
-                      }
-                    }
-                    .width('100%')
-                    .padding({ top: 3, bottom: 3 })
-                    .onClick(() => {
-                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
-                        this.gitPopoverOpen = false;
-                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
-                      }
-                    })
-                  },
-                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
-                )
+                .fontColor(this.palette.ink)
+              if (this.detail.session.pullRequests.length > 1) {
+                Text(`+${this.detail.session.pullRequests.length - 1}`)
+                  .fontFamily('monospace')
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.inkSecondary)
+                  .padding({ left: 5, right: 5, top: 1.5, bottom: 1.5 })
+                  .backgroundColor(this.palette.fill2)
+                  .borderRadius(999)
               }
-              .width('100%')
-            }
+              if (this.detail.session.gitMembers.length > 0) {
+                Divider()
+                  .color(this.palette.borderSubtle)
+                  .strokeWidth(0.5)
+                Column({ space: 6 }) {
+                  ForEach(
+                    this.detail.session.gitMembers,
+                    (gm: SessionGitMemberDto) => {
+                      Row({ space: 6 }) {
+                        Text(gm.projectId)
+                          .fontSize(12.5)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                        Text(
+                          gm.pullRequests.length > 0
+                            ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
+                            : gm.state === 'dirty' || gm.dirtyFiles > 0
+                              ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
+                              : gm.state === 'unpushed' || gm.commitsAhead > 0
+                                ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
+                                : gm.state === 'pushed'
+                                  ? L('Committed & pushed')
+                                  : gm.state === 'merged'
+                                    ? L('Merged')
+                                    : L('No code changes')
+                        )
+                          .fontSize(11.5)
+                          .fontColor(
+                            gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
+                              ? this.palette.gitDirty
+                              : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
+                                ? this.palette.gitMergedBadge
+                                : gm.state === 'pushed' || gm.pullRequests.length > 0
+                                  ? this.palette.gitAdd
+                                  : this.palette.inkSecondary
+                          )
+                        if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                          HermeshSymbol({
+                            name: 'arrow.up.right',
+                            sizeVp: 11,
+                            color: this.palette.inkSecondary,
+                            strokeWidth: 2.0,
+                          })
+                        }
+                      }
+                      .width('100%')
+                      .padding({ top: 3, bottom: 3 })
+                      .onClick(() => {
+                        if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                          this.gitPopoverOpen = false;
+                          AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                        }
+                      })
+                    },
+                    (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+                  )
+                }
+                .width('100%')
+              }
 
-            if (this.sessionHasChanges(this.detail.session)) {
-              Row()
-                .width(6)
-                .height(6)
-                .borderRadius(3)
-                .backgroundColor(this.palette.gitDirty)
+              if (this.sessionHasChanges(this.detail.session)) {
+                Row()
+                  .width(6)
+                  .height(6)
+                  .borderRadius(3)
+                  .backgroundColor(this.palette.gitDirty)
+              }
+            } else if (this.detail.session.branch.length > 0) {
+              SharedGitDeliveryGlyphView({
+                state: 'branch',
+                sizeVp: 15,
+                color: this.gitToneHex(this.detail.session),
+                isDark: this.palette.isDark,
+              })
+              Text(this.detail.session.branch)
+                .fontFamily('monospace')
+                .fontSize(13)
+                .fontColor(this.gitPopoverOpen ? this.palette.ink : this.palette.inkSecondary)
+                .constraintSize({ maxWidth: 216 })
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.detail.session.gitState === 'unpushed') {
+                Row()
+                  .width(6)
+                  .height(6)
+                  .borderRadius(3)
+                  .backgroundColor(this.palette.brandAccent)
+              }
+            } else {
+              HermeshSymbol({
+                name: 'folder',
+                sizeVp: 14,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('Project Files'))
+                .fontSize(13)
+                .fontColor(this.palette.inkSecondary)
             }
-          } else if (this.detail.session.branch.length > 0) {
-            SharedGitDeliveryGlyphView({
-              state: 'branch',
-              sizeVp: 15,
-              color: this.gitToneHex(this.detail.session),
-              isDark: this.palette.isDark,
-            })
-            Text(this.detail.session.branch)
-              .fontFamily('monospace')
-              .fontSize(13)
-              .fontColor(this.gitPopoverOpen ? this.palette.ink : this.palette.inkSecondary)
-              .constraintSize({ maxWidth: 216 })
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            if (this.detail.session.gitState === 'unpushed') {
-              Row()
-                .width(6)
-                .height(6)
-                .borderRadius(3)
-                .backgroundColor(this.palette.brandAccent)
-            }
-          } else {
-            HermeshSymbol({
-              name: 'folder',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
-            Text(L('Project Files'))
-              .fontSize(13)
-              .fontColor(this.palette.inkSecondary)
           }
         }
         .height(30)
         .padding({ left: 11, right: 11 })
         .backgroundColor(this.gitPopoverOpen ? this.palette.fill2 : Color.Transparent)
-        .borderRadius(15)
         .onClick(() => {
           if (
             this.detail !== null &&
@@ -8603,47 +8651,71 @@ export struct SessionDetailView {
               });
             }
             this.gitActionsExpanded = false;
-            this.gitPopoverOpen = true;
+            this.gitPopoverOpen = !this.gitPopoverOpen;
           }
+        })
+        .bindPopup(this.gitPopoverOpen && this.detail !== null && this.detail.session !== null, {
+          builder: () => {
+            this.renderSessionGitPopoverModal();
+          },
+          placement: Placement.TopLeft,
+          popupColor: Color.Transparent,
+          backgroundBlurStyle: BlurStyle.NONE,
+          enableArrow: false,
+          mask: true,
+          autoCancel: true,
+          radius: 18,
+          targetSpace: 8,
+          shadow: this.palette.isDark
+            ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+            : { radius: 24, color: 'rgba(0, 0, 0, 0.22)', offsetX: 0, offsetY: 8 },
+          onStateChange: (e) => {
+            if (!e.isVisible && this.gitPopoverOpen) {
+              this.gitPopoverOpen = false;
+            }
+          },
         })
         .bindContextMenu(this.renderGitCapsuleContextMenu(), ResponseType.LongPress)
 
         // Right segment (only when hasChanges): +ins (gitAdd) −del (gitDel) -> SessionChanges
         if (this.sessionHasChanges(this.detail.session)) {
-          Row()
-            .width(0.5)
+          Divider()
+            .vertical(true)
+            .strokeWidth(0.5)
             .height(13)
-            .backgroundColor(this.palette.separator)
+            .color(this.palette.separator)
 
-          Row({ space: 4.5 }) {
-            if (this.detail.session.insertions > 0 || this.detail.session.deletions > 0) {
-              if (this.detail.session.insertions > 0 || this.detail.session.deletions === 0) {
-                Text(`+${this.detail.session.insertions}`)
-                  .fontFamily('monospace')
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 4.5 }) {
+              if (this.detail.session.insertions > 0 || this.detail.session.deletions > 0) {
+                if (this.detail.session.insertions > 0 || this.detail.session.deletions === 0) {
+                  Text(`+${this.detail.session.insertions}`)
+                    .fontFamily('monospace')
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.gitAdd)
+                }
+                if (this.detail.session.deletions > 0) {
+                  Text(`−${this.detail.session.deletions}`)
+                    .fontFamily('monospace')
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.gitDel)
+                }
+              } else {
+                Text(
+                  this.detail.session.filesChanged === 1
+                    ? L('Changed 1 file')
+                    : L('Changed %lld files', this.detail.session.filesChanged)
+                )
                   .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.gitAdd)
+                  .fontColor(this.palette.inkSecondary)
               }
-              if (this.detail.session.deletions > 0) {
-                Text(`−${this.detail.session.deletions}`)
-                  .fontFamily('monospace')
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.gitDel)
-              }
-            } else {
-              Text(
-                this.detail.session.filesChanged === 1
-                  ? L('Changed 1 file')
-                  : L('Changed %lld files', this.detail.session.filesChanged)
-              )
-                .fontSize(13)
-                .fontColor(this.palette.inkSecondary)
             }
           }
           .height(30)
           .padding({ left: 11, right: 11 })
-          .borderRadius(15)
+          .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.openSessionChangesSheet(0);
           })
@@ -9267,12 +9339,16 @@ export struct SessionDetailView {
           .backgroundColor(this.palette.surface)
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 12,
-            color: this.palette.shadowCard,
-            offsetX: 0,
-            offsetY: 3,
-          })
+          .shadow(
+            this.palette.isDark
+              ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+              : {
+                  radius: 12,
+                  color: this.palette.shadowCard,
+                  offsetX: 0,
+                  offsetY: 3,
+                }
+          )
         }
 
         // Unacknowledged declined proposal notices
@@ -9729,12 +9805,16 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius(22)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 12,
-        color: this.palette.shadowCard,
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 12,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 3,
+            }
+      )
       .alignItems(HorizontalAlign.Start)
       .gesture(
         PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 32 }).onActionEnd(
@@ -10119,12 +10199,16 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius(24)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 16,
-        color: this.palette.shadowCard,
-        offsetX: 0,
-        offsetY: 4,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 16,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 4,
+            }
+      )
       .alignItems(HorizontalAlign.Start)
     }
   }
@@ -10328,12 +10412,16 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius(22)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 12,
-        color: this.palette.shadowCard,
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 12,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 3,
+            }
+      )
       .alignItems(HorizontalAlign.Start)
     }
   }
@@ -10467,12 +10555,16 @@ export struct SessionDetailView {
       .backgroundColor(this.palette.surface)
       .borderRadius(24)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 16,
-        color: this.palette.shadowCard,
-        offsetX: 0,
-        offsetY: 4,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 16,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 4,
+            }
+      )
       .alignItems(HorizontalAlign.Start)
     }
   }
@@ -10547,12 +10639,16 @@ export struct SessionDetailView {
             .backgroundColor(this.palette.surface)
             .borderRadius(24)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 16,
-              color: this.palette.shadowCard,
-              offsetX: 0,
-              offsetY: 4,
-            })
+            .shadow(
+              this.palette.isDark
+                ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                : {
+                    radius: 16,
+                    color: this.palette.shadowCard,
+                    offsetX: 0,
+                    offsetY: 4,
+                  }
+            )
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: 4, bottom: 8 })
@@ -10568,12 +10664,17 @@ export struct SessionDetailView {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.brandAccent)
                   .layoutWeight(1)
-                Text(L('Cancel'))
-                  .fontSize(12)
-                  .fontColor(this.palette.inkSecondary)
-                  .onClick(() => {
-                    this.cancelEditingProposalInComposer();
-                  })
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Text(L('Cancel'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                }
+                .height(24)
+                .padding({ left: 8, right: 8 })
+                .backgroundColor(Color.Transparent)
+                .onClick(() => {
+                  this.cancelEditingProposalInComposer();
+                })
               }
               .width('100%')
               .padding({ left: 8, right: 8, top: 4 })
@@ -10608,7 +10709,7 @@ export struct SessionDetailView {
                               this.showImages(this.draftAttachments, att);
                             })
 
-                          Button({ type: ButtonType.Normal, stateEffect: true }) {
+                          Button({ type: ButtonType.Circle, stateEffect: true }) {
                             HermeshSymbol({
                               name: 'xmark',
                               sizeVp: 10.5,
@@ -10619,7 +10720,6 @@ export struct SessionDetailView {
                           .padding(0)
                           .width(20)
                           .height(20)
-                          .borderRadius(10)
                           .margin(3)
                           .backgroundColor('#99000000')
                           .accessibilityText(L('Remove'))
@@ -10726,8 +10826,15 @@ export struct SessionDetailView {
             // 4. Unified 36vp Bottom Toolbar Row
             Row({ space: 6 }) {
               // 36x36 circular 'plus' button (disabled in Demo Mode)
-              Stack({ alignContent: Alignment.BottomEnd }) {
-                Row() {
+              Badge({
+                value: '',
+                position: BadgePosition.RightTop,
+                style: {
+                  badgeSize: this.runtimeMode === 'full_access' ? 8.5 : 0,
+                  badgeColor: this.palette.indicatorOrange,
+                },
+              }) {
+                Button({ type: ButtonType.Circle, stateEffect: true }) {
                   HermeshSymbol({
                     name: 'plus',
                     sizeVp: 17,
@@ -10735,63 +10842,55 @@ export struct SessionDetailView {
                     strokeWidth: 1.9,
                   })
                 }
+                .padding(0)
                 .width(36)
                 .height(36)
-                .borderRadius(18)
-                .justifyContent(FlexAlign.Center)
                 .backgroundColor(this.palette.surfaceElevated)
-
-                if (this.runtimeMode === 'full_access') {
-                  Row()
-                    .width(8.5)
-                    .height(8.5)
-                    .borderRadius(4.25)
-                    .backgroundColor(this.palette.indicatorOrange)
-                    .border({ width: 1.2, color: this.palette.surface })
-                }
+                .opacity(this.isDemoMode ? 0.42 : 1.0)
+                .enabled(!this.isDemoMode)
+                .accessibilityText(L('Add'))
+                .onClick(() => {
+                  if (!this.isDemoMode) {
+                    this.attachSheetOpen = true;
+                  }
+                })
               }
               .width(36)
               .height(36)
-              .opacity(this.isDemoMode ? 0.42 : 1.0)
-              .enabled(!this.isDemoMode)
-              .onClick(() => {
-                if (!this.isDemoMode) {
-                  this.attachSheetOpen = true;
-                }
-              })
 
               // 36vp Agent · Model · Effort capsule
               if (this.detail.session !== null) {
-                Row({ space: 5 }) {
-                  AgentLogoView({
-                    agentId: this.agentRawId().length > 0 ? this.agentRawId() : this.agentDisplayName(),
-                    sizeVp: 16,
-                    isDark: this.palette.isDark,
-                  })
-                  Text(this.currentModelDisplayLabel())
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .constraintSize({ maxWidth: 118 })
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  if (this.currentEffortDisplayLabel().length > 0) {
-                    Text(this.currentEffortDisplayLabel())
-                      .fontSize(12)
-                      .fontColor(this.palette.inkSecondary)
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 5 }) {
+                    AgentLogoView({
+                      agentId: this.agentRawId().length > 0 ? this.agentRawId() : this.agentDisplayName(),
+                      sizeVp: 16,
+                      isDark: this.palette.isDark,
+                    })
+                    Text(this.currentModelDisplayLabel())
+                      .fontSize(12.5)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .constraintSize({ maxWidth: 118 })
                       .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (this.currentEffortDisplayLabel().length > 0) {
+                      Text(this.currentEffortDisplayLabel())
+                        .fontSize(12)
+                        .fontColor(this.palette.inkSecondary)
+                        .maxLines(1)
+                    }
+                    HermeshSymbol({
+                      name: 'chevron.down',
+                      sizeVp: 10,
+                      color: this.palette.inkTertiary,
+                      strokeWidth: 2.0,
+                    })
                   }
-                  HermeshSymbol({
-                    name: 'chevron.down',
-                    sizeVp: 10,
-                    color: this.palette.inkTertiary,
-                    strokeWidth: 2.0,
-                  })
                 }
                 .height(36)
                 .padding({ left: 10, right: 10 })
                 .backgroundColor(this.palette.surfaceElevated)
-                .borderRadius(18)
                 .onClick(() => {
                   this.pendingProviderSwitch = null;
                   this.modelSearchQuery = '';
@@ -10801,7 +10900,7 @@ export struct SessionDetailView {
 
               // 36vp Plan capsule (brandAccentSoft + brandAccent when active, surfaceElevated + inkSecondary inactive)
               if (!(this.detail.session?.isHer ?? false)) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
                   Text(L('Plan'))
                     .fontSize(12.5)
                     .fontWeight(this.planMode ? FontWeight.Bold : FontWeight.Medium)
@@ -10810,7 +10909,6 @@ export struct SessionDetailView {
                 .height(36)
                 .padding({ left: 12, right: 12 })
                 .backgroundColor(this.planMode ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
-                .borderRadius(18)
                 .accessibilitySelected(this.planMode)
                 .onClick(() => {
                   this.planMode = !this.planMode;
@@ -10820,7 +10918,7 @@ export struct SessionDetailView {
 
               // Tappable 36vp Direct shell capsule ('terminal' icon + brandAccent on brandAccentSoft)
               if (this.isDirectShellDraft()) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
                   Row({ space: 5 }) {
                     HermeshSymbol({
                       name: 'terminal',
@@ -10836,7 +10934,6 @@ export struct SessionDetailView {
                 .height(36)
                 .padding({ left: 10, right: 10 })
                 .backgroundColor(this.palette.brandAccentSoft)
-                .borderRadius(18)
                 .onClick(() => {
                   this.composerText = this.composerText.replace(/^[ \t]*![ \t]?/, '');
                   this.persistDraftToStore();
@@ -10847,7 +10944,7 @@ export struct SessionDetailView {
 
               // 36x36 circular Stop ('stop.fill')
               if (this.isSessionRunning()) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Circle, stateEffect: true }) {
                   HermeshSymbol({
                     name: 'stop.fill',
                     sizeVp: 14,
@@ -10857,8 +10954,8 @@ export struct SessionDetailView {
                 .padding(0)
                 .width(36)
                 .height(36)
-                .borderRadius(18)
                 .backgroundColor(this.palette.surfaceElevated)
+                .accessibilityText(L('Stop'))
                 .onClick(() => {
                   this.handleInterruptCurrentSession();
                 })
@@ -10866,7 +10963,7 @@ export struct SessionDetailView {
 
               // 36vp Save/Submit capsule (collaborator) or 36x36 circular Send ('arrow.up')
               if (this.editingProposalTarget() !== null || this.isCollaborator()) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
                   Text(this.editingProposalTarget() !== null ? L('Save') : L('Submit'))
                     .fontSize(13)
                     .fontWeight(FontWeight.Bold)
@@ -10874,7 +10971,6 @@ export struct SessionDetailView {
                 }
                 .height(36)
                 .padding({ left: 14, right: 14 })
-                .borderRadius(18)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .id('session-send')
                 .accessibilityText(this.editingProposalTarget() !== null ? L('Save') : L('Send'))
@@ -10883,7 +10979,7 @@ export struct SessionDetailView {
                   this.sendComposerMessage();
                 })
               } else {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Circle, stateEffect: true }) {
                   HermeshSymbol({
                     name: 'arrow.up',
                     sizeVp: 16,
@@ -10894,9 +10990,9 @@ export struct SessionDetailView {
                 .padding(0)
                 .width(36)
                 .height(36)
-                .borderRadius(18)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .enabled(this.canSendComposer())
+                .accessibilityText(L('Send'))
                 .bindContextMenu(this.renderSendAltMenu(), ResponseType.LongPress)
                 .onClick(() => {
                   this.sendComposerMessage();
@@ -11139,7 +11235,7 @@ export struct SessionDetailView {
 
   @Builder
   renderSheetCloseButton(action: () => void) {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
       HermeshSymbol({
         name: 'xmark',
         sizeVp: 13,
@@ -11150,7 +11246,6 @@ export struct SessionDetailView {
     .padding(0)
     .width(30)
     .height(30)
-    .borderRadius(15)
     .backgroundColor(this.palette.fill2)
     .accessibilityText(L('Close'))
     .onClick(() => {
@@ -11298,7 +11393,7 @@ export struct SessionDetailView {
         if (this.selectedBackgroundTask() !== null) {
           // Dark #0A0B0F terminal output detail view for selected background task
           Row({ space: 8 }) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'chevron.left',
                 sizeVp: 15,
@@ -11309,7 +11404,6 @@ export struct SessionDetailView {
             .padding(0)
             .width(30)
             .height(30)
-            .borderRadius(15)
             .backgroundColor(this.palette.fill2)
             .accessibilityText(L('Back'))
             .onClick(() => {
@@ -11396,12 +11490,17 @@ export struct SessionDetailView {
             if (this.detail !== null && this.detail.activeBackgroundCount > 1 && !this.isObserverOnly()) {
               if (this.confirmStopAllBg) {
                 Row({ space: 6 }) {
-                  Text(L('Cancel'))
-                    .fontSize(12)
-                    .fontColor(this.palette.inkSecondary)
-                    .onClick(() => {
-                      this.confirmStopAllBg = false;
-                    })
+                  Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                    Text(L('Cancel'))
+                      .fontSize(12)
+                      .fontColor(this.palette.inkSecondary)
+                  }
+                  .height(28)
+                  .padding({ left: 8, right: 8 })
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.confirmStopAllBg = false;
+                  })
                   Button(L('Stop All'))
                     .height(28)
                     .fontSize(11.5)
@@ -11538,13 +11637,17 @@ export struct SessionDetailView {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
           Blank()
-          Text(L('Done'))
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.brandAccent)
-            .onClick(() => {
-              this.saveMarkModal();
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Done'))
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.brandAccent)
+          }
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick(() => {
+            this.saveMarkModal();
+          })
         }
         .width('100%')
 
@@ -11616,20 +11719,23 @@ export struct SessionDetailView {
               ForEach(
                 this.rewindableUserTurns(),
                 (turnStep: RichTranscriptStepDto) => {
-                  Text(`#${turnStep.turn}`)
-                    .fontSize(12)
-                    .fontWeight(this.rewindTurnOrdinal === turnStep.turn ? FontWeight.Bold : FontWeight.Medium)
-                    .fontColor(this.rewindTurnOrdinal === turnStep.turn ? this.palette.fixedLight : this.palette.ink)
-                    .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                    .backgroundColor(
-                      this.rewindTurnOrdinal === turnStep.turn
-                        ? this.palette.brandAccent
-                        : this.palette.surfaceElevated
-                    )
-                    .borderRadius(12)
-                    .onClick(() => {
-                      this.selectRewindTurnStep(turnStep);
-                    })
+                  Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                    Text(`#${turnStep.turn}`)
+                      .fontSize(12)
+                      .fontWeight(this.rewindTurnOrdinal === turnStep.turn ? FontWeight.Bold : FontWeight.Medium)
+                      .fontColor(this.rewindTurnOrdinal === turnStep.turn ? this.palette.fixedLight : this.palette.ink)
+                  }
+                  .height(28)
+                  .padding({ left: 10, right: 10 })
+                  .backgroundColor(
+                    this.rewindTurnOrdinal === turnStep.turn
+                      ? this.palette.brandAccent
+                      : this.palette.surfaceElevated
+                  )
+                  .accessibilitySelected(this.rewindTurnOrdinal === turnStep.turn)
+                  .onClick(() => {
+                    this.selectRewindTurnStep(turnStep);
+                  })
                 },
                 (turnStep: RichTranscriptStepDto) => `rwturn-${turnStep.id}-${turnStep.turn}`
               )
@@ -11783,38 +11889,42 @@ export struct SessionDetailView {
 
   @Builder
   renderRewindOptionRow(modeId: string, title: string, subtitle: string) {
-    Row({ space: 10 }) {
-      Column() {
-        VectorChoiceIndicator({
-          selected: this.rewindMode === modeId,
-          multiSelect: false,
-          accentHex: this.palette.brandAccent,
-          borderHex: this.palette.inkTertiary,
-        })
-      }
-      .padding({ top: 1 })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 10 }) {
+        Column() {
+          VectorChoiceIndicator({
+            selected: this.rewindMode === modeId,
+            multiSelect: false,
+            accentHex: this.palette.brandAccent,
+            borderHex: this.palette.inkTertiary,
+          })
+        }
+        .padding({ top: 1 })
 
-      Column({ space: 2 }) {
-        Text(title)
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-        Text(subtitle)
-          .fontSize(11.5)
-          .fontColor(this.palette.inkSecondary)
+        Column({ space: 2 }) {
+          Text(title)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
+          Text(subtitle)
+            .fontSize(11.5)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      .width('100%')
+      .alignItems(VerticalAlign.Top)
     }
     .width('100%')
     .padding(11)
-    .alignItems(VerticalAlign.Top)
     .backgroundColor(this.rewindMode === modeId ? this.palette.brandAccentSoft : this.palette.fill)
     .borderRadius(12)
     .border({
       width: this.rewindMode === modeId ? 1.1 : 0.5,
       color: this.rewindMode === modeId ? this.palette.brandAccent : this.palette.border,
     })
+    .accessibilitySelected(this.rewindMode === modeId)
     .onClick(() => {
       this.rewindMode = modeId;
     })
@@ -11838,20 +11948,23 @@ export struct SessionDetailView {
         // Two crisp borderRadius(16) surface tiles with 22vp brandAccent 'photo' & 'folder' vector icons
         if (!this.isDemoMode) {
           Row({ space: 10 }) {
-            Column({ space: 10 }) {
-              HermeshSymbol({
-                name: 'photo',
-                sizeVp: 22,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Photos'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Column({ space: 10 }) {
+                HermeshSymbol({
+                  name: 'photo',
+                  sizeVp: 22,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Photos'))
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
             .layoutWeight(1)
             .padding(14)
-            .alignItems(HorizontalAlign.Start)
             .backgroundColor(this.palette.surface)
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
@@ -11859,20 +11972,23 @@ export struct SessionDetailView {
               this.pickAndUploadAttachments(true);
             })
 
-            Column({ space: 10 }) {
-              HermeshSymbol({
-                name: 'folder',
-                sizeVp: 22,
-                color: this.palette.brandAccent,
-              })
-              Text(L('Files'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Column({ space: 10 }) {
+                HermeshSymbol({
+                  name: 'folder',
+                  sizeVp: 22,
+                  color: this.palette.brandAccent,
+                })
+                Text(L('Files'))
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
             }
             .layoutWeight(1)
             .padding(14)
-            .alignItems(HorizontalAlign.Start)
             .backgroundColor(this.palette.surface)
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
@@ -11907,41 +12023,48 @@ export struct SessionDetailView {
                         .strokeWidth(0.5)
                         .margin({ left: 40 })
                     }
-                    Row({ space: 10 }) {
-                      Stack({ alignContent: Alignment.Center }) {
-                        if (this.runtimeMode === spec.id) {
-                          HermeshSymbol({
-                            name: 'checkmark',
-                            sizeVp: 15,
-                            color: this.palette.brandAccent,
-                            strokeWidth: 2.2,
-                          })
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row({ space: 10 }) {
+                        Stack({ alignContent: Alignment.Center }) {
+                          if (this.runtimeMode === spec.id) {
+                            HermeshSymbol({
+                              name: 'checkmark',
+                              sizeVp: 15,
+                              color: this.palette.brandAccent,
+                              strokeWidth: 2.2,
+                            })
+                          }
                         }
-                      }
-                      .width(18)
-                      .height(18)
+                        .width(18)
+                        .height(18)
 
-                      Column({ space: 2 }) {
-                        Text(L(spec.labelKey))
-                          .fontSize(14)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(
-                            spec.id === 'full_access' ? this.palette.indicatorOrange : this.palette.ink
+                        Column({ space: 2 }) {
+                          Text(L(spec.labelKey))
+                            .fontSize(14)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(
+                              spec.id === 'full_access' ? this.palette.indicatorOrange : this.palette.ink
+                            )
+                          Text(
+                            isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode)
+                              ? L(spec.hintKey)
+                              : L('Above the limit this machine or grant allows')
                           )
-                        Text(
-                          isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode)
-                            ? L(spec.hintKey)
-                            : L('Above the limit this machine or grant allows')
-                        )
-                          .fontSize(12)
-                          .fontColor(this.palette.inkSecondary)
+                            .fontSize(12)
+                            .fontColor(this.palette.inkSecondary)
+                        }
+                        .layoutWeight(1)
+                        .alignItems(HorizontalAlign.Start)
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
+                      .width('100%')
                     }
+                    .borderRadius(0)
+                    .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
                     .opacity(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode) ? 1.0 : this.palette.disabledOpacity)
+                    .enabled(isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode))
+                    .accessibilitySelected(this.runtimeMode === spec.id)
                     .onClick(() => {
                       if (isRuntimeModeWithinCeiling(spec.id, this.maxRuntimeMode)) {
                         this.applyRuntimeMode(spec.id);
@@ -12009,100 +12132,90 @@ export struct SessionDetailView {
 
   @Builder
   renderSessionGitPopoverModal() {
-    // Single-layer state-tinted popover card without modal sheet grabber (iOS #271 SessionGitPopoverCard parity)
-    Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('rgba(0,0,0,0.18)')
-        .onClick(() => {
-          this.gitPopoverOpen = false;
-        })
+    // Single-layer state-tinted popover card hosted by native bindPopup (iOS #271 SessionGitPopoverCard parity)
+    if (this.detail !== null && this.detail.session !== null) {
+      Stack() {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.gitPopoverTintOverlayHex(this.detail.session))
 
-      if (this.detail !== null && this.detail.session !== null) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor(this.gitPopoverTintOverlayHex(this.detail.session))
+        Column({ space: 8 }) {
+          // 1. Header Row: Status Headline + Subtle Utility Icon Buttons (Copy Branch / Secondary Open GitHub)
+          Row({ space: 6 }) {
+            SharedGitDeliveryGlyphView({
+              state: this.gitGlyphState(this.detail.session),
+              sizeVp: 15,
+              color: this.gitToneHex(this.detail.session),
+              isDark: this.palette.isDark,
+            })
 
-          Column({ space: 8 }) {
-            // 1. Header Row: Status Headline + Subtle Utility Icon Buttons (Copy Branch / Secondary Open GitHub)
-            Row({ space: 6 }) {
-              SharedGitDeliveryGlyphView({
-                state: this.gitGlyphState(this.detail.session),
-                sizeVp: 15,
-                color: this.gitToneHex(this.detail.session),
-                isDark: this.palette.isDark,
+            Text(this.gitDeliveryHeadline(this.detail.session))
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.gitToneHex(this.detail.session))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+
+            if (this.detail.session.branch.length > 0) {
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                HermeshSymbol({
+                  name: 'doc.on.doc',
+                  sizeVp: 14,
+                  color: this.palette.inkSecondary,
+                })
+              }
+              .backgroundColor(Color.Transparent)
+              .padding(0)
+              .width(28)
+              .height(28)
+              .accessibilityText(L('Copy Branch Name'))
+              .onClick(() => {
+                this.copyCurrentGitBranch();
               })
-
-              Text(this.gitDeliveryHeadline(this.detail.session))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.gitToneHex(this.detail.session))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-
-              if (this.detail.session.branch.length > 0) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
-                  HermeshSymbol({
-                    name: 'doc.on.doc',
-                    sizeVp: 14,
-                    color: this.palette.inkSecondary,
-                  })
-                }
-                .backgroundColor(Color.Transparent)
-                .padding(0)
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .accessibilityText(L('Copy Branch Name'))
-                .onClick(() => {
-                  this.copyCurrentGitBranch();
-                })
-              }
-
-              if (
-                this.gitGithubUrl(this.detail.session).length > 0 &&
-                !this.isObserverOnly() &&
-                this.isSessionMachineOnline(this.detail.session) &&
-                this.detail.session.status !== 'archived' &&
-                this.availableGitQuickActions(this.detail.session).length > 0
-              ) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
-                  HermeshSymbol({
-                    name: 'arrow.up.right',
-                    sizeVp: 14,
-                    color: this.palette.inkSecondary,
-                    strokeWidth: 2.0,
-                  })
-                }
-                .backgroundColor(Color.Transparent)
-                .padding(0)
-                .width(28)
-                .height(28)
-                .borderRadius(14)
-                .accessibilityText(this.currentGitGithubLabel())
-                .onClick(() => {
-                  this.openCurrentGitPrUrl();
-                })
-              }
             }
-            .width('100%')
 
-            // 2. Tracked Pull Requests List (when multiple PRs exist, or a single PR beside dirty/unpushed work)
             if (
-              this.detail.session.pullRequests.length > 0 &&
-              (
-                this.detail.session.pullRequests.length > 1 ||
-                this.sessionHasChanges(this.detail.session) ||
-                this.detail.session.gitState === 'unpushed'
-              )
+              this.gitGithubUrl(this.detail.session).length > 0 &&
+              !this.isObserverOnly() &&
+              this.isSessionMachineOnline(this.detail.session) &&
+              this.detail.session.status !== 'archived' &&
+              this.availableGitQuickActions(this.detail.session).length > 0
             ) {
-              Scroll() {
-                Column({ space: 4 }) {
-                  ForEach(this.detail.session.pullRequests, (pr: SessionPullRequestDto) => {
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                HermeshSymbol({
+                  name: 'arrow.up.right',
+                  sizeVp: 14,
+                  color: this.palette.inkSecondary,
+                  strokeWidth: 2.0,
+                })
+              }
+              .backgroundColor(Color.Transparent)
+              .padding(0)
+              .width(28)
+              .height(28)
+              .accessibilityText(this.currentGitGithubLabel())
+              .onClick(() => {
+                this.openCurrentGitPrUrl();
+              })
+            }
+          }
+          .width('100%')
+
+          // 2. Tracked Pull Requests List (when multiple PRs exist, or a single PR beside dirty/unpushed work)
+          if (
+            this.detail.session.pullRequests.length > 0 &&
+            (
+              this.detail.session.pullRequests.length > 1 ||
+              this.sessionHasChanges(this.detail.session) ||
+              this.detail.session.gitState === 'unpushed'
+            )
+          ) {
+            Scroll() {
+              Column({ space: 4 }) {
+                ForEach(this.detail.session.pullRequests, (pr: SessionPullRequestDto) => {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     Row({ space: 6 }) {
                       SharedGitDeliveryGlyphView({
                         state: pr.state === 'merged' ? 'merged' : 'pr_open',
@@ -12127,96 +12240,101 @@ export struct SessionDetailView {
                       }
                     }
                     .width('100%')
-                    .padding({ top: 5, bottom: 5 })
-                    .onClick(() => {
-                      if (/^https?:\/\//i.test(pr.url)) {
-                        this.gitPopoverOpen = false;
-                        AppStore.instance.openExternalUrl(pr.url);
-                      }
-                    })
-                  }, (pr: SessionPullRequestDto) => `${pr.url}#${pr.number}-${pr.state}`)
-                }
-                .width('100%')
-              }
-              .constraintSize({ maxHeight: 140 })
-              .width('100%')
-            }
-
-            // 3. Embedded Branch -> Base Row (single-layer, no nested card box)
-            if (this.detail.session.branch.length > 0) {
-              Row({ space: 6 }) {
-                SharedGitDeliveryGlyphView({
-                  state: 'branch',
-                  sizeVp: 13.5,
-                  color: this.palette.inkSecondary,
-                  isDark: this.palette.isDark,
-                })
-                Text(this.detail.session.branch)
-                  .fontFamily('monospace')
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .flexShrink(1)
-
-                if (
-                  this.resolvedBaseBranch(this.detail.session).length > 0 &&
-                  this.resolvedBaseBranch(this.detail.session) !== this.detail.session.branch
-                ) {
-                  HermeshSymbol({
-                    name: 'arrow.right',
-                    sizeVp: 10.5,
-                    color: this.palette.inkTertiary,
-                    strokeWidth: 2.0,
+                  }
+                  .width('100%')
+                  .padding({ top: 5, bottom: 5 })
+                  .borderRadius(8)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    if (/^https?:\/\//i.test(pr.url)) {
+                      this.gitPopoverOpen = false;
+                      AppStore.instance.openExternalUrl(pr.url);
+                    }
                   })
-                  Text(this.resolvedBaseBranch(this.detail.session))
-                    .fontFamily('monospace')
-                    .fontSize(12.5)
-                    .fontColor(this.palette.inkSecondary)
-                    .maxLines(1)
-                }
-
-                Blank()
+                }, (pr: SessionPullRequestDto) => `${pr.url}#${pr.number}-${pr.state}`)
               }
               .width('100%')
-              .padding({ top: 2, bottom: 2 })
             }
+            .constraintSize({ maxHeight: 140 })
+            .width('100%')
+          }
 
-            if (this.detail.session.headCommit.length > 0) {
-              Row({ space: 6 }) {
+          // 3. Embedded Branch -> Base Row (single-layer, no nested card box)
+          if (this.detail.session.branch.length > 0) {
+            Row({ space: 6 }) {
+              SharedGitDeliveryGlyphView({
+                state: 'branch',
+                sizeVp: 13.5,
+                color: this.palette.inkSecondary,
+                isDark: this.palette.isDark,
+              })
+              Text(this.detail.session.branch)
+                .fontFamily('monospace')
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .flexShrink(1)
+
+              if (
+                this.resolvedBaseBranch(this.detail.session).length > 0 &&
+                this.resolvedBaseBranch(this.detail.session) !== this.detail.session.branch
+              ) {
                 HermeshSymbol({
-                  name: 'checkmark.circle',
-                  sizeVp: 13.5,
-                  color: this.palette.inkSecondary,
+                  name: 'arrow.right',
+                  sizeVp: 10.5,
+                  color: this.palette.inkTertiary,
+                  strokeWidth: 2.0,
                 })
-                Text(
-                  this.detail.session.headSubject.length > 0
-                    ? this.detail.session.headSubject
-                    : this.detail.session.headCommit.slice(0, 8)
-                )
+                Text(this.resolvedBaseBranch(this.detail.session))
+                  .fontFamily('monospace')
                   .fontSize(12.5)
                   .fontColor(this.palette.inkSecondary)
                   .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1)
-                Text(this.detail.session.headCommit.slice(0, 8))
-                  .fontFamily('monospace')
-                  .fontSize(11.5)
-                  .fontColor(this.palette.inkTertiary)
               }
-              .width('100%')
-              .padding({ top: 2, bottom: 2 })
-            }
 
-            if (this.detail.session.gitMembers.length > 0) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
-              Column({ space: 6 }) {
-                ForEach(
-                  this.detail.session.gitMembers,
-                  (gm: SessionGitMemberDto) => {
+              Blank()
+            }
+            .width('100%')
+            .padding({ top: 2, bottom: 2 })
+          }
+
+          if (this.detail.session.headCommit.length > 0) {
+            Row({ space: 6 }) {
+              HermeshSymbol({
+                name: 'checkmark.circle',
+                sizeVp: 13.5,
+                color: this.palette.inkSecondary,
+              })
+              Text(
+                this.detail.session.headSubject.length > 0
+                  ? this.detail.session.headSubject
+                  : this.detail.session.headCommit.slice(0, 8)
+              )
+                .fontSize(12.5)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+              Text(this.detail.session.headCommit.slice(0, 8))
+                .fontFamily('monospace')
+                .fontSize(11.5)
+                .fontColor(this.palette.inkTertiary)
+            }
+            .width('100%')
+            .padding({ top: 2, bottom: 2 })
+          }
+
+          if (this.detail.session.gitMembers.length > 0) {
+            Divider()
+              .color(this.palette.borderSubtle)
+              .strokeWidth(0.5)
+            Column({ space: 6 }) {
+              ForEach(
+                this.detail.session.gitMembers,
+                (gm: SessionGitMemberDto) => {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     Row({ space: 6 }) {
                       Text(gm.projectId)
                         .fontSize(12.5)
@@ -12258,24 +12376,29 @@ export struct SessionDetailView {
                       }
                     }
                     .width('100%')
-                    .padding({ top: 3, bottom: 3 })
-                    .onClick(() => {
-                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
-                        this.gitPopoverOpen = false;
-                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
-                      }
-                    })
-                  },
-                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
-                )
-              }
-              .width('100%')
+                  }
+                  .width('100%')
+                  .padding({ top: 3, bottom: 3 })
+                  .borderRadius(6)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                      this.gitPopoverOpen = false;
+                      AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                    }
+                  })
+                },
+                (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+              )
             }
+            .width('100%')
+          }
 
-            if (this.sessionHasChanges(this.detail.session)) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
+          if (this.sessionHasChanges(this.detail.session)) {
+            Divider()
+              .color(this.palette.borderSubtle)
+              .strokeWidth(0.5)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               Row({ space: 8 }) {
                 HermeshSymbol({
                   name: 'plusminus',
@@ -12309,20 +12432,25 @@ export struct SessionDetailView {
                 })
               }
               .width('100%')
-              .padding({ top: 4, bottom: 4 })
-              .onClick(() => {
-                this.openSessionChangesSheet(0);
-              })
             }
+            .width('100%')
+            .padding({ top: 4, bottom: 4 })
+            .borderRadius(8)
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.openSessionChangesSheet(0);
+            })
+          }
 
-            // 4. State-Tinted Primary Delivery Split CTA OR Promoted Open-on-GitHub CTA
-            if (
-              !this.isObserverOnly() &&
-              this.isSessionMachineOnline(this.detail.session) &&
-              this.detail.session.status !== 'archived' &&
-              this.availableGitQuickActions(this.detail.session).length > 0
-            ) {
-              Row({ space: 0 }) {
+          // 4. State-Tinted Primary Delivery Split CTA OR Promoted Open-on-GitHub CTA
+          if (
+            !this.isObserverOnly() &&
+            this.isSessionMachineOnline(this.detail.session) &&
+            this.detail.session.status !== 'archived' &&
+            this.availableGitQuickActions(this.detail.session).length > 0
+          ) {
+            Row({ space: 0 }) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 Row({ space: 7 }) {
                   SharedGitDeliveryGlyphView({
                     state:
@@ -12345,57 +12473,62 @@ export struct SessionDetailView {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
-                .layoutWeight(1)
-                .height(40)
-                .padding({ left: 12, right: 10 })
                 .justifyContent(FlexAlign.Center)
-                .onClick(() => {
-                  this.triggerPrimaryGitDeliveryAction();
-                })
+              }
+              .layoutWeight(1)
+              .height(40)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 12, right: 10 })
+              .onClick(() => {
+                this.triggerPrimaryGitDeliveryAction();
+              })
 
-                if (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0) {
-                  Row()
-                    .width(0.5)
-                    .height(40)
-                    .backgroundColor(this.gitPrimaryActionBorderHex(this.detail.session))
-
-                  Button({ type: ButtonType.Normal, stateEffect: true }) {
-                    HermeshSymbol({
-                      name: this.gitActionsExpanded ? 'chevron.up' : 'chevron.down',
-                      sizeVp: 13,
-                      color: this.palette.inkSecondary,
-                      strokeWidth: 2.0,
-                    })
-                  }
-                  .borderRadius(0)
-                  .backgroundColor(Color.Transparent)
-                  .padding(0)
-                  .width(42)
+              if (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0) {
+                Divider()
+                  .vertical(true)
+                  .strokeWidth(0.5)
                   .height(40)
-                  .onClick(() => {
-                    this.gitActionsExpanded = !this.gitActionsExpanded;
+                  .color(this.gitPrimaryActionBorderHex(this.detail.session))
+
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  HermeshSymbol({
+                    name: this.gitActionsExpanded ? 'chevron.up' : 'chevron.down',
+                    sizeVp: 13,
+                    color: this.palette.inkSecondary,
+                    strokeWidth: 2.0,
                   })
                 }
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
+                .padding(0)
+                .width(42)
+                .height(40)
+                .onClick(() => {
+                  this.gitActionsExpanded = !this.gitActionsExpanded;
+                })
               }
-              .width('100%')
-              .height(40)
-              .margin({ top: 2 })
-              .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
-              .borderRadius(12)
-              .clip(true)
-              .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
+            }
+            .width('100%')
+            .height(40)
+            .margin({ top: 2 })
+            .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
+            .borderRadius(12)
+            .clip(true)
+            .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
 
-              if (this.gitActionsExpanded && (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0)) {
-                Column() {
-                  ForEach(
-                    this.availableGitQuickActions(this.detail.session),
-                    (act: GitQuickActionSpec, aIdx: number) => {
-                      Column() {
-                        if (aIdx > 0) {
-                          Divider()
-                            .color(this.palette.borderSubtle)
-                            .strokeWidth(0.5)
-                        }
+            if (this.gitActionsExpanded && (this.availableGitQuickActions(this.detail.session).length > 1 || this.gitCompareUrlFor(this.detail.session).length > 0)) {
+              Column() {
+                ForEach(
+                  this.availableGitQuickActions(this.detail.session),
+                  (act: GitQuickActionSpec, aIdx: number) => {
+                    Column() {
+                      if (aIdx > 0) {
+                        Divider()
+                          .color(this.palette.borderSubtle)
+                          .strokeWidth(0.5)
+                      }
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
                         Row({ space: 8 }) {
                           SharedGitDeliveryGlyphView({
                             state:
@@ -12419,51 +12552,56 @@ export struct SessionDetailView {
                             .layoutWeight(1)
                         }
                         .width('100%')
-                        .padding({ left: 10, right: 10, top: 9, bottom: 9 })
-                        .onClick(() => {
-                          this.gitActionsExpanded = false;
-                          this.rememberCurrentGitQuickAction(act.id);
-                          this.sendQuickPrompt(L(act.askKey));
-                        })
                       }
-                    },
-                    (act: GitQuickActionSpec) => `gqa-${act.id}`
-                  )
-                  if (this.gitCompareUrlFor(this.detail.session).length > 0) {
-                    Divider()
-                      .color(this.palette.borderSubtle)
-                      .strokeWidth(0.5)
-                    Button({ type: ButtonType.Normal, stateEffect: true }) {
-                      Row({ space: 8 }) {
-                        HermeshSymbol({
-                          name: 'arrow.up.right',
-                          sizeVp: 13.5,
-                          color: this.palette.inkSecondary,
-                          strokeWidth: 2.0,
-                        })
-                        Text(L('Create Pull Request on GitHub'))
-                          .fontSize(13)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                      }
+                      .borderRadius(0)
+                      .backgroundColor(Color.Transparent)
                       .width('100%')
+                      .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+                      .onClick(() => {
+                        this.gitActionsExpanded = false;
+                        this.rememberCurrentGitQuickAction(act.id);
+                        this.sendQuickPrompt(L(act.askKey));
+                      })
                     }
-                    .borderRadius(0)
-                    .backgroundColor(Color.Transparent)
+                  },
+                  (act: GitQuickActionSpec) => `gqa-${act.id}`
+                )
+                if (this.gitCompareUrlFor(this.detail.session).length > 0) {
+                  Divider()
+                    .color(this.palette.borderSubtle)
+                    .strokeWidth(0.5)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 8 }) {
+                      HermeshSymbol({
+                        name: 'arrow.up.right',
+                        sizeVp: 13.5,
+                        color: this.palette.inkSecondary,
+                        strokeWidth: 2.0,
+                      })
+                      Text(L('Create Pull Request on GitHub'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .layoutWeight(1)
+                    }
                     .width('100%')
-                    .padding({ left: 10, right: 10, top: 9, bottom: 9 })
-                    .onClick(() => {
-                      const url = this.currentGitCompareUrl();
-                      this.gitActionsExpanded = false;
-                      this.gitPopoverOpen = false;
-                      if (url.length > 0) AppStore.instance.openExternalUrl(url);
-                    })
                   }
+                  .borderRadius(0)
+                  .backgroundColor(Color.Transparent)
+                  .width('100%')
+                  .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+                  .onClick(() => {
+                    const url = this.currentGitCompareUrl();
+                    this.gitActionsExpanded = false;
+                    this.gitPopoverOpen = false;
+                    if (url.length > 0) AppStore.instance.openExternalUrl(url);
+                  })
                 }
-                .width('100%')
               }
-            } else if (this.gitGithubUrl(this.detail.session).length > 0) {
+              .width('100%')
+            }
+          } else if (this.gitGithubUrl(this.detail.session).length > 0) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               Row({ space: 6 }) {
                 Text(this.gitGithubLabel(this.detail.session))
                   .fontSize(13.5)
@@ -12477,39 +12615,30 @@ export struct SessionDetailView {
                   strokeWidth: 2.0,
                 })
               }
-              .width('100%')
-              .height(40)
-              .margin({ top: 2 })
               .justifyContent(FlexAlign.Center)
-              .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
-              .borderRadius(12)
-              .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
-              .onClick(() => {
-                this.openCurrentGitPrUrl();
-              })
             }
+            .width('100%')
+            .height(40)
+            .margin({ top: 2 })
+            .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
+            .onClick(() => {
+              this.openCurrentGitPrUrl();
+            })
           }
-          .width('100%')
-          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
         }
-        .id('session-git-popover')
-        .width('92%')
-        .constraintSize({ maxWidth: 320 })
-        .backgroundColor(this.gitPopoverCardBgHex(this.detail.session))
-        .borderRadius(18)
-        .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 26,
-          color: this.palette.shadowOverlay,
-          offsetX: 0,
-          offsetY: 8,
-        })
-        .clip(true)
-        .margin({ left: 16, right: 16, bottom: 96 })
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
       }
+      .id('session-git-popover')
+      .width(308)
+      .constraintSize({ maxWidth: 320 })
+      .backgroundColor(this.gitPopoverCardBgHex(this.detail.session))
+      .borderRadius(18)
+      .border({ width: 0.5, color: this.palette.border })
+      .clip(true)
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -12706,41 +12835,50 @@ export struct SessionDetailView {
                                 .strokeWidth(0.5)
                                 .margin({ left: 38 })
                             }
-                            Row({ space: 10 }) {
-                              Stack({ alignContent: Alignment.Center }) {
-                                if (
-                                  this.selectedProviderId === prov.instanceId &&
-                                  this.selectedModelSlug === mod.slug
-                                ) {
-                                  HermeshSymbol({
-                                    name: 'checkmark',
-                                    sizeVp: 14.5,
-                                    color: this.palette.brandAccent,
-                                    strokeWidth: 2.2,
-                                  })
+                            Button({ type: ButtonType.Normal, stateEffect: true }) {
+                              Row({ space: 10 }) {
+                                Stack({ alignContent: Alignment.Center }) {
+                                  if (
+                                    this.selectedProviderId === prov.instanceId &&
+                                    this.selectedModelSlug === mod.slug
+                                  ) {
+                                    HermeshSymbol({
+                                      name: 'checkmark',
+                                      sizeVp: 14.5,
+                                      color: this.palette.brandAccent,
+                                      strokeWidth: 2.2,
+                                    })
+                                  }
                                 }
-                              }
-                              .width(18)
-                              .height(18)
+                                .width(18)
+                                .height(18)
 
-                              Column({ space: 2 }) {
-                                Text(mod.name.length > 0 ? mod.name : mod.slug)
-                                  .fontSize(14)
-                                  .fontWeight(FontWeight.Medium)
-                                  .fontColor(this.palette.ink)
-                                if (mod.badge.length > 0) {
-                                  Text(mod.badge)
-                                    .fontSize(11)
-                                    .fontColor(this.palette.brandAccent)
-                                    .maxLines(1)
-                                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                Column({ space: 2 }) {
+                                  Text(mod.name.length > 0 ? mod.name : mod.slug)
+                                    .fontSize(14)
+                                    .fontWeight(FontWeight.Medium)
+                                    .fontColor(this.palette.ink)
+                                  if (mod.badge.length > 0) {
+                                    Text(mod.badge)
+                                      .fontSize(11)
+                                      .fontColor(this.palette.brandAccent)
+                                      .maxLines(1)
+                                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                  }
                                 }
+                                .layoutWeight(1)
+                                .alignItems(HorizontalAlign.Start)
                               }
-                              .layoutWeight(1)
-                              .alignItems(HorizontalAlign.Start)
+                              .width('100%')
                             }
+                            .borderRadius(0)
+                            .backgroundColor(Color.Transparent)
                             .width('100%')
                             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                            .accessibilitySelected(
+                              this.selectedProviderId === prov.instanceId &&
+                              this.selectedModelSlug === mod.slug
+                            )
                             .onClick(() => {
                               this.pickModelFromSheet(prov, mod);
                             })
@@ -12785,13 +12923,18 @@ export struct SessionDetailView {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
           Blank()
-          Text(L('Save'))
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.renameDraft.trim().length > 0 ? this.palette.brandAccent : this.palette.inkTertiary)
-            .onClick(() => {
-              this.commitRenameSession();
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Save'))
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.renameDraft.trim().length > 0 ? this.palette.brandAccent : this.palette.inkTertiary)
+          }
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .enabled(this.renameDraft.trim().length > 0 && !this.actionModalBusy)
+          .onClick(() => {
+            this.commitRenameSession();
+          })
         }
         .width('100%')
 
@@ -12810,108 +12953,6 @@ export struct SessionDetailView {
           .onSubmit(() => {
             this.commitRenameSession();
           })
-      }
-      .width('100%')
-  }
-
-  @Builder
-  renderDeleteConfirmModal() {
-      Column({ space: 12 }) {
-        Row({ space: 8 }) {
-          Text(L('Delete…'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          this.renderSheetCloseButton(() => {
-            if (!this.actionModalBusy) {
-              this.deleteModalOpen = false;
-            }
-          })
-        }
-        .width('100%')
-
-        Text(this.sessionTitle())
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.deleteModalOpen = false;
-            })
-          Button(L('Delete'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.danger)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.commitDeleteSessionFromMenu();
-            })
-        }
-        .width('100%')
-      }
-      .width('100%')
-  }
-
-  @Builder
-  renderRemoveShareConfirmModal() {
-      Column({ space: 12 }) {
-        Row({ space: 8 }) {
-          Text(L('Remove This Share…'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          this.renderSheetCloseButton(() => {
-            if (!this.actionModalBusy) {
-              this.removeShareModalOpen = false;
-            }
-          })
-        }
-        .width('100%')
-
-        Text(this.sessionTitle())
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.removeShareModalOpen = false;
-            })
-          Button(L('Remove'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.danger)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(12)
-            .enabled(!this.actionModalBusy)
-            .onClick(() => {
-              this.commitRemoveThisShare();
-            })
-        }
-        .width('100%')
       }
       .width('100%')
   }
@@ -12935,7 +12976,6 @@ export struct SessionFileRouteView {
   @State loading: boolean = true;
   @State errorText: string = '';
   @State showRawSource: boolean = false;
-  @State moreMenuOpen: boolean = false;
   @State imagePixelMap: image.PixelMap | null = null;
   @State zoomScale: number = 1.0;
   @State exporting: boolean = false;
@@ -12948,22 +12988,10 @@ export struct SessionFileRouteView {
   private readonly codeScroller: Scroller = new Scroller();
   private readonly webPreviewCtrl: webview.WebviewController = new webview.WebviewController();
   private pinchStartScale: number = 1.0;
-  private prevBackHandler: (() => boolean) | null = null;
-  private readonly fileBackHandler = (): boolean => {
-    if (this.moreMenuOpen) {
-      this.moreMenuOpen = false;
-      return true;
-    }
-    return false;
-  };
 
   private lastLoadedRouteKey: string = '';
 
   aboutToAppear(): void {
-    if (!this.embedded) {
-      this.prevBackHandler = AppStore.instance.sessionBackHandler;
-      AppStore.instance.sessionBackHandler = this.fileBackHandler;
-    }
     this.activeTurnId = this.route.turnId;
     this.lastLoadedRouteKey = `${this.resolvedSessionId()}:${this.resolvedPath()}:${this.activeTurnId}`;
     this.loadFile(this.activeTurnId);
@@ -12975,15 +13003,8 @@ export struct SessionFileRouteView {
     this.lastLoadedRouteKey = key;
     this.activeTurnId = this.route.turnId;
     this.showRawSource = false;
-    this.moreMenuOpen = false;
     this.pageTitle = '';
     this.loadFile(this.activeTurnId);
-  }
-
-  aboutToDisappear(): void {
-    if (!this.embedded && AppStore.instance.sessionBackHandler === this.fileBackHandler) {
-      AppStore.instance.sessionBackHandler = this.prevBackHandler;
-    }
   }
 
   private resolvedSessionId(): string {
@@ -13183,7 +13204,6 @@ export struct SessionFileRouteView {
   }
 
   private quoteFileInSession(): void {
-    this.moreMenuOpen = false;
     const sid = this.resolvedSessionId();
     const detail = this.fileDetail;
     if (sid.length === 0 || detail === null) return;
@@ -13218,7 +13238,6 @@ export struct SessionFileRouteView {
   }
 
   private copyFullFilePath(): void {
-    this.moreMenuOpen = false;
     const full =
       this.fileDetail !== null && this.fileDetail.folder.length > 0
         ? `${this.fileDetail.folder}/${this.fileDetail.path}`
@@ -13253,7 +13272,6 @@ export struct SessionFileRouteView {
   }
 
   private async exportWholeFile(preview: boolean = false): Promise<void> {
-    this.moreMenuOpen = false;
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.exporting) return;
     this.exporting = true;
@@ -13285,188 +13303,214 @@ export struct SessionFileRouteView {
     }
   }
 
+  @Builder
+  renderFileMoreMenu() {
+    Menu() {
+      if (this.fileDetail !== null && this.fileDetail.kind === 'text') {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrowshape_turn_up_left')).fontColor([this.palette.ink]),
+          content: L('Quote in chat'),
+        })
+          .onClick(() => {
+            this.quoteFileInSession();
+          })
+      }
+
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_on_rectangle')).fontColor([this.palette.ink]),
+        content: L('Copy Path'),
+      })
+        .onClick(() => {
+          this.copyFullFilePath();
+        })
+
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.share')).fontColor([this.palette.ink]),
+        content: L('Share…'),
+      })
+        .onClick(() => {
+          this.exportWholeFile();
+        })
+    }
+  }
+
   build() {
-    Stack() {
-      Column() {
-        // Clean Top Navigation Bar (Back + File Icon + Stem/Ext Title + Dir + Preview/Source Toggle + More Menu)
-        Row({ space: 10 }) {
-          if (!this.embedded) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              HermeshSymbol({
-                name: 'chevron.left',
-                sizeVp: 18,
-                color: this.palette.ink,
-                strokeWidth: 2.1,
-              })
-            }
-            .padding(0)
-            .width(40)
-            .height(40)
-            .borderRadius(20)
-            .backgroundColor(this.palette.surface)
-            .border({ width: 0.5, color: this.palette.border })
-            .accessibilityText(L('Back'))
-            .onClick(() => {
-              AppStore.instance.popRoute();
-            })
-          }
-
-          Row({ space: 8 }) {
-            SessionFileIconView({
-              name: fileBaseNameOf(this.resolvedPath()),
-              isDir: false,
-              sizeVp: 18,
-              isDark: this.palette.isDark,
-            })
-
-            Column({ space: 1.5 }) {
-              if (this.htmlPageDisplayTitle().length > 0) {
-                Text(this.htmlPageDisplayTitle())
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              } else {
-                Text() {
-                  Span(fileNameStemPart(this.resolvedPath()))
-                    .fontColor(this.palette.ink)
-                    .fontWeight(FontWeight.Bold)
-                  if (fileNameExtPart(this.resolvedPath()).length > 0) {
-                    Span(fileNameExtPart(this.resolvedPath()))
-                      .fontColor(this.palette.inkTertiary)
-                      .fontWeight(FontWeight.Medium)
-                  }
-                }
-                .fontSize(15)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-
-              if (this.htmlPageDisplayTitle().length > 0 && this.pageTitle.trim().length > 0) {
-                Text(this.resolvedPath())
-                  .fontFamily('monospace')
-                  .fontSize(11)
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              } else if (fileDirOf(this.resolvedPath()).length > 0) {
-                Text(fileDirOf(this.resolvedPath()))
-                  .fontFamily('monospace')
-                  .fontSize(11)
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-          }
-          .layoutWeight(1)
-          .alignItems(VerticalAlign.Center)
-
-          if (this.hasRichPreview() && this.route.line <= 0) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 5 }) {
-                HermeshSymbol({
-                  name: this.showRawSource ? 'eye' : 'code',
-                  sizeVp: 13.5,
-                  color: this.palette.ink,
-                  strokeWidth: 1.9,
-                })
-                Text(this.showRawSource ? L('Preview') : L('Source'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-              }
-            }
-            .height(34)
-            .padding({ left: 11, right: 11 })
-            .backgroundColor(this.palette.surface)
-            .borderRadius(17)
-            .border({ width: 0.5, color: this.palette.border })
-            .onClick(() => {
-              this.showRawSource = !this.showRawSource;
-            })
-          }
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+    Column() {
+      // Clean Top Navigation Bar (Back + File Icon + Stem/Ext Title + Dir + Preview/Source Toggle + Native More Menu)
+      Row({ space: 10 }) {
+        if (!this.embedded) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
-              name: 'ellipsis',
+              name: 'chevron.left',
               sizeVp: 18,
               color: this.palette.ink,
-              strokeWidth: 2.0,
+              strokeWidth: 2.1,
             })
           }
           .padding(0)
           .width(40)
           .height(40)
-          .borderRadius(20)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
-          .accessibilityText(L('More'))
+          .accessibilityText(L('Back'))
           .onClick(() => {
-            this.moreMenuOpen = !this.moreMenuOpen;
+            AppStore.instance.popRoute();
+          })
+        }
+
+        Row({ space: 8 }) {
+          SessionFileIconView({
+            name: fileBaseNameOf(this.resolvedPath()),
+            isDir: false,
+            sizeVp: 18,
+            isDark: this.palette.isDark,
+          })
+
+          Column({ space: 1.5 }) {
+            if (this.htmlPageDisplayTitle().length > 0) {
+              Text(this.htmlPageDisplayTitle())
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.palette.ink)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else {
+              Text() {
+                Span(fileNameStemPart(this.resolvedPath()))
+                  .fontColor(this.palette.ink)
+                  .fontWeight(FontWeight.Bold)
+                if (fileNameExtPart(this.resolvedPath()).length > 0) {
+                  Span(fileNameExtPart(this.resolvedPath()))
+                    .fontColor(this.palette.inkTertiary)
+                    .fontWeight(FontWeight.Medium)
+                }
+              }
+              .fontSize(15)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+
+            if (this.htmlPageDisplayTitle().length > 0 && this.pageTitle.trim().length > 0) {
+              Text(this.resolvedPath())
+                .fontFamily('monospace')
+                .fontSize(11)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else if (fileDirOf(this.resolvedPath()).length > 0) {
+              Text(fileDirOf(this.resolvedPath()))
+                .fontFamily('monospace')
+                .fontSize(11)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+
+        if (this.hasRichPreview() && this.route.line <= 0) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 5 }) {
+              HermeshSymbol({
+                name: this.showRawSource ? 'eye' : 'code',
+                sizeVp: 13.5,
+                color: this.palette.ink,
+                strokeWidth: 1.9,
+              })
+              Text(this.showRawSource ? L('Preview') : L('Source'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+            }
+          }
+          .height(34)
+          .padding({ left: 11, right: 11 })
+          .backgroundColor(this.palette.surface)
+          .border({ width: 0.5, color: this.palette.border })
+          .onClick(() => {
+            this.showRawSource = !this.showRawSource;
+          })
+        }
+
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'ellipsis',
+            sizeVp: 18,
+            color: this.palette.ink,
+            strokeWidth: 2.0,
+          })
+        }
+        .padding(0)
+        .width(40)
+        .height(40)
+        .backgroundColor(this.palette.surface)
+        .border({ width: 0.5, color: this.palette.border })
+        .accessibilityText(L('More'))
+        .bindMenu(this.renderFileMoreMenu())
+      }
+      .width('100%')
+      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+      .backgroundColor(this.palette.bg)
+
+      // Body
+      if (this.loading) {
+        Column() {
+          MovingMarkView({
+            sizeVp: 26,
+            motion: 'pulse',
+            isDark: this.palette.isDark,
           })
         }
         .width('100%')
-        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-        .backgroundColor(this.palette.bg)
-
-        // Body
-        if (this.loading) {
-          Column() {
-            MovingMarkView({
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.errorText.length > 0 || this.fileDetail === null) {
+        Column({ space: 12 }) {
+          Row() {
+            SessionFileIconView({
+              name: fileBaseNameOf(this.resolvedPath()),
+              isDir: false,
               sizeVp: 26,
-              motion: 'pulse',
               isDark: this.palette.isDark,
             })
           }
-          .width('100%')
-          .layoutWeight(1)
+          .width(52)
+          .height(52)
+          .borderRadius(14)
           .justifyContent(FlexAlign.Center)
-        } else if (this.errorText.length > 0 || this.fileDetail === null) {
-          Column({ space: 12 }) {
-            Row() {
-              SessionFileIconView({
-                name: fileBaseNameOf(this.resolvedPath()),
-                isDir: false,
-                sizeVp: 26,
-                isDark: this.palette.isDark,
-              })
-            }
-            .width(52)
-            .height(52)
-            .borderRadius(14)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.surfaceElevated)
+          .backgroundColor(this.palette.surfaceElevated)
 
-            Text() {
-              Span(fileNameStemPart(this.resolvedPath()))
-                .fontColor(this.palette.ink)
-                .fontWeight(FontWeight.Bold)
-              if (fileNameExtPart(this.resolvedPath()).length > 0) {
-                Span(fileNameExtPart(this.resolvedPath()))
-                  .fontColor(this.palette.inkTertiary)
-                  .fontWeight(FontWeight.Medium)
-              }
+          Text() {
+            Span(fileNameStemPart(this.resolvedPath()))
+              .fontColor(this.palette.ink)
+              .fontWeight(FontWeight.Bold)
+            if (fileNameExtPart(this.resolvedPath()).length > 0) {
+              Span(fileNameExtPart(this.resolvedPath()))
+                .fontColor(this.palette.inkTertiary)
+                .fontWeight(FontWeight.Medium)
             }
-            .fontSize(15)
-
-            Text(this.errorText.length > 0 ? this.errorText : L('File not found'))
-              .fontSize(13)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
           }
-          .width('100%')
-          .layoutWeight(1)
-          .padding(24)
-          .justifyContent(FlexAlign.Center)
-        } else {
-          this.renderFileContentBody()
-          this.renderVersionBar()
+          .fontSize(15)
+
+          Text(this.errorText.length > 0 ? this.errorText : L('File not found'))
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
+            .textAlign(TextAlign.Center)
         }
-        if ((this.embedded && this.showFolderDrawerBar) || (!this.embedded && !this.isSharedSession())) {
+        .width('100%')
+        .layoutWeight(1)
+        .padding(24)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        this.renderFileContentBody()
+        this.renderVersionBar()
+      }
+      if ((this.embedded && this.showFolderDrawerBar) || (!this.embedded && !this.isSharedSession())) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           Row({ space: 8 }) {
             HermeshSymbol({
               name: 'folder',
@@ -13487,126 +13531,21 @@ export struct SessionFileRouteView {
             })
           }
           .width('100%')
-          .height(40)
-          .padding({ left: 14, right: 14 })
-          .backgroundColor(this.palette.surface)
-          .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
-          .onClick(() => {
-            this.openFolderTreeFromFile();
-          })
-        }
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.palette.bg)
-
-      if (this.moreMenuOpen) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('rgba(0,0,0,0.02)')
-            .onClick(() => {
-              this.moreMenuOpen = false;
-            })
-
-          Column() {
-            if (this.fileDetail !== null && this.fileDetail.kind === 'text') {
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
-                Row({ space: 10 }) {
-                  HermeshSymbol({
-                    name: 'arrowshape.turn.up.left',
-                    sizeVp: 17,
-                    color: this.palette.ink,
-                    strokeWidth: 1.85,
-                  })
-                  Text(L('Quote in chat'))
-                    .fontSize(14.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
-                }
-                .width('100%')
-              }
-              .borderRadius(0)
-              .backgroundColor(Color.Transparent)
-              .width('100%')
-              .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-              .onClick(() => {
-                this.quoteFileInSession();
-              })
-
-              Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
-            }
-
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 10 }) {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 17,
-                  color: this.palette.ink,
-                  strokeWidth: 1.85,
-                })
-                Text(L('Copy Path'))
-                  .fontSize(14.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-              }
-              .width('100%')
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .width('100%')
-            .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-            .onClick(() => {
-              this.copyFullFilePath();
-            })
-
-            Divider().color(this.palette.borderSubtle).strokeWidth(0.5)
-
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 10 }) {
-                HermeshSymbol({
-                  name: 'square.and.arrow.up',
-                  sizeVp: 17,
-                  color: this.palette.ink,
-                  strokeWidth: 1.85,
-                })
-                Text(L('Share…'))
-                  .fontSize(14.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-              }
-              .width('100%')
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .width('100%')
-            .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-            .onClick(() => {
-              this.exportWholeFile();
-            })
-          }
-          .width(226)
-          .margin({ top: 54, right: 14 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.border })
-          .shadow({
-            radius: 26,
-            color: this.palette.shadowOverlay,
-            offsetX: 0,
-            offsetY: 10,
-          })
         }
         .width('100%')
-        .height('100%')
+        .height(40)
+        .borderRadius(0)
+        .padding({ left: 14, right: 14 })
+        .backgroundColor(this.palette.surface)
+        .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
+        .onClick(() => {
+          this.openFolderTreeFromFile();
+        })
       }
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.palette.bg)
     .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
       if (!this.embedded && Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780) {
         AppStore.instance.absorbSidePanelRoute(this.route);
@@ -13654,7 +13593,7 @@ export struct SessionFileRouteView {
                 }
               })
 
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'minus',
                 sizeVp: 14,
@@ -13665,22 +13604,27 @@ export struct SessionFileRouteView {
             .padding(0)
             .width(32)
             .height(32)
-            .borderRadius(16)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
+            .accessibilityText(L('Zoom Out'))
             .onClick(() => {
               this.zoomScale = Math.max(0.5, this.zoomScale - 0.25);
             })
 
-            Text(`${Math.round(this.zoomScale * 100)}%`)
-              .fontFamily('monospace')
-              .fontSize(12)
-              .fontColor(this.palette.inkSecondary)
-              .onClick(() => {
-                this.zoomScale = 1.0;
-              })
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Text(`${Math.round(this.zoomScale * 100)}%`)
+                .fontFamily('monospace')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .height(28)
+            .padding({ left: 8, right: 8 })
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.zoomScale = 1.0;
+            })
 
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'plus',
                 sizeVp: 14,
@@ -13691,7 +13635,6 @@ export struct SessionFileRouteView {
             .padding(0)
             .width(32)
             .height(32)
-            .borderRadius(16)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom In'))
@@ -13891,10 +13834,11 @@ export struct SessionFileRouteView {
                       .lineHeight(19)
                       .fontColor(ln.highlighted ? this.palette.warning : this.palette.inkTertiary)
 
-                    Column()
-                      .width(0.5)
+                    Divider()
+                      .vertical(true)
+                      .strokeWidth(0.5)
                       .alignSelf(ItemAlign.Stretch)
-                      .backgroundColor(this.palette.borderSubtle)
+                      .color(this.palette.borderSubtle)
 
                     if (ln.tokens.length > 0) {
                       Text() {
@@ -13949,17 +13893,19 @@ export struct SessionFileRouteView {
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
             .layoutWeight(1)
-          Text(L('Show Current Version'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(12)
-            .onClick(() => {
-              this.activeTurnId = '';
-              this.loadFile('');
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Show Current Version'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+          }
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .backgroundColor(this.palette.surfaceElevated)
+          .onClick(() => {
+            this.activeTurnId = '';
+            this.loadFile('');
+          })
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -13991,17 +13937,19 @@ export struct SessionFileRouteView {
             .fontSize(12)
             .fontColor(this.palette.inkSecondary)
             .layoutWeight(1)
-          Text(L('Show Version at Reply'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(12)
-            .onClick(() => {
-              this.activeTurnId = this.route.turnId;
-              this.loadFile(this.route.turnId);
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Show Version at Reply'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+          }
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .backgroundColor(this.palette.surfaceElevated)
+          .onClick(() => {
+            this.activeTurnId = this.route.turnId;
+            this.loadFile(this.route.turnId);
+          })
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -14246,7 +14194,7 @@ export struct SessionFolderRouteView {
     Column() {
       // Top Bar
       Row({ space: 10 }) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 18,
@@ -14257,7 +14205,6 @@ export struct SessionFolderRouteView {
         .padding(0)
         .width(40)
         .height(40)
-        .borderRadius(20)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('Back'))
@@ -14775,7 +14722,7 @@ export struct SessionAttachmentRouteView {
       // Top Bar
       Row({ space: 10 }) {
         if (!this.embedded) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 18,
@@ -14786,7 +14733,6 @@ export struct SessionAttachmentRouteView {
           .padding(0)
           .width(40)
           .height(40)
-          .borderRadius(20)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Back'))
@@ -14845,7 +14791,7 @@ export struct SessionAttachmentRouteView {
         .alignItems(VerticalAlign.Center)
 
         if (this.hasRichAttachmentPreview()) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 5 }) {
               HermeshSymbol({
                 name: this.showRawSource ? 'eye' : 'code',
@@ -14862,7 +14808,6 @@ export struct SessionAttachmentRouteView {
           .height(34)
           .padding({ left: 11, right: 11 })
           .backgroundColor(this.palette.surface)
-          .borderRadius(17)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
             this.showRawSource = !this.showRawSource;
@@ -14870,7 +14815,7 @@ export struct SessionAttachmentRouteView {
         }
 
         if (this.rawBytes !== null) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'square.and.arrow.up',
               sizeVp: 17,
@@ -14881,7 +14826,6 @@ export struct SessionAttachmentRouteView {
           .padding(0)
           .width(40)
           .height(40)
-          .borderRadius(20)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Share'))
@@ -14979,7 +14923,7 @@ export struct SessionAttachmentRouteView {
                 }
               })
 
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'minus',
                 sizeVp: 14,
@@ -14990,22 +14934,27 @@ export struct SessionAttachmentRouteView {
             .padding(0)
             .width(32)
             .height(32)
-            .borderRadius(16)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
+            .accessibilityText(L('Zoom Out'))
             .onClick(() => {
               this.zoomScale = Math.max(0.5, this.zoomScale - 0.25);
             })
 
-            Text(`${Math.round(this.zoomScale * 100)}%`)
-              .fontFamily('monospace')
-              .fontSize(12)
-              .fontColor(this.palette.inkSecondary)
-              .onClick(() => {
-                this.zoomScale = 1.0;
-              })
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Text(`${Math.round(this.zoomScale * 100)}%`)
+                .fontFamily('monospace')
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .height(28)
+            .padding({ left: 8, right: 8 })
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.zoomScale = 1.0;
+            })
 
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'plus',
                 sizeVp: 14,
@@ -15016,7 +14965,6 @@ export struct SessionAttachmentRouteView {
             .padding(0)
             .width(32)
             .height(32)
-            .borderRadius(16)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom In'))
@@ -15114,10 +15062,11 @@ export struct SessionAttachmentRouteView {
                         .lineHeight(19)
                         .fontColor(this.palette.inkTertiary)
 
-                      Column()
-                        .width(0.5)
+                      Divider()
+                        .vertical(true)
+                        .strokeWidth(0.5)
                         .alignSelf(ItemAlign.Stretch)
-                        .backgroundColor(this.palette.borderSubtle)
+                        .color(this.palette.borderSubtle)
 
                       if (ln.tokens.length > 0) {
                         Text() {
@@ -15201,7 +15150,7 @@ export struct SessionAttachmentRouteView {
               .textAlign(TextAlign.Center)
           }
 
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 7 }) {
               HermeshSymbol({
                 name: 'square.and.arrow.up',
@@ -15218,7 +15167,6 @@ export struct SessionAttachmentRouteView {
           .height(40)
           .padding({ left: 18, right: 18 })
           .backgroundColor(this.palette.brandAccent)
-          .borderRadius(20)
           .onClick(() => {
             this.exportAttachment();
           })

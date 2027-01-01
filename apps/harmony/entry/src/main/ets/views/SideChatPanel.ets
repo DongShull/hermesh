@@ -1,5 +1,15 @@
 // The side session owns its transcript and draft, independently of the session underneath.
-import { AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE, triggerHaptic } from '../design/Theme';
+import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import {
+  AgentLogoView,
+  copyTextToClipboard,
+  hermeshImmersiveMaterial,
+  HermeshPalette,
+  HermeshSymbol,
+  LIGHT_PALETTE,
+  NativeConfirmDialogHost,
+  triggerHaptic,
+} from '../design/Theme';
 import {
   AttachmentRefDto, L, MessageQuoteDto, RichSessionDetailDto, RichTranscriptStepDto,
   SideChatInfoDto, SideModelDto, StreamHandle, ToolCallDetailDto,
@@ -367,18 +377,21 @@ export struct SideChatPanel {
     if (step.kind === 'user') {
       Column({ space: 4 }) {
         ForEach(step.quotes, (q: MessageQuoteDto) => {
-          Row({ space: 6 }) {
-            Column()
-              .width(2.5)
-              .borderRadius(1.5)
-              .alignSelf(ItemAlign.Stretch)
-              .backgroundColor(q.mark ? this.palette.mark : this.palette.brandAccent)
-            Text(q.text)
-              .fontSize(12)
-              .fontColor(this.palette.inkSecondary)
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 6 }) {
+              Column()
+                .width(2.5)
+                .borderRadius(1.5)
+                .alignSelf(ItemAlign.Stretch)
+                .backgroundColor(q.mark ? this.palette.mark : this.palette.brandAccent)
+              Text(q.text)
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(3)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
+            .width('100%')
           }
           .width('100%')
           .padding({ left: 6, right: 6, top: 4, bottom: 4 })
@@ -427,30 +440,36 @@ export struct SideChatPanel {
       })
     } else if (step.stepSummary.length > 0) {
       Column({ space: 6 }) {
-        Row({ space: 8 }) {
-          if (step.runningToolCount > 0) {
-            LoadingProgress().width(13).height(13).color(this.palette.brandAccent)
-          } else {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 8 }) {
+            if (step.runningToolCount > 0) {
+              LoadingProgress().width(13).height(13).color(this.palette.brandAccent)
+            } else {
+              HermeshSymbol({
+                name: step.kind === 'tool_group' ? 'terminal' : 'checkmark.circle',
+                sizeVp: 13.5,
+                color: this.palette.inkSecondary,
+              })
+            }
+            Text(step.stepSummary)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
             HermeshSymbol({
-              name: step.kind === 'tool_group' ? 'terminal' : 'checkmark.circle',
-              sizeVp: 13.5,
-              color: this.palette.inkSecondary,
+              name: this.expandedStepIds.includes(step.id) ? 'chevron.down' : 'chevron.right',
+              sizeVp: 11,
+              color: this.palette.inkTertiary,
             })
           }
-          Text(step.stepSummary)
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          HermeshSymbol({
-            name: this.expandedStepIds.includes(step.id) ? 'chevron.down' : 'chevron.right',
-            sizeVp: 11,
-            color: this.palette.inkTertiary,
-          })
+          .width('100%')
         }
         .width('100%')
+        .padding(0)
+        .borderRadius(8)
+        .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.toggleStepExpanded(step.id);
         })
@@ -523,13 +542,23 @@ export struct SideChatPanel {
       .alignItems(HorizontalAlign.Start)
     }
     if ((step.kind === 'agent' || step.kind === 'user') && !step.streaming && step.text.trim()) {
-      Row({ space: 16 }) {
-        Text(L('Copy')).fontColor(this.palette.inkSecondary).fontSize(13)
-          .onClick(() => { copyTextToClipboard(step.text); })
+      Row({ space: 12 }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text(L('Copy')).fontColor(this.palette.inkSecondary).fontSize(13)
+        }
+        .backgroundColor(Color.Transparent)
+        .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+        .borderRadius(6)
+        .onClick(() => { copyTextToClipboard(step.text); })
         if (!this.info.archived) {
-          Text(L('Take to Main Chat')).fontColor(this.palette.brandAccent).fontSize(13)
-            .id('side-bring-' + step.id)
-            .onClick(() => { this.bring(step, step.text); })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Take to Main Chat')).fontColor(this.palette.brandAccent).fontSize(13)
+          }
+          .id('side-bring-' + step.id)
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .onClick(() => { this.bring(step, step.text); })
         }
       }.alignSelf(step.kind === 'user' ? ItemAlign.End : ItemAlign.Start)
     }
@@ -545,32 +574,47 @@ export struct SideChatPanel {
             .id('side-main-status').maxLines(1).fontSize(12).fontColor(this.palette.inkSecondary)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         if (this.sideId.length > 0) {
-          Button({ type: ButtonType.Circle }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             SymbolGlyph($r('sys.symbol.more')).fontSize(20).fontColor([this.palette.ink])
           }.width(40).height(40).id('side-more').accessibilityText(L('Side Chat Menu'))
             .backgroundColor(this.palette.surface)
             .enabled(!this.busy)
             .bindMenu(this.actions())
         }
-        Button({ type: ButtonType.Circle }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           SymbolGlyph($r('sys.symbol.xmark')).fontSize(20).fontColor([this.palette.ink])
         }.width(40).height(40).id('side-close').accessibilityText(L('Close'))
           .backgroundColor(this.palette.surface)
           .onClick(() => { this.close(); })
       }.width('100%')
       if (this.mainStatus === 'waiting') {
-        Text(L('The main chat is waiting for you')).fontColor(this.palette.brandAccent)
-          .onClick(() => { this.close(); })
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.arrow_left')).fontSize(13).fontColor([this.palette.brandAccent])
+            Text(L('The main chat is waiting for you')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.brandAccent)
+          }
+        }
+        .height(32)
+        .padding({ left: 12, right: 12 })
+        .backgroundColor(this.palette.brandAccentSoft)
+        .onClick(() => { this.close(); })
       }
       if (this.confirming) {
-        Text(L('Clear this side chat?')).fontColor(this.palette.ink)
-        Text(L('Its questions and answers are deleted and can’t be restored. The main conversation isn’t affected.'))
-          .fontSize(13).fontColor(this.palette.inkSecondary)
-        Row({ space: 10 }) {
-          Button(L('Cancel')).onClick(() => { this.confirming = false; })
-          Button(L('Clear Side Chat')).id('side-clear-confirm').backgroundColor(this.palette.danger)
-            .onClick(() => { this.act('clear'); })
-        }
+        NativeConfirmDialogHost({
+          title: L('Clear this side chat?'),
+          message: L('Its questions and answers are deleted and can’t be restored. The main conversation isn’t affected.'),
+          confirmLabel: L('Clear Side Chat'),
+          cancelLabel: L('Cancel'),
+          destructive: true,
+          palette: this.palette,
+          onConfirm: () => {
+            this.confirming = false;
+            void this.act('clear');
+          },
+          onCancel: () => {
+            this.confirming = false;
+          },
+        })
       }
       Scroll(this.scroller) {
         Column({ space: 14 }) {
@@ -663,40 +707,58 @@ export struct SideChatPanel {
       if (!this.info.archived) {
         Column({ space: 6 }) {
           ForEach(this.quotes, (q: MessageQuoteDto, idx: number) => {
-            Row({ space: 6 }) {
-              SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.inkSecondary])
-              Text(q.text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                .fontColor(this.palette.inkSecondary)
-            }.width('100%')
-              .onClick(() => { this.quotes.splice(idx, 1); this.persist(); })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.inkSecondary])
+                Text(q.text).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                  .fontColor(this.palette.inkSecondary)
+              }.width('100%')
+            }
+            .width('100%')
+            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+            .borderRadius(8)
+            .backgroundColor(Color.Transparent)
+            .onClick(() => { this.quotes.splice(idx, 1); this.persist(); })
           })
           ForEach(this.files, (file: AttachmentRefDto, idx: number) => {
-            Row({ space: 6 }) {
-              SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.brandAccent])
-              Text(file.name).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                .fontColor(this.palette.brandAccent)
-            }.width('100%')
-              .onClick(() => { this.files.splice(idx, 1); this.persist(); })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.brandAccent])
+                Text(file.name).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                  .fontColor(this.palette.brandAccent)
+              }.width('100%')
+            }
+            .width('100%')
+            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+            .borderRadius(8)
+            .backgroundColor(Color.Transparent)
+            .onClick(() => { this.files.splice(idx, 1); this.persist(); })
           })
           TextArea({ text: this.draft, placeholder: this.sidePlaceholder() })
             .id('side-input').maxLines(6).fontColor(this.palette.ink).backgroundColor(this.palette.surface)
             .onChange((text: string) => { this.draft = text; this.persist(); })
           Row({ space: 8 }) {
-            Row({ space: 4 }) {
-              Text(this.sideModelButtonLabel())
-                .id('side-model')
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-              HermeshSymbol({
-                name: 'chevron.down',
-                sizeVp: 10.5,
-                color: this.palette.brandAccent,
-              })
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                Text(this.sideModelButtonLabel())
+                  .id('side-model')
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+                HermeshSymbol({
+                  name: 'chevron.down',
+                  sizeVp: 10.5,
+                  color: this.palette.brandAccent,
+                })
+              }
+              .width('100%')
             }
             .layoutWeight(1)
+            .padding({ left: 4, right: 4, top: 6, bottom: 6 })
+            .borderRadius(10)
+            .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.modelSearchQuery = '';
               this.modelPickerOpen = true;
@@ -704,7 +766,7 @@ export struct SideChatPanel {
             if (this.sideIsWorking() && this.sideId.length > 0) {
               Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
             }
-            Button({ type: ButtonType.Circle }) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor([$r('app.color.fixed_light_content')])
             }.width(40).height(40).id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
               .enabled(!this.isMachineOffline() && (this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0))
@@ -715,7 +777,12 @@ export struct SideChatPanel {
     }
     .id('side-chat').padding({ left: 16, right: 16, top: 16, bottom: this.keyboardOpen ? 12 : this.bottomInsetVp + 12 }).backgroundColor(this.palette.bg).height('100%').width('100%')
     .bindSheet($$this.modelPickerOpen, this.renderSideModelPickerModal(), {
-      height: '74%', dragBar: true, showClose: false, backgroundColor: this.palette.surface,
+      height: '74%',
+      preferType: SheetType.BOTTOM,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.palette.surface,
+      systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
     })
   }
 
@@ -728,13 +795,17 @@ export struct SideChatPanel {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.ink)
             .layoutWeight(1)
-          Text(L('Done'))
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .onClick(() => {
-              this.modelPickerOpen = false;
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Done'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .onClick(() => {
+            this.modelPickerOpen = false;
+          })
         }
         .width('100%')
 
@@ -836,21 +907,24 @@ export struct SideChatPanel {
                         ) {
                           Flex({ wrap: FlexWrap.Wrap }) {
                             ForEach(m.efforts ?? [], (eff: string) => {
-                              Text(eff)
-                                .fontSize(11.5)
-                                .fontWeight(this.model?.reasoningEffort === eff ? FontWeight.Bold : FontWeight.Medium)
-                                .fontColor(this.model?.reasoningEffort === eff ? this.palette.fixedLight : this.palette.ink)
-                                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                                .margin({ right: 6, bottom: 4 })
-                                .backgroundColor(
-                                  this.model?.reasoningEffort === eff
-                                    ? this.palette.brandAccent
-                                    : this.palette.surfaceElevated
-                                )
-                                .borderRadius(12)
-                                .onClick(() => {
-                                  this.pickModel(m, eff);
-                                })
+                              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                                Text(eff)
+                                  .fontSize(11.5)
+                                  .fontWeight(this.model?.reasoningEffort === eff ? FontWeight.Bold : FontWeight.Medium)
+                                  .fontColor(this.model?.reasoningEffort === eff ? this.palette.fixedLight : this.palette.ink)
+                              }
+                              .height(26)
+                              .padding({ left: 10, right: 10 })
+                              .margin({ right: 6, bottom: 4 })
+                              .backgroundColor(
+                                this.model?.reasoningEffort === eff
+                                  ? this.palette.brandAccent
+                                  : this.palette.surfaceElevated
+                              )
+                              .accessibilitySelected(this.model?.reasoningEffort === eff)
+                              .onClick(() => {
+                                this.pickModel(m, eff);
+                              })
                             }, (eff: string) => `seff-${m.instanceId}-${m.model}-${eff}`)
                           }
                           .width('100%')
@@ -889,9 +963,15 @@ export struct SideChatPanel {
   actions() {
     Menu() {
       if (!this.info.archived) {
-        MenuItem({ content: L('Turn into a Session') }).id('side-promote').onClick(() => { this.act('fork'); })
+        MenuItem({
+          content: L('Turn into a Session'),
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_right_up_and_square')).fontSize(18).fontColor([this.palette.ink]),
+        }).id('side-promote').onClick(() => { this.act('fork'); })
       }
-      MenuItem({ content: L('Clear Side Chat') }).id('side-clear').onClick(() => { this.confirming = true; })
+      MenuItem({
+        content: L('Clear Side Chat'),
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontSize(18).fontColor([this.palette.danger]),
+      }).id('side-clear').contentFontColor(this.palette.danger).onClick(() => { this.confirming = true; })
     }
   }
 }

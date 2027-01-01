@@ -57,32 +57,39 @@ export struct AgentQuotaIcon {
   }
 
   build() {
-    Column({ space: LABEL_GAP }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Progress({ value: this.item.left ?? 0, total: 100, type: ProgressType.Ring })
-          .width(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
-          .height(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
-          .style({ strokeWidth: 3, enableSmoothEffect: false })
-          .color(this.color(this.item))
-          .backgroundColor(this.item.left === null ? this.palette.inkTertiary : this.palette.border)
-        AgentLogoView({ agentId: this.item.agent, sizeVp: this.card ? 32 : 20, isDark: this.palette.isDark })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: LABEL_GAP }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Progress({ value: this.item.left ?? 0, total: 100, type: ProgressType.Ring })
+            .width(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
+            .height(this.card ? QUOTA_ITEM_WIDTH : STRIP_RING)
+            .style({ strokeWidth: 3, enableSmoothEffect: false })
+            .color(this.color(this.item))
+            .backgroundColor(this.item.left === null ? this.palette.inkTertiary : this.palette.border)
+          AgentLogoView({ agentId: this.item.agent, sizeVp: this.card ? 32 : 20, isDark: this.palette.isDark })
+        }
+        Text(this.item.left === null ? '—' : this.item.left + '%')
+          .fontSize(this.card ? 12 : 13)
+          .fontWeight(FontWeight.Medium)
+          .fontFeature('"tnum" 1')
+          .fontColor(this.color(this.item))
+          .maxLines(1)
+          .minFontSize(10)
+          .maxFontSize(this.card ? 12 : 13)
+          .width(QUOTA_ITEM_WIDTH)
+          .height(LABEL_HEIGHT)
+          .textAlign(TextAlign.Center)
       }
-      Text(this.item.left === null ? '—' : this.item.left + '%')
-        .fontSize(this.card ? 12 : 13)
-        .fontWeight(FontWeight.Medium)
-        .fontFeature('"tnum" 1')
-        .fontColor(this.color(this.item))
-        .maxLines(1)
-        .minFontSize(10)
-        .maxFontSize(this.card ? 12 : 13)
-        .width(QUOTA_ITEM_WIDTH)
-        .height(LABEL_HEIGHT)
-        .textAlign(TextAlign.Center)
+      .width(QUOTA_ITEM_WIDTH)
+      .height(this.card ? CARD_QUOTA_HEIGHT : ITEM_HEIGHT)
+      .alignItems(HorizontalAlign.Center)
     }
     .id(this.card ? 'her-delegated-agent-quota' : 'agent-quota-' + this.item.agent)
     .width(QUOTA_ITEM_WIDTH)
     .height(this.card ? CARD_QUOTA_HEIGHT : ITEM_HEIGHT)
-    .alignItems(HorizontalAlign.Center)
+    .padding(0)
+    .borderRadius(12)
+    .backgroundColor(Color.Transparent)
     .accessibilityGroup(true)
     .accessibilityText(this.description(this.item))
     .hitTestBehavior(HitTestMode.Block)
@@ -117,15 +124,21 @@ export struct AgentQuotaColumn {
         AgentQuotaIcon({ palette: this.palette, item: item })
       }, (item: AgentQuotaDto) => JSON.stringify(item))
       if (this.count() < this.items.length) {
-        Text('+' + (this.items.length - this.count()))
-          .id('agent-quota-more')
-          .width(QUOTA_ITEM_WIDTH)
-          .height(MORE_HEIGHT)
-          .textAlign(TextAlign.Center)
-          .fontSize(13)
-          .fontColor(this.palette.inkSecondary)
-          .accessibilityText(L('View quotas for %@ more agents', this.items.length - this.count()))
-          .onClick(() => AppStore.instance.openSheet(createSheetEntry('UsageLimits')))
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text('+' + (this.items.length - this.count()))
+            .width(QUOTA_ITEM_WIDTH)
+            .textAlign(TextAlign.Center)
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .id('agent-quota-more')
+        .width(QUOTA_ITEM_WIDTH)
+        .height(MORE_HEIGHT)
+        .padding(0)
+        .borderRadius(12)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText(L('View quotas for %@ more agents', this.items.length - this.count()))
+        .onClick(() => AppStore.instance.openSheet(createSheetEntry('UsageLimits')))
       }
     }
     .id('agent-quota-strip')

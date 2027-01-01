@@ -9504,7 +9504,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.equal(pane.composerPlaceholder(), "I can reply once a model is connected");
 
     assert.match(her, /placeholder: this\.composerPlaceholder\(\)/);
-    assert.match(her, /if \(!\(this\.sessionId\.length > 0 && this\.herState\.awaitingConversation\)\) \{\s*Stack\(\{ alignContent: Alignment\.TopEnd \}\)/);
+    assert.match(her, /if \(!\(this\.sessionId\.length > 0 && this\.herState\.awaitingConversation\)\) \{\s*Badge\(\{/);
     assert.match(her, /private continueOnMenuKind\(\): string \{[\s\S]*?card\.isChannelPlace[\s\S]*?continueOnMenuState\(card\.sessionId\)\.kind/);
     assert.match(her, /this\.boundSessionCard\(\)\?\.status !== 'archived' && this\.continueOnMenuKind\(\) !== 'hidden'/);
 
@@ -10809,5 +10809,135 @@ describe("Harmony API 26 native Overview, SessionsHub and NewSession views (N16 
     assert.ok((hub.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 1);
     assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
     assert.match(hub, /this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0,\s*color:\s*Color\.Transparent/);
+  });
+});
+
+describe("Harmony API 26 native Her, SessionDetail, SideChat and AgentQuota views (N14, N15 & N21)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const has36x4Grabber = (src: string) =>
+    /Row\(\)[\s\S]{0,80}\.width\(36\)[\s\S]{0,80}\.height\(4\)/.test(src);
+  const countUnguardedShadows = (src: string) => {
+    let bad = 0;
+    for (const m of src.matchAll(/\.shadow\(/g)) {
+      const idx = m.index ?? 0;
+      if (!src.slice(idx, idx + 120).includes("this.palette.isDark")) bad++;
+    }
+    return bad;
+  };
+
+  test("N14 HerAndOfficeView migrates all scrim sheets, popups, menus and consent alert to native API 26 while preserving chat regressions", () => {
+    const her = read("views/HerAndOfficeView.ets");
+
+    assert.doesNotMatch(her, /app\.color\.scrim/, "HerAndOfficeView should have no hand-drawn scrim overlays");
+    assert.doesNotMatch(
+      her,
+      /renderAttachPopoverOverlay|renderMoreMenuOverlay|renderTaskListOverlay|renderEnvPickerOverlay|renderConnectorsQuickSheet\(|renderAddEnvironmentModal|renderDeliverablePreviewModal/,
+    );
+    assert.equal(has36x4Grabber(her), false, "HerAndOfficeView should have zero hand-drawn 36x4 grabbers");
+    assert.equal(countUnguardedShadows(her), 0, "All shadows in HerAndOfficeView must suppress dark mode shadow/glow");
+
+    // Native Menus with official SymbolGlyphModifier icons
+    assert.match(her, /\.bindMenu\(this\.renderMoreMenu\(\)\)/);
+    assert.match(her, /\.bindMenu\(this\.renderAttachMenu\(\)\)/);
+    for (const sym of [
+      "sys.symbol.picture",
+      "sys.symbol.folder",
+      "sys.symbol.powercord",
+      "sys.symbol.plus",
+      "sys.symbol.arrow_left_arrow_right",
+      "sys.symbol.pencil_line",
+      "sys.symbol.pin",
+      "sys.symbol.archivebox",
+      "sys.symbol.trash",
+      "sys.symbol.gearshape",
+    ]) {
+      assert.ok(her.includes(sym), `HerAndOfficeView native MenuItem should use official ${sym}`);
+    }
+
+    // Native Popups, Sheets and Confirm Dialogs
+    assert.match(her, /\.bindPopup\(this\.taskListOpen,/);
+    assert.match(her, /\.bindPopup\(this\.envPickerOpen,/);
+    assert.match(her, /\.bindSheet\(this\.connectorsSheetOpen \|\| this\.addEnvSheetOpen,\s*this\.renderHerAuxBottomSheet\(\)/);
+    assert.match(her, /\.bindSheet\(this\.previewSheetOpen && !this\.wideLayout,\s*this\.renderDeliverablePreviewSheet\(\)/);
+    assert.match(her, /\.bindSheet\(this\.renameModalOpen \|\| this\.markSheetQuote !== null,\s*this\.renderInputSheet\(\)/);
+    assert.match(her, /\.bindSheet\(this\.fullMessage\.length > 0,\s*this\.renderFullMessage\(\)/);
+    assert.ok((her.match(/NativeConfirmDialogHost\(\{/g) ?? []).length >= 2, "Her delete and AI consent should use NativeConfirmDialogHost");
+    assert.ok((her.match(/\bBadge\(\{/g) ?? []).length >= 3, "Her menu, progress and env picker should use native Badge");
+
+    // Preserved key regressions: spacing 28/32vp, top clearance, grip + quota strip, swipe quote, wide reading pane, brand cat
+    assert.match(her, /padding\(\{\s*bottom:\s*this\.keyboardHeightVp > 0 \? 32 : 28\s*\}\)/);
+    assert.match(her, /this\.topInsetVp \+ 128/);
+    assert.match(her, /AgentQuotaColumn\(/);
+    assert.match(her, /this\.wideLayout && this\.previewSheetOpen/);
+    assert.match(her, /HerAvatarView\(/);
+    assert.match(her, /HerSmallCatView\(/);
+  });
+
+  test("N15 SessionDetailView migrates overlays, narrow side chat, file drawer, git popover, menus and dialogs to native API 26 while preserving regressions", () => {
+    const detail = read("views/SessionDetailView.ets");
+
+    assert.doesNotMatch(detail, /app\.color\.scrim/, "SessionDetailView should have no hand-drawn scrim overlays");
+    assert.doesNotMatch(
+      detail,
+      /rgba\(0,\s*0,\s*0,\s*0\.(?:02|18)\)|#55000000|#38000000|renderMoreActionMenuOverlay|renderDeleteConfirmModal|renderRemoveShareConfirmModal/,
+    );
+    assert.equal(has36x4Grabber(detail), false, "SessionDetailView should have zero hand-drawn 36x4 grabbers");
+    assert.equal(countUnguardedShadows(detail), 0, "All shadows in SessionDetailView must suppress dark mode shadow/glow");
+
+    // Native bindSheet for narrow side chat, side files drawer, and session sheets
+    assert.match(detail, /\.bindSheet\(this\.showingSide && !this\.sideWide && this\.sideInfo !== null,\s*this\.renderNarrowSideChatSheet\(\)/);
+    assert.match(detail, /\.bindSheet\(this\.sidePanelDrawerOpen,\s*this\.renderSideFilesDrawerSheet\(\)/);
+    assert.match(detail, /\.bindSheet\(this\.modelSheetOpen \|\| this\.renameModalOpen \|\|/);
+
+    // Native bindPopup for session more menu and git popover (preserving renderSessionGitPopoverModal + session-git-popover ID)
+    assert.match(detail, /\.bindPopup\(this\.moreMenuOpen && this\.detail !== null && this\.detail\.session !== null,/);
+    assert.match(detail, /\.bindPopup\(this\.gitPopoverOpen && this\.detail !== null && this\.detail\.session !== null,/);
+    assert.ok(detail.includes(".id('session-git-popover')"));
+
+    // Native bindMenu for wide side panel '+' and SessionFileRouteView '⋯'
+    assert.match(detail, /\.bindMenu\(this\.renderSidePanelNewMenu\(\)\)/);
+    assert.match(detail, /\.bindMenu\(this\.renderFileMoreMenu\(\)\)/);
+    for (const sym of [
+      "sys.symbol.difference",
+      "sys.symbol.folder",
+      "sys.symbol.arrowshape_turn_up_left",
+      "sys.symbol.rectangle_on_rectangle",
+      "sys.symbol.share",
+    ]) {
+      assert.ok(detail.includes(sym), `SessionDetailView native MenuItem should use official ${sym}`);
+    }
+
+    // Native Confirm dialogs, Badges, Search, Checkbox/Radio, HermeshSegmentControl, SaveButton
+    assert.ok((detail.match(/NativeConfirmDialogHost\(\{/g) ?? []).length >= 2, "Delete and Remove Share should use NativeConfirmDialogHost");
+    assert.ok((detail.match(/\bBadge\(\{/g) ?? []).length >= 3, "Sessions drawer button, More unread dot and Composer full_access dot should use native Badge");
+    assert.ok((detail.match(/\bSearch\(\{/g) ?? []).length >= 2);
+    assert.ok((detail.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 2);
+
+    // Preserved key regressions: spacing 28/32vp, grip + quota strip, back-to-bottom button, swipe quote
+    assert.match(detail, /this\.keyboardHeightVp > 0 \? 32 : 28/);
+    assert.match(detail, /AgentQuotaStrip\(/);
+    assert.ok(detail.includes(".id('session-bottom')"));
+    assert.match(detail, /PanGesture\(/);
+  });
+
+  test("N21 SideChatPanel and AgentQuotaStrip use native dialogs, immersive sheet material, symbol menu items and native buttons", () => {
+    const side = read("views/SideChatPanel.ets");
+    const quota = read("views/AgentQuotaStrip.ets");
+
+    // SideChatPanel: native confirm dialog, immersive sheet material, symbol menu items, native buttons, preserved 28/32vp spacing
+    assert.match(side, /NativeConfirmDialogHost\(\{/);
+    assert.match(side, /hermeshImmersiveMaterial\(this\.palette\.isDark,\s*uiMaterial\.ImmersiveStyle\.THICK,\s*false\)/);
+    assert.ok(side.includes("sys.symbol.arrow_right_up_and_square"));
+    assert.ok(side.includes("sys.symbol.trash"));
+    assert.match(side, /padding\(\{\s*top:\s*14,\s*bottom:\s*this\.keyboardOpen \? 32 : 28\s*\}\)/);
+    assert.match(side, /\.id\('side-model'\)/);
+    assert.match(side, /\.id\('side-bring-' \+ step\.id\)/);
+
+    // AgentQuotaStrip: preserves ProgressType.Ring, AgentLogoView, grip alignment, and uses native Buttons
+    assert.match(quota, /type:\s*ProgressType\.Ring/);
+    assert.match(quota, /AgentLogoView\(\{/);
+    assert.match(quota, /this\.heldLeft \? HorizontalAlign\.Start : HorizontalAlign\.End/);
+    assert.ok((quota.match(/Button\(\{\s*type:\s*ButtonType\.Normal,\s*stateEffect:\s*true\s*\}\)/g) ?? []).length >= 2);
+    assert.ok(quota.includes(".id('agent-quota-more')"));
   });
 });
