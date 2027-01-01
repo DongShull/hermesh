@@ -2369,11 +2369,7 @@ export struct DrawerSidebarView {
                 .height(row.indentLevel > 0 ? 17 : 19)
                 .objectFit(ImageFit.Contain)
             } else if (row.isHer && !this.showMetadata) {
-              HerSmallCatView({
-                sizeVp: row.indentLevel > 0 ? 17 : 19,
-                strokeHex:
-                  row.status === 'archived' ? this.palette.inkTertiary : this.palette.inkSecondary,
-              })
+              HerSmallCatView({ sizeVp: 20, filled: true })
             }
 
             if (row.status === 'running' || row.titleGenerating) {
@@ -2454,10 +2450,7 @@ export struct DrawerSidebarView {
                   .height(13.5)
                   .objectFit(ImageFit.Contain)
               } else if (row.isHer) {
-                HerSmallCatView({
-                  sizeVp: 13.5,
-                  strokeHex: this.palette.inkSecondary,
-                })
+                HerSmallCatView({ sizeVp: 20, filled: true })
               }
 
               Text(row.subtitle)

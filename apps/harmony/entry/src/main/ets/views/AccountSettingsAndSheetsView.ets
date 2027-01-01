@@ -1134,7 +1134,7 @@ struct AccountSettingsRootPane {
       Row({ space: 12 }) {
         if (iconKey === '__her_cat__') {
           Row() {
-            HerSmallCatView({ sizeVp: 19, strokeHex: this.palette.ink })
+            HerSmallCatView({ sizeVp: 20, filled: true })
           }
           .width(22)
           .height(22)

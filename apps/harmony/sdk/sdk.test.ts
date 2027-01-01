@@ -11117,13 +11117,51 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     for (const file of ["HerSubPagesView", "SessionsHubAndNewView"]) {
       const other = read("views/" + file + ".ets");
       assert.match(other, /HerAvatarView\(/);
-      assert.doesNotMatch(other, /HerHeaderPetView/);
+      assert.doesNotMatch(other.replace(/struct HerSettingsPageView \{[^]*?\n\}/, ""), /HerHeaderPetView\(/);
     }
   });
 
   const subPages = read("views/HerSubPagesView.ets");
   const subHeader = subPages.split("struct HerSubPageHeader {")[1]?.split("\n}")[0] ?? "";
   const buttons = subHeader.split("Button({ type: ButtonType.").slice(1);
+
+  test("Her Settings uses the original 88vp pet without changing other subpage avatars", () => {
+    const settings = subPages.split("struct HerSettingsPageView {")[1]?.split("\n}")[0] ?? "";
+    assert.match(settings, /HerHeaderPetView\(\{\s*sizeVp: 88,\s*busy: this.herState.busyText.length > 0,\s*asleep: this.herState.statusPhase === 'offline',\s*greet: false/);
+    assert.equal(subPages.match(/HerHeaderPetView\(/g)?.length, 1);
+    assert.equal(subPages.match(/HerAvatarView\(/g)?.length, 5);
+  });
+
+  test("Machine detail header, actions and sheets use styled circles and capsules", () => {
+    const env = read("views/EnvironmentsGrantsAccountView.ets");
+    for (const name of ["EnvRouteHeaderBar", "MachineDetailRouteView"]) {
+      const body = env.split("struct " + name + " {")[1]?.split("\n}")[0] ?? "";
+      const actions = body.split(/\bButton\(/).slice(1);
+      assert.equal(actions.length, name === "EnvRouteHeaderBar" ? 5 : 12);
+      for (const action of actions) {
+        const button = action.split(".onClick(")[0] ?? "";
+        const icon = /^\{[^}]+\}\) \{\s*HermeshSymbol\(/.test(button);
+        assert.ok(button.split("\n")[0]?.includes(icon ? "ButtonType.Circle" : "ButtonType.Capsule"));
+        assert.match(button, /\.buttonStyle\(ButtonStyleMode\.[A-Z]+\)\s*\.backgroundColor\(/);
+        assert.doesNotMatch(button, /\.borderRadius\(0\)/);
+      }
+    }
+  });
+
+  test("Her session rows match the filled 20vp drawer avatar with and without metadata", () => {
+    for (const file of ["OverviewAndSessionsView", "SessionsHubAndNewView"]) {
+      const src = read("views/" + file + ".ets");
+      for (const condition of ["row.isHer && !this.showMetadata", "row.isHer"]) {
+        assert.ok(src.includes("if (" + condition + ") {") &&
+          src.split("if (" + condition + ") {")[1]?.trimStart().startsWith("HerSmallCatView({ sizeVp: 20, filled: true })"));
+      }
+    }
+    for (const file of ["AccountSettingsAndSheetsView", "EnvironmentsGrantsAccountView"]) {
+      const icons = read("views/" + file + ".ets").match(/HerSmallCatView\(\{[^}]+\}\)/g) ?? [];
+      assert.ok(icons.length > 0);
+      for (const icon of icons) assert.match(icon, /sizeVp: 20,\s*filled: true/);
+    }
+  });
 
   test("Her Settings header has circular icon buttons and capsule text buttons", () => {
     assert.match(subPages, /struct HerSettingsPageView[^]*?HerSubPageHeader\(\{[^}]*trailingIcon: this\.canRemoteDesktop/);

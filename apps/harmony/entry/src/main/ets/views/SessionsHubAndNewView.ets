@@ -2450,10 +2450,7 @@ export struct SessionsHubView {
                 .height(row.indentLevel > 0 ? 17 : 19)
                 .objectFit(ImageFit.Contain)
             } else if (row.isHer && !this.showMetadata) {
-              HerSmallCatView({
-                sizeVp: row.indentLevel > 0 ? 17 : 19,
-                strokeHex: this.palette.inkSecondary,
-              })
+              HerSmallCatView({ sizeVp: 20, filled: true })
             }
 
             if (row.status === 'running' || row.titleGenerating) {
@@ -2522,10 +2519,7 @@ export struct SessionsHubView {
                     .height(14)
                     .objectFit(ImageFit.Contain)
                 } else if (row.isHer) {
-                  HerSmallCatView({
-                    sizeVp: 14,
-                    strokeHex: this.palette.inkSecondary,
-                  })
+                  HerSmallCatView({ sizeVp: 20, filled: true })
                 }
                 Text(row.subtitle)
                   .fontSize(12.5)

@@ -504,7 +504,7 @@ struct EnvRouteHeaderBar {
   build() {
     Row({ space: 10 }) {
       if (this.showBack()) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
@@ -523,7 +523,7 @@ struct EnvRouteHeaderBar {
           AppStore.instance.popRoute();
         })
       } else if (this.showMenu()) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'sidebar.left',
             sizeVp: 17,
@@ -563,7 +563,7 @@ struct EnvRouteHeaderBar {
       .alignItems(HorizontalAlign.Start)
 
       if (this.trailingSymbol.length > 0) {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: this.trailingSymbol,
             sizeVp: 17,
@@ -587,7 +587,7 @@ struct EnvRouteHeaderBar {
         })
       } else if (this.trailingText.length > 0) {
         if (this.trailingText === '+') {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
@@ -1212,7 +1212,7 @@ struct MachineDetailRouteView {
 
           if (this.mustMachine().online) {
             Row({ space: 8 }) {
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
                 Row({ space: 6 }) {
                   HermeshSymbol({
                     name: 'square.and.pencil',
@@ -1229,14 +1229,13 @@ struct MachineDetailRouteView {
               .padding({ left: 14, right: 14 })
               .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
-              .borderRadius(17)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
                 AppStore.instance.openRoot('NewSession', this.machineId);
               })
 
               if (machineSupportsRemoteDesktop(this.mustMachine())) {
-                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
                   Row({ space: 6 }) {
                     HermeshSymbol({
                       name: 'display',
@@ -1253,7 +1252,6 @@ struct MachineDetailRouteView {
                 .padding({ left: 14, right: 14 })
                 .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
-                .borderRadius(17)
                 .border({ width: 0.5, color: this.palette.borderSubtle })
                 .onClick(() => {
                   const target: MachineDto | null = this.findMachine();
@@ -1292,7 +1290,7 @@ struct MachineDetailRouteView {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            Button(L('Resume'))
+            Button(L('Resume'), { type: ButtonType.Capsule, stateEffect: true })
               .height(34)
               .padding({ left: 14, right: 14 })
               .fontSize(12.5)
@@ -1300,7 +1298,6 @@ struct MachineDetailRouteView {
               .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.indicatorOrange)
               .fontColor($r('app.color.fixed_light_content'))
-              .borderRadius(14)
               .onClick(() => {
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
@@ -1423,11 +1420,7 @@ struct MachineDetailRouteView {
             .margin({ left: 46 })
 
           Row({ space: 12 }) {
-            HerSmallCatView({
-              sizeVp: 18,
-              strokeHex: this.palette.ink,
-              filled: false,
-            })
+            HerSmallCatView({ sizeVp: 20, filled: true })
             Text('Her')
               .fontSize(15)
               .fontColor(this.palette.ink)
@@ -1588,7 +1581,7 @@ struct MachineDetailRouteView {
                     .fontColor(this.palette.inkSecondary)
                 }
               } else if (this.hasDaemonUpdate(this.mustMachine(), this.getDetail())) {
-                Button(L('Update'))
+                Button(L('Update'), { type: ButtonType.Capsule, stateEffect: true })
                   .height(30)
                   .padding({ left: 13, right: 13 })
                   .fontSize(12.5)
@@ -1596,7 +1589,6 @@ struct MachineDetailRouteView {
                   .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
-                  .borderRadius(15)
                   .onClick(() => {
                     if (this.canRemoteUpdateDaemon(this.mustMachine(), this.getDetail())) {
                       this.showUpdateConfirm = true;
@@ -1657,7 +1649,7 @@ struct MachineDetailRouteView {
 
         // Remove Action
         Column({ space: 10 }) {
-          Button(L('Remove…'))
+          Button(L('Remove…'), { type: ButtonType.Capsule, stateEffect: true })
             .width('100%')
             .height(46)
             .fontSize(15)
@@ -1665,7 +1657,6 @@ struct MachineDetailRouteView {
             .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
-            .borderRadius(14)
             .onClick(() => {
               this.showRemoveConfirm = true;
             })
@@ -1712,7 +1703,7 @@ struct MachineDetailRouteView {
           .fontColor(this.palette.ink)
           .layoutWeight(1)
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -1749,7 +1740,7 @@ struct MachineDetailRouteView {
           .fontColor(this.palette.ink)
           .layoutWeight(1)
         Row({ space: 12 }) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 4 }) {
               HermeshSymbol({
                 name: 'doc.on.doc',
@@ -1762,7 +1753,6 @@ struct MachineDetailRouteView {
                 .fontColor(this.palette.brandAccent)
             }
           }
-          .borderRadius(0)
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
@@ -1771,7 +1761,7 @@ struct MachineDetailRouteView {
             AppStore.instance.showToast(L('Copied'));
           })
 
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 4 }) {
               HermeshSymbol({
                 name: 'square.and.arrow.up',
@@ -1784,7 +1774,6 @@ struct MachineDetailRouteView {
                 .fontColor(this.palette.brandAccent)
             }
           }
-          .borderRadius(0)
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
@@ -1801,7 +1790,7 @@ struct MachineDetailRouteView {
 
       if (this.mustMachine().unreachableError.length > 0) {
         Column({ space: 6 }) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 6 }) {
               HermeshSymbol({
                 name: this.showReconnectDetails ? 'chevron.down' : 'chevron.right',
@@ -1817,7 +1806,6 @@ struct MachineDetailRouteView {
             .width('100%')
           }
           .padding({ top: 4, bottom: 4, left: 0, right: 0 })
-          .borderRadius(6)
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .width('100%')
@@ -1853,7 +1841,7 @@ struct MachineDetailRouteView {
           .fontColor(this.palette.ink)
           .layoutWeight(1)
 
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -1886,7 +1874,7 @@ struct MachineDetailRouteView {
           .fontColor(this.palette.ink)
           .layoutWeight(1)
         Row({ space: 12 }) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 4 }) {
               HermeshSymbol({
                 name: 'doc.on.doc',
@@ -1899,7 +1887,6 @@ struct MachineDetailRouteView {
                 .fontColor(this.palette.brandAccent)
             }
           }
-          .borderRadius(0)
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
@@ -1908,7 +1895,7 @@ struct MachineDetailRouteView {
             AppStore.instance.showToast(L('Copied'));
           })
 
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 4 }) {
               HermeshSymbol({
                 name: 'square.and.arrow.up',
@@ -1921,7 +1908,6 @@ struct MachineDetailRouteView {
                 .fontColor(this.palette.brandAccent)
             }
           }
-          .borderRadius(0)
           .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)

@@ -126,6 +126,7 @@ import {
 import { MarkdownView } from '../render/MarkdownView';
 import { fastHighlightFallback, HighlightToken } from '../render/RenderEngines';
 import { readBinaryFile } from '../security/HuksSigner';
+import { HerHeaderPetView } from './HerHeaderPetView';
 import { HerAvatarView } from './HerAndOfficeView';
 
 // --- Typed Internal Engine / Console Bridges (Strict ArkTS Nominal Interfaces) ---
@@ -5713,7 +5714,7 @@ struct HerSettingsPageView {
           Column({ space: 16 }) {
             // Avatar Hero (88vp HerAvatar + Name + Lit EnvironmentBadge Runs On Row)
             Column({ space: 7 }) {
-              HerAvatarView({
+              HerHeaderPetView({
                 sizeVp: 88,
                 busy: this.herState.busyText.length > 0,
                 asleep: this.herState.statusPhase === 'offline',
