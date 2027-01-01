@@ -142,10 +142,6 @@ struct Index {
   @State root: string = AppStore.instance.root;
   @State selectedSessionId: string = AppStore.instance.selectedSessionId;
   @State selectedMachineId: string = AppStore.instance.selectedMachineId;
-  private mainPaths: NavPathStack = new NavPathStack();
-  private accountPaths: NavPathStack = new NavPathStack();
-  private mainRoutes: AppRouteEntry[] = [];
-  private accountRoutes: AppRouteEntry[] = [];
   @State routeStack: Array<AppRouteEntry> = AppStore.instance.routeStack;
   @State activeSheet: AppSheetEntry | null = AppStore.instance.activeSheet;
   @State accountSheetOpen: boolean = AppStore.instance.accountSheetOpen;
@@ -337,18 +333,10 @@ struct Index {
     this.root = s.root;
     this.selectedSessionId = s.selectedSessionId;
     this.selectedMachineId = s.selectedMachineId;
-    if (this.mainRoutes !== s.routeStack) {
-      this.routeStack = s.routeStack;
-      this.syncPaths(this.mainPaths, this.mainRoutes, s.routeStack);
-      this.mainRoutes = s.routeStack;
-    }
+    this.routeStack = s.routeStack;
     this.activeSheet = s.activeSheet;
     this.accountSheetOpen = s.accountSheetOpen;
-    if (this.accountRoutes !== s.accountRouteStack) {
-      this.accountRouteStack = s.accountRouteStack;
-      this.syncPaths(this.accountPaths, this.accountRoutes, s.accountRouteStack);
-      this.accountRoutes = s.accountRouteStack;
-    }
+    this.accountRouteStack = s.accountRouteStack;
     this.drawerOpen = s.drawerOpen;
     this.sidebarExpanded = s.isSidebarExpanded();
     if (this.dragStartWidth === 0) this.menuWidth = s.menuWidth;
@@ -365,18 +353,6 @@ struct Index {
     this.toast = s.toast;
     this.presentNativeToast(s.toast);
     this.problemAlert = s.problemAlert;
-  }
-
-  // Keep the native prefix across deep links and stack resets. AppStore owns back interception.
-  private syncPaths(paths: NavPathStack, previous: AppRouteEntry[], next: AppRouteEntry[]): void {
-    const entries = paths.getPathStack();
-    let shared = 0;
-    while (shared < entries.length && shared < next.length && previous[shared] === next[shared]) shared++;
-    entries.length = shared;
-    for (let i = shared; i < next.length; i++) {
-      entries.push(new NavPathInfo(next[i].kind, i + 1));
-    }
-    paths.setPathStack(entries, this.phase === 'Ready');
   }
 
   private topMainRoute(): AppRouteEntry | null {
@@ -658,7 +634,7 @@ struct Index {
       Stack() {
         if (this.wideLayout) {
           Stack({ alignContent: Alignment.TopStart }) {
-            SideBarContainer(SideBarContainerType.Embed) {
+            Row() {
               Column() {
                 if (this.sidebarExpanded) {
                   DrawerSidebarView({
@@ -697,16 +673,9 @@ struct Index {
               Column() {
                 this.renderMainNavigationContent()
               }
-              .width('100%')
+              .layoutWeight(1)
               .height('100%')
             }
-            .showControlButton(false)
-            .autoHide(false)
-            .divider(null)
-            .minContentWidth(0)
-            .minSideBarWidth(74)
-            .maxSideBarWidth(this.windowWidthVp)
-            .sideBarWidth(this.sidebarExpanded ? this.menuWidth : 74)
             .width('100%')
             .height('100%')
 
@@ -883,52 +852,26 @@ struct Index {
 
   @Builder
   renderMainNavigationContent() {
-    Navigation(this.mainPaths) {
-      if (this.routeStack.length === 0) {
-        this.renderRoot()
-      }
-    }
-    .mode(NavigationMode.Stack)
-    .hideTitleBar(true)
-    .navDestination(this.mainDestination)
-  }
-
-  @Builder
-  mainDestination(name: string, depth: number) {
-    NavDestination() {
-      // Only the foreground route may own the session engine and its back handler.
-      if (depth === this.routeStack.length && this.topMainRoute()?.kind === name) {
-        if (this.isFullBleedRouteKind(name)) {
-          this.renderPushedRouteEntry(this.topMainRoute()!)
-        } else {
-          Column() {
-            this.renderPushedRouteEntry(this.topMainRoute()!)
+    if (this.routeStack.length > 0) {
+      ForEach(
+        [this.routeStack[this.routeStack.length - 1]],
+        (topRoute: AppRouteEntry) => {
+          if (this.isFullBleedRouteKind(topRoute.kind)) {
+            this.renderPushedRouteEntry(topRoute)
+          } else {
+            Column() {
+              this.renderPushedRouteEntry(topRoute)
+            }
+            .width('100%')
+            .height('100%')
+            .safeAreaPadding({ top: this.topInsetVp, bottom: this.workspaceBottomVp })
+            .backgroundColor(paletteForMode(this.darkMode).bg)
           }
-          .width('100%')
-          .height('100%')
-          .safeAreaPadding({ top: this.topInsetVp, bottom: this.workspaceBottomVp })
-          .backgroundColor(paletteForMode(this.darkMode).bg)
-        }
-      }
-    }
-    .hideTitleBar(true)
-    .onBackPressed(() => AppStore.instance.handleBackPress())
-  }
-
-  @Builder
-  accountDestination(name: string, depth: number) {
-    NavDestination() {
-      if (depth === this.accountRouteStack.length && this.topAccountRoute()?.kind === name) {
-        this.renderPushedRouteEntry(this.topAccountRoute()!)
-      }
-    }
-    .hideTitleBar(true)
-    .onBackPressed(() => AppStore.instance.handleBackPress())
-  }
-
-  @Builder
-  renderRoot() {
-    if (this.selectedSessionId.length > 0 && this.root !== 'Her') {
+        },
+        (r: AppRouteEntry) =>
+          `main-rt-${this.routeStack.length}-${r.kind}-${r.kind === 'Session' ? (this.isHerSessionId(r.sessionId.length > 0 ? r.sessionId : r.id) ? 'her' : 'code') : 'x'}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
+      )
+    } else if (this.selectedSessionId.length > 0 && this.root !== 'Her') {
       ForEach(
         [this.selectedSessionId],
         (sid: string) => {
@@ -1091,8 +1034,17 @@ struct Index {
         })
 
       Column() {
-        Navigation(this.accountPaths) {
-          if (this.accountRouteStack.length === 0) {
+        Column() {
+          if (this.accountRouteStack.length > 0) {
+            ForEach(
+              [this.accountRouteStack[this.accountRouteStack.length - 1]],
+              (topAccRoute: AppRouteEntry) => {
+                this.renderPushedRouteEntry(topAccRoute)
+              },
+              (r: AppRouteEntry) =>
+                `acc-rt-${this.accountRouteStack.length}-${r.kind}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
+            )
+          } else {
             EnvironmentsGrantsRouteView({
               routeKind: 'AccountSettingsRoot',
               route: createRouteEntry('AccountSettingsRoot'),
@@ -1103,9 +1055,6 @@ struct Index {
             })
           }
         }
-        .mode(NavigationMode.Stack)
-        .hideTitleBar(true)
-        .navDestination(this.accountDestination)
         .width('100%')
         .layoutWeight(1)
 

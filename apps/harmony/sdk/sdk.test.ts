@@ -10425,7 +10425,7 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
   });
 });
 
-describe("Harmony workspace layout and native navigation", () => {
+describe("Harmony workspace layout and navigation", () => {
   const source = (file: string) => fs.readFileSync(path.join(etsRootDir, file), "utf8");
 
   test("the workspace only reserves the gesture area when neither Demo nor RESIZE owns it", () => {
@@ -10441,32 +10441,50 @@ describe("Harmony workspace layout and native navigation", () => {
     }
   });
 
-  test("native navigation preserves the shared prefix and replaces deep-linked tails", () => {
-    class PathInfo {
-      readonly name: string;
-      readonly depth: number;
-      constructor(name: string, depth: number) {
-        this.name = name;
-        this.depth = depth;
-      }
-    }
-    let entries: PathInfo[] = [];
-    const paths = {
-      getPathStack: () => entries.slice(),
-      setPathStack: (items: PathInfo[]) => { entries = items; },
+  function startupShell() {
+    const store = {
+      phase: "Starting", drawerOpen: false, wideLayout: false, windowWidthVp: 390,
+      isSidebarExpanded: () => false, accountSheetOpen: false,
+      routeStack: [] as { kind: string }[], accountRouteStack: [] as { kind: string }[],
     };
-    const shell = methods(source("pages/Index.ets"), ["syncPaths"], { NavPathInfo: PathInfo });
+    // Execute the entry lifecycle before ArkUI has mounted any navigation host.
+    const entry = source("pages/Index.ets").replace("  aboutToAppear()", "  private aboutToAppear()");
+    const shell = methods(entry, ["aboutToAppear", "syncFromStore", "topMainRoute", "topAccountRoute"], {
+      AppStore: { instance: Object.assign(store, { subscribe: () => () => {} }) },
+    });
+    shell.presentNativeToast = () => {};
+    return { shell, store };
+  }
+
+  test("navigation preserves the shared prefix and replaces deep-linked tails", () => {
+    const { shell, store } = startupShell();
     const first = { kind: "Machines" };
-    const original = [first, { kind: "Machine" }];
-    shell.syncPaths(paths, [], original);
-    const root = entries[0];
-    const changed = [first, { kind: "Grants" }, { kind: "Grant" }];
-    shell.syncPaths(paths, original, changed);
-    assert.equal(entries[0], root);
-    assert.deepEqual(entries.map((e) => [e.name, e.depth]), [["Machines", 1], ["Grants", 2], ["Grant", 3]]);
-    shell.syncPaths(paths, changed, [first]);
-    assert.deepEqual(entries, [root]);
-    shell.syncPaths(paths, [first], []);
-    assert.equal(entries.length, 0);
+    store.phase = "Ready";
+    store.routeStack = [first, { kind: "Machine" }];
+    shell.aboutToAppear();
+    assert.equal(shell.topMainRoute().kind, "Machine");
+    store.routeStack = [first, { kind: "Grants" }, { kind: "Grant" }];
+    store.accountSheetOpen = true;
+    store.accountRouteStack = [{ kind: "Devices" }];
+    shell.syncFromStore();
+    assert.equal(shell.routeStack[0], first);
+    assert.equal(shell.topMainRoute().kind, "Grant");
+    assert.equal(shell.topAccountRoute().kind, "Devices");
+    store.routeStack = [first];
+    shell.syncFromStore();
+    assert.equal(shell.topMainRoute(), first);
+  });
+
+  test("cold start syncs both empty stacks without a mounted Navigation component", () => {
+    const { shell, store } = startupShell();
+    shell.aboutToAppear();
+    assert.equal(shell.phase, "Starting");
+    assert.equal(shell.topMainRoute(), null);
+    assert.equal(shell.topAccountRoute(), null);
+    store.phase = "Ready";
+    shell.syncFromStore();
+    assert.equal(shell.phase, "Ready");
+    assert.equal(shell.routeStack, store.routeStack);
+    assert.equal(shell.accountRouteStack, store.accountRouteStack);
   });
 });
