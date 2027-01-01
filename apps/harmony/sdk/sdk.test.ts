@@ -10749,3 +10749,65 @@ describe("Harmony API 26 native global SheetHost, SessionActions and SessionMigr
     assert.ok((migration.match(/!this\.palette\.isDark &&/g) ?? []).length >= 3, "pill buttons suppress shadows in dark mode");
   });
 });
+
+describe("Harmony API 26 native Overview, SessionsHub and NewSession views (N16 & N17)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const has36x4Grabber = (src: string) =>
+    /Row\(\)[\s\S]{0,80}\.width\(36\)[\s\S]{0,80}\.height\(4\)/.test(src);
+
+  test("N17 OverviewAndSessionsView migrates drawer rename, popups, Overview plus menu, badges and Usage filter tabs to native controls", () => {
+    const overview = read("views/OverviewAndSessionsView.ets");
+
+    assert.doesNotMatch(overview, /app\.color\.scrim/, "OverviewAndSessionsView should have no hand-drawn scrim overlays");
+    assert.equal(has36x4Grabber(overview), false, "OverviewAndSessionsView should have zero hand-drawn 36x4 drag bars");
+    assert.doesNotMatch(overview, /renderDrawerRenameModal|plusMenuOpen|renderPlusMenuItem/);
+
+    // DrawerSidebarView rename sheet + View Options & Account bindPopup
+    assert.match(overview, /\.bindSheet\(this\.renameModalRow !== null,\s*this\.renderDrawerRenameSheet\(\)/);
+    assert.match(overview, /\.bindPopup\(this\.viewMenuOpen,/);
+    assert.match(overview, /\.bindPopup\(this\.accountMenuOpen,/);
+    assert.ok((overview.match(/\.bindPopup\(/g) ?? []).length >= 4, "Drawer and CompactRail should host popovers via native bindPopup");
+
+    // OverviewPane trailing '+' menu uses native Menu + MenuItem + SymbolGlyphModifier
+    assert.match(overview, /\.bindMenu\(this\.renderPlusDropdownMenu\(\)\)/);
+    const plusMenu = overview.split("renderPlusDropdownMenu() {")[1]?.split("renderUnreachableNotice(")[0] ?? "";
+    assert.match(plusMenu, /Menu\(\)\s*\{/);
+    for (const sym of ["sys.symbol.link", "sys.symbol.desktop", "sys.symbol.barcode_viewfinder", "sys.symbol.hash"]) {
+      assert.ok(plusMenu.includes(sym), `Overview '+' MenuItem should use official ${sym}`);
+    }
+
+    // Preserves remote desktop entrypoint ID and native Badges + HermeshSegmentControl
+    assert.ok(overview.includes(".id('through-remote-desktop')"));
+    assert.ok((overview.match(/\bBadge\(\{/g) ?? []).length >= 6, "Drawer, CompactRail and Overview top bar should use native Badge");
+    assert.ok((overview.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 3, "UsageLimitsSheetView should use native HermeshSegmentControl for tabs, grouping and filter sub-tabs");
+
+    // All shadows in OverviewAndSessionsView suppress dark mode lighting/shadow
+    assert.ok((overview.match(/this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0,\s*color:\s*Color\.Transparent/g) ?? []).length >= 6);
+  });
+
+  test("N16 SessionsHubAndNewView migrates all local scrim sheets to bindSheet, removes all grabbers, and uses native buttons", () => {
+    const hub = read("views/SessionsHubAndNewView.ets");
+
+    assert.doesNotMatch(hub, /app\.color\.scrim/, "SessionsHubAndNewView should have no hand-drawn scrim overlays");
+    assert.doesNotMatch(hub, /renderSheetGrabber|renderRenameModal|renderViewOptionsModal|renderHerAiConsentModal|renderFacetPickerModal/);
+    assert.equal(has36x4Grabber(hub), false, "SessionsHubAndNewView should have zero hand-drawn 36x4 drag bars");
+    assert.doesNotMatch(hub, /#00000000/);
+
+    // All 5 local sheets use native bindSheet with API 26 immersive material
+    assert.match(hub, /\.bindSheet\(this\.renameRow !== null,\s*this\.renderRenameSheet\(\)/);
+    assert.match(hub, /\.bindSheet\(this\.showViewMenu,\s*this\.renderViewOptionsSheet\(\)/);
+    assert.match(hub, /\.bindSheet\(this\.activePicker\.length > 0,\s*this\.renderPicker\(\)/);
+    assert.match(hub, /\.bindSheet\(this\.showHerConsentModal,\s*this\.renderHerAiConsentSheet\(\)/);
+    assert.match(hub, /\.bindSheet\(this\.activeFacetModal\.length > 0,\s*this\.renderFacetPickerSheet\(\)/);
+    assert.ok((hub.match(/\.bindSheet\(/g) ?? []).length >= 5);
+    assert.ok((hub.match(/hermeshImmersiveMaterial\(this\.palette\.isDark/g) ?? []).length >= 6);
+
+    // Preserves native Search, Checkbox, Progress, HermeshSegmentControl, context menus, and suppresses dark shadow on +N badge
+    assert.ok((hub.match(/\bSearch\(\{/g) ?? []).length >= 4);
+    assert.ok((hub.match(/\bCheckbox\(\)/g) ?? []).length >= 2);
+    assert.ok((hub.match(/\bProgress\(\{/g) ?? []).length >= 1);
+    assert.ok((hub.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 1);
+    assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
+    assert.match(hub, /this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0,\s*color:\s*Color\.Transparent/);
+  });
+});
