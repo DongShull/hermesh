@@ -448,6 +448,7 @@ export struct AgentLogoView {
 @Component
 export struct EnvironmentBadgeView {
   @Prop visualKind: string = '';
+  @Prop linkMapArt: boolean = false;
 
   private overviewArt(): Resource {
     if (this.visualKind === 'linux_ubuntu') return $r('app.media.overview_linux_ubuntu');
@@ -531,6 +532,7 @@ export struct EnvironmentBadgeView {
 
   private distroColor(kind: string): string {
     if (!this.isLitVisual()) return this.isDark ? '#3D3D44' : '#C9C9D1';
+    if (kind === 'linux_ubuntu') return '#E95420';
     if (kind === 'linux_debian') return '#D70A53';
     if (kind === 'linux_arch') return '#1793D1';
     return '#5277C3';
@@ -538,7 +540,7 @@ export struct EnvironmentBadgeView {
 
   private distroInk(kind: string): string {
     if (this.isLitVisual()) return '#FFFFFF';
-    if (kind === 'linux_ubuntu') return this.isDark ? '#242424' : '#7A7A7A';
+    if (!this.linkMapArt && kind === 'linux_ubuntu') return this.isDark ? '#242424' : '#7A7A7A';
     if (!this.isDark) return '#F3F3F7';
     return kind === 'linux_arch' || kind === 'linux_nixos' ? '#A6A6AE' : '#8E8E96';
   }
@@ -551,7 +553,7 @@ export struct EnvironmentBadgeView {
         kind === 'linux' ? $r('sys.symbol.externaldrive_3') : $r('sys.symbol.pc'))
         .fontSize(this.sizeVp * 0.64)
         .fontColor([this.foreground()])
-    } else if (kind === 'linux_ubuntu') {
+    } else if (!this.linkMapArt && kind === 'linux_ubuntu') {
       Stack({ alignContent: Alignment.Center }) {
         Row()
           .width(this.sizeVp * 0.6).height(this.sizeVp * 0.6)
@@ -569,7 +571,12 @@ export struct EnvironmentBadgeView {
       Stack() {
         Circle().width(this.sizeVp * 0.6).height(this.sizeVp * 0.6).fill(this.distroColor(kind))
         Shape() {
-          if (kind === 'linux_arch') {
+          if (kind === 'linux_ubuntu') {
+            Path().commands('M11 18a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z')
+              .fill(Color.Transparent).stroke(this.distroInk(kind)).strokeWidth(1.7)
+            Path().commands('M18 11h0.01M11.94 21.5h0.01M24.06 21.5h0.01')
+              .stroke(this.distroInk(kind)).strokeWidth(3.6).strokeLineCap(LineCapStyle.Round)
+          } else if (kind === 'linux_arch') {
             Path().commands('M18 9.6L26 26L20.8 23.4L18 26.8L15.2 23.4L10 26Z')
               .fill(this.distroInk(kind))
           } else {
@@ -963,7 +970,7 @@ export struct RunningWaveDotsView {
 }
 
 // Maps Hermesh symbol names to native HarmonyOS `sys.symbol.*` resources (verified against OHOS SDK sysResource.js).
-function resolveSystemSymbol(rawName: string): Resource | null {
+export function resolveSystemSymbol(rawName: string): Resource | null {
   const n: string = rawName.trim().toLowerCase();
   switch (n) {
     case 'faceid':

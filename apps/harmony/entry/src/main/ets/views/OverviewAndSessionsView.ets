@@ -1,10 +1,10 @@
 import { SheetPersonAvatar } from './SessionMigrationAndShareSheets';
 import { SessionActions, SessionRowContextMenu, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
-// Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Declarative LinkMapView, Recently Finished / Through),
+// Drawer/Rail Navigation, Overview Hub (NeedsDeck, RunningTiles, Canvas LinkMapView, Recently Finished / Through),
 // Usage & Limits Sheet (Agent Limits + Stacked Bar Charts + 18x7 Weeks Heatmap), and Sessions Hub for HarmonyOS NEXT.
 
 import { MachineMenuItems, launchRemoteDesktopForMachine, machineSupportsRemoteDesktop } from './EnvironmentsGrantsAccountView';
-import { AnimatorOptions, AnimatorResult, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { notificationManager } from '@kit.NotificationKit';
 import {
   ActivityBarView,
@@ -286,248 +286,6 @@ function formatSessionPlaceLine(projectId: string, machineName: string): string 
 }
 
 const HEATMAP_LEVEL_ALPHAS: Array<number> = [0.1, 0.3, 0.5, 0.75, 1.0];
-
-// ArkUI Path commands are physical pixels. Keep the SDK's vp coordinates in sync with the node overlays.
-function linkBezierPathCommands(c: LinkMapBezierDto, scale: number): string {
-  return `M${c.fromX * scale} ${c.fromY * scale} C${c.c1X * scale} ${c.c1Y * scale} ${c.c2X * scale} ${c.c2Y * scale} ${c.toX * scale} ${c.toY * scale}`;
-}
-
-interface LinkMapCometDotSpec {
-  key: string;
-  x: number;
-  y: number;
-  radius: number;
-  opacity: number;
-}
-
-@Component
-struct LinkMapCometsLayer {
-  @Prop @Watch('syncAnimator') edges: Array<LinkMapEdgeDto> = [];
-  @Prop widthVp: number = 340;
-  @Prop heightVp: number = 132;
-  @Prop liveHex: string = '#3D5BFF';
-  @Prop @Watch('syncAnimator') liveAwake: boolean = false;
-  @Prop @Watch('syncAnimator') anyAtWork: boolean = false;
-
-  @State private cometClockSec: number = 0;
-  private cometAnimator: AnimatorResult | null = null;
-  private lastFrameMs: number = 0;
-  private appeared: boolean = false;
-
-  aboutToDisappear(): void {
-    this.appeared = false;
-    this.stopCometAnimator();
-  }
-
-  private hasVisibleCometEdge(): boolean {
-    for (let i: number = 0; i < this.edges.length; i++) {
-      if (this.edges[i].cometVisible) return true;
-    }
-    return false;
-  }
-
-  private stopCometAnimator(): void {
-    if (this.cometAnimator !== null) {
-      try {
-        this.cometAnimator.cancel();
-      } catch {
-        // Best-effort cleanup
-      }
-      this.cometAnimator = null;
-    }
-    this.lastFrameMs = 0;
-  }
-
-  private syncAnimator(): void {
-    if (!this.appeared || !this.liveAwake || !this.anyAtWork || !this.hasVisibleCometEdge()) {
-      this.stopCometAnimator();
-      return;
-    }
-    if (this.cometAnimator !== null) return;
-    const opts: AnimatorOptions = {
-      duration: 10000,
-      easing: 'linear',
-      delay: 0,
-      fill: 'none',
-      direction: 'normal',
-      iterations: -1,
-      begin: 0,
-      end: 1,
-    };
-    try {
-      const anim: AnimatorResult = this.getUIContext().createAnimator(opts);
-      this.lastFrameMs = Date.now();
-      anim.onFrame = () => {
-        if (!this.liveAwake || !this.anyAtWork || !this.hasVisibleCometEdge()) {
-          this.stopCometAnimator();
-          return;
-        }
-        const now: number = Date.now();
-        const dtSec: number = this.lastFrameMs > 0 ? Math.min(0.1, Math.max(0, (now - this.lastFrameMs) / 1000)) : 0.016;
-        this.lastFrameMs = now;
-        this.cometClockSec += dtSec;
-      };
-      this.cometAnimator = anim;
-      anim.play();
-    } catch {
-      this.cometAnimator = null;
-    }
-  }
-
-  private computeCometDots(): Array<LinkMapCometDotSpec> {
-    const dots: Array<LinkMapCometDotSpec> = [];
-    let atWorkIdx: number = 0;
-    for (let i: number = 0; i < this.edges.length; i++) {
-      const edge: LinkMapEdgeDto = this.edges[i];
-      if (!edge.cometVisible) {
-        continue;
-      }
-      const lap: number = 4.2 + atWorkIdx * 0.6;
-      atWorkIdx += 1;
-      for (let comet: number = 0; comet < 2; comet++) {
-        for (let tail: number = 0; tail < 4; tail++) {
-          const radius: number = 2.6 - 0.32 * tail;
-          const baseOp: number = tail === 0 ? 1.0 : 0.45 - 0.1 * tail;
-          const rawPhase: number =
-            ((((this.cometClockSec - tail * 0.05 + (comet * lap) / 2) % lap) + lap) % lap) / lap;
-          let fadeOp: number = baseOp;
-          if (rawPhase < 0.1) {
-            fadeOp = baseOp * (rawPhase / 0.1);
-          } else if (rawPhase > 0.9) {
-            fadeOp = baseOp * ((1 - rawPhase) / 0.1);
-          }
-          const pt: BezierPoint2D = evalWayPoint(edge.toHub, edge.fromHub, rawPhase);
-          dots.push({
-            key: `cm-${i}-${comet}-${tail}`,
-            x: pt.x,
-            y: pt.y,
-            radius: radius,
-            opacity: fadeOp,
-          });
-        }
-      }
-    }
-    return dots;
-  }
-
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.anyAtWork && this.hasVisibleCometEdge()) {
-        ForEach(
-          this.computeCometDots(),
-          (dot: LinkMapCometDotSpec) => {
-            Circle()
-              .width(dot.radius * 2)
-              .height(dot.radius * 2)
-              .fill(this.liveHex)
-              .opacity(dot.opacity)
-              .position({ x: dot.x - dot.radius, y: dot.y - dot.radius })
-          },
-          (dot: LinkMapCometDotSpec) => dot.key
-        )
-      }
-    }
-    .width(this.widthVp)
-    .height(this.heightVp)
-    .hitTestBehavior(HitTestMode.None)
-    .onAppear(() => {
-      this.appeared = true;
-      this.syncAnimator();
-    })
-  }
-}
-
-@Component
-struct LinkMapGraphicLayer {
-  @Prop map: LinkMapDto = {
-    widthVp: 340,
-    heightVp: 132,
-    hubX: 170,
-    hubY: 56,
-    hubRadius: 25,
-    anyAtWork: false,
-    pickedNodeId: '',
-    pickedNodeTitle: '',
-    senders: [],
-    environments: [],
-    nodes: [],
-    edges: [],
-    filteredSessionIds: [],
-  };
-  @Prop liveHex: string = '#3D5BFF';
-  @Prop inkHex: string = '#111113';
-  @Prop liveAwake: boolean = false;
-
-  @Prop isDark: boolean = false;
-
-  private activeCurveColor(n: LinkMapNodeDto): string {
-    const segAlpha: number = Math.min(0.8, 0.58 + 0.06 * Math.max(0, n.activeCount - 1));
-    return hexWithAlpha(this.liveHex, n.activeSegmentOpacity * segAlpha);
-  }
-
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // Radial hub glow when any edge is actively working (matching LinkMapView.swift:36-40)
-      if (this.map.anyAtWork && !this.isDark) {
-        Row()
-          .width(104)
-          .height(104)
-          .borderRadius(52)
-          .radialGradient({
-            center: ['50%', '50%'],
-            radius: 52,
-            colors: [
-              [hexWithAlpha(this.liveHex, 0.22), 0.0],
-              [hexWithAlpha(this.liveHex, 0.0), 1.0],
-            ],
-          })
-          .position({ x: this.map.hubX - 52, y: this.map.hubY - 52 })
-          .hitTestBehavior(HitTestMode.None)
-      }
-
-      // Cubic Bezier base & active weighted session curves via native Shape + Path
-      Shape() {
-        ForEach(
-          this.map.nodes,
-          (n: LinkMapNodeDto) => {
-            Path()
-              .commands(linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1)))
-              .fill(Color.Transparent)
-              .stroke(hexWithAlpha(this.inkHex, 0.13 * n.baseLinkOpacity))
-              .strokeWidth(1)
-              .strokeDashArray(n.kind === 'more' ? [2, 5] : [])
-            if (n.activeStrokeWidth > 0) {
-              Path()
-                .commands(linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1)))
-                .fill(Color.Transparent)
-                .stroke(this.activeCurveColor(n))
-                .strokeWidth(n.activeStrokeWidth)
-                .strokeLineCap(LineCapStyle.Round)
-            }
-          },
-          (n: LinkMapNodeDto) =>
-            `lm-line-${n.id}-${n.kind}-${linkBezierPathCommands(n.hubCurve, this.getUIContext().vp2px(1))}-${n.baseLinkOpacity}-${n.activeStrokeWidth}-${this.activeCurveColor(n)}-${this.inkHex}`
-        )
-      }
-      .width(this.map.widthVp)
-      .height(this.map.heightVp)
-      .hitTestBehavior(HitTestMode.None)
-
-      // Animated comet dots driven by native AnimatorResult (isolated leaf layer)
-      LinkMapCometsLayer({
-        edges: this.map.edges,
-        widthVp: this.map.widthVp,
-        heightVp: this.map.heightVp,
-        liveHex: this.liveHex,
-        liveAwake: this.liveAwake,
-        anyAtWork: this.map.anyAtWork,
-      })
-    }
-    .width(this.map.widthVp)
-    .height(this.map.heightVp)
-    .hitTestBehavior(HitTestMode.None)
-  }
-}
 
 function formatTimerClock(totalSeconds: number): string {
   const safe: number = Math.max(0, Math.floor(totalSeconds));
@@ -3685,7 +3443,7 @@ export struct CompactRailView {
 export struct OverviewPane {
   @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = AppStore.instance.world;
   @Prop isDemo: boolean = false;
-  @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @Prop @Watch('onPaletteChanged') palette: HermeshPalette = LIGHT_PALETTE;
 
   @State syncText: string = AppStore.instance.syncText;
   @State syncOffline: boolean = AppStore.instance.syncOffline;
@@ -3711,9 +3469,14 @@ export struct OverviewPane {
   @State storeRev: number = 0;
   @State runningTeam: SessionCardDto[] = [];
   @State finishedTeam: SessionCardDto[] = [];
+  @State cometClockSec: number = 0;
   @State nowEpochSec: number = Math.floor(Date.now() / 1000);
-  @State private isVisibleNow: boolean = false;
 
+  private linkCanvasSettings: RenderingContextSettings = new RenderingContextSettings(true);
+  private linkCanvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.linkCanvasSettings);
+  private linkCanvasReady: boolean = false;
+  private isVisibleNow: boolean = false;
+  private cometIntervalId: number = -1;
   private clockIntervalId: number = -1;
   private deckDipTimer: number = -1;
   private lastNeedIds: Array<string> = [];
@@ -3726,6 +3489,7 @@ export struct OverviewPane {
     this.refreshNotificationStatus();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.syncStoreFields();
+      this.drawLinkMapCanvas();
     });
     this.startLiveTimers();
   }
@@ -3736,6 +3500,10 @@ export struct OverviewPane {
     if (this.unsubscribeStore !== null) {
       this.unsubscribeStore();
       this.unsubscribeStore = null;
+    }
+    if (this.cometIntervalId >= 0) {
+      clearInterval(this.cometIntervalId);
+      this.cometIntervalId = -1;
     }
     if (this.clockIntervalId >= 0) {
       clearInterval(this.clockIntervalId);
@@ -3751,6 +3519,13 @@ export struct OverviewPane {
     this.refreshTeam();
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
+    this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
+    this.drawLinkMapCanvas();
+    this.ensureCometTimer();
+  }
+
+  onPaletteChanged(): void {
+    this.drawLinkMapCanvas();
   }
 
   private refreshNotificationStatus(): void {
@@ -3787,7 +3562,11 @@ export struct OverviewPane {
     this.bottomInsetVp = s.workspaceBottomVp;
     this.storeRev += 1;
     this.clampDeckAndPickedNode();
+    this.cachedLinkMapAtWork = this.currentLinkMap().anyAtWork;
+    this.ensureCometTimer();
   }
+
+  private cachedLinkMapAtWork: boolean = false;
 
   private hasRunningSessionsNow(): boolean {
     for (let i: number = 0; i < this.world.sessions.length; i++) {
@@ -3812,7 +3591,29 @@ export struct OverviewPane {
     );
   }
 
+  private stopCometTimer(): void {
+    if (this.cometIntervalId >= 0) {
+      clearInterval(this.cometIntervalId);
+      this.cometIntervalId = -1;
+    }
+  }
+
+  private ensureCometTimer(): void {
+    if (this.cometIntervalId >= 0) return;
+    if (!this.isLiveAwake() || !this.cachedLinkMapAtWork) return;
+    // Comet dots on the canvas still need frames, but only while the map actually has work to draw.
+    this.cometIntervalId = setInterval(() => {
+      if (!this.isLiveAwake() || !this.cachedLinkMapAtWork) {
+        this.stopCometTimer();
+        return;
+      }
+      this.cometClockSec += 0.04;
+      this.drawLinkMapCanvas();
+    }, 40);
+  }
+
   private startLiveTimers(): void {
+    this.ensureCometTimer();
     if (this.clockIntervalId < 0) {
       this.clockIntervalId = setInterval(() => {
         if (this.isLiveAwake() && this.hasRunningSessionsNow()) {
@@ -3889,7 +3690,9 @@ export struct OverviewPane {
     this.deckDipTimer = setTimeout(() => {
       this.deckDipTimer = -1;
       this.linkMapDip = false;
+      this.drawLinkMapCanvas();
     }, 900);
+    this.drawLinkMapCanvas();
   }
 
   private currentDeckNeed(): NeedCardDto | null {
@@ -4054,6 +3857,99 @@ export struct OverviewPane {
 
   private liveMapStrokeHex(): string {
     return this.palette.linkLine;
+  }
+
+  private drawLinkMapCanvas(): void {
+    if (!this.linkCanvasReady) {
+      return;
+    }
+    const map: LinkMapDto = this.currentLinkMap();
+    const ctx: CanvasRenderingContext2D = this.linkCanvasCtx;
+    ctx.clearRect(0, 0, map.widthVp + 20, map.heightVp + 20);
+
+    const liveHex: string = this.liveMapStrokeHex();
+
+    // Radial hub glow when any edge is actively working (matching LinkMapView.swift:36-40)
+    if (map.anyAtWork && !this.palette.isDark) {
+      ctx.save();
+      const glow = ctx.createRadialGradient(map.hubX, map.hubY, 4, map.hubX, map.hubY, 52);
+      glow.addColorStop(0, hexWithAlpha(liveHex, 0.22));
+      glow.addColorStop(1, hexWithAlpha(liveHex, 0.0));
+      ctx.beginPath();
+      ctx.arc(map.hubX, map.hubY, 52, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Cubic Bezier lines between Senders -> Hub and Hub -> Environments
+    for (let i: number = 0; i < map.nodes.length; i++) {
+      const n: LinkMapNodeDto = map.nodes[i];
+      const c: LinkMapBezierDto = n.hubCurve;
+      const baseAlpha: number = 0.13 * n.baseLinkOpacity;
+
+      ctx.save();
+      ctx.beginPath();
+      if (n.kind === 'more') {
+        ctx.setLineDash([2, 5]);
+      } else {
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = hexWithAlpha(this.palette.ink, baseAlpha);
+      ctx.lineWidth = 1;
+      ctx.moveTo(c.fromX, c.fromY);
+      ctx.bezierCurveTo(c.c1X, c.c1Y, c.c2X, c.c2Y, c.toX, c.toY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Weighted active session curve (checks n.activeLit for focused segment opacity matching LinkMapView.swift:114)
+      if (n.activeStrokeWidth > 0) {
+        const segOpacity: number = n.activeSegmentOpacity;
+        const segAlpha: number = Math.min(0.8, 0.58 + 0.06 * Math.max(0, n.activeCount - 1));
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([]);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = hexWithAlpha(liveHex, segOpacity * segAlpha);
+        ctx.lineWidth = n.activeStrokeWidth;
+        ctx.moveTo(c.fromX, c.fromY);
+        ctx.bezierCurveTo(c.c1X, c.c1Y, c.c2X, c.c2Y, c.toX, c.toY);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Animated comet dots along atWork & lit edges
+    let atWorkIdx: number = 0;
+    for (let i: number = 0; i < map.edges.length; i++) {
+      const edge: LinkMapEdgeDto = map.edges[i];
+      if (!edge.cometVisible) {
+        continue;
+      }
+      const lap: number = 4.2 + atWorkIdx * 0.6;
+      atWorkIdx += 1;
+      for (let comet: number = 0; comet < 2; comet++) {
+        for (let tail: number = 0; tail < 4; tail++) {
+          const radius: number = 2.6 - 0.32 * tail;
+          const baseOp: number = tail === 0 ? 1.0 : 0.45 - 0.1 * tail;
+          const rawPhase: number =
+            ((((this.cometClockSec - tail * 0.05 + (comet * lap) / 2) % lap) + lap) % lap) / lap;
+          let fadeOp: number = baseOp;
+          if (rawPhase < 0.1) {
+            fadeOp = baseOp * (rawPhase / 0.1);
+          } else if (rawPhase > 0.9) {
+            fadeOp = baseOp * ((1 - rawPhase) / 0.1);
+          }
+          const pt: BezierPoint2D = evalWayPoint(edge.toHub, edge.fromHub, rawPhase);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = hexWithAlpha(liveHex, fadeOp);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
   }
 
   private handleUnreachableTap(banner: UnreachableBannerDto): void {
@@ -4261,8 +4157,14 @@ export struct OverviewPane {
     return false;
   }
 
-  private machineVisualKindForNode(node: LinkMapNodeDto): string {
-    return this.world.machines.find((m: MachineDto) => m.machineId === node.rawId)?.visualKind ?? 'linux';
+  private machinePlatformForNode(node: LinkMapNodeDto): string {
+    for (let i: number = 0; i < this.world.machines.length; i++) {
+      const m: MachineDto = this.world.machines[i];
+      if (m.machineId === node.rawId || m.name === node.title) {
+        return m.platform.length > 0 ? m.platform : 'macos';
+      }
+    }
+    return 'macos';
   }
 
   private openPlusMenuSheet(sheetKind: string): void {
@@ -4283,6 +4185,7 @@ export struct OverviewPane {
     const measuredW: number = Number(newArea.width);
     if (measuredW >= 200 && Math.abs(measuredW - this.linkMapWidthVp) > 1) {
       this.linkMapWidthVp = measuredW;
+      this.drawLinkMapCanvas();
     }
   }
 
@@ -4365,7 +4268,7 @@ export struct OverviewPane {
               this.renderFirstEmptySessionCard()
             }
 
-            // 6. LinkMapView using native ArkUI Shape/Path, radialGradient and AnimatorResult
+            // 6. LinkMapView using ArkUI Canvas
             this.renderLinkMapCard()
 
             // 7. Recently Finished OR Through node-filtered sessions
@@ -5068,14 +4971,14 @@ export struct OverviewPane {
   renderLinkMapCard() {
     Column() {
       Stack({ alignContent: Alignment.TopStart }) {
-        // Native Bezier Curves (Shape/Path) + Radial Glow + AnimatorResult Comets
-        LinkMapGraphicLayer({
-          map: this.currentLinkMap(),
-          liveHex: this.liveMapStrokeHex(),
-          isDark: this.palette.isDark,
-          inkHex: this.palette.ink,
-          liveAwake: this.isLiveAwake(),
-        })
+        // Bezier Curves + Radial Glow + Animated Comets Canvas (exact heightVp without dead +24 bottom space)
+        Canvas(this.linkCanvasCtx)
+          .width('100%')
+          .height(this.currentLinkMap().heightVp)
+          .onReady(() => {
+            this.linkCanvasReady = true;
+            this.drawLinkMapCanvas();
+          })
 
         // Center 50x50 Hermesh Hub Circle with HermeshMarkView + soft drop shadow
         Row() {
@@ -5099,6 +5002,7 @@ export struct OverviewPane {
         .onClick(() => {
           if (this.pickedNodeId.length > 0) {
             this.pickedNodeId = '';
+            this.drawLinkMapCanvas();
           }
         })
 
@@ -5130,7 +5034,7 @@ export struct OverviewPane {
             this.renderLinkMapNodeOverlay(node)
           },
           (node: LinkMapNodeDto) =>
-            `lm-node-${node.id}-${node.title}-${this.machineVisualKindForNode(node)}-${this.machineConnectionStateForRawId(node.rawId)}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
+            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.displayOpacity}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
         )
       }
       .width('100%')
@@ -5206,12 +5110,15 @@ export struct OverviewPane {
         })
         .onClick(() => {
           this.pickedNodeId = this.pickedNodeId === node.id ? '' : node.id;
+          this.drawLinkMapCanvas();
         })
       } else {
         Column({ space: 4 }) {
           Row({ space: 6 }) {
             EnvironmentBadgeView({
-              visualKind: this.machineVisualKindForNode(node),
+              platform: this.machinePlatformForNode(node),
+              machineName: node.title,
+              linkMapArt: true,
               online: !node.offline,
               connectionState: this.machineConnectionStateForRawId(node.rawId),
               sizeVp: 18,
@@ -5267,6 +5174,7 @@ export struct OverviewPane {
         .bindContextMenu(this.nodeMachineMenu(node.rawId), ResponseType.LongPress)
         .onClick(() => {
           this.pickedNodeId = this.pickedNodeId === node.id ? '' : node.id;
+          this.drawLinkMapCanvas();
         })
       }
     }
@@ -5329,6 +5237,7 @@ export struct OverviewPane {
         .padding({ left: 6, right: 4, top: 6, bottom: 6 })
         .onClick(() => {
           this.pickedNodeId = '';
+          this.drawLinkMapCanvas();
         })
       }
       .width('100%')

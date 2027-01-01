@@ -9187,7 +9187,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     const activity = read("design/Theme.ets").split("struct ActivitySweep")[1]?.split("struct RunningDot")[0] ?? "";
     assert.match(activity, /duration: 1700, iterations: -1[^]*?if \(this.paused\)[^]*?ActivitySweep\(/);
     assert.doesNotMatch(activity, /setTimeout/);
-    assert.match(overview, /if \(!this\.liveAwake \|\| !this\.anyAtWork \|\| !this\.hasVisibleCometEdge\(\)\) \{\s*this\.stopCometAnimator\(\);[^]*?this\.cometClockSec \+= dtSec;/);
+    assert.match(overview, /if \(!this.isLiveAwake\(\) \|\| !this.cachedLinkMapAtWork\) \{\s*this.stopCometTimer\(\);[^]*?this.cometClockSec \+= 0.04;/);
   });
 
   test("Her keeps 3000 code points inline and bounds the sheet preview without splitting emoji", () => {
@@ -11036,8 +11036,8 @@ describe("Harmony API 26 native Her, SessionDetail, SideChat and AgentQuota view
     assert.match(detail, /\.bindSheet\(this\.sidePanelDrawerOpen,\s*this\.renderSideFilesDrawerSheet\(\)/);
     assert.match(detail, /\.bindSheet\(this\.modelSheetOpen \|\| this\.renameModalOpen \|\|/);
 
-    // Native bindPopup for session more menu and git popover (preserving renderSessionGitPopoverModal + session-git-popover ID)
-    assert.match(detail, /\.bindPopup\(this\.moreMenuOpen && this\.detail !== null && this\.detail\.session !== null,/);
+    // Native session action menu and separate Git popover.
+    assert.match(detail, /\.bindMenu\(\$\$this.moreMenuOpen, this.moreActions\(\)/);
     assert.match(detail, /\.bindPopup\(this\.gitPopoverOpen && this\.detail !== null && this\.detail\.session !== null,/);
     assert.ok(detail.includes(".id('session-git-popover')"));
 
@@ -11246,26 +11246,88 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_wave_paw.svg")), "her_cat_wave_paw.svg must exist");
   });
 
-  test("Overview links preserve the original cubic controls, density, stroke order and dark mode", () => {
+  test("Overview links preserve the original Canvas cubic controls, stroke order and dark mode", () => {
     const src = read("views/OverviewAndSessionsView.ets");
-    const fn = src.match(/function linkBezierPathCommands[^]*?\n\}/)?.[0] ?? "";
-    const curve = { fromX: 1, fromY: 2, c1X: 3, c1Y: 4, c2X: 5, c2Y: 6, toX: 7, toY: 8 };
-    const commands = runInNewContext(stripTypeScriptTypes(fn) + "\nlinkBezierPathCommands(curve, 2.5)", { curve });
-    assert.equal(commands, "M2.5 5 C7.5 10 12.5 15 17.5 20");
-    const layer = src.split("struct LinkMapGraphicLayer")[1]?.split("\n}")[0] ?? "";
-    assert.match(layer, /this.map.anyAtWork && !this.isDark/);
-    assert.match(layer, /0\.13 \* n.baseLinkOpacity[^]*?strokeWidth\(1\)[^]*?\[2, 5\][^]*?if \(n.activeStrokeWidth > 0\)[^]*?strokeWidth\(n.activeStrokeWidth\)[^]*?LineCapStyle.Round/);
-    assert.equal(layer.match(/linkBezierPathCommands\(n.hubCurve, this.getUIContext\(\).vp2px\(1\)\)/g)?.length, 3);
-    assert.doesNotMatch(layer, /\.viewPort\(/);
+    const layer = src.split("private drawLinkMapCanvas(): void {")[1]?.split("\n  }")[0] ?? "";
+    assert.match(layer, /map.anyAtWork && !this.palette.isDark/);
+    assert.match(layer, /0\.13 \* n.baseLinkOpacity[^]*?setLineDash\(\[2, 5\]\)[^]*?ctx.lineWidth = 1;[^]*?if \(n.activeStrokeWidth > 0\)[^]*?ctx.lineCap = 'round'[^]*?ctx.lineWidth = n.activeStrokeWidth/);
+    assert.equal(layer.match(/ctx.moveTo\(c.fromX, c.fromY\);\s*ctx.bezierCurveTo\(c.c1X, c.c1Y, c.c2X, c.c2Y, c.toX, c.toY\);/g)?.length, 2);
   });
 
-  test("Overview machine cards resolve device models by machine ID and render the matching iOS artwork", () => {
+  test("Background task sheet grows with visible tasks and scrolls at a page-relative cap", () => {
+    const detail = read("views/SessionDetailView.ets");
+    const method = detail.match(/private backgroundListMinHeight\(\): number \{[^]*?\n  \}/)?.[0] ?? "";
+    const height = (running: number, finished: number, folded: boolean) =>
+      runInNewContext(stripTypeScriptTypes("class List { " + method + " }\nList.prototype.backgroundListMinHeight.call(state)"), {
+        state: {
+          runningBackgroundTasks: () => Array(running),
+          finishedBackgroundTasks: () => Array(finished),
+          bgFoldRunning: false,
+          bgFoldCompleted: folded,
+        },
+      }) as number;
+    assert.ok(height(1, 0, false) >= 80);
+    assert.ok(height(1, 2, false) > height(1, 2, true));
+    assert.ok(height(10, 0, false) > 520);
+    assert.match(detail, /this.bgListMaxHeight = Math.min\(520, Number\(next.height\) \* 0.6\)/);
+    assert.match(detail, /this.renderSessionSheet\(\), \{\s*height: SheetSize.FIT_CONTENT,\s*preferType: SheetType.BOTTOM,\s*dragBar: true/);
+    const list = detail.split("  renderBackgroundTasksSheet() {")[1]?.split("@Builder")[0] ?? "";
+    assert.match(list, /Scroll\(\)[^]*?this.renderBackgroundTaskCard\(bt\)[^]*?minHeight: Math.min\(this.bgListMaxHeight, this.backgroundListMinHeight\(\)\),\s*maxHeight: this.bgListMaxHeight/);
+    assert.doesNotMatch(list, /maxHeight: '70%'/);
+  });
+
+  test("Session more menu and repository submenu use native MenuItem actions", () => {
+    const detail = read("views/SessionDetailView.ets");
+    assert.match(detail, /\.id\('session-more'\)[^]*?\.bindMenu\(\$\$this.moreMenuOpen, this.moreActions\(\)/);
+    assert.doesNotMatch(detail, /renderMoreActionMenuPopup|\.bindPopup\(this.moreMenuOpen/);
+    const menu = detail.split("  moreActions() {")[1]?.split("// --- Scrollable Transcript")[0] ?? "";
+    assert.match(menu, /Menu\(\) \{[^]*?addableProjectIds\(\).length > 1\) \{\s*MenuItem\(\{[^]*?builder: \(\) => \{ this.renderRepositoryMenu\(\)/);
+    assert.match(detail, /renderRepositoryMenu\(\) \{\s*Menu\(\) \{\s*this.renderRepositoryItems\(\)/);
+    assert.match(detail, /renderRepositoryItems\(\) \{\s*ForEach\([^]*?this.addRepositoryToSession\(repoId\)/);
+    assert.match(detail, /renderMoreMenuRow\(iconName:[^]*?MenuItem\(\(\) => \{\s*this.renderSessionMenuLabel[^]*?'session-side-chat'[^]*?\.enabled\(enabled\)\s*\.onClick\(\(\) => \{ action\(\);/);
+    assert.match(menu, /symbolStartIcon: new SymbolGlyphModifier[^]*?builder: \(\) => \{ this.renderRepositoryMenu/);
+    assert.match(menu, /this.detail.session.status === 'archived' \|\| this.detail.session.isArchivable/);
+    assert.match(read("views/HerAndOfficeView.ets"), /\.bindMenu\(this.renderMoreMenu\(\)\)[^]*?renderMoreMenu\(\) \{\s*Menu\(\)/);
+  });
+
+  test("Session native menus share compact width, row heights, insets and icon spacing", () => {
+    const detail = read("views/SessionDetailView.ets");
+    const menu = detail.split("  renderMoreMenuRow(iconName:")[1]?.split("// --- Scrollable Transcript")[0] ?? "";
+    for (const [key, value] of Object.entries({ WIDTH: 236, ROW: 38, SUBTITLE_ROW: 50, GAP: 7, INSET: 8 })) {
+      assert.ok(detail.includes("const SESSION_MENU_" + key + ": number = " + value + ";"));
+    }
+    assert.equal(menu.match(/\.width\(SESSION_MENU_WIDTH\)\s*\.padding\(4\)/g)?.length, 2);
+    assert.match(menu, /minHeight: subtitle.length > 0 \? SESSION_MENU_SUBTITLE_ROW : SESSION_MENU_ROW/);
+    assert.equal(menu.match(/\.height\(SESSION_MENU_ROW\)/g)?.length, 2);
+    assert.equal(menu.match(/left: SESSION_MENU_INSET, right: SESSION_MENU_INSET/g)?.length, 3);
+    assert.match(menu, /Row\(\{ space: SESSION_MENU_GAP \}\)[^]*?Text\(label\)\s*\.fontSize\(14\)/);
+  });
+
+  test("Session more menu renders Fork Session and Background Tasks at the standard 17vp size", () => {
+    const detail = read("views/SessionDetailView.ets");
+    const row = detail.split("  renderSessionMenuLabel(iconName:")[1]?.split("@Builder")[0] ?? "";
+    assert.match(detail, /renderMoreMenuRow\('session.fork', L\('Fork Session'\)[^]*?this.forkWholeSessionFromMenu\(\)/);
+    assert.match(detail, /renderMoreMenuRow\(\s*'session.tasks',\s*L\('Background Tasks'\)/);
+    assert.match(row, /iconName === 'session.fork'\) \{\s*Image\(\$r\('app.media.session_fork'\)\)\s*\.width\(17\).height\(17\)/);
+    assert.match(row, /SymbolGlyph\(iconName === 'session.tasks' \? \$r\('sys.symbol.code_square'\) :\s*resolveSystemSymbol\(iconName\)[^]*?\.fontSize\(17\)/);
+    assert.match(read("../resources/base/media/session_fork.svg"), /viewBox="0 0 17 17"/);
+  });
+
+  test("Overview end-to-end encrypted card retains the 4563a114 container, hub and machine nodes", () => {
     const src = read("views/OverviewAndSessionsView.ets");
+    const card = src.split("  renderLinkMapCard() {")[1]?.split("  renderLinkMapNodeOverlay(")[0] ?? "";
+    const nodes = src.split("  renderLinkMapNodeOverlay(node: LinkMapNodeDto) {")[1]?.split("\n  }")[0] ?? "";
+    assert.match(card, /Canvas\(this.linkCanvasCtx\)[^]*?HermeshMarkView\(\{\s*sizeVp: 28,[^]*?\.borderRadius\(25\)\s*\.backgroundColor\(this.palette.menu\)\s*\.border\(\{ width: 0.8, color: hexWithAlpha\(this.palette.ink, 0.1\)/);
+    assert.match(card, /Text\(L\('End-to-end encrypted'\)\)\s*\.fontSize\(10\)[^]*?\.padding\(12\)\s*\.backgroundColor\(this.palette.surface\)\s*\.borderRadius\(26\)/);
+    assert.match(nodes, /EnvironmentBadgeView\(\{\s*platform: this.machinePlatformForNode\(node\),\s*machineName: node.title,\s*linkMapArt: true,[^]*?sizeVp: 18,\s*tiled: false,\s*showDot: true/);
+    assert.match(nodes, /this.palette.surfaceElevated\s*: this.palette.surfaceCode\s*\)\s*\.borderRadius\(14\)\s*\.border\(\{\s*width: node.selected \? 1.5 : 0.8/);
+    assert.ok(read("design/Theme.ets").includes("M11 18a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z"));
+    assert.doesNotMatch(src, /LinkMapGraphicLayer|LinkMapCometsLayer/);
+  });
+
+  test("Machine visual kinds resolve device models and retain matching artwork resources", () => {
     const theme = read("design/Theme.ets");
     assert.match(read("../../../../sdk/index.ts"), /visualKind: machineVisualKind\(m\)/);
-    assert.match(src, /m.machineId === node.rawId\)\?\.visualKind/);
-    assert.match(src, /lm-node-.*machineVisualKindForNode\(node\).*machineConnectionStateForRawId/);
-    assert.match(src, /renderLinkMapNodeOverlay\(node: LinkMapNodeDto\)[^]*?EnvironmentBadgeView\(\{\s*visualKind: this.machineVisualKindForNode\(node\)/);
     assert.match(theme, /if \(this.visualKind.length > 0\) \{\s*Image\(this.overviewArt\(\)\)/);
     for (const model of ["Ubuntu", "Debian", "Arch Linux", "NixOS"]) {
       const kind = machineVisualKind({ deviceKind: "linux", machineName: "worker", status: { deviceModel: model } });
@@ -11283,13 +11345,10 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     }
   });
 
-  test("N18 Overview LinkMap and 18-week Heatmap replace Canvas 2D with native Shape/Path, AnimatorResult, radialGradient and declarative grid", () => {
+  test("N18 Overview keeps the native 18-week Heatmap alongside the Canvas link map", () => {
     const overview = read("views/OverviewAndSessionsView.ets");
-
-    assert.doesNotMatch(overview, /\bCanvas\(|CanvasRenderingContext2D|fillRoundedRect|drawLinkMapCanvas|drawHeatmapCanvas/);
-    assert.match(overview, /struct LinkMapGraphicLayer[\s\S]*?\.radialGradient\([\s\S]*?Shape\(\)\s*\{[\s\S]*?Path\(\)[\s\S]*?linkBezierPathCommands/);
-    assert.match(overview, /struct LinkMapCometsLayer[\s\S]*?createAnimator\([\s\S]*?Circle\(\)/);
-    assert.match(overview, /LinkMapGraphicLayer\(\{[\s\S]*?liveAwake:\s*this\.isLiveAwake\(\)/);
+    assert.doesNotMatch(overview, /fillRoundedRect|drawHeatmapCanvas/);
+    assert.match(overview, /Canvas\(this.linkCanvasCtx\)[^]*?\.onReady\(\(\) => \{\s*this.linkCanvasReady = true;\s*this.drawLinkMapCanvas\(\)/);
     assert.match(overview, /heatmapCellMatrix\(view\)/);
     assert.match(overview, /HEATMAP_LEVEL_ALPHAS\[lvl\]/);
   });
@@ -11308,13 +11367,13 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     }
   });
 
-  test("Only the Her header pet and remote desktop pointer use Canvas", () => {
+  test("Only the Her pet, Overview link map and remote desktop pointer use Canvas", () => {
     const canvases: string[] = [];
     for (const file of listEtsFiles(etsRootDir)) {
       for (const match of fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "").matchAll(/\bCanvas\s*\(([^)]*)\)/g)) {
         canvases.push(path.basename(file) + ":" + match[1]);
       }
     }
-    assert.deepEqual(canvases.sort(), ["HerHeaderPetView.ets:this.ctx", "ScreenAndSigningOverlays.ets:this.marksCtx"]);
+    assert.deepEqual(canvases.sort(), ["HerHeaderPetView.ets:this.ctx", "OverviewAndSessionsView.ets:this.linkCanvasCtx", "ScreenAndSigningOverlays.ets:this.marksCtx"]);
   });
 });

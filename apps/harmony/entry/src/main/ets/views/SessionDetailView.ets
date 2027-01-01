@@ -24,6 +24,7 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   NativeConfirmDialogHost,
+  resolveSystemSymbol,
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
   triggerHaptic,
@@ -178,6 +179,12 @@ interface GitQuickActionSpec {
   titleKey: string;
   askKey: string;
 }
+
+const SESSION_MENU_WIDTH: number = 236;
+const SESSION_MENU_ROW: number = 38;
+const SESSION_MENU_SUBTITLE_ROW: number = 50;
+const SESSION_MENU_GAP: number = 7;
+const SESSION_MENU_INSET: number = 8;
 
 const RUNTIME_MODES: Array<RuntimeModeSpec> = [
   {
@@ -984,6 +991,7 @@ export struct SessionDetailView {
 
   // BackgroundTasksSheet state
   @State bgSheetOpen: boolean = false;
+  @State private bgListMaxHeight: number = 480;
   @State selectedBgTaskId: string = '';
   @State bgFoldRunning: boolean = false;
   @State bgFoldCompleted: boolean = false;
@@ -5176,6 +5184,8 @@ export struct SessionDetailView {
         })
     }.width('100%').height('100%')
     .onSizeChange((_old: SizeOptions, next: SizeOptions) => {
+      // Resolve the scroll limit against the page, not the FIT_CONTENT sheet.
+      this.bgListMaxHeight = Math.min(520, Number(next.height) * 0.6);
       // Allow opening when switching the sidebar to its 74vp rail makes room.
       this.sideWide = Math.max(Number(next.width), AppStore.instance.windowWidthVp - 74) >= 780;
       if (!this.sideWide) {
@@ -5999,28 +6009,11 @@ export struct SessionDetailView {
             .id('session-more')
             .accessibilityText(this.sideInfo?.unread ? L('New answer in the side chat') : L('Session actions'))
             .onClick(() => {
-              this.moreMenuOpen = !this.moreMenuOpen;
+              this.moreMenuOpen = !this.moreMenuOpen && this.detail?.session != null;
             })
-            .bindPopup(this.moreMenuOpen && this.detail !== null && this.detail.session !== null, {
-              builder: () => {
-                this.renderMoreActionMenuPopup();
-              },
+            .bindMenu($$this.moreMenuOpen, this.moreActions(), {
               placement: Placement.BottomRight,
-              popupColor: this.palette.surface,
-              backgroundBlurStyle: BlurStyle.NONE,
-              enableArrow: false,
-              mask: true,
-              autoCancel: true,
-              radius: 16,
-              targetSpace: 6,
-              shadow: this.palette.isDark
-                ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
-                : { radius: 22, color: 'rgba(0, 0, 0, 0.22)', offsetX: 0, offsetY: 6 },
-              onStateChange: (e) => {
-                if (!e.isVisible && this.moreMenuOpen) {
-                  this.moreMenuOpen = false;
-                }
-              },
+              backgroundColor: this.palette.surface,
             })
           }
         }
@@ -6182,7 +6175,7 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMoreMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void, enabled: boolean = true) {
+  renderBubbleMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void, enabled: boolean = true) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       Row({ space: 10 }) {
         HermeshSymbol({
@@ -6220,252 +6213,280 @@ export struct SessionDetailView {
   }
 
   @Builder
-  renderMoreActionMenuPopup() {
-    if (this.detail !== null && this.detail.session !== null) {
-      Scroll() {
-        this.moreActions()
+  renderMoreMenuRow(iconName: string, label: string, subtitle: string, destructive: boolean, action: () => void, enabled: boolean = true) {
+    MenuItem(() => {
+      this.renderSessionMenuLabel(iconName, label, subtitle, destructive);
+    })
+      .constraintSize({ minHeight: subtitle.length > 0 ? SESSION_MENU_SUBTITLE_ROW : SESSION_MENU_ROW })
+      .padding({ left: SESSION_MENU_INSET, right: SESSION_MENU_INSET, top: 3, bottom: 3 })
+      .id(iconName === 'bubble.left' ? 'session-side-chat' : '')
+      .enabled(enabled)
+      .onClick(() => { action(); })
+  }
+
+  @Builder
+  renderSessionMenuLabel(iconName: string, label: string, subtitle: string, destructive: boolean) {
+    Row({ space: SESSION_MENU_GAP }) {
+      if (iconName === 'session.fork') {
+        Image($r('app.media.session_fork'))
+          .width(17).height(17)
+          .fillColor(this.palette.inkSecondary)
+      } else {
+        SymbolGlyph(iconName === 'session.tasks' ? $r('sys.symbol.code_square') :
+          resolveSystemSymbol(iconName) ?? $r('sys.symbol.folder'))
+          .fontSize(17)
+          .fontColor([destructive ? this.palette.danger : this.palette.inkSecondary])
       }
-      .constraintSize({ maxHeight: 460 })
-      .width(236)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .clip(true)
-      .border({ width: 0.5, color: this.palette.border })
+      Column({ space: 1 }) {
+        Text(label)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(destructive ? this.palette.danger : this.palette.ink)
+        if (subtitle.length > 0) {
+          Text(subtitle).fontSize(11).fontColor(this.palette.inkSecondary)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
     }
+    .width('100%')
+  }
+
+  @Builder
+  renderRepositoryItems() {
+    ForEach(
+      this.addableProjectIds(),
+      (repoId: string) => {
+        this.renderMoreMenuRow('folder', L('Add Repository'),
+          this.isSessionRunning() || this.detail?.session?.status === 'waiting'
+            ? `${repoId} · ${L('Once the session is idle')}` : repoId,
+          false, () => { this.addRepositoryToSession(repoId); })
+      },
+      (repoId: string) => `add-repo-${repoId}`
+    )
+  }
+
+  @Builder
+  renderRepositoryMenu() {
+    Menu() {
+      this.renderRepositoryItems()
+    }
+    .width(SESSION_MENU_WIDTH)
+    .padding(4)
+  }
+
+  @Builder
+  renderGitMenuLabel(gm: SessionGitMemberDto) {
+    Row({ space: SESSION_MENU_GAP }) {
+      Text(gm.projectId)
+        .fontSize(12.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      Text(
+        gm.pullRequests.length > 0
+          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
+          : gm.state === 'dirty' || gm.dirtyFiles > 0
+            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
+            : gm.state === 'unpushed' || gm.commitsAhead > 0
+              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
+              : gm.state === 'pushed'
+                ? L('Committed & pushed')
+                : gm.state === 'merged'
+                  ? L('Merged')
+                  : L('No code changes')
+      )
+        .fontSize(11.5)
+        .fontColor(
+          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
+            ? this.palette.gitDirty
+            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
+              ? this.palette.gitMergedBadge
+              : gm.state === 'pushed' || gm.pullRequests.length > 0
+                ? this.palette.gitAdd
+                : this.palette.inkSecondary
+        )
+      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+        HermeshSymbol({
+          name: 'arrow.up.right',
+          sizeVp: 11,
+          color: this.palette.inkSecondary,
+          strokeWidth: 2.0,
+        })
+      }
+    }
+    .width('100%')
+    .padding({ top: 3, bottom: 3 })
   }
 
   @Builder
   moreActions() {
     if (this.detail !== null && this.detail.session !== null) {
-        Column() {
-          if (this.sideInfo !== null) {
-            this.renderMoreMenuRow('bubble.left', L('Side Chat'), this.sideInfo.unread ? L('New answer') :
-              this.sideInfo.turns > 0 ? L('%lld questions', this.sideInfo.turns) : L('Read-only'), false, () => {
-              this.openSide();
+      Menu() {
+        if (this.sideInfo !== null) {
+          this.renderMoreMenuRow('bubble.left', L('Side Chat'), this.sideInfo.unread ? L('New answer') :
+            this.sideInfo.turns > 0 ? L('%lld questions', this.sideInfo.turns) : L('Read-only'), false, () => {
+            this.openSide();
+          })
+        }
+        this.renderMoreMenuRow('wifi', L('Network Diagnostics'), '', false, () => {
+          this.moreMenuOpen = false;
+          AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
+        })
+        if (this.detail.shareInfo.isSharedWithMe) {
+          this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
+            this.openSessionChangesSheet(0);
+          })
+          if (this.detail.presence.length > 0) {
+            this.renderMoreMenuRow('person.2', L('Who’s Here'), '', false, () => {
+              this.openShareWhoSheet();
             })
           }
-          this.renderMoreMenuRow('wifi', L('Network Diagnostics'), '', false, () => {
+          this.renderMoreMenuRow('trash', L('Remove This Share…'), '', true, () => {
             this.moreMenuOpen = false;
-            AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.effectiveMachineId()));
+            this.removeShareModalOpen = true;
           })
-          if (this.detail.shareInfo.isSharedWithMe) {
+        } else {
+          this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
+            this.pushFolderRoute('');
+          })
+
+          if (this.detail.session.gitMembers.length > 0) {
+            ForEach(
+              this.detail.session.gitMembers,
+              (gm: SessionGitMemberDto) => {
+                MenuItem(() => { this.renderGitMenuLabel(gm); })
+                  .height(SESSION_MENU_ROW)
+                  .padding({ left: SESSION_MENU_INSET, right: SESSION_MENU_INSET })
+                  .onClick(() => {
+                    if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
+                      this.gitPopoverOpen = false;
+                      AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
+                    }
+                  })
+              },
+              (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
+            )
+          }
+
+          if (this.sessionHasChanges(this.detail.session)) {
             this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
               this.openSessionChangesSheet(0);
             })
-            if (this.detail.presence.length > 0) {
+          }
+
+          if (this.detail.backgroundTasks.length > 0) {
+            this.renderMoreMenuRow(
+              'session.tasks',
+              L('Background Tasks'),
+              this.detail.activeBackgroundCount > 0 ? L('%lld running', this.detail.activeBackgroundCount) : '',
+              false,
+              () => {
+                this.moreMenuOpen = false;
+                this.selectedBgTaskId = '';
+                this.confirmStopAllBg = false;
+                this.bgSheetOpen = true;
+              }
+            )
+          }
+
+          if (!this.detail.session.isHer) {
+            if (AppStore.instance.world.sharingAvailable || AppStore.instance.world.status.selfHosted) {
+              this.renderMoreMenuRow('person.badge.plus', L('Invite to Collaborate…'), '', false, () => {
+                this.openCollaborateInviteSheet();
+              })
+            }
+
+            if (this.detail.shareInfo.shares.length > 0 || this.detail.presence.length > 0) {
               this.renderMoreMenuRow('person.2', L('Who’s Here'), '', false, () => {
                 this.openShareWhoSheet();
               })
             }
-            Divider()
-              .color(this.palette.borderSubtle)
-              .strokeWidth(0.5)
-            this.renderMoreMenuRow('trash', L('Remove This Share…'), '', true, () => {
-              this.moreMenuOpen = false;
-              this.removeShareModalOpen = true;
-            })
-          } else {
-            this.renderMoreMenuRow('folder', L('Project Files'), '', false, () => {
-              this.pushFolderRoute('');
-            })
 
-            if (this.detail.session.gitMembers.length > 0) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
-              Column({ space: 6 }) {
-                ForEach(
-                  this.detail.session.gitMembers,
-                  (gm: SessionGitMemberDto) => {
-                    Row({ space: 6 }) {
-                      Text(gm.projectId)
-                        .fontSize(12.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.ink)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1)
-                      Text(
-                        gm.pullRequests.length > 0
-                          ? `PR #${gm.pullRequests[0].number}${gm.pullRequests.length > 1 ? ` +${gm.pullRequests.length - 1}` : ''}`
-                          : gm.state === 'dirty' || gm.dirtyFiles > 0
-                            ? (gm.dirtyFiles === 1 ? L('1 uncommitted file') : L('%lld uncommitted files', Math.max(1, gm.dirtyFiles)))
-                            : gm.state === 'unpushed' || gm.commitsAhead > 0
-                              ? (Math.max(1, gm.commitsAhead) === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', Math.max(1, gm.commitsAhead)))
-                              : gm.state === 'pushed'
-                                ? L('Committed & pushed')
-                                : gm.state === 'merged'
-                                  ? L('Merged')
-                                  : L('No code changes')
-                      )
-                        .fontSize(11.5)
-                        .fontColor(
-                          gm.state === 'dirty' || gm.state === 'unpushed' || gm.dirtyFiles > 0 || gm.commitsAhead > 0
-                            ? this.palette.gitDirty
-                            : gm.state === 'merged' || gm.pullRequests[0]?.state === 'merged'
-                              ? this.palette.gitMergedBadge
-                              : gm.state === 'pushed' || gm.pullRequests.length > 0
-                                ? this.palette.gitAdd
-                                : this.palette.inkSecondary
-                        )
-                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
-                        HermeshSymbol({
-                          name: 'arrow.up.right',
-                          sizeVp: 11,
-                          color: this.palette.inkSecondary,
-                          strokeWidth: 2.0,
-                        })
-                      }
-                    }
-                    .width('100%')
-                    .padding({ top: 3, bottom: 3 })
-                    .onClick(() => {
-                      if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
-                        this.gitPopoverOpen = false;
-                        AppStore.instance.openExternalUrl(gm.pullRequests[0].url);
-                      }
-                    })
-                  },
-                  (gm: SessionGitMemberDto) => `gm-${gm.projectId}-${gm.state}-${gm.dirtyFiles}-${gm.commitsAhead}`
-                )
-              }
-              .width('100%')
-            }
-
-            if (this.sessionHasChanges(this.detail.session)) {
-              this.renderMoreMenuRow('plusminus', L('Changes'), '', false, () => {
-                this.openSessionChangesSheet(0);
+            if (this.detail.publishInfo.canPublish) {
+              this.renderMoreMenuRow('square.and.arrow.up', L('Share…'), '', false, () => {
+                this.openPublishWebSheet();
               })
             }
 
-            if (this.detail.backgroundTasks.length > 0) {
-              this.renderMoreMenuRow(
-                'terminal',
-                L('Background Tasks'),
-                this.detail.activeBackgroundCount > 0 ? L('%lld running', this.detail.activeBackgroundCount) : '',
-                false,
-                () => {
-                  this.moreMenuOpen = false;
-                  this.selectedBgTaskId = '';
-                  this.confirmStopAllBg = false;
-                  this.bgSheetOpen = true;
-                }
-              )
-            }
-
-            if (
-              !this.detail.session.isHer ||
-              this.machineSupportsScreen(this.detail.session.machineId)
-            ) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
-            }
-
-            if (!this.detail.session.isHer) {
-              if (AppStore.instance.world.sharingAvailable || AppStore.instance.world.status.selfHosted) {
-                this.renderMoreMenuRow('person.badge.plus', L('Invite to Collaborate…'), '', false, () => {
-                  this.openCollaborateInviteSheet();
-                })
-              }
-
-              if (this.detail.shareInfo.shares.length > 0 || this.detail.presence.length > 0) {
-                this.renderMoreMenuRow('person.2', L('Who’s Here'), '', false, () => {
-                  this.openShareWhoSheet();
-                })
-              }
-
-              if (this.detail.publishInfo.canPublish) {
-                this.renderMoreMenuRow('square.and.arrow.up', L('Share…'), '', false, () => {
-                  this.openPublishWebSheet();
-                })
-              }
-
-              if (this.sessionTurnCount() > 0 && this.isSessionMachineOnline(this.detail.session)) {
-                this.renderMoreMenuRow('git.branch', L('Fork Session'), '', false, () => {
-                  this.forkWholeSessionFromMenu();
-                })
-              }
-
-              if (this.detail.migrationTargets.length > 0) {
-                this.renderMoreMenuRow('arrow.left.arrow.right', L('Continue On'), '', false, () => {
-                  this.openMigrateSessionSheet();
-                })
-              }
-
-              if (this.addableProjectIds().length > 0) {
-                ForEach(
-                  this.addableProjectIds(),
-                  (repoId: string) => {
-                    this.renderMoreMenuRow(
-                      'folder.badge.plus',
-                      L('Add Repository'),
-                      this.isSessionRunning() || this.detail?.session?.status === 'waiting'
-                        ? `${repoId} · ${L('Once the session is idle')}`
-                        : repoId,
-                      false,
-                      () => {
-                        this.addRepositoryToSession(repoId);
-                      }
-                    )
-                  },
-                  (repoId: string) => `add-repo-${repoId}`
-                )
-              }
-            }
-
-            if (this.machineSupportsScreen(this.detail.session.machineId)) {
-              this.renderMoreMenuRow('display', L('Remote Desktop'), '', false, () => {
-                this.handleMoreRemoteDesktop();
+            if (this.sessionTurnCount() > 0 && this.isSessionMachineOnline(this.detail.session)) {
+              this.renderMoreMenuRow('session.fork', L('Fork Session'), '', false, () => {
+                this.forkWholeSessionFromMenu();
               })
             }
 
-            Divider()
-              .color(this.palette.borderSubtle)
-              .strokeWidth(0.5)
+            if (this.detail.migrationTargets.length > 0) {
+              this.renderMoreMenuRow('arrow.left.arrow.right', L('Continue On'), '', false, () => {
+                this.openMigrateSessionSheet();
+              })
+            }
 
-            this.renderMoreMenuRow(
-              this.detail.session.pinned ? 'pin.slash' : 'pin',
-              this.detail.session.pinned ? L('Unpin') : L('Pin'),
-              '',
-              false,
-              () => {
-                this.toggleSessionPinnedFromMenu();
-              }
-            )
+            if (this.addableProjectIds().length > 1) {
+              MenuItem({
+                content: L('Add Repository'),
+                symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')).fontSize(17).fontColor([this.palette.inkSecondary]),
+                builder: () => { this.renderRepositoryMenu(); },
+              })
+                .height(SESSION_MENU_ROW)
+                .padding({ left: SESSION_MENU_INSET, right: SESSION_MENU_INSET })
+                .contentFont({ size: 14 })
+            } else if (this.addableProjectIds().length === 1) {
+              this.renderRepositoryItems()
+            }
+          }
 
-            this.renderMoreMenuRow('pencil', L('Rename'), '', false, () => {
-              this.openInlineRenameModal();
-            })
-
-            this.renderMoreMenuRow(
-              this.detail.session.status === 'archived' ? 'tray.and.arrow.up' : 'archivebox',
-              this.detail.session.status === 'archived'
-                ? L('Unarchive')
-                : !this.detail.session.isArchivable && this.detail.session.childCount > 0
-                  ? L('Tasks are still running')
-                  : this.detail.session.childCount > 0
-                    ? L('Archive…')
-                    : L('Archive'),
-              '',
-              false,
-              () => {
-                this.beginArchiveFromMenu();
-              },
-              this.detail.session.status === 'archived' || this.detail.session.isArchivable
-            )
-
-            Divider()
-              .color(this.palette.borderSubtle)
-              .strokeWidth(0.5)
-
-            this.renderMoreMenuRow('trash', L('Delete…'), '', true, () => {
-              this.moreMenuOpen = false;
-              this.deleteModalOpen = true;
+          if (this.machineSupportsScreen(this.detail.session.machineId)) {
+            this.renderMoreMenuRow('display', L('Remote Desktop'), '', false, () => {
+              this.handleMoreRemoteDesktop();
             })
           }
+
+
+          this.renderMoreMenuRow(
+            this.detail.session.pinned ? 'pin.slash' : 'pin',
+            this.detail.session.pinned ? L('Unpin') : L('Pin'),
+            '',
+            false,
+            () => {
+              this.toggleSessionPinnedFromMenu();
+            }
+          )
+
+          this.renderMoreMenuRow('pencil', L('Rename'), '', false, () => {
+            this.openInlineRenameModal();
+          })
+
+          this.renderMoreMenuRow(
+            this.detail.session.status === 'archived' ? 'tray.and.arrow.up' : 'archivebox',
+            this.detail.session.status === 'archived'
+              ? L('Unarchive')
+              : !this.detail.session.isArchivable && this.detail.session.childCount > 0
+                ? L('Tasks are still running')
+                : this.detail.session.childCount > 0
+                  ? L('Archive…')
+                  : L('Archive'),
+            '',
+            false,
+            () => {
+              this.beginArchiveFromMenu();
+            },
+            this.detail.session.status === 'archived' || this.detail.session.isArchivable
+          )
+
+
+          this.renderMoreMenuRow('trash', L('Delete…'), '', true, () => {
+            this.moreMenuOpen = false;
+            this.deleteModalOpen = true;
+          })
         }
-        .width('100%')
+      }
+      .width(SESSION_MENU_WIDTH)
+      .padding(4)
+      .menuItemDivider({ strokeWidth: LengthMetrics.vp(0.5), color: this.palette.borderSubtle })
+      .borderRadius(16)
+      .border({ width: 0.5, color: this.palette.border })
     }
   }
 
@@ -6747,24 +6768,24 @@ export struct SessionDetailView {
   renderUserBubbleContextMenu(entry: RepeatItem<RichTranscriptStepDto>) {
     Column() {
       if (this.canQuoteInSession() && entry.item.text.length > 0) {
-        this.renderMoreMenuRow('arrowshape.turn.up.left', L('Reply'), '', false, () => {
+        this.renderBubbleMenuRow('arrowshape.turn.up.left', L('Reply'), '', false, () => {
           this.handleQuoteSelection(entry.item, entry.item.text, false, entry.item.isMine);
         })
         if (!this.showingSide && this.sideInfo && !this.sideInfo.archived) {
-          this.renderMoreMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
+          this.renderBubbleMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
             this.askAside(entry.item, entry.item.text);
           })
         }
-        this.renderMoreMenuRow('pencil', L('Mark'), '', false, () => {
+        this.renderBubbleMenuRow('pencil', L('Mark'), '', false, () => {
           this.handleQuoteSelection(entry.item, entry.item.text, true, entry.item.isMine);
         })
       } else if (!this.showingSide && this.sideInfo && !this.sideInfo.archived && entry.item.text.length > 0) {
-        this.renderMoreMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
+        this.renderBubbleMenuRow('bubble.left', L('Ask Aside'), '', false, () => {
           this.askAside(entry.item, entry.item.text);
         })
       }
       if (entry.item.text.length > 0) {
-        this.renderMoreMenuRow('doc.on.doc', L('Copy'), '', false, () => {
+        this.renderBubbleMenuRow('doc.on.doc', L('Copy'), '', false, () => {
           copyTextToClipboard(entry.item.text);
           AppStore.instance.showToast(L('Copied'));
         })
@@ -6779,10 +6800,10 @@ export struct SessionDetailView {
         Divider()
           .color(this.palette.borderSubtle)
           .strokeWidth(0.5)
-        this.renderMoreMenuRow('arrow.uturn.backward', L('Rewind to Here…'), '', false, () => {
+        this.renderBubbleMenuRow('arrow.uturn.backward', L('Rewind to Here…'), '', false, () => {
           this.openRewindForTurn(entry.item);
         })
-        this.renderMoreMenuRow('git.branch', L('Fork from Here'), '', false, () => {
+        this.renderBubbleMenuRow('git.branch', L('Fork from Here'), '', false, () => {
           this.executeForkFromTurn(entry.item.turn, entry.item.text, entry.item.attachments);
         })
       }
@@ -11450,6 +11471,14 @@ export struct SessionDetailView {
     })
   }
 
+  private backgroundListMinHeight(): number {
+    const running = this.runningBackgroundTasks().length;
+    const finished = this.finishedBackgroundTasks().length;
+    const visible = (this.bgFoldRunning ? 0 : running) + (this.bgFoldCompleted ? 0 : finished);
+    // Reserve one line per section and the minimum card height. Wrapped titles can grow further.
+    return (running > 0 ? 20 : 0) + (finished > 0 ? 20 : 0) + visible * 60;
+  }
+
   @Builder
   renderBackgroundTasksSheet() {
       Column({ space: 12 }) {
@@ -11686,7 +11715,10 @@ export struct SessionDetailView {
           }
           .align(Alignment.Top)
           .width('100%')
-          .constraintSize({ maxHeight: '70%' })
+          .constraintSize({
+            minHeight: Math.min(this.bgListMaxHeight, this.backgroundListMinHeight()),
+            maxHeight: this.bgListMaxHeight,
+          })
         }
       }
       .width('100%')
