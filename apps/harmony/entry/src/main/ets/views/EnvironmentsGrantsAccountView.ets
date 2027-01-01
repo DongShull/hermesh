@@ -605,17 +605,18 @@ struct EnvRouteHeaderBar {
             }
           })
         } else {
-          Text(this.trailingText)
+          Button(this.trailingText, { type: ButtonType.Capsule, stateEffect: true })
+            .height(34)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.trailingFilled ? this.palette.fixedLight : this.palette.ink)
             .backgroundColor(
               this.trailingFilled ? this.palette.brandAccent : this.palette.surfaceElevated
             )
-            .borderRadius(16)
             .border({ width: this.trailingFilled ? 0 : 0.5, color: this.palette.borderSubtle })
-            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+            .padding({ left: 14, right: 14 })
             .opacity(this.trailingDisabled ? 0.4 : 1)
+            .enabled(!this.trailingDisabled)
             .onClick(() => {
               if (!this.trailingDisabled) {
                 this.onTrailingClick();
@@ -1126,16 +1127,8 @@ struct MachineDetailRouteView {
       .width('100%')
       .height('100%')
 
-      if (this.showReconnectHelp && this.findMachine() !== null) {
-        this.renderReconnectModal()
-      }
-
       if (this.showUpdateConfirm && this.findMachine() !== null) {
         this.renderUpdateConfirmModal()
-      }
-
-      if (this.showManualUpdateHelp && this.findMachine() !== null) {
-        this.renderManualUpdateModal()
       }
 
       if (this.showRemoveConfirm && this.findMachine() !== null) {
@@ -1144,6 +1137,22 @@ struct MachineDetailRouteView {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(
+      (this.showReconnectHelp || this.showManualUpdateHelp) && this.findMachine() !== null,
+      this.renderMachineHelpSheet(),
+      {
+        preferType: SheetType.CENTER,
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        dragBar: false,
+        backgroundColor: this.palette.surface,
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.showReconnectHelp = false;
+          this.showManualUpdateHelp = false;
+          action.dismiss();
+        },
+      }
+    )
   }
 
   @Builder
@@ -1675,110 +1684,111 @@ struct MachineDetailRouteView {
   }
 
   @Builder
+  renderMachineHelpSheet() {
+    if (this.showReconnectHelp && this.findMachine() !== null) {
+      this.renderReconnectModal()
+    } else if (this.showManualUpdateHelp && this.findMachine() !== null) {
+      this.renderManualUpdateModal()
+    }
+  }
+
+  @Builder
   renderReconnectModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+    Column({ space: 14 }) {
+      Row() {
+        Text(L('How to Reconnect'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 14,
+            color: this.palette.inkSecondary,
+          })
+        }
+        .padding(0)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.showReconnectHelp = false;
         })
+      }
+      .width('100%')
 
-      Column({ space: 14 }) {
-        Row() {
-          Text(L('How to Reconnect'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+      Text(
+        L(
+          'If Remote Control is off on that computer, turn it on there in Settings › Remote Control. Otherwise, make sure it’s on and online, then run this there:'
+        )
+      )
+        .fontSize(13.5)
+        .fontColor(this.palette.inkSecondary)
+        .width('100%')
+
+      Row({ space: 8 }) {
+        Text('hermeshd status')
+          .fontFamily('monospace')
+          .fontSize(13.5)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        Row({ space: 12 }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'doc.on.doc',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Copy'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+          }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
+          .onClick(() => {
+            copyTextToClipboard('hermeshd status');
+            AppStore.instance.showToast(L('Copied'));
+          })
 
           Button({ type: ButtonType.Normal, stateEffect: true }) {
-            HermeshSymbol({
-              name: 'xmark',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'square.and.arrow.up',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Send…'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .padding(0)
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityText(L('Close'))
           .onClick(() => {
-            this.showReconnectHelp = false;
+            AppStore.instance.shareText('hermeshd status');
           })
         }
-        .width('100%')
+      }
+      .width('100%')
+      .padding(12)
+      .backgroundColor(this.palette.surfaceCode)
+      .borderRadius(12)
+      .border({ width: 0.5, color: this.palette.borderSubtle })
 
-        Text(
-          L(
-            'If Remote Control is off on that computer, turn it on there in Settings › Remote Control. Otherwise, make sure it’s on and online, then run this there:'
-          )
-        )
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
-
-        Row({ space: 8 }) {
-          Text('hermeshd status')
-            .fontFamily('monospace')
-            .fontSize(13.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          Row({ space: 12 }) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 13,
-                  color: this.palette.brandAccent,
-                })
-                Text(L('Copy'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
-              }
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .padding(0)
-            .onClick(() => {
-              copyTextToClipboard('hermeshd status');
-              AppStore.instance.showToast(L('Copied'));
-            })
-
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) {
-                HermeshSymbol({
-                  name: 'square.and.arrow.up',
-                  sizeVp: 13,
-                  color: this.palette.brandAccent,
-                })
-                Text(L('Send…'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
-              }
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .padding(0)
-            .onClick(() => {
-              AppStore.instance.shareText('hermeshd status');
-            })
-          }
-        }
-        .width('100%')
-        .padding(12)
-        .backgroundColor(this.palette.surfaceCode)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.borderSubtle })
-
-        if (this.mustMachine().unreachableError.length > 0) {
-          Column({ space: 6 }) {
+      if (this.mustMachine().unreachableError.length > 0) {
+        Column({ space: 6 }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             Row({ space: 6 }) {
               HermeshSymbol({
                 name: this.showReconnectDetails ? 'chevron.down' : 'chevron.right',
@@ -1792,144 +1802,125 @@ struct MachineDetailRouteView {
               Blank()
             }
             .width('100%')
-            .padding({ top: 2, bottom: 2 })
-            .onClick(() => {
-              this.showReconnectDetails = !this.showReconnectDetails;
-            })
-
-            if (this.showReconnectDetails) {
-              Text(this.mustMachine().unreachableError)
-                .fontFamily('monospace')
-                .fontSize(11.5)
-                .fontColor(this.palette.inkSecondary)
-                .width('100%')
-                .padding(10)
-                .backgroundColor(this.palette.surfaceElevated)
-                .borderRadius(10)
-            }
           }
+          .padding({ top: 4, bottom: 4, left: 0, right: 0 })
+          .borderRadius(6)
+          .backgroundColor(Color.Transparent)
           .width('100%')
+          .onClick(() => {
+            this.showReconnectDetails = !this.showReconnectDetails;
+          })
+
+          if (this.showReconnectDetails) {
+            Text(this.mustMachine().unreachableError)
+              .fontFamily('monospace')
+              .fontSize(11.5)
+              .fontColor(this.palette.inkSecondary)
+              .width('100%')
+              .padding(10)
+              .backgroundColor(this.palette.surfaceElevated)
+              .borderRadius(10)
+          }
         }
+        .width('100%')
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
     }
     .width('100%')
-    .height('100%')
+    .padding(20)
   }
 
   @Builder
   renderManualUpdateModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+    Column({ space: 14 }) {
+      Row() {
+        Text(L('Update Hermesh'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 14,
+            color: this.palette.inkSecondary,
+          })
+        }
+        .padding(0)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.showManualUpdateHelp = false;
         })
+      }
+      .width('100%')
 
-      Column({ space: 14 }) {
-        Row() {
-          Text(L('Update Hermesh'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
+      Text(L('On %@, run the install command again:', this.mustMachine().name))
+        .fontSize(13.5)
+        .fontColor(this.palette.inkSecondary)
+        .width('100%')
+
+      Row({ space: 8 }) {
+        Text(manualUpdateCommandForPlatform(this.mustMachine().platform))
+          .fontFamily('monospace')
+          .fontSize(12.5)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        Row({ space: 12 }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'doc.on.doc',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Copy'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
+          }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding(0)
+          .onClick(() => {
+            copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
+            AppStore.instance.showToast(L('Copied'));
+          })
 
           Button({ type: ButtonType.Normal, stateEffect: true }) {
-            HermeshSymbol({
-              name: 'xmark',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'square.and.arrow.up',
+                sizeVp: 13,
+                color: this.palette.brandAccent,
+              })
+              Text(L('Send…'))
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+            }
           }
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
           .padding(0)
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityText(L('Close'))
           .onClick(() => {
-            this.showManualUpdateHelp = false;
+            AppStore.instance.shareText(manualUpdateCommandForPlatform(this.mustMachine().platform));
           })
         }
-        .width('100%')
-
-        Text(L('On %@, run the install command again:', this.mustMachine().name))
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
-
-        Row({ space: 8 }) {
-          Text(manualUpdateCommandForPlatform(this.mustMachine().platform))
-            .fontFamily('monospace')
-            .fontSize(12.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          Row({ space: 12 }) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 13,
-                  color: this.palette.brandAccent,
-                })
-                Text(L('Copy'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
-              }
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .padding(0)
-            .onClick(() => {
-              copyTextToClipboard(manualUpdateCommandForPlatform(this.mustMachine().platform));
-              AppStore.instance.showToast(L('Copied'));
-            })
-
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) {
-                HermeshSymbol({
-                  name: 'square.and.arrow.up',
-                  sizeVp: 13,
-                  color: this.palette.brandAccent,
-                })
-                Text(L('Send…'))
-                  .fontSize(12.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
-              }
-            }
-            .borderRadius(0)
-            .backgroundColor(Color.Transparent)
-            .padding(0)
-            .onClick(() => {
-              AppStore.instance.shareText(manualUpdateCommandForPlatform(this.mustMachine().platform));
-            })
-          }
-        }
-        .width('100%')
-        .padding(12)
-        .backgroundColor(this.palette.surfaceCode)
-        .borderRadius(12)
-        .border({ width: 0.5, color: this.palette.borderSubtle })
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
+      .width('100%')
+      .padding(12)
+      .backgroundColor(this.palette.surfaceCode)
+      .borderRadius(12)
       .border({ width: 0.5, color: this.palette.borderSubtle })
     }
     .width('100%')
-    .height('100%')
+    .padding(20)
   }
 
   @Builder
@@ -2593,6 +2584,7 @@ struct HerProviderAction {
   @Prop machineId: string = '';
   @Prop agent: string = '';
   @Prop fix: boolean = false;
+  @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @State busy: boolean = false;
   @State linkedId: string = '';
 
@@ -2665,23 +2657,24 @@ struct HerProviderAction {
             Button(L('Confirm in Chat'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
-              .backgroundColor('#E57C23')
+              .backgroundColor(this.palette.indicatorOrange)
               .fontColor($r('app.color.fixed_light_content'))
               .onClick(() => {
                 const session = this.linked();
                 if (session) AppStore.instance.openSession(session);
               })
           } else {
-            Row({ space: 6 }) {
-              if (this.linked()!.status === 'running') {
-                LoadingProgress().width(14).height(14).color('#FFFFFF')
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Row({ space: 6 }) {
+                if (this.linked()!.status === 'running') {
+                  LoadingProgress().width(14).height(14).color(this.palette.fixedLight)
+                }
+                Text(L('View Chat')).fontSize(13).fontColor($r('app.color.fixed_light_content'))
               }
-              Text(L('View Chat')).fontSize(13).fontColor($r('app.color.fixed_light_content'))
             }
             .height(34)
             .padding({ left: 12, right: 12 })
-            .backgroundColor('#0A7AFF')
-            .borderRadius(17)
+            .backgroundColor(this.palette.brandAccent)
             .onClick(() => {
               const session = this.linked();
               if (session) AppStore.instance.openSession(session);
@@ -2698,10 +2691,10 @@ struct HerProviderAction {
           .fontSize(11.5)
           .fontColor(
             this.linked()?.status === 'waiting' || this.linked()?.needsAttention
-              ? '#E57C23'
+              ? this.palette.indicatorOrange
               : this.linked()?.status === 'failed'
-                ? '#E5484D'
-                : '#8E8E93'
+                ? this.palette.danger
+                : this.palette.inkSecondary
           )
           .maxLines(2)
       }
@@ -3020,13 +3013,20 @@ struct ProvidersRouteView {
       }
       .width('100%')
       .height('100%')
-
-      if (this.installConfirmAgent.length > 0) {
-        this.renderInstallModal()
-      }
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.installConfirmAgent.length > 0, this.renderInstallModal(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.installConfirmAgent = '';
+        action.dismiss();
+      },
+    })
   }
 
   @Builder
@@ -3348,7 +3348,8 @@ struct ProvidersRouteView {
                     if (this.canAskHer(agentId)) {
                       Row() {
                         HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: agentId,
-                          fix: canManageProviderOnMachine(agentId, this.findMachine(), this.getDetail()) })
+                          fix: canManageProviderOnMachine(agentId, this.findMachine(), this.getDetail()),
+                          palette: this.palette })
                       }
                       .width('100%')
                       .padding({ left: 16, right: 16 })
@@ -3601,18 +3602,22 @@ struct ProvidersRouteView {
             this.installConfirmAgent = agentId;
           })
       } else if (providerInstallDocUrl(agentId).length > 0) {
-        Row({ space: 4 }) {
-          Text(L('How to Install'))
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-          HermeshSymbol({
-            name: 'arrow.up.right',
-            sizeVp: 11,
-            color: this.palette.brandAccent,
-          })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            Text(L('How to Install'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+            HermeshSymbol({
+              name: 'arrow.up.right',
+              sizeVp: 11,
+              color: this.palette.brandAccent,
+            })
+          }
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
+        .borderRadius(6)
+        .backgroundColor(Color.Transparent)
         .onClick(() => {
           AppStore.instance.openExternalUrl(providerInstallDocUrl(agentId));
         })
@@ -3625,153 +3630,137 @@ struct ProvidersRouteView {
 
   @Builder
   renderInstallModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.installConfirmAgent = '';
+    Column({ space: 14 }) {
+      Column({ space: 8 }) {
+        AgentLogoView({
+          agentId: this.installConfirmAgent,
+          sizeVp: 56,
+          isDark: this.palette.isDark,
+          elevatedShadow: true,
         })
 
-      Column({ space: 14 }) {
-        Column({ space: 8 }) {
-          AgentLogoView({
-            agentId: this.installConfirmAgent,
-            sizeVp: 56,
-            isDark: this.palette.isDark,
-            elevatedShadow: true,
-          })
-
-          Text(
-            L(
-              'Install %@ on “%@”?',
-              codingAgentTitle(this.installConfirmAgent),
-              this.findMachine()?.name ?? ''
-            )
+        Text(
+          L(
+            'Install %@ on “%@”?',
+            codingAgentTitle(this.installConfirmAgent),
+            this.findMachine()?.name ?? ''
           )
-            .fontSize(17.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .textAlign(TextAlign.Center)
+        )
+          .fontSize(17.5)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .textAlign(TextAlign.Center)
 
-          Text(
-            L(
-              'Installed into the default command-line directory so you can also run it directly in Terminal.'
-            )
+        Text(
+          L(
+            'Installed into the default command-line directory so you can also run it directly in Terminal.'
           )
-            .fontSize(13)
+        )
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+
+      Column() {
+        Row() {
+          Text(L('Environment'))
+            .fontSize(13.5)
             .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
+            .layoutWeight(1)
+          Text(this.findMachine()?.name ?? '')
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink)
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Center)
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
 
-        Column() {
-          Row() {
-            Text(L('Environment'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .layoutWeight(1)
-            Text(this.findMachine()?.name ?? '')
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-          }
-          .width('100%')
-          .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-
-          if (
-            (this.findProvider(this.getDetail(), this.installConfirmAgent)?.account.length ?? 0) > 0
-          ) {
-            Divider()
-              .strokeWidth(0.5)
-              .color(this.palette.separator)
-              .margin({ left: 14 })
-            Row() {
-              Text(L('Account'))
-                .fontSize(13.5)
-                .fontColor(this.palette.inkSecondary)
-                .layoutWeight(1)
-              Text(this.findProvider(this.getDetail(), this.installConfirmAgent)?.account ?? '')
-                .fontFamily('monospace')
-                .fontSize(13)
-                .fontColor(this.palette.ink)
-            }
-            .width('100%')
-            .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-          }
-
+        if (
+          (this.findProvider(this.getDetail(), this.installConfirmAgent)?.account.length ?? 0) > 0
+        ) {
           Divider()
             .strokeWidth(0.5)
             .color(this.palette.separator)
             .margin({ left: 14 })
-          Row({ space: 8 }) {
-            Text(L('Package'))
+          Row() {
+            Text(L('Account'))
               .fontSize(13.5)
               .fontColor(this.palette.inkSecondary)
-            Blank()
-            Text(
-              `npm · ${providerPackageSpecText(
-                this.findProvider(this.getDetail(), this.installConfirmAgent)
-              )}`
-            )
+              .layoutWeight(1)
+            Text(this.findProvider(this.getDetail(), this.installConfirmAgent)?.account ?? '')
               .fontFamily('monospace')
-              .fontSize(12)
+              .fontSize(13)
               .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 11, bottom: 11 })
         }
-        .width('100%')
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(14)
 
-        Text(
-          L(
-            'Requires Face ID approval. After installation completes, sign in to %@ to start tasks.',
-            codingAgentTitle(this.installConfirmAgent)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
+          .margin({ left: 14 })
+        Row({ space: 8 }) {
+          Text(L('Package'))
+            .fontSize(13.5)
+            .fontColor(this.palette.inkSecondary)
+          Blank()
+          Text(
+            `npm · ${providerPackageSpecText(
+              this.findProvider(this.getDetail(), this.installConfirmAgent)
+            )}`
           )
-        )
-          .fontSize(12)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        Button(L('Install'))
-          .width('100%')
-          .height(44)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.brandAccent)
-          .fontColor($r('app.color.fixed_light_content'))
-          .borderRadius(14)
-          .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
-          .onClick(() => {
-            this.runMaintain(this.installConfirmAgent, 'install');
-          })
-
-        Button(L('Cancel'))
-          .width('100%')
-          .height(42)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surfaceElevated)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .onClick(() => {
-            this.installConfirmAgent = '';
-          })
+            .fontFamily('monospace')
+            .fontSize(12)
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .width('100%')
+      .backgroundColor(this.palette.surfaceElevated)
+      .borderRadius(14)
+
+      Text(
+        L(
+          'Requires Face ID approval. After installation completes, sign in to %@ to start tasks.',
+          codingAgentTitle(this.installConfirmAgent)
+        )
+      )
+        .fontSize(12)
+        .fontColor(this.palette.inkSecondary)
+        .textAlign(TextAlign.Center)
+        .width('100%')
+
+      Button(L('Install'))
+        .width('100%')
+        .height(44)
+        .fontWeight(FontWeight.Medium)
+        .backgroundColor(this.palette.brandAccent)
+        .fontColor($r('app.color.fixed_light_content'))
+        .borderRadius(14)
+        .enabled(this.findMachine()?.online === true && this.maintainingAgent.length === 0)
+        .onClick(() => {
+          this.runMaintain(this.installConfirmAgent, 'install');
+        })
+
+      Button(L('Cancel'))
+        .width('100%')
+        .height(42)
+        .fontWeight(FontWeight.Medium)
+        .backgroundColor(this.palette.surfaceElevated)
+        .fontColor(this.palette.ink)
+        .borderRadius(14)
+        .onClick(() => {
+          this.installConfirmAgent = '';
+        })
     }
     .width('100%')
-    .height('100%')
+    .padding(20)
   }
 }
 
@@ -4436,23 +4425,25 @@ struct MachineAgentRouteView {
             }
 
             if (this.findMachine()?.canAskHer && !isProviderOpActive(this.mustProvider().activeOperationPhase)) {
-              HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: this.providerId, fix: true })
+              HerProviderAction({ machineId: this.machineId, sessions: this.world.sessions, agent: this.providerId, fix: true, palette: this.palette })
             }
             if (providerInstallDocUrl(this.mustProvider().name).length > 0) {
-              Row({ space: 6 }) {
-                Text(L('How to Install'))
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.brandAccent)
-                HermeshSymbol({
-                  name: 'arrow.up.right',
-                  sizeVp: 13,
-                  color: this.palette.brandAccent,
-                })
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 6 }) {
+                  Text(L('How to Install'))
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.brandAccent)
+                  HermeshSymbol({
+                    name: 'arrow.up.right',
+                    sizeVp: 13,
+                    color: this.palette.brandAccent,
+                  })
+                }
+                .justifyContent(FlexAlign.Center)
               }
               .width('100%')
               .height(40)
-              .justifyContent(FlexAlign.Center)
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(14)
               .onClick(() => {
@@ -4871,7 +4862,7 @@ struct MachineAgentRouteView {
                           ? this.palette.success
                           : this.proxyProbeErr.length > 0
                             ? this.palette.danger
-                            : '#FFFFFF'
+                            : this.palette.fixedLight
                       )
                       .borderRadius(15)
                       .onClick(() => {
@@ -4985,16 +4976,18 @@ struct MachineAgentRouteView {
                     ForEach(
                       this.proxyBypass,
                       (bp: string) => {
-                        Row({ space: 4 }) {
-                          Text(bp)
-                            .fontFamily('monospace')
-                            .fontSize(11.5)
-                            .fontColor(this.palette.accentText)
-                          HermeshSymbol({
-                            name: 'xmark',
-                            sizeVp: 10,
-                            color: this.palette.accentText,
-                          })
+                        Button({ type: ButtonType.Normal, stateEffect: true }) {
+                          Row({ space: 4 }) {
+                            Text(bp)
+                              .fontFamily('monospace')
+                              .fontSize(11.5)
+                              .fontColor(this.palette.accentText)
+                            HermeshSymbol({
+                              name: 'xmark',
+                              sizeVp: 10,
+                              color: this.palette.accentText,
+                            })
+                          }
                         }
                         .backgroundColor(this.palette.brandAccentSoft)
                         .borderRadius(6)
@@ -5966,21 +5959,26 @@ struct NetworkRouteView {
       }
       .width('100%')
       .height('100%')
-
-      if (this.showNetworkHelp) {
-        this.renderNetworkHelpModal()
-      }
-
-      if (this.showAddExceptionPicker) {
-        this.renderAddExceptionModal()
-      }
-
-      if (this.editingExceptionAgent.length > 0) {
-        this.renderEditExceptionModal()
-      }
     }
     .width('100%')
     .height('100%')
+    .bindSheet(
+      this.showNetworkHelp || this.showAddExceptionPicker || this.editingExceptionAgent.length > 0,
+      this.renderNetworkModalSheet(),
+      {
+        preferType: SheetType.CENTER,
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        dragBar: false,
+        backgroundColor: this.palette.surface,
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.showNetworkHelp = false;
+          this.showAddExceptionPicker = false;
+          this.editingExceptionAgent = '';
+          action.dismiss();
+        },
+      }
+    )
   }
 
   @Builder
@@ -6002,87 +6000,82 @@ struct NetworkRouteView {
   }
 
   @Builder
+  renderNetworkModalSheet() {
+    if (this.showNetworkHelp) {
+      this.renderNetworkHelpModal()
+    } else if (this.showAddExceptionPicker) {
+      this.renderAddExceptionModal()
+    } else if (this.editingExceptionAgent.length > 0) {
+      this.renderEditExceptionModal()
+    }
+  }
+
+  @Builder
   renderNetworkHelpModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.showNetworkHelp = false;
-        })
-
-      Column({ space: 14 }) {
-        Row() {
-          Text(L('About Network'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          Button(L('Done'))
-            .height(32)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
-              this.showNetworkHelp = false;
-            })
-        }
-        .width('100%')
-
-        Column({ space: 12 }) {
-          Row({ space: 8 }) {
-            Text(L('Exceptions'))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.inkSecondary)
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(6)
-            HermeshSymbol({
-              name: 'chevron.right',
-              sizeVp: 12,
-              color: this.palette.inkTertiary,
-            })
-            Text(L('Default'))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.inkSecondary)
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(6)
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.Center)
-
-          this.renderNetworkHelpLine(
-            L('**Priority** Provider exceptions always win, even when Default is System or Direct.'),
-            'priority'
-          )
-          this.renderNetworkHelpLine(
-            L('**SOCKS5** Automatically bridged locally to HTTP for Claude Code compatibility.'),
-            'socks'
-          )
-          this.renderNetworkHelpLine(
-            L('**Safe link** Never affects Hermesh’s own encrypted relay connection to this environment.'),
-            'safe'
-          )
-        }
-        .width('100%')
-        .padding(14)
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(14)
+    Column({ space: 14 }) {
+      Row() {
+        Text(L('About Network'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        Button(L('Done'))
+          .height(32)
+          .fontSize(13.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.brandAccent)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.showNetworkHelp = false;
+          })
       }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .width('100%')
+
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          Text(L('Exceptions'))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(6)
+          HermeshSymbol({
+            name: 'chevron.right',
+            sizeVp: 12,
+            color: this.palette.inkTertiary,
+          })
+          Text(L('Default'))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.inkSecondary)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(6)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+
+        this.renderNetworkHelpLine(
+          L('**Priority** Provider exceptions always win, even when Default is System or Direct.'),
+          'priority'
+        )
+        this.renderNetworkHelpLine(
+          L('**SOCKS5** Automatically bridged locally to HTTP for Claude Code compatibility.'),
+          'socks'
+        )
+        this.renderNetworkHelpLine(
+          L('**Safe link** Never affects Hermesh’s own encrypted relay connection to this environment.'),
+          'safe'
+        )
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor(this.palette.surfaceElevated)
+      .borderRadius(14)
     }
     .width('100%')
-    .height('100%')
+    .padding(18)
   }
 
   @Builder
@@ -6125,15 +6118,17 @@ struct NetworkRouteView {
           Column() {
             // Segmented Control: System | Proxy | Direct
             Column() {
-              Row({ space: 4 }) {
-                this.renderModeTab('system', L('System'))
-                this.renderModeTab('custom', L('Proxy'))
-                this.renderModeTab('direct', L('Direct'))
-              }
-              .width('100%')
-              .padding(3)
-              .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(10)
+              HermeshSegmentControl({
+                labels: [L('System'), L('Proxy'), L('Direct')],
+                selectedIndex: this.mode === 'custom' ? 1 : this.mode === 'direct' ? 2 : 0,
+                palette: this.palette,
+                compact: true,
+                onSelect: (idx: number) => {
+                  if (this.findMachine()?.online === true) {
+                    this.selectMode(idx === 1 ? 'custom' : idx === 2 ? 'direct' : 'system');
+                  }
+                },
+              })
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -6307,16 +6302,18 @@ struct NetworkRouteView {
                   ForEach(
                     this.bypassList,
                     (item: string) => {
-                      Row({ space: 4 }) {
-                        Text(item)
-                          .fontFamily('monospace')
-                          .fontSize(11.5)
-                          .fontColor(this.palette.accentText)
-                        HermeshSymbol({
-                          name: 'xmark',
-                          sizeVp: 10,
-                          color: this.palette.accentText,
-                        })
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Row({ space: 4 }) {
+                          Text(item)
+                            .fontFamily('monospace')
+                            .fontSize(11.5)
+                            .fontColor(this.palette.accentText)
+                          HermeshSymbol({
+                            name: 'xmark',
+                            sizeVp: 10,
+                            color: this.palette.accentText,
+                          })
+                        }
                       }
                       .backgroundColor(this.palette.brandAccentSoft)
                       .borderRadius(6)
@@ -6549,28 +6546,6 @@ struct NetworkRouteView {
   }
 
   @Builder
-  renderModeTab(modeKey: string, label: string) {
-    Text(label)
-      .fontSize(13)
-      .fontWeight(this.mode === modeKey ? FontWeight.Bold : FontWeight.Medium)
-      .fontColor(this.mode === modeKey ? this.palette.ink : this.palette.inkSecondary)
-      .backgroundColor(this.mode === modeKey ? this.palette.surface : Color.Transparent)
-      .borderRadius(8)
-      .border({
-        width: this.mode === modeKey ? 0.5 : 0,
-        color: this.palette.borderSubtle,
-      })
-      .padding({ top: 7, bottom: 7 })
-      .textAlign(TextAlign.Center)
-      .layoutWeight(1)
-      .onClick(() => {
-        if (this.findMachine()?.online === true) {
-          this.selectMode(modeKey);
-        }
-      })
-  }
-
-  @Builder
   renderProbeBadge() {
     if (this.probing) {
       LoadingProgress()
@@ -6601,7 +6576,7 @@ struct NetworkRouteView {
             ? this.palette.success
             : this.probeErr.length > 0
               ? this.palette.danger
-              : '#FFFFFF'
+              : this.palette.fixedLight
         )
         .borderRadius(15)
         .enabled(this.findMachine()?.online === true)
@@ -6613,55 +6588,47 @@ struct NetworkRouteView {
 
   @Builder
   renderAddExceptionModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+    Column({ space: 12 }) {
+      Row() {
+        Text(L('Add'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 14,
+            color: this.palette.inkSecondary,
+          })
+        }
+        .padding(0)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.showAddExceptionPicker = false;
         })
+      }
+      .width('100%')
 
-      Column({ space: 12 }) {
-        Row() {
-          Text(L('Add'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            HermeshSymbol({
-              name: 'xmark',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
-          }
-          .padding(0)
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityText(L('Close'))
-          .onClick(() => {
-            this.showAddExceptionPicker = false;
-          })
-        }
-        .width('100%')
-
-        Scroll() {
-          Column() {
-            ForEach(
-              this.availableExceptionChoices(this.getDetail()),
-              (agId: string, idx: number) => {
-                Column() {
-                  if (idx > 0) {
-                    Divider()
-                      .strokeWidth(0.5)
-                      .color(this.palette.separator)
-                      .margin({ left: 50 })
-                  }
+      Scroll() {
+        Column() {
+          ForEach(
+            this.availableExceptionChoices(this.getDetail()),
+            (agId: string, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(this.palette.separator)
+                    .margin({ left: 50 })
+                }
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
                   Row({ space: 10 }) {
                     AgentLogoView({
                       agentId: agId,
@@ -6682,203 +6649,192 @@ struct NetworkRouteView {
                       .fontColor(this.palette.inkSecondary)
                   }
                   .width('100%')
-                  .constraintSize({ minHeight: 48 })
-                  .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-                  .onClick(() => {
-                    this.showAddExceptionPicker = false;
-                    if (DOMESTIC_DIRECT_AGENTS.includes(agId)) {
-                      this.setExceptionDirectOrClear(agId, 'direct');
-                    } else {
-                      this.beginEditException(agId);
-                    }
-                  })
                 }
-              },
-              (agId: string) => `add-ex-${agId}-${this.palette.isDark}`
-            )
-          }
-          .width('100%')
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(14)
-          .clip(true)
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
+                .width('100%')
+                .constraintSize({ minHeight: 48 })
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .onClick(() => {
+                  this.showAddExceptionPicker = false;
+                  if (DOMESTIC_DIRECT_AGENTS.includes(agId)) {
+                    this.setExceptionDirectOrClear(agId, 'direct');
+                  } else {
+                    this.beginEditException(agId);
+                  }
+                })
+              }
+            },
+            (agId: string) => `add-ex-${agId}-${this.palette.isDark}`
+          )
         }
-        .align(Alignment.Top)
-        .constraintSize({ maxHeight: 340 })
+        .width('100%')
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(14)
+        .clip(true)
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: 340 })
     }
     .width('100%')
-    .height('100%')
+    .padding(18)
   }
 
   @Builder
   renderEditExceptionModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        AgentLogoView({
+          agentId: this.editingExceptionAgent,
+          sizeVp: 26,
+          isDark: this.palette.isDark,
+        })
+        Text(`${codingAgentTitle(this.editingExceptionAgent)} · ${L('Custom Proxy')}`)
+          .fontSize(16.5)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 14,
+            color: this.palette.inkSecondary,
+          })
+        }
+        .padding(0)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.editingExceptionAgent = '';
         })
+      }
+      .width('100%')
 
-      Column({ space: 12 }) {
-        Row({ space: 8 }) {
-          AgentLogoView({
-            agentId: this.editingExceptionAgent,
-            sizeVp: 26,
-            isDark: this.palette.isDark,
+      Row({ space: 8 }) {
+        TextInput({ text: this.exUrl, placeholder: 'socks5://127.0.0.1:7895' })
+          .layoutWeight(1)
+          .height(42)
+          .fontFamily('monospace')
+          .placeholderFont({ size: 13, family: 'sans-serif' })
+          .fontSize(13)
+          .fontColor(this.exUrlErr ? this.palette.danger : this.palette.ink)
+          .backgroundColor(this.palette.bg)
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.exUrl = v;
+            this.exUrlErr = false;
+            this.exProbeMs = -1;
+            this.exProbeErr = '';
           })
-          Text(`${codingAgentTitle(this.editingExceptionAgent)} · ${L('Custom Proxy')}`)
-            .fontSize(16.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
 
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            HermeshSymbol({
-              name: 'xmark',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
-          }
-          .padding(0)
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityText(L('Close'))
-          .onClick(() => {
-            this.editingExceptionAgent = '';
-          })
-        }
-        .width('100%')
-
-        Row({ space: 8 }) {
-          TextInput({ text: this.exUrl, placeholder: 'socks5://127.0.0.1:7895' })
-            .layoutWeight(1)
-            .height(42)
-            .fontFamily('monospace')
-            .placeholderFont({ size: 13, family: 'sans-serif' })
-            .fontSize(13)
-            .fontColor(this.exUrlErr ? this.palette.danger : this.palette.ink)
-            .backgroundColor(this.palette.bg)
-            .borderRadius(12)
-            .onChange((v: string) => {
-              this.exUrl = v;
-              this.exUrlErr = false;
-              this.exProbeMs = -1;
-              this.exProbeErr = '';
-            })
-
-          if (this.exProbing) {
-            LoadingProgress()
-              .width(20)
-              .height(20)
-              .color(this.palette.inkSecondary)
-          } else {
-            Button(
+        if (this.exProbing) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color(this.palette.inkSecondary)
+        } else {
+          Button(
+            this.exProbeMs >= 0
+              ? `${this.exProbeMs} ms`
+              : this.exProbeErr.length > 0
+                ? this.exProbeErr
+                : L('Test')
+          )
+            .height(34)
+            .padding({ left: 13, right: 13 })
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(
               this.exProbeMs >= 0
-                ? `${this.exProbeMs} ms`
+                ? this.palette.successSoft
                 : this.exProbeErr.length > 0
-                  ? this.exProbeErr
-                  : L('Test')
+                  ? this.palette.dangerSoft
+                  : this.palette.brandAccent
             )
-              .height(34)
-              .padding({ left: 13, right: 13 })
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(
-                this.exProbeMs >= 0
-                  ? this.palette.successSoft
-                  : this.exProbeErr.length > 0
-                    ? this.palette.dangerSoft
-                    : this.palette.brandAccent
-              )
-              .fontColor(
-                this.exProbeMs >= 0
-                  ? this.palette.success
-                  : this.exProbeErr.length > 0
-                    ? this.palette.danger
-                    : '#FFFFFF'
-              )
-              .borderRadius(17)
-              .onClick(() => {
-                this.probeExceptionCustom();
-              })
-          }
-        }
-        .width('100%')
-
-        Row() {
-          Text(L('Authentication'))
-            .fontSize(14)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.exAuth })
-            .selectedColor(this.palette.brandAccent)
-            .onChange((isOn: boolean) => {
-              this.exAuth = isOn;
+            .fontColor(
+              this.exProbeMs >= 0
+                ? this.palette.success
+                : this.exProbeErr.length > 0
+                  ? this.palette.danger
+                  : this.palette.fixedLight
+            )
+            .borderRadius(17)
+            .onClick(() => {
+              this.probeExceptionCustom();
             })
         }
-        .width('100%')
+      }
+      .width('100%')
 
-        if (this.exAuth) {
-          TextInput({ text: this.exUser, placeholder: L('Username') })
-            .height(40)
-            .fontFamily('monospace')
-            .placeholderFont({ size: 12.5, family: 'sans-serif' })
-            .fontSize(12.5)
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.bg)
-            .borderRadius(10)
-            .onChange((v: string) => {
-              this.exUser = v;
-            })
-          TextInput({
-            text: this.exPass,
-            placeholder: this.exHasPass ? '••••••••' : L('Password'),
+      Row() {
+        Text(L('Authentication'))
+          .fontSize(14)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.exAuth })
+          .selectedColor(this.palette.brandAccent)
+          .onChange((isOn: boolean) => {
+            this.exAuth = isOn;
           })
-            .type(InputType.Password)
-            .height(40)
-            .placeholderFont({ size: 12.5, family: 'sans-serif' })
-            .fontSize(12.5)
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.bg)
-            .borderRadius(10)
-            .onChange((v: string) => {
-              this.exPass = v;
-            })
-        }
+      }
+      .width('100%')
 
-        // Bypass Chips Editor for Exception Proxy
-        Column({ space: 6 }) {
-          Text(L('Bypass'))
-            .fontSize(12.5)
+      if (this.exAuth) {
+        TextInput({ text: this.exUser, placeholder: L('Username') })
+          .height(40)
+          .fontFamily('monospace')
+          .placeholderFont({ size: 12.5, family: 'sans-serif' })
+          .fontSize(12.5)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.bg)
+          .borderRadius(10)
+          .onChange((v: string) => {
+            this.exUser = v;
+          })
+        TextInput({
+          text: this.exPass,
+          placeholder: this.exHasPass ? '••••••••' : L('Password'),
+        })
+          .type(InputType.Password)
+          .height(40)
+          .placeholderFont({ size: 12.5, family: 'sans-serif' })
+          .fontSize(12.5)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.bg)
+          .borderRadius(10)
+          .onChange((v: string) => {
+            this.exPass = v;
+          })
+      }
+
+      // Bypass Chips Editor for Exception Proxy
+      Column({ space: 6 }) {
+        Text(L('Bypass'))
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+
+        Flex({ wrap: FlexWrap.Wrap }) {
+          Text('localhost · 127.0.0.1')
+            .fontFamily('monospace')
+            .fontSize(11)
             .fontColor(this.palette.inkSecondary)
-            .width('100%')
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(6)
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+            .margin({ right: 6, bottom: 6 })
 
-          Flex({ wrap: FlexWrap.Wrap }) {
-            Text('localhost · 127.0.0.1')
-              .fontFamily('monospace')
-              .fontSize(11)
-              .fontColor(this.palette.inkSecondary)
-              .backgroundColor(this.palette.surfaceElevated)
-              .borderRadius(6)
-              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-              .margin({ right: 6, bottom: 6 })
-
-            ForEach(
-              this.exBypass,
-              (bp: string) => {
+          ForEach(
+            this.exBypass,
+            (bp: string) => {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 Row({ space: 4 }) {
                   Text(bp)
                     .fontFamily('monospace')
@@ -6890,75 +6846,69 @@ struct NetworkRouteView {
                     color: this.palette.accentText,
                   })
                 }
-                .backgroundColor(this.palette.brandAccentSoft)
-                .borderRadius(6)
-                .padding({ left: 8, right: 7, top: 4, bottom: 4 })
-                .margin({ right: 6, bottom: 6 })
-                .onClick(() => {
-                  this.removeExBypassChip(bp);
-                })
-              },
-              (bp: string) => `ex-bp-${bp}`
-            )
-          }
-          .width('100%')
-
-          TextInput({
-            text: this.exBypassDraft,
-            placeholder: this.exBypass.length === 0 ? L('Add host or CIDR…') : L('Add…'),
-          })
-            .height(38)
-            .fontFamily('monospace')
-            .placeholderFont({ size: 12, family: 'sans-serif' })
-            .fontSize(12)
-            .fontColor(this.palette.ink)
-            .backgroundColor(this.palette.bg)
-            .borderRadius(10)
-            .onChange((v: string) => {
-              this.exBypassDraft = v;
-              if (v.includes(',') || v.includes('，') || v.includes(';') || v.includes(' ')) {
-                this.flushExBypass();
               }
-            })
-            .onSubmit(() => {
-              this.flushExBypass();
-            })
+              .backgroundColor(this.palette.brandAccentSoft)
+              .borderRadius(6)
+              .padding({ left: 8, right: 7, top: 4, bottom: 4 })
+              .margin({ right: 6, bottom: 6 })
+              .onClick(() => {
+                this.removeExBypassChip(bp);
+              })
+            },
+            (bp: string) => `ex-bp-${bp}`
+          )
         }
         .width('100%')
 
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(14)
-            .onClick(() => {
-              this.editingExceptionAgent = '';
-            })
-          Button(L('Save'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(14)
-            .onClick(() => {
-              this.saveExceptionCustom();
-            })
-        }
-        .width('100%')
+        TextInput({
+          text: this.exBypassDraft,
+          placeholder: this.exBypass.length === 0 ? L('Add host or CIDR…') : L('Add…'),
+        })
+          .height(38)
+          .fontFamily('monospace')
+          .placeholderFont({ size: 12, family: 'sans-serif' })
+          .fontSize(12)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.bg)
+          .borderRadius(10)
+          .onChange((v: string) => {
+            this.exBypassDraft = v;
+            if (v.includes(',') || v.includes('，') || v.includes(';') || v.includes(' ')) {
+              this.flushExBypass();
+            }
+          })
+          .onSubmit(() => {
+            this.flushExBypass();
+          })
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .width('100%')
+
+      Row({ space: 10 }) {
+        Button(L('Cancel'))
+          .layoutWeight(1)
+          .height(42)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor(this.palette.surfaceElevated)
+          .fontColor(this.palette.ink)
+          .borderRadius(14)
+          .onClick(() => {
+            this.editingExceptionAgent = '';
+          })
+        Button(L('Save'))
+          .layoutWeight(1)
+          .height(42)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor(this.palette.brandAccent)
+          .fontColor($r('app.color.fixed_light_content'))
+          .borderRadius(14)
+          .onClick(() => {
+            this.saveExceptionCustom();
+          })
+      }
+      .width('100%')
     }
     .width('100%')
-    .height('100%')
+    .padding(18)
   }
 }
 
@@ -7476,16 +7426,23 @@ struct ProjectDetailRouteView {
       .width('100%')
       .height('100%')
 
-      if (this.showAddRepoModal && this.findProject() !== null) {
-        this.renderAddRepoSheet()
-      }
-
       if (this.showConfirmRemove && this.findProject() !== null) {
         this.renderConfirmRemoveModal()
       }
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.showAddRepoModal && this.findProject() !== null, this.renderAddRepoSheet(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.showAddRepoModal = false;
+        action.dismiss();
+      },
+    })
   }
 
   @Builder
@@ -7814,17 +7771,21 @@ struct ProjectDetailRouteView {
                     .alignItems(HorizontalAlign.Start)
 
                     if (this.canRemoveMemberFromGroup(this.mustProject(), memberId)) {
-                      Text(L('Take Out'))
-                        .fontSize(12.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.danger)
-                        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-                        .onClick(() => {
-                          const g: ProjectDto | null = this.findProject();
-                          if (g !== null) {
-                            this.removeMemberFromGroup(g, memberId);
-                          }
-                        })
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Text(L('Take Out'))
+                          .fontSize(12.5)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.danger)
+                      }
+                      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+                      .borderRadius(6)
+                      .backgroundColor(Color.Transparent)
+                      .onClick(() => {
+                        const g: ProjectDto | null = this.findProject();
+                        if (g !== null) {
+                          this.removeMemberFromGroup(g, memberId);
+                        }
+                      })
                     }
 
                     if (this.findMachine()?.abilities.includes('project_group_subset')) {
@@ -7930,54 +7891,46 @@ struct ProjectDetailRouteView {
 
   @Builder
   renderAddRepoSheet() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
+    Column({ space: 12 }) {
+      Row() {
+        Text(L('Add Repository…'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          HermeshSymbol({
+            name: 'xmark',
+            sizeVp: 14,
+            color: this.palette.inkSecondary,
+          })
+        }
+        .padding(0)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
+        .backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.showAddRepoModal = false;
         })
+      }
+      .width('100%')
 
-      Column({ space: 12 }) {
-        Row() {
-          Text(L('Add Repository…'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            HermeshSymbol({
-              name: 'xmark',
-              sizeVp: 14,
-              color: this.palette.inkSecondary,
-            })
-          }
-          .padding(0)
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.palette.surfaceElevated)
-          .border({ width: 0.5, color: this.palette.borderSubtle })
-          .accessibilityText(L('Close'))
-          .onClick(() => {
-            this.showAddRepoModal = false;
-          })
-        }
-        .width('100%')
-
-        Column() {
-          ForEach(
-            this.addableReposForGroup(this.mustProject()),
-            (repo: ProjectDto, idx: number) => {
-              Column() {
-                if (idx > 0) {
-                  Divider()
-                    .strokeWidth(0.5)
-                    .color(this.palette.separator)
-                    .margin({ left: 44 })
-                }
+      Column() {
+        ForEach(
+          this.addableReposForGroup(this.mustProject()),
+          (repo: ProjectDto, idx: number) => {
+            Column() {
+              if (idx > 0) {
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
+                  .margin({ left: 44 })
+              }
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 Row({ space: 10 }) {
                   FolderBadgeIconView({
                     sizeVp: 20,
@@ -8001,33 +7954,30 @@ struct ProjectDetailRouteView {
                   .alignItems(HorizontalAlign.Start)
                 }
                 .width('100%')
-                .constraintSize({ minHeight: 48 })
-                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-                .onClick(() => {
-                  const g: ProjectDto | null = this.findProject();
-                  if (g !== null) {
-                    this.addMemberToGroup(g, repo.projectId);
-                  }
-                })
               }
-            },
-            (repo: ProjectDto) => `add-repo-${repo.projectId}-${this.palette.isDark}`
-          )
-        }
-        .width('100%')
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(14)
-        .clip(true)
+              .borderRadius(0)
+              .backgroundColor(Color.Transparent)
+              .width('100%')
+              .constraintSize({ minHeight: 48 })
+              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              .onClick(() => {
+                const g: ProjectDto | null = this.findProject();
+                if (g !== null) {
+                  this.addMemberToGroup(g, repo.projectId);
+                }
+              })
+            }
+          },
+          (repo: ProjectDto) => `add-repo-${repo.projectId}-${this.palette.isDark}`
+        )
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .width('100%')
+      .backgroundColor(this.palette.surfaceElevated)
+      .borderRadius(14)
+      .clip(true)
     }
     .width('100%')
-    .height('100%')
+    .padding(18)
   }
 
   @Builder
@@ -8586,10 +8536,6 @@ struct StorageRouteView {
         this.renderCleanCacheModal()
       }
 
-      if (this.detailWorkspace !== null) {
-        this.renderWorktreeDetailModal()
-      }
-
       if (this.forceConfirmWorkspace !== null) {
         this.renderForceConfirmModal()
       }
@@ -8600,6 +8546,17 @@ struct StorageRouteView {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.detailWorkspace !== null, this.renderWorktreeDetailModal(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.detailWorkspace = null;
+        action.dismiss();
+      },
+    })
   }
 
   @Builder
@@ -8977,14 +8934,19 @@ struct StorageRouteView {
                 .fontFeature('"tnum" 1')
                 .layoutWeight(1)
 
-              Text(this.selectMode ? L('Done') : L('Select'))
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  this.selectMode = !this.selectMode;
-                  this.selectedIds = [];
-                })
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Text(this.selectMode ? L('Done') : L('Select'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .backgroundColor(Color.Transparent)
+              .onClick(() => {
+                this.selectMode = !this.selectMode;
+                this.selectedIds = [];
+              })
             }
             .width('100%')
             .padding({ left: 4, right: 4 })
@@ -9343,21 +9305,13 @@ struct StorageRouteView {
 
   @Builder
   renderWorktreeDetailModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.detailWorkspace = null;
-        })
-
+    if (this.detailWorkspace !== null) {
       Column({ space: 12 }) {
         Row({ space: 8 }) {
           Text(
-            this.detailWorkspace!.title.length > 0
-              ? this.detailWorkspace!.title
-              : this.detailWorkspace!.sessionId
+            this.detailWorkspace.title.length > 0
+              ? this.detailWorkspace.title
+              : this.detailWorkspace.sessionId
           )
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
@@ -9387,14 +9341,14 @@ struct StorageRouteView {
         .width('100%')
 
         Column() {
-          if (this.detailWorkspace!.projectId.length > 0) {
+          if (this.detailWorkspace.projectId.length > 0) {
             Button({ type: ButtonType.Normal, stateEffect: true }) {
               Row() {
                 Text(L('Project'))
                   .fontSize(13.5)
                   .fontColor(this.palette.inkSecondary)
                   .layoutWeight(1)
-                Text(this.detailWorkspace!.projectId)
+                Text(this.detailWorkspace.projectId)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink)
@@ -9425,13 +9379,13 @@ struct StorageRouteView {
               .margin({ left: 14 })
           }
 
-          if (this.detailWorkspace!.branch.length > 0) {
+          if (this.detailWorkspace.branch.length > 0) {
             Row() {
               Text(L('Branch'))
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
                 .layoutWeight(1)
-              Text(this.detailWorkspace!.branch)
+              Text(this.detailWorkspace.branch)
                 .fontFamily('monospace')
                 .fontSize(12.5)
                 .fontColor(this.palette.ink)
@@ -9453,8 +9407,8 @@ struct StorageRouteView {
               .fontColor(this.palette.inkSecondary)
               .layoutWeight(1)
             Text(
-              this.detailWorkspace!.sizeError.length === 0
-                ? formatBytesText(this.detailWorkspace!.sizeBytes)
+              this.detailWorkspace.sizeError.length === 0
+                ? formatBytesText(this.detailWorkspace.sizeBytes)
                 : '—'
             )
               .fontSize(13.5)
@@ -9469,13 +9423,13 @@ struct StorageRouteView {
         .borderRadius(14)
         .clip(true)
 
-        if (this.detailWorkspace!.path.length > 0) {
+        if (this.detailWorkspace.path.length > 0) {
           Column({ space: 4 }) {
             Text(L('Path'))
               .fontSize(12)
               .fontColor(this.palette.inkSecondary)
               .width('100%')
-            Text(this.detailWorkspace!.path)
+            Text(this.detailWorkspace.path)
               .fontFamily('monospace')
               .fontSize(11.5)
               .fontColor(this.palette.inkSecondary)
@@ -9494,19 +9448,19 @@ struct StorageRouteView {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.palette.inkSecondary)
             .width('100%')
-          Text(this.worktreeDetailExplanation(this.detailWorkspace!))
+          Text(this.worktreeDetailExplanation(this.detailWorkspace))
             .fontSize(12.5)
             .fontColor(
-              this.detailWorkspace!.blockReason.length === 0 ||
-                this.detailWorkspace!.blockReason === 'busy'
+              this.detailWorkspace.blockReason.length === 0 ||
+                this.detailWorkspace.blockReason === 'busy'
                 ? this.palette.inkSecondary
-                : '#FF9500'
+                : this.palette.indicatorOrange
             )
             .width('100%')
         }
         .width('100%')
 
-        if (this.hasSessionInWorld(this.detailWorkspace!.sessionId)) {
+        if (this.hasSessionInWorld(this.detailWorkspace.sessionId)) {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             Row({ space: 8 }) {
               HermeshSymbol({
@@ -9536,16 +9490,16 @@ struct StorageRouteView {
           })
         }
 
-        if (this.detailWorkspace!.blockReason !== 'busy') {
+        if (this.detailWorkspace.blockReason !== 'busy') {
           Button(
-            this.detailWorkspace!.blockReason.length === 0
-              ? L('Release Worktree (%@)', formatBytesText(this.detailWorkspace!.sizeBytes))
-              : this.detailWorkspace!.blockReason === 'unverified'
+            this.detailWorkspace.blockReason.length === 0
+              ? L('Release Worktree (%@)', formatBytesText(this.detailWorkspace.sizeBytes))
+              : this.detailWorkspace.blockReason === 'unverified'
                 ? L(
                     'Delete Unverified Directory (%@)',
-                    formatBytesText(this.detailWorkspace!.sizeBytes)
+                    formatBytesText(this.detailWorkspace.sizeBytes)
                   )
-                : L('Force Release Worktree (%@)', formatBytesText(this.detailWorkspace!.sizeBytes))
+                : L('Force Release Worktree (%@)', formatBytesText(this.detailWorkspace.sizeBytes))
           )
             .width('100%')
             .height(44)
@@ -9566,15 +9520,9 @@ struct StorageRouteView {
             })
         }
       }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
+      .width('100%')
       .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -10235,16 +10183,23 @@ struct GrantDetailRouteView {
       .width('100%')
       .height('100%')
 
-      if (this.showRenameModal && this.getDetail() !== null) {
-        this.renderRenameDialog()
-      }
-
       if (this.showDisconnectModal && this.getDetail() !== null) {
         this.renderDisconnectDialog()
       }
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.showRenameModal && this.getDetail() !== null, this.renderRenameDialog(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.showRenameModal = false;
+        action.dismiss();
+      },
+    })
   }
 
   @Builder
@@ -10278,17 +10233,22 @@ struct GrantDetailRouteView {
             }
           }
 
-          Text(L('Rename…'))
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .onClick(() => {
-              const d: GrantDetailDto | null = this.getDetail();
-              if (d !== null) {
-                this.draftLabel = this.displayLabel(d.grant.label);
-                this.showRenameModal = true;
-              }
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Rename…'))
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .borderRadius(8)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            const d: GrantDetailDto | null = this.getDetail();
+            if (d !== null) {
+              this.draftLabel = this.displayLabel(d.grant.label);
+              this.showRenameModal = true;
+            }
+          })
 
           Text(
             this.mustDetail().grant.herMachineId.length > 0
@@ -10609,90 +10569,74 @@ struct GrantDetailRouteView {
 
   @Builder
   renderRenameDialog() {
-    Stack() {
-      Column()
+    Column({ space: 12 }) {
+      Text(L('Rename This Agent'))
+        .fontSize(17)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.palette.ink)
+        .textAlign(TextAlign.Center)
+
+      Text(
+        L(
+          'The name you know it by, here and on your other devices; other agents see it too. Naming it after a known app (Grok Bot, Claude) shows that app’s icon.'
+        )
+      )
+        .fontSize(12.5)
+        .fontColor(this.palette.inkSecondary)
+        .textAlign(TextAlign.Center)
         .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.showRenameModal = false;
+
+      TextInput({ text: this.draftLabel, placeholder: L('Name') })
+        .height(44)
+        .fontSize(15)
+        .fontColor(this.palette.ink)
+        .backgroundColor(this.palette.bg)
+        .borderRadius(12)
+        .onChange((v: string) => {
+          this.draftLabel = v;
         })
 
-      Column({ space: 12 }) {
-        Text(L('Rename This Agent'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
+      Row({ space: 10 }) {
+        Button(L('Cancel'))
+          .layoutWeight(1)
+          .height(42)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-
-        Text(
-          L(
-            'The name you know it by, here and on your other devices; other agents see it too. Naming it after a known app (Grok Bot, Claude) shows that app’s icon.'
-          )
-        )
-          .fontSize(12.5)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
-
-        TextInput({ text: this.draftLabel, placeholder: L('Name') })
-          .height(44)
-          .fontSize(15)
-          .fontColor(this.palette.ink)
-          .backgroundColor(this.palette.bg)
-          .borderRadius(12)
-          .onChange((v: string) => {
-            this.draftLabel = v;
+          .borderRadius(14)
+          .onClick(() => {
+            this.showRenameModal = false;
           })
-
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(14)
-            .onClick(() => {
-              this.showRenameModal = false;
-            })
-          Button(L('Rename'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(14)
-            .enabled(this.draftLabel.trim().length > 0)
-            .onClick(() => {
-              const nextName: string = this.draftLabel.trim();
-              const d: GrantDetailDto | null = this.getDetail();
-              this.showRenameModal = false;
-              const eng = AppStore.instance.getEngine();
-              if (
-                eng !== null &&
-                d !== null &&
-                nextName.length > 0 &&
-                nextName !== d.grant.label &&
-                nextName !== this.displayLabel(d.grant.label)
-              ) {
-                eng.renameGrantLabel(d.grant.grantId, nextName).catch((e: Error) => {
-                  AppStore.instance.showProblem(e.message);
-                });
-              }
-            })
-        }
-        .width('100%')
+        Button(L('Rename'))
+          .layoutWeight(1)
+          .height(42)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor(this.palette.brandAccent)
+          .fontColor($r('app.color.fixed_light_content'))
+          .borderRadius(14)
+          .enabled(this.draftLabel.trim().length > 0)
+          .onClick(() => {
+            const nextName: string = this.draftLabel.trim();
+            const d: GrantDetailDto | null = this.getDetail();
+            this.showRenameModal = false;
+            const eng = AppStore.instance.getEngine();
+            if (
+              eng !== null &&
+              d !== null &&
+              nextName.length > 0 &&
+              nextName !== d.grant.label &&
+              nextName !== this.displayLabel(d.grant.label)
+            ) {
+              eng.renameGrantLabel(d.grant.grantId, nextName).catch((e: Error) => {
+                AppStore.instance.showProblem(e.message);
+              });
+            }
+          })
       }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.borderSubtle })
+      .width('100%')
     }
     .width('100%')
-    .height('100%')
+    .padding(20)
   }
 
   @Builder

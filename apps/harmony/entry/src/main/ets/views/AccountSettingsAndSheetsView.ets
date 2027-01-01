@@ -1230,7 +1230,7 @@ struct AccountSettingsRootPane {
               TrustedShieldGlyphView({
                 sizeVp: 15,
                 color: this.palette.success,
-                checkColor: '#FFFFFF',
+                checkColor: this.palette.fixedLight,
               })
             }
           }
@@ -2492,13 +2492,18 @@ struct SharingSettingsRoutePane {
           .fontColor(this.palette.inkSecondary)
         Blank()
         if (grp.shares.length > 1) {
-          Text(L('Stop Sharing All'))
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.danger)
-            .onClick(() => {
-              this.promptStopSharingAll(grp);
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Stop Sharing All'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger)
+          }
+          .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.promptStopSharingAll(grp);
+          })
         }
       }
       .width('100%')
@@ -2543,14 +2548,19 @@ struct SharingSettingsRoutePane {
           AppStore.instance.openSessionById(entry.sessionId, entry.machineId, false);
         })
 
-        Text(L('Stop Sharing'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.danger)
-          .onClick(() => {
-            this.revokingPersonName = entry.personName;
-            this.revokingShareIds = [entry.shareId];
-          })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text(L('Stop Sharing'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.danger)
+        }
+        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+        .borderRadius(6)
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.revokingPersonName = entry.personName;
+          this.revokingShareIds = [entry.shareId];
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -2634,13 +2644,18 @@ struct SharingSettingsRoutePane {
           AppStore.instance.openSessionById(item.sessionId, item.machineId, false);
         })
 
-        Text(L('Remove'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.danger)
-          .onClick(() => {
-            this.leavingItem = item;
-          })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text(L('Remove'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.danger)
+        }
+        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+        .borderRadius(6)
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.leavingItem = item;
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -2909,7 +2924,7 @@ struct TrustedDevicesRoutePane {
             TrustedShieldGlyphView({
               sizeVp: 14,
               color: this.palette.success,
-              checkColor: '#FFFFFF',
+              checkColor: this.palette.fixedLight,
             })
           }
           Text(this.deviceRoleSubtitle(d))
@@ -3073,42 +3088,49 @@ struct AppearanceRoutePane {
 
   @Builder
   renderAppearanceCard(tag: string, title: string) {
-    Column({ space: 8 }) {
-      // Miniature Phone Preview
-      Row() {
-        if (tag === 'system') {
-          this.renderMiniHalf('#F2F2F7', '#FFFFFF', '#AEAEB2', true)
-          this.renderMiniHalf('#0B0B0D', '#222227', '#6E6E73', false)
-        } else if (tag === 'dark') {
-          this.renderMiniFull('#0B0B0D', '#222227', '#6E6E73')
-        } else {
-          this.renderMiniFull('#F2F2F7', '#FFFFFF', '#AEAEB2')
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 8 }) {
+        // Miniature Phone Preview
+        Row() {
+          if (tag === 'system') {
+            this.renderMiniHalf('#F2F2F7', '#FFFFFF', '#AEAEB2', true)
+            this.renderMiniHalf('#0B0B0D', '#222227', '#6E6E73', false)
+          } else if (tag === 'dark') {
+            this.renderMiniFull('#0B0B0D', '#222227', '#6E6E73')
+          } else {
+            this.renderMiniFull('#F2F2F7', '#FFFFFF', '#AEAEB2')
+          }
         }
+        .width(68)
+        .height(80)
+        .borderRadius(14)
+        .clip(true)
+        .border({
+          width: this.currentMode === tag ? 2.5 : 1,
+          color: this.currentMode === tag ? this.palette.brandAccent : this.palette.border,
+        })
+
+        Text(title)
+          .fontSize(13.5)
+          .fontWeight(this.currentMode === tag ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.palette.ink)
+
+        Radio({ value: tag, group: 'appearance-mode' })
+          .checked(this.currentMode === tag)
+          .radioStyle({ checkedBackgroundColor: this.palette.brandAccent })
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
       }
-      .width(68)
-      .height(80)
-      .borderRadius(14)
-      .clip(true)
-      .border({
-        width: this.currentMode === tag ? 2.5 : 1,
-        color: this.currentMode === tag ? this.palette.brandAccent : this.palette.border,
-      })
-
-      Text(title)
-        .fontSize(13.5)
-        .fontWeight(this.currentMode === tag ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.palette.ink)
-
-      Radio({ value: tag, group: 'appearance-mode' })
-        .checked(this.currentMode === tag)
-        .radioStyle({ checkedBackgroundColor: this.palette.brandAccent })
-        .width(20)
-        .height(20)
-        .margin(0)
-        .hitTestBehavior(HitTestMode.None)
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
     }
     .layoutWeight(1)
-    .alignItems(HorizontalAlign.Center)
+    .padding(0)
+    .borderRadius(14)
+    .backgroundColor(Color.Transparent)
+    .accessibilitySelected(this.currentMode === tag)
     .onClick(() => {
       this.selectMode(tag);
     })
@@ -3511,70 +3533,23 @@ struct NotificationsRoutePane {
     .height('100%')
 
     if (this.asksOnlyInUse) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor($r('app.color.scrim'))
-          .onClick(() => {
-            this.asksOnlyInUse = false;
-            this.onlyInUseToggleOn = this.prefs.onlyInUse;
-          })
-
-        Column({ space: 14 }) {
-          Text(L('Turn On “Only Notify the Device in Use”?'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .textAlign(TextAlign.Center)
-
-          Text(
-            L('To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.')
-          )
-            .fontSize(13.5)
-            .lineHeight(19)
-            .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
-
-          Row({ space: 10 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(21)
-              .onClick(() => {
-                this.asksOnlyInUse = false;
-                this.onlyInUseToggleOn = this.prefs.onlyInUse;
-              })
-
-            Button(L('Turn On (Only Notify the Device in Use)'))
-              .layoutWeight(1)
-              .height(42)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.brandAccent)
-              .fontColor($r('app.color.fixed_light_content'))
-              .borderRadius(21)
-              .onClick(() => {
-                this.asksOnlyInUse = false;
-                this.setOnlyInUse(true);
-              })
-          }
-          .width('100%')
-        }
-        .width('86%')
-        .constraintSize({ maxWidth: 320 })
-        .padding(20)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(22)
-        .border({ width: 0.5, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: 10 })
-      }
-      .width('100%')
-      .height('100%')
+      NativeConfirmDialogHost({
+        title: L('Turn On “Only Notify the Device in Use”?'),
+        message: L(
+          'To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.'
+        ),
+        confirmLabel: L('Turn On (Only Notify the Device in Use)'),
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.asksOnlyInUse = false;
+          this.setOnlyInUse(true);
+        },
+        onCancel: () => {
+          this.asksOnlyInUse = false;
+          this.onlyInUseToggleOn = this.prefs.onlyInUse;
+        },
+      })
     }
     }
     .width('100%')
@@ -4203,13 +4178,18 @@ struct NetworkDiagnosticsRoutePane {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecondary)
               Blank()
-              Text(L('Refresh'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  this.refreshDiagnosticsLog();
-                })
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Text(L('Refresh'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .backgroundColor(Color.Transparent)
+              .onClick(() => {
+                this.refreshDiagnosticsLog();
+              })
             }
             .width('100%')
             .padding({ left: 12, right: 12 })
@@ -4405,7 +4385,7 @@ struct NetworkDiagnosticsRoutePane {
                 TrustedShieldGlyphView({
                   sizeVp: 14,
                   color: this.palette.success,
-                  checkColor: '#FFFFFF',
+                  checkColor: this.palette.fixedLight,
                 })
               }
             }
@@ -5560,26 +5540,31 @@ struct AddMachineSheetPane {
 
   @Builder
   renderOsTile(tag: string, label: string) {
-    Column({ space: 7 }) {
-      HermeshSymbol({
-        name: this.osSymbolForTag(tag),
-        sizeVp: 22,
-        color: this.osKind === tag ? this.palette.brandAccent : this.palette.inkSecondary,
-      })
-      Text(label)
-        .fontSize(13)
-        .fontWeight(this.osKind === tag ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.osKind === tag ? this.palette.ink : this.palette.inkSecondary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 7 }) {
+        HermeshSymbol({
+          name: this.osSymbolForTag(tag),
+          sizeVp: 22,
+          color: this.osKind === tag ? this.palette.brandAccent : this.palette.inkSecondary,
+        })
+        Text(label)
+          .fontSize(13)
+          .fontWeight(this.osKind === tag ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.osKind === tag ? this.palette.ink : this.palette.inkSecondary)
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(72)
-    .justifyContent(FlexAlign.Center)
     .backgroundColor(this.osKind === tag ? this.palette.surface : this.palette.surfaceElevated)
     .borderRadius(18)
     .border({
       width: this.osKind === tag ? 1.5 : 0.5,
       color: this.osKind === tag ? this.palette.brandAccent : this.palette.border,
     })
+    .accessibilitySelected(this.osKind === tag)
     .onClick(() => {
       this.osKind = tag;
       this.forThisDevice = false;
@@ -6776,172 +6761,6 @@ struct AddProjectSheetPane {
         this.renderProjectFormView()
       }
 
-      // Type a Path Modal
-      if (this.typePathModalOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor($r('app.color.scrim'))
-            .onClick(() => {
-              this.typePathModalOpen = false;
-            })
-          Column({ space: 12 }) {
-            Text(L('Type a Path'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Text(L('A folder on %@.', this.currentMachineName()))
-              .fontSize(13)
-              .fontColor(this.palette.inkSecondary)
-            TextInput({ text: this.typedPathDraft, placeholder: this.pathPlaceholder() })
-              .height(44)
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.inkTertiary)
-              .placeholderFont({ size: 14, family: 'sans-serif' })
-              .backgroundColor(this.palette.bg)
-              .borderRadius(12)
-              .onChange((v: string) => {
-                this.typedPathDraft = v;
-              })
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.typePathModalOpen = false;
-                })
-              Button(L('Go'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor($r('app.color.fixed_light_content'))
-                .borderRadius(21)
-                .enabled(this.typedPathDraft.trim().length > 0)
-                .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
-                .onClick(() => {
-                  this.submitTypedPathModal();
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
-      }
-
-      // New Folder Modal (with gitInit switch)
-      if (this.newFolderModalOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor($r('app.color.scrim'))
-            .onClick(() => {
-              if (!this.creatingFolder) {
-                this.newFolderModalOpen = false;
-              }
-            })
-          Column({ space: 12 }) {
-            Text(L('New Folder'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Text(
-              L(
-                'In %@ on %@. A git repository can give each session its own worktree.',
-                folderDisplayName(this.browsePath),
-                this.currentMachineName()
-              )
-            )
-              .fontSize(12.5)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-
-            TextInput({ text: this.newFolderName, placeholder: L('Folder name') })
-              .height(44)
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.inkTertiary)
-              .placeholderFont({ size: 14.5, family: 'sans-serif' })
-              .backgroundColor(this.palette.bg)
-              .borderRadius(12)
-              .onChange((v: string) => {
-                this.newFolderName = v;
-              })
-              .onSubmit(() => {
-                if (!this.creatingFolder && this.newFolderName.trim().length > 0) {
-                  this.createFolderAndEnter(true);
-                }
-              })
-
-            Column({ space: 8 }) {
-              Button(L('Create Git Repository'))
-                .width('100%')
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor($r('app.color.fixed_light_content'))
-                .borderRadius(21)
-                .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
-                .onClick(() => {
-                  this.createFolderAndEnter(true);
-                })
-
-              Button(L('Create Empty Folder'))
-                .width('100%')
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
-                .onClick(() => {
-                  this.createFolderAndEnter(false);
-                })
-
-              Button(L('Cancel'))
-                .width('100%')
-                .height(38)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor('transparent')
-                .fontColor(this.palette.inkSecondary)
-                .borderRadius(19)
-                .enabled(!this.creatingFolder)
-                .onClick(() => {
-                  this.newFolderModalOpen = false;
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 390 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
-      }
-
       // macOS Protected Folder Confirmation
       if (this.protectedPromptFolder !== null) {
         this.renderProtectedFolderModal()
@@ -6949,6 +6768,152 @@ struct AddProjectSheetPane {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.typePathModalOpen || this.newFolderModalOpen, this.renderAddProjectModalSheet(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        if (this.newFolderModalOpen && this.creatingFolder) return;
+        this.typePathModalOpen = false;
+        this.newFolderModalOpen = false;
+        action.dismiss();
+      },
+    })
+  }
+
+  @Builder
+  renderAddProjectModalSheet() {
+    if (this.typePathModalOpen) {
+      Column({ space: 12 }) {
+        Text(L('Type a Path'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(L('A folder on %@.', this.currentMachineName()))
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+        TextInput({ text: this.typedPathDraft, placeholder: this.pathPlaceholder() })
+          .height(44)
+          .fontSize(14)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .placeholderFont({ size: 14, family: 'sans-serif' })
+          .backgroundColor(this.palette.bg)
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.typedPathDraft = v;
+          })
+        Row({ space: 10 }) {
+          Button(L('Cancel'))
+            .layoutWeight(1)
+            .height(42)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(21)
+            .onClick(() => {
+              this.typePathModalOpen = false;
+            })
+          Button(L('Go'))
+            .layoutWeight(1)
+            .height(42)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
+            .borderRadius(21)
+            .enabled(this.typedPathDraft.trim().length > 0)
+            .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.submitTypedPathModal();
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(20)
+    } else if (this.newFolderModalOpen) {
+      Column({ space: 12 }) {
+        Text(L('New Folder'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(
+          L(
+            'In %@ on %@. A git repository can give each session its own worktree.',
+            folderDisplayName(this.browsePath),
+            this.currentMachineName()
+          )
+        )
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+
+        TextInput({ text: this.newFolderName, placeholder: L('Folder name') })
+          .height(44)
+          .fontSize(14.5)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .placeholderFont({ size: 14.5, family: 'sans-serif' })
+          .backgroundColor(this.palette.bg)
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.newFolderName = v;
+          })
+          .onSubmit(() => {
+            if (!this.creatingFolder && this.newFolderName.trim().length > 0) {
+              this.createFolderAndEnter(true);
+            }
+          })
+
+        Column({ space: 8 }) {
+          Button(L('Create Git Repository'))
+            .width('100%')
+            .height(42)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
+            .borderRadius(21)
+            .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
+            .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.createFolderAndEnter(true);
+            })
+
+          Button(L('Create Empty Folder'))
+            .width('100%')
+            .height(42)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(21)
+            .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
+            .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.createFolderAndEnter(false);
+            })
+
+          Button(L('Cancel'))
+            .width('100%')
+            .height(38)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(Color.Transparent)
+            .fontColor(this.palette.inkSecondary)
+            .borderRadius(19)
+            .enabled(!this.creatingFolder)
+            .onClick(() => {
+              this.newFolderModalOpen = false;
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(20)
+    }
   }
 
   @Builder
@@ -7451,30 +7416,32 @@ struct AddProjectSheetPane {
 
   @Builder
   renderMachineChip(m: MachineDto) {
-    Row({ space: 6 }) {
-      Row()
-        .width(7)
-        .height(7)
-        .borderRadius(3.5)
-        .backgroundColor(
-          this.selectedMachineId === m.machineId
-            ? '#FFFFFF'
-            : m.online
-              ? this.palette.success
-              : this.palette.inkTertiary
-        )
-      Text(m.name.length > 0 ? m.name : m.machineId)
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.selectedMachineId === m.machineId ? this.palette.fixedLight : this.palette.ink)
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Row({ space: 6 }) {
+        Row()
+          .width(7)
+          .height(7)
+          .borderRadius(3.5)
+          .backgroundColor(
+            this.selectedMachineId === m.machineId
+              ? this.palette.fixedLight
+              : m.online
+                ? this.palette.success
+                : this.palette.inkTertiary
+          )
+        Text(m.name.length > 0 ? m.name : m.machineId)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.selectedMachineId === m.machineId ? this.palette.fixedLight : this.palette.ink)
+      }
     }
     .padding({ left: 13, right: 13, top: 8, bottom: 8 })
     .backgroundColor(this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.surface)
-    .borderRadius(999)
     .border({
       width: 0.5,
       color: this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.border,
     })
+    .accessibilitySelected(this.selectedMachineId === m.machineId)
     .onClick(() => {
       if (this.selectedMachineId !== m.machineId) {
         this.selectedMachineId = m.machineId;
@@ -7592,24 +7559,25 @@ struct AddProjectSheetPane {
 
       Scroll() {
         Row({ space: 8 }) {
-          Text(
+          Button(
             L(
               'Current branch (%@)',
               this.chosenListing !== null && this.chosenListing.branch.length > 0
                 ? this.chosenListing.branch
                 : 'HEAD'
-            )
+            ),
+            { type: ButtonType.Capsule, stateEffect: true }
           )
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.defaultBranch.length === 0 ? this.palette.fixedLight : this.palette.ink)
             .backgroundColor(this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.surface)
-            .borderRadius(999)
             .border({
               width: 0.5,
               color: this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.border,
             })
             .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+            .accessibilitySelected(this.defaultBranch.length === 0)
             .onClick(() => {
               this.defaultBranch = '';
             })
@@ -7617,17 +7585,17 @@ struct AddProjectSheetPane {
           ForEach(
             this.chosenListing !== null ? this.chosenListing.branches : [],
             (br: string) => {
-              Text(br)
+              Button(br, { type: ButtonType.Capsule, stateEffect: true })
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.defaultBranch === br ? this.palette.fixedLight : this.palette.ink)
                 .backgroundColor(this.defaultBranch === br ? this.palette.brandAccent : this.palette.surface)
-                .borderRadius(999)
                 .border({
                   width: 0.5,
                   color: this.defaultBranch === br ? this.palette.brandAccent : this.palette.border,
                 })
                 .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+                .accessibilitySelected(this.defaultBranch === br)
                 .onClick(() => {
                   this.defaultBranch = br;
                 })
@@ -7755,14 +7723,19 @@ struct AddProjectSheetPane {
           .scrollBar(BarState.Off)
           .layoutWeight(1)
 
-          Text(L('Type a Path…'))
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .onClick(() => {
-              this.typedPathDraft = this.browsePath;
-              this.typePathModalOpen = true;
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Type a Path…'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
+          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .borderRadius(6)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.typedPathDraft = this.browsePath;
+            this.typePathModalOpen = true;
+          })
         }
         .width('100%')
 
@@ -7875,16 +7848,21 @@ struct AddProjectSheetPane {
   @Builder
   renderBreadcrumbChip(crumb: FolderBreadcrumb) {
     Row({ space: 4 }) {
-      Text(crumb.label)
-        .fontSize(13)
-        .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(crumb.isCurrent ? this.palette.ink : this.palette.inkSecondary)
-        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-        .onClick(() => {
-          if (!crumb.isCurrent) {
-            this.browseTo(crumb.targetPath);
-          }
-        })
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Text(crumb.label)
+          .fontSize(13)
+          .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(crumb.isCurrent ? this.palette.ink : this.palette.inkSecondary)
+      }
+      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+      .borderRadius(6)
+      .backgroundColor(Color.Transparent)
+      .enabled(!crumb.isCurrent)
+      .onClick(() => {
+        if (!crumb.isCurrent) {
+          this.browseTo(crumb.targetPath);
+        }
+      })
       if (!crumb.isCurrent) {
         HermeshSymbol({
           name: 'chevron.right',
@@ -8014,62 +7992,22 @@ struct AddProjectSheetPane {
 
   @Builder
   renderProtectedFolderModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim'))
-        .onClick(() => {
-          this.protectedPromptFolder = null;
-        })
-      Column({ space: 14 }) {
-        Text(L('Open “%@”?', this.protectedPromptFolder !== null ? this.protectedPromptFolder.name : ''))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-        Text(
-          L(
-            'macOS asks on %@ whether Hermesh may read this folder. Someone at that Mac has to click Allow.',
-            this.currentMachineName()
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.protectedPromptFolder = null;
-            })
-          Button(L('Open'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(21)
-            .onClick(() => {
-              this.confirmOpenProtectedFolder();
-            })
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Open “%@”?', this.protectedPromptFolder !== null ? this.protectedPromptFolder.name : ''),
+      message: L(
+        'macOS asks on %@ whether Hermesh may read this folder. Someone at that Mac has to click Allow.',
+        this.currentMachineName()
+      ),
+      confirmLabel: L('Open'),
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.confirmOpenProtectedFolder();
+      },
+      onCancel: () => {
+        this.protectedPromptFolder = null;
+      },
+    })
   }
 }
 
@@ -9091,7 +9029,7 @@ struct GrantScopeSheetPane {
           TrustedShieldGlyphView({
             sizeVp: 13,
             color: this.palette.success,
-            checkColor: '#FFFFFF',
+            checkColor: this.palette.fixedLight,
           })
         }
       }
@@ -9690,61 +9628,22 @@ struct ClientWakeSheetPane {
       .width('100%')
 
       if (this.confirmStopOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor($r('app.color.scrim'))
-            .onClick(() => {
-              this.confirmStopOpen = false;
-            })
-          Column({ space: 14 }) {
-            Text(L('Stop waking %@?', this.doorbellWho()))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-            Text(L('Hermesh stops calling its webhook. Its messages still wait for it.'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.confirmStopOpen = false;
-                })
-              Button(L('Stop Waking'))
-                .layoutWeight(1)
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.danger)
-                .fontColor($r('app.color.fixed_light_content'))
-                .borderRadius(21)
-                .enabled(!this.busy)
-                .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
-                .onClick(() => {
-                  this.stopWakingNow();
-                })
+        NativeConfirmDialogHost({
+          title: L('Stop waking %@?', this.doorbellWho()),
+          message: L('Hermesh stops calling its webhook. Its messages still wait for it.'),
+          confirmLabel: L('Stop Waking'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.busy) {
+              this.stopWakingNow();
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 370 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmStopOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -10436,7 +10335,7 @@ struct ConnectAgentSheetPane {
                   TrustedShieldGlyphView({
                     sizeVp: 15,
                     color: this.palette.success,
-                    checkColor: '#FFFFFF',
+                    checkColor: this.palette.fixedLight,
                   })
                 } else {
                   HermeshSymbol({
@@ -10565,13 +10464,18 @@ struct ConnectAgentSheetPane {
                   Text(L('In claude.ai or the Claude mobile app?'))
                     .fontSize(12)
                     .fontColor(this.palette.inkSecondary)
-                  Text(L('Use MCP'))
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
-                    .onClick(() => {
-                      this.connectMethod = 'mcp';
-                    })
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Text(L('Use MCP'))
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+                  .borderRadius(6)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.connectMethod = 'mcp';
+                  })
                 }
                 .width('100%')
               } else if (
@@ -10584,13 +10488,18 @@ struct ConnectAgentSheetPane {
                   Text(L('Can it run shell commands?'))
                     .fontSize(12)
                     .fontColor(this.palette.inkSecondary)
-                  Text(L('Use the CLI'))
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
-                    .onClick(() => {
-                      this.connectMethod = 'cli';
-                    })
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Text(L('Use the CLI'))
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+                  .borderRadius(6)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.connectMethod = 'cli';
+                  })
                 }
                 .width('100%')
               }
@@ -10701,42 +10610,49 @@ struct ConnectAgentSheetPane {
 
   @Builder
   renderPersonalAgentTile(spec: PersonalAgentSpec) {
-    Column({ space: 5 }) {
-      Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 5 }) {
         Column() {
-          AgentLogoView({
-            agentId: spec.logoId.length > 0 ? spec.logoId : spec.name,
-            sizeVp: 44,
-            isDark: this.palette.isDark,
-          })
+          Column() {
+            AgentLogoView({
+              agentId: spec.logoId.length > 0 ? spec.logoId : spec.name,
+              sizeVp: 44,
+              isDark: this.palette.isDark,
+            })
+          }
+          .grayscale(this.isAgentBlocked(spec) ? 1 : 0)
+          .opacity(this.isAgentBlocked(spec) ? 0.42 : 1.0)
         }
-        .grayscale(this.isAgentBlocked(spec) ? 1 : 0)
-        .opacity(this.isAgentBlocked(spec) ? 0.42 : 1.0)
-      }
-      .padding(3)
-      .borderRadius(15)
-      .border({
-        width: this.selectedAgentId === spec.id ? 2 : 0,
-        color: this.isAgentBlocked(spec) ? this.palette.inkSecondary : this.palette.brandAccent,
-      })
+        .padding(3)
+        .borderRadius(15)
+        .border({
+          width: this.selectedAgentId === spec.id ? 2 : 0,
+          color: this.isAgentBlocked(spec) ? this.palette.inkSecondary : this.palette.brandAccent,
+        })
 
-      if (this.isAgentBlocked(spec)) {
-        Text(spec.onlyMode === 'mcp' ? L('MCP only') : L('Use CLI'))
-          .fontSize(9.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.inkSecondary)
+        if (this.isAgentBlocked(spec)) {
+          Text(spec.onlyMode === 'mcp' ? L('MCP only') : L('Use CLI'))
+            .fontSize(9.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
+
+        Text(this.agentDisplayName(spec))
+          .fontSize(11)
+          .fontWeight(this.selectedAgentId === spec.id ? FontWeight.Bold : FontWeight.Regular)
+          .fontColor(this.selectedAgentId === spec.id ? this.palette.ink : this.palette.inkSecondary)
           .maxLines(1)
+          .textAlign(TextAlign.Center)
       }
-
-      Text(this.agentDisplayName(spec))
-        .fontSize(11)
-        .fontWeight(this.selectedAgentId === spec.id ? FontWeight.Bold : FontWeight.Regular)
-        .fontColor(this.selectedAgentId === spec.id ? this.palette.ink : this.palette.inkSecondary)
-        .maxLines(1)
-        .textAlign(TextAlign.Center)
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
     }
+    .padding({ top: 4, bottom: 4, left: 2, right: 2 })
+    .borderRadius(14)
+    .backgroundColor(Color.Transparent)
     .layoutWeight(1)
-    .alignItems(HorizontalAlign.Center)
+    .accessibilitySelected(this.selectedAgentId === spec.id)
     .onClick(() => {
       this.selectedAgentId = spec.id;
     })

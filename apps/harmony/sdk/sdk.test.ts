@@ -10605,3 +10605,66 @@ describe("Harmony API 26 theme resources", () => {
     }
   });
 });
+
+describe("Harmony API 26 native settings, environments and Her sub-pages (N11-N13)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+
+  test("N11-N13 replace hand-drawn scrim modals with native dialogs and bindSheet while preserving busy guards", () => {
+    const n11 = read("views/AccountSettingsAndSheetsView.ets");
+    const n12 = read("views/EnvironmentsGrantsAccountView.ets");
+    const n13 = read("views/HerSubPagesView.ets");
+
+    for (const [name, src] of [["N11", n11], ["N12", n12], ["N13", n13]]) {
+      assert.doesNotMatch(src, /\$r\('app\.color\.scrim'\)/, `${name} should not have hand-drawn scrim overlays`);
+      assert.match(src, /\.bindSheet\(/, `${name} should host local sheets with native bindSheet`);
+    }
+
+    // N11 confirm dialogs & creatingFolder busy guard
+    assert.match(n11, /if \(this\.asksOnlyInUse\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(n11, /renderProtectedFolderModal\(\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(n11, /if \(this\.confirmStopOpen\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(n11, /if \(this\.newFolderModalOpen && this\.creatingFolder\) return;/);
+
+    // N12 native sheets across MachineDetail, Providers, Network, ProjectDetail, Storage, GrantDetail
+    assert.ok((n12.match(/\.bindSheet\(/g) ?? []).length >= 6, "N12 should bind all 6 route modal groups natively");
+
+    // N13 native sheets across Progress, ProgressAgent, Files, Model, Provider, Memory, Skills, SkillDetail, Connectors, Search, Environment
+    assert.ok((n13.match(/\.bindSheet\(/g) ?? []).length >= 11, "N13 should bind all 11 sub-page modal groups natively");
+    assert.match(n13, /if \(this\.replaceBusy\) return;/);
+  });
+
+  test("N11-N13 use native buttons, segment controls, badges, declarative StepBeat, and suppress dark shadows", () => {
+    const n11 = read("views/AccountSettingsAndSheetsView.ets");
+    const n12 = read("views/EnvironmentsGrantsAccountView.ets");
+    const n13 = read("views/HerSubPagesView.ets");
+
+    // NetworkRouteView & HerBrowserPageView migrated to native HermeshSegmentControl (CapsuleSegmentButtonV2)
+    const networkBody = n12.split("struct NetworkRouteView")[1]?.split("struct ProjectsRouteView")[0] ?? "";
+    assert.match(networkBody, /HermeshSegmentControl\(\{/);
+    assert.doesNotMatch(networkBody, /renderModeTab\(/);
+
+    const browserBody = n13.split("struct HerBrowserPageView")[1]?.split("struct HerEnvironmentPageView")[0] ?? "";
+    assert.match(browserBody, /HermeshSegmentControl\(\{/);
+    assert.doesNotMatch(browserBody, /renderAllSitesChoice\(/);
+
+    // HerStepBeatView uses declarative animateTo without JS setInterval polling
+    const stepBeatBody = n13.split("struct HerStepBeatView")[1]?.split("struct HerInlineApprovalPanelView")[0] ?? "";
+    assert.match(stepBeatBody, /this\.getUIContext\(\)\.animateTo\(/);
+    assert.doesNotMatch(stepBeatBody, /setInterval/);
+
+    // HerProviderAction uses native Button and semantic palette colors instead of raw hex
+    const providerActionBody = n12.split("struct HerProviderAction")[1]?.split("struct ProvidersRouteView")[0] ?? "";
+    assert.match(providerActionBody, /Button\(\{\s*type:\s*ButtonType\.Capsule/);
+    assert.doesNotMatch(providerActionBody, /#E57C23|#0A7AFF|#E5484D|#8E8E93|#FFFFFF/);
+
+    // HerSettingsPageView uses native Badge for attention dots and suppresses shadows in dark mode
+    const herSettingsBody = n13.split("struct HerSettingsPageView")[1]?.split("struct HerProviderTileView")[0] ?? "";
+    assert.ok((herSettingsBody.match(/\bBadge\(\{/g) ?? []).length >= 2);
+    assert.match(herSettingsBody, /this\.activeTab === id && !this\.palette\.isDark/);
+    assert.match(herSettingsBody, /this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0/);
+
+    // N11 appearance cards and machine/branch chips use native Button
+    assert.match(n11, /renderAppearanceCard[\s\S]*?Button\(\{\s*type:\s*ButtonType\.Normal,\s*stateEffect:\s*true\s*\}\)/);
+    assert.match(n11, /renderMachineChip[\s\S]*?Button\(\{\s*type:\s*ButtonType\.Capsule,\s*stateEffect:\s*true\s*\}\)/);
+  });
+});
