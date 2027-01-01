@@ -7017,6 +7017,7 @@ export struct SessionDetailView {
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
         .backgroundColor(entry.item.isMine ? this.palette.bubble : this.palette.surfaceElevated)
         .borderRadius(18)
+        .clip(true)
         .alignItems(HorizontalAlign.Start)
         .bindContextMenu(this.renderUserBubbleContextMenu(entry), ResponseType.LongPress)
       }

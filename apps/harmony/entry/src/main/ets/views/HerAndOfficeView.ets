@@ -6031,6 +6031,7 @@ export struct HerPane {
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
         .backgroundColor(this.palette.bubble)
         .borderRadius(18)
+        .clip(true)
         .opacity(entry.item.kind === 'waiting' || entry.item.kind === 'sending' || entry.item.queued ? 0.64 : 1.0)
         .constraintSize({ maxWidth: '84%' })
         .alignItems(HorizontalAlign.Start)

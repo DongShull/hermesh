@@ -40,7 +40,7 @@ import {
   SharedGitDeliveryGlyphView,
   triggerHaptic,
 } from '../design/Theme';
-import { HerAvatarView } from './HerAndOfficeView';
+import { HerHeaderPetView } from './HerHeaderPetView';
 import {
   ArchiveCheckResultDto,
   archiveKeptToastText,
@@ -5303,7 +5303,7 @@ export struct NewSessionView {
   @Builder
   renderHerPresenceAvatar() {
     Stack({ alignContent: Alignment.Center }) {
-      HerAvatarView({
+      HerHeaderPetView({
         sizeVp: 72,
         greet: this.roleIsHer,
       })

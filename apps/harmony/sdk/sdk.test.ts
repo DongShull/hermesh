@@ -11139,10 +11139,43 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     const her = read("views/HerAndOfficeView.ets");
     assert.equal(her.match(/HerHeaderPetView\(/g)?.length, 1);
     assert.match(her, /renderFirstRun\(\) \{[^]*?HerAvatarView\(\{\s*sizeVp: 112/);
-    for (const file of ["HerSubPagesView", "SessionsHubAndNewView"]) {
-      const other = read("views/" + file + ".ets");
-      assert.match(other, /HerAvatarView\(/);
-      assert.doesNotMatch(other.replace(/struct HerSettingsPageView \{[^]*?\n\}/, ""), /HerHeaderPetView\(/);
+    const other = read("views/HerSubPagesView.ets");
+    assert.match(other, /HerAvatarView\(/);
+    assert.doesNotMatch(other.replace(/struct HerSettingsPageView \{[^]*?\n\}/, ""), /HerHeaderPetView\(/);
+  });
+
+  test("New Session Her presence uses the aligned pet and keeps role greeting", () => {
+    const hub = read("views/SessionsHubAndNewView.ets");
+    const avatar = hub.split("  renderHerPresenceAvatar() {")[1]?.split("@Builder")[0] ?? "";
+    assert.match(avatar, /HerHeaderPetView\(\{\s*sizeVp: 72,\s*greet: this\.roleIsHer,\s*\}\)\s*\}\s*\.width\(82\)\s*\.height\(82\)/);
+    assert.match(hub, /renderNewSessionPresence\(\) \{[^]*?this\.renderHerPresenceAvatar\(\)/);
+    assert.doesNotMatch(hub, /HerAvatarView\(/);
+  });
+
+  test("Machine Agent Providers entry fills the icon slot with a terminal", () => {
+    const env = read("views/EnvironmentsGrantsAccountView.ets");
+    assert.match(env, /Image\(\$r\('app\.media\.agent_providers_terminal'\)\)\s*\.width\(18\)\.height\(18\)\s*\.objectFit\(ImageFit\.Contain\)\s*\.fillColor\(this\.palette\.ink\)\s*Text\(L\('Agent Providers'\)\)/);
+    const svg = read("../resources/base/media/agent_providers_terminal.svg");
+    assert.match(svg, /viewBox="0 0 18 18"/);
+    assert.match(svg, /<rect x="0.9" y="2.2" width="16.2" height="13.6"/);
+    assert.match(svg, /<path d="M4.1 6.3 7 9l-2.9 2.7M9.2 11.7h4.1"/);
+  });
+
+  test("Fork Session uses branching arrowheads instead of Git node circles", () => {
+    const svg = read("../resources/base/media/session_fork.svg");
+    assert.doesNotMatch(svg, /<circle/);
+    assert.match(svg, /M8.5 16v-2.5C[^"]+3.6 5M8.5 13.5C[^"]+13.4 5/);
+    assert.match(svg, /M3.6 0.5 [^"]+ZM13.4 0.5 [^"]+Z/);
+  });
+
+  test("Her and ordinary messages clip the collapsed fade at their rounded bubble edges", () => {
+    const her = read("views/HerAndOfficeView.ets");
+    const detail = read("views/SessionDetailView.ets");
+    assert.match(her, /renderOwnerText\(entry: HerListEntry[^]*?CollapsibleBubbleText\(\{/);
+    const owner = her.split("this.renderOwnerText(entry,")[1]?.split(".opacity(")[0] ?? "";
+    const user = detail.split("CollapsibleBubbleText({")[1]?.split(".bindContextMenu(")[0] ?? "";
+    for (const bubble of [owner, user]) {
+      assert.match(bubble, /\.backgroundColor\([^\n]*this\.palette\.bubble[^\n]*\)\s*\.borderRadius\(18\)\s*\.clip\(true\)/);
     }
   });
 
