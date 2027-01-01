@@ -3620,20 +3620,8 @@ export struct PairingApprovalSheetView {
   }
 
   @Builder
-  renderSheetGrabber() {
-    Row()
-      .width(36)
-      .height(4)
-      .borderRadius(2)
-      .backgroundColor(this.palette.border)
-      .margin({ top: 10, bottom: 2 })
-  }
-
-  @Builder
   renderTopChromeWithClose() {
     Column({ space: 0 }) {
-      this.renderSheetGrabber()
-
       Row() {
         Blank()
         Button({ type: ButtonType.Normal, stateEffect: true }) {
@@ -4135,8 +4123,6 @@ export struct PairingApprovalSheetView {
   @Builder
   renderProjectsSubPage() {
     Column({ space: 12 }) {
-      this.renderSheetGrabber()
-
       Row() {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           Row({ space: 4 }) {
@@ -4320,8 +4306,6 @@ export struct PairingApprovalSheetView {
   @Builder
   renderAgentsSubPage() {
     Column({ space: 12 }) {
-      this.renderSheetGrabber()
-
       Row() {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           Row({ space: 4 }) {

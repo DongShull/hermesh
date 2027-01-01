@@ -6007,18 +6007,6 @@ export struct UsageLimitsSheetView {
 
   build() {
     Column() {
-      // Top 36x4vp drag grabber pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(hexWithAlpha(this.palette.ink, 0.2))
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Sheet Top Bar: circular 30x30 'xmark' Close button + reactive Segmented [Limits | Usage] pill + 30x30 Refresh button
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle, stateEffect: true }) {

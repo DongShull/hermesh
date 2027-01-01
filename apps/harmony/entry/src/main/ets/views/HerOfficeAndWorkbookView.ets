@@ -1177,13 +1177,6 @@ export struct HerOfficeSheetView {
   @Builder
   renderTopBar() {
     Column() {
-      Row()
-        .width(36)
-        .height(4)
-        .borderRadius(2)
-        .backgroundColor(this.palette.fill3)
-        .margin({ top: 8, bottom: 4 })
-
       Row({ space: 12 }) {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
@@ -2968,13 +2961,6 @@ export struct HerWorkbookSheetView {
   @Builder
   renderTopChrome() {
     Column() {
-      Row()
-        .width(36)
-        .height(4)
-        .borderRadius(2)
-        .backgroundColor(this.palette.fill3)
-        .margin({ top: 8, bottom: 4 })
-
       Row({ space: 12 }) {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({

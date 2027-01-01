@@ -8220,14 +8220,6 @@ export struct SessionSearchSheetView {
   build() {
     Stack() {
       Column({ space: 0 }) {
-        // Top 36x4vp drag grabber pill
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.fill3)
-          .margin({ top: 8, bottom: 2 })
-
         // Search bar + Cancel button
         Row({ space: 10 }) {
           Search({ value: this.query, placeholder: L('Search sessions') })
@@ -9438,14 +9430,6 @@ export struct ImportSessionsSheetView {
 
   build() {
     Column({ space: 0 }) {
-      // Top 36x4vp drag grabber pill
-      Row()
-        .width(36)
-        .height(4)
-        .borderRadius(2)
-        .backgroundColor(this.palette.fill3)
-        .margin({ top: 8, bottom: 2 })
-
       // Header bar with 30x30 circular xmark close button
       Row() {
         Text(L('Task History'))

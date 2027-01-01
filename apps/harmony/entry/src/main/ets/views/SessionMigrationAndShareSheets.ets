@@ -10,10 +10,12 @@ import {
   HermeshSegmentControl,
   HermeshSymbol,
   LIGHT_PALETTE,
+  NativeConfirmDialogHost,
   SessionFileIconView,
   SharedGitDeliveryGlyphView,
   triggerHaptic,
 } from '../design/Theme';
+import { ArchiveConfirmModal } from './SessionActions';
 import {
   ArchiveCheckResultDto,
   archiveKeptToastText,
@@ -602,8 +604,6 @@ export struct SessionInfoSheetView {
   @State selectedRewindMode: string = 'conversation_and_code';
   @State archiveCheck: ArchiveCheckResultDto | null = null;
   @State archiveConfirmOpen: boolean = false;
-  @State archiveDeleteLocalFiles: boolean = false;
-  @State archiveShowAllLocalFiles: boolean = false;
   @State deleteConfirmOpen: boolean = false;
   @State busy: boolean = false;
 
@@ -1047,14 +1047,6 @@ export struct SessionInfoSheetView {
     return parts.join(' ');
   }
 
-  private visibleArchiveLocalFiles(): Array<string> {
-    if (this.archiveCheck === null) return [];
-    if (this.archiveShowAllLocalFiles || this.archiveCheck.localFiles.length <= 3) {
-      return this.archiveCheck.localFiles;
-    }
-    return this.archiveCheck.localFiles.slice(0, 3);
-  }
-
   private activeProviderModels(): Array<ComposerModelDto> {
     return this.modelsForProviderInCatalog(this.catalog, this.selectedProviderId);
   }
@@ -1155,19 +1147,6 @@ export struct SessionInfoSheetView {
     s.sessionId = this.sessionId;
     s.flag = true;
     AppStore.instance.openSheet(s);
-  }
-
-  private confirmArchiveFromCard(): void {
-    const del =
-      this.archiveDeleteLocalFiles && this.archiveCheck !== null
-        ? this.archiveCheck.localFiles
-        : [];
-    const check = this.archiveCheck;
-    this.commitArchive(
-      del,
-      check !== null ? Math.max(check.childCount, this.detail?.session?.childCount ?? 0) : 0,
-      check !== null && check.localFiles.length > 0 && del.length === 0
-    );
   }
 
   private async togglePinned(): Promise<void> {
@@ -1301,8 +1280,6 @@ export struct SessionInfoSheetView {
       const childCount = Math.max(chk.childCount, sess.childCount);
       if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || chk.childCount > 0) {
         this.archiveCheck = chk;
-        this.archiveDeleteLocalFiles = false;
-        this.archiveShowAllLocalFiles = false;
         this.archiveConfirmOpen = true;
       } else {
         await this.commitArchive([], childCount, false);
@@ -1359,18 +1336,6 @@ export struct SessionInfoSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Mathematically centered 48vp sheet header
       Stack({ alignContent: Alignment.Center }) {
         Text(L('Session Info'))
@@ -1836,7 +1801,7 @@ export struct SessionInfoSheetView {
                   ForEach(
                     this.catalog.providers,
                     (prov: ComposerProviderDto) => {
-                      Text(prov.displayName)
+                      Button(prov.displayName, { type: ButtonType.Normal, stateEffect: true })
                         .fontSize(12)
                         .fontWeight(
                           this.selectedProviderId === prov.instanceId
@@ -1852,18 +1817,18 @@ export struct SessionInfoSheetView {
                         .backgroundColor(
                           this.selectedProviderId === prov.instanceId
                             ? this.palette.surface
-                            : 'transparent'
+                            : Color.Transparent
                         )
                         .borderRadius(7)
                         .shadow(
-                          this.selectedProviderId === prov.instanceId
+                          !this.palette.isDark && this.selectedProviderId === prov.instanceId
                             ? {
                                 radius: 4,
                                 color: this.palette.shadowCard,
                                 offsetX: 0,
                                 offsetY: 1,
                               }
-                            : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+                            : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
                         )
                         .onClick(() => {
                           this.selectedProviderId = prov.instanceId;
@@ -1955,7 +1920,7 @@ export struct SessionInfoSheetView {
                     ForEach(
                       this.activeReasoningChoices(),
                       (rc: ComposerReasoningChoiceDto) => {
-                        Text(effortDisplayLabel(rc.id, rc.label))
+                        Button(effortDisplayLabel(rc.id, rc.label), { type: ButtonType.Normal, stateEffect: true })
                           .fontSize(12)
                           .fontWeight(
                             this.selectedEffort === rc.id ? FontWeight.Medium : FontWeight.Regular
@@ -1967,18 +1932,18 @@ export struct SessionInfoSheetView {
                           )
                           .padding({ left: 11, right: 11, top: 6, bottom: 6 })
                           .backgroundColor(
-                            this.selectedEffort === rc.id ? this.palette.surface : 'transparent'
+                            this.selectedEffort === rc.id ? this.palette.surface : Color.Transparent
                           )
                           .borderRadius(7)
                           .shadow(
-                            this.selectedEffort === rc.id
+                            !this.palette.isDark && this.selectedEffort === rc.id
                               ? {
                                   radius: 4,
                                   color: this.palette.shadowCard,
                                   offsetX: 0,
                                   offsetY: 1,
                                 }
-                              : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+                              : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
                           )
                           .onClick(() => {
                             this.applyModelAndEffort(
@@ -2301,10 +2266,12 @@ export struct SessionInfoSheetView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.inkSecondary)
           Blank()
-          Text(L('Fork Session'))
+          Button(L('Fork Session'), { type: ButtonType.Normal, stateEffect: true })
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 6, right: 4, top: 2, bottom: 2 })
             .onClick(() => {
               this.forkAtTurn(0);
             })
@@ -2409,310 +2376,79 @@ export struct SessionInfoSheetView {
   }
 
   @Builder
-  renderRewindModeChip(modeId: string, label: string) {
-    Text(label)
-      .fontSize(11.5)
-      .fontWeight(this.selectedRewindMode === modeId ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.selectedRewindMode === modeId ? this.palette.ink : this.palette.inkSecondary)
-      .padding({ left: 8, right: 8, top: 6, bottom: 6 })
-      .backgroundColor(
-        this.selectedRewindMode === modeId ? this.palette.surface : 'transparent'
-      )
-      .borderRadius(7)
-      .shadow(
-        this.selectedRewindMode === modeId
-          ? {
-              radius: 4,
-              color: this.palette.shadowCard,
-              offsetX: 0,
-              offsetY: 1,
-            }
-          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-      )
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .layoutWeight(1)
-      .textAlign(TextAlign.Center)
-      .onClick(() => {
-        if (this.selectedRewindMode !== modeId) {
-          this.selectedRewindMode = modeId;
-        }
-      })
-  }
-
-  @Builder
   renderArchiveAndDeleteSection() {
     Column({ space: 10 }) {
-      if (this.archiveConfirmOpen && this.archiveCheck !== null) {
-        Column({ space: 10 }) {
-          Text(
-            this.archiveCheck.childCount > 0
-              ? this.archiveCheck.childCount === 1
-                ? L('Archive “%@” and %lld task?', this.detail?.session?.title ?? '', 1)
-                : L(
-                    'Archive “%@” and %lld tasks?',
-                    this.detail?.session?.title ?? '',
-                    this.archiveCheck.childCount
-                  )
-              : L('Archive “%@”?', this.detail?.session?.title ?? '')
-          )
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-
-          if (this.archiveCheck.childCount > 0) {
-            Text(
-              this.archiveCheck.childCount === 1
-                ? L(
-                    'The %lld task it sent will be archived too, releasing its worktree while keeping changes on its branch. You can unarchive them later.',
-                    1
-                  )
-                : L(
-                    'The %lld tasks it sent will be archived too, releasing their worktrees while keeping changes on their branches. You can unarchive them later.',
-                    this.archiveCheck.childCount
-                  )
-            )
-              .fontSize(12.5)
-              .lineHeight(18)
-              .fontColor(this.palette.inkSecondary)
-
-            if (this.archiveCheck.uncommittedTaskCount > 0) {
-              Text(
-                L(
-                  '%lld of these tasks have uncommitted changes, which will be saved.',
-                  this.archiveCheck.uncommittedTaskCount
-                )
-              )
-                .fontSize(12.5)
-                .lineHeight(18)
-                .fontColor(this.palette.inkSecondary)
-            }
-          } else if (this.archiveCheck.uncommittedFiles > 0) {
-            Text(
-              L(
-                '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                this.archiveCheck.uncommittedFiles
-              )
-            )
-              .fontSize(12.5)
-              .lineHeight(18)
-              .fontColor(this.palette.inkSecondary)
-          }
-
-          if (this.archiveCheck.localFiles.length > 0) {
-            Text(L('%lld items may not be temporary', this.archiveCheck.localFiles.length))
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-
-            if (this.visibleArchiveLocalFiles().length > 6) {
-              Scroll() {
-                Column({ space: 4 }) {
-                  ForEach(
-                    this.visibleArchiveLocalFiles(),
-                    (fp: string, idx: number) => {
-                      Text(fp)
-                        .fontFamily('monospace')
-                        .fontSize(11.5)
-                        .fontColor(this.palette.inkSecondary)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .width('100%')
-                    },
-                    (fp: string, idx: number) => `alf-${idx}-${fp}`
-                  )
-                }
-                .width('100%')
-                .alignItems(HorizontalAlign.Start)
-              }
-              .align(Alignment.Top)
-              .width('100%')
-              .constraintSize({ maxHeight: 148 })
-              .padding(10)
-              .backgroundColor(this.palette.surfaceCode)
-              .borderRadius(10)
-            } else {
-              Column({ space: 4 }) {
-                ForEach(
-                  this.visibleArchiveLocalFiles(),
-                  (fp: string, idx: number) => {
-                    Text(fp)
-                      .fontFamily('monospace')
-                      .fontSize(11.5)
-                      .fontColor(this.palette.inkSecondary)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%')
-                  },
-                  (fp: string, idx: number) => `alfs-${idx}-${fp}`
-                )
-              }
-              .width('100%')
-              .padding(10)
-              .backgroundColor(this.palette.surfaceCode)
-              .borderRadius(10)
-              .alignItems(HorizontalAlign.Start)
-            }
-
-            if (!this.archiveShowAllLocalFiles && this.archiveCheck.localFiles.length > 3) {
-              Text(L('%lld more items', this.archiveCheck.localFiles.length - 3))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .padding({ top: 2, bottom: 2 })
-                .onClick(() => {
-                  this.archiveShowAllLocalFiles = true;
-                })
-            }
-
-            Row({ space: 10 }) {
-              Column({ space: 2 }) {
-                Text(L('Also delete these files'))
-                  .fontSize(13.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                Text(L('This can’t be undone'))
-                  .fontSize(11.5)
-                  .fontColor(this.palette.inkSecondary)
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Toggle({ type: ToggleType.Switch, isOn: this.archiveDeleteLocalFiles })
-                .selectedColor(this.palette.brandAccent)
-                .onChange((isOn: boolean) => {
-                  this.archiveDeleteLocalFiles = isOn;
-                })
-            }
-            .width('100%')
-            .padding({ top: 2, bottom: 2 })
-            .alignItems(VerticalAlign.Center)
-          }
-
-          Row({ space: 8 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.archiveConfirmOpen = false;
-              })
-            Button(
-              this.archiveDeleteLocalFiles
-                ? L('Archive and Delete')
-                : this.archiveCheck.childCount > 0
-                  ? L('Archive All')
-                  : L('Archive')
-            )
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(
-                this.archiveDeleteLocalFiles ? this.palette.danger : this.palette.brandAccent
-              )
-              .fontColor($r('app.color.fixed_light_content'))
-              .borderRadius(10)
-              .onClick(() => {
-                this.confirmArchiveFromCard();
-              })
-          }
-          .width('100%')
-        }
+      Button(
+        this.detail?.session?.status === 'archived'
+          ? L('Unarchive')
+          : (this.detail?.session?.childCount ?? 0) > 0
+            ? L('Archive…')
+            : L('Archive')
+      )
         .width('100%')
-        .padding(14)
+        .height(46)
+        .fontSize(14.5)
+        .fontWeight(FontWeight.Medium)
         .backgroundColor(this.palette.surface)
-        .borderRadius(16)
+        .fontColor(this.palette.ink)
+        .borderRadius(14)
         .border({ width: 0.5, color: this.palette.border })
-        .alignItems(HorizontalAlign.Start)
-      } else {
-        Button(
-          this.detail?.session?.status === 'archived'
-            ? L('Unarchive')
-            : (this.detail?.session?.childCount ?? 0) > 0
-              ? L('Archive…')
-              : L('Archive')
-        )
-          .width('100%')
-          .height(46)
-          .fontSize(14.5)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surface)
-          .fontColor(this.palette.ink)
-          .borderRadius(14)
-          .border({ width: 0.5, color: this.palette.border })
-          .enabled(!this.busy)
-          .onClick(() => {
-            this.beginArchiveFlow();
-          })
+        .enabled(!this.busy)
+        .onClick(() => {
+          this.beginArchiveFlow();
+        })
+
+      if (this.archiveConfirmOpen && this.archiveCheck !== null) {
+        ArchiveConfirmModal({
+          title: this.detail?.session?.title ?? '',
+          childCount: Math.max(this.archiveCheck.childCount, this.detail?.session?.childCount ?? 0),
+          check: this.archiveCheck,
+          palette: this.palette,
+          onClose: () => {
+            this.archiveConfirmOpen = false;
+          },
+          onConfirm: (files: Array<string>) => {
+            const chk = this.archiveCheck;
+            const keeps = chk !== null && chk.localFiles.length > 0 && files.length === 0;
+            const childCount = chk !== null ? Math.max(chk.childCount, this.detail?.session?.childCount ?? 0) : 0;
+            this.commitArchive(files, childCount, keeps);
+          },
+        })
       }
 
-      if (this.deleteConfirmOpen) {
-        Column({ space: 10 }) {
-          Text(
-            this.detail?.session?.isChannelPlace === true
-              ? L('Clear the conversation in “%@”?', this.detail?.session?.title ?? '')
-              : L('Delete “%@”?', this.detail?.session?.title ?? '')
-          )
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.danger)
-          Text(this.buildDeleteConsequenceMessage())
-            .fontSize(12.5)
-            .lineHeight(18)
-            .fontColor(this.palette.inkSecondary)
-          Row({ space: 8 }) {
-            Button(L('Cancel'))
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.surface)
-              .fontColor(this.palette.ink)
-              .borderRadius(10)
-              .onClick(() => {
-                this.deleteConfirmOpen = false;
-              })
-            Button(
-              this.detail?.session?.isChannelPlace === true ? L('Clear Conversation') : L('Delete')
-            )
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(13.5)
-              .fontWeight(FontWeight.Medium)
-              .backgroundColor(this.palette.danger)
-              .fontColor($r('app.color.fixed_light_content'))
-              .borderRadius(10)
-              .enabled(!this.busy)
-              .onClick(() => {
-                this.commitDeleteSession();
-              })
-          }
-          .width('100%')
-        }
+      Button(L('Delete…'))
         .width('100%')
-        .padding(14)
-        .backgroundColor(this.palette.dangerSoft)
-        .borderRadius(16)
-        .alignItems(HorizontalAlign.Start)
-      } else {
-        Button(L('Delete…'))
-          .width('100%')
-          .height(46)
-          .fontSize(14.5)
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor(this.palette.surface)
-          .fontColor(this.palette.danger)
-          .borderRadius(14)
-          .border({ width: 0.5, color: this.palette.border })
-          .enabled(!this.busy)
-          .onClick(() => {
-            this.deleteConfirmOpen = true;
-          })
+        .height(46)
+        .fontSize(14.5)
+        .fontWeight(FontWeight.Medium)
+        .backgroundColor(this.palette.surface)
+        .fontColor(this.palette.danger)
+        .borderRadius(14)
+        .border({ width: 0.5, color: this.palette.border })
+        .enabled(!this.busy)
+        .onClick(() => {
+          this.deleteConfirmOpen = true;
+        })
+
+      if (this.deleteConfirmOpen) {
+        NativeConfirmDialogHost({
+          title: this.detail?.session?.isChannelPlace === true
+            ? L('Clear the conversation in “%@”?', this.detail?.session?.title ?? '')
+            : L('Delete “%@”?', this.detail?.session?.title ?? ''),
+          message: this.buildDeleteConsequenceMessage(),
+          confirmLabel: this.detail?.session?.isChannelPlace === true ? L('Clear Conversation') : L('Delete'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.busy) {
+              this.commitDeleteSession();
+            }
+          },
+          onCancel: () => {
+            this.deleteConfirmOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -2732,7 +2468,6 @@ export struct SessionChangesSheetView {
   @Prop embedded: boolean = false;
   onOpenFile: (path: string, turnId: string) => void = () => {};
 
-  @State expanded: boolean = false;
   @State turnScoped: boolean = false;
   @State resolvedTurnOrdinal: number = 0;
   @State query: string = '';
@@ -3078,25 +2813,6 @@ export struct SessionChangesSheetView {
 
   build() {
     Column() {
-      if (!this.embedded) {
-        // Standardized sheet drag grabber
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 6 })
-        .justifyContent(FlexAlign.Center)
-        .gesture(
-          PanGesture({ direction: PanDirection.Vertical, distance: 12 }).onActionEnd((event: GestureEvent) => {
-            this.expanded = event.offsetY < 0;
-          })
-        )
-      }
-
       if (this.selectedFilePath.length > 0) {
         this.renderSingleFileDiffLevel()
       } else {
@@ -3104,8 +2820,7 @@ export struct SessionChangesSheetView {
       }
     }
     .width('100%')
-    .height(this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : 'auto')
-    .constraintSize({ maxHeight: this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : '50%' })
+    .height('100%')
     .backgroundColor(this.palette.bg)
   }
 
@@ -3231,7 +2946,7 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .layoutWeight(1)
       .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (this.isActiveScopeFailed()) {
@@ -3246,7 +2961,7 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .layoutWeight(1)
       .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (this.activeUnfilteredEntries().length === 0) {
@@ -3261,7 +2976,7 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .layoutWeight(1)
       .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else if (groupChangedEntriesByDir(this.activeUnfilteredEntries(), this.query).length === 0) {
@@ -3276,7 +2991,7 @@ export struct SessionChangesSheetView {
           .fontColor(this.palette.inkSecondary)
       }
       .width('100%')
-      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .layoutWeight(1)
       .padding({ top: 24, bottom: 24 })
       .justifyContent(FlexAlign.Center)
     } else {
@@ -3345,7 +3060,7 @@ export struct SessionChangesSheetView {
       }
       .align(Alignment.Top)
       .width('100%')
-      .layoutWeight(this.embedded || this.expanded ? 1 : 0)
+      .layoutWeight(1)
       .flexShrink(1)
     }
   }
@@ -4085,18 +3800,6 @@ export struct MigrateSessionSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Mathematically centered 48vp sheet header (no hacky trailing spacer!)
       Stack({ alignContent: Alignment.Center }) {
         Text(L('Continue On'))
@@ -4108,10 +3811,11 @@ export struct MigrateSessionSheetView {
           .constraintSize({ maxWidth: '64%' })
 
         Row() {
-          Text(L('Cancel'))
+          Button(L('Cancel'), { type: ButtonType.Normal, stateEffect: true })
             .fontSize(15)
             .fontColor(this.palette.inkSecondary)
-            .padding({ top: 6, bottom: 6, right: 8 })
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 0, top: 6, bottom: 6, right: 8 })
             .onClick(() => {
               if (this.streamRunning) {
                 this.cancelActiveMigration();
@@ -4853,7 +4557,10 @@ export struct MigrateSessionSheetView {
                 ForEach(
                   this.targetProviderModels(),
                   (m: ComposerModelDto) => {
-                    Text(m.shortName.length > 0 ? m.shortName : m.name)
+                    Button(m.shortName.length > 0 ? m.shortName : m.name, {
+                      type: ButtonType.Normal,
+                      stateEffect: true,
+                    })
                       .fontSize(12)
                       .fontWeight(
                         this.chosenModelSlug === m.slug ? FontWeight.Medium : FontWeight.Regular
@@ -4863,18 +4570,18 @@ export struct MigrateSessionSheetView {
                       )
                       .padding({ left: 11, right: 11, top: 6, bottom: 6 })
                       .backgroundColor(
-                        this.chosenModelSlug === m.slug ? this.palette.surface : 'transparent'
+                        this.chosenModelSlug === m.slug ? this.palette.surface : Color.Transparent
                       )
                       .borderRadius(7)
                       .shadow(
-                        this.chosenModelSlug === m.slug
+                        !this.palette.isDark && this.chosenModelSlug === m.slug
                           ? {
                               radius: 4,
                               color: this.palette.shadowCard,
                               offsetX: 0,
                               offsetY: 1,
                             }
-                          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+                          : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
                       )
                       .onClick(() => {
                         this.chosenModelSlug = m.slug;
@@ -5348,18 +5055,6 @@ export struct SessionShareSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Mathematically centered 48vp sheet header
       Stack({ alignContent: Alignment.Center }) {
         Text(this.isWhoOnlyMode() ? L('Who’s Here') : L('Invite to Collaborate'))
@@ -5390,11 +5085,12 @@ export struct SessionShareSheetView {
 
           Blank()
 
-          Text(L('Done'))
+          Button(L('Done'), { type: ButtonType.Normal, stateEffect: true })
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
-            .padding({ top: 6, bottom: 6, left: 8 })
+            .backgroundColor(Color.Transparent)
+            .padding({ top: 6, bottom: 6, left: 8, right: 0 })
             .onClick(() => {
               AppStore.instance.closeSheet();
             })
@@ -5602,56 +5298,36 @@ export struct SessionShareSheetView {
             .padding({ left: 4 })
 
           if (this.detail.shareInfo.isSharedWithMe) {
-            if (this.confirmLeaveOpen) {
-              Column({ space: 10 }) {
-                Text(L('Remove this share?'))
-                  .fontSize(14.5)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.danger)
-                Row({ space: 8 }) {
-                  Button(L('Cancel'))
-                    .layoutWeight(1)
-                    .height(38)
-                    .fontSize(13.5)
-                    .fontWeight(FontWeight.Medium)
-                    .backgroundColor(this.palette.surface)
-                    .fontColor(this.palette.ink)
-                    .borderRadius(10)
-                    .onClick(() => {
-                      this.confirmLeaveOpen = false;
-                    })
-                  Button(L('Remove'))
-                    .layoutWeight(1)
-                    .height(38)
-                    .fontSize(13.5)
-                    .fontWeight(FontWeight.Medium)
-                    .backgroundColor(this.palette.danger)
-                    .fontColor($r('app.color.fixed_light_content'))
-                    .borderRadius(10)
-                    .enabled(!this.busy)
-                    .onClick(() => {
-                      this.leaveSharedSessionNow();
-                    })
-                }
-                .width('100%')
-              }
+            Button(L('Remove This Share…'))
               .width('100%')
-              .padding(14)
-              .backgroundColor(this.palette.dangerSoft)
-              .borderRadius(16)
-            } else {
-              Button(L('Remove This Share…'))
-                .width('100%')
-                .height(46)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surface)
-                .fontColor(this.palette.danger)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.border })
-                .onClick(() => {
-                  this.confirmLeaveOpen = true;
-                })
+              .height(46)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .backgroundColor(this.palette.surface)
+              .fontColor(this.palette.danger)
+              .borderRadius(14)
+              .border({ width: 0.5, color: this.palette.border })
+              .enabled(!this.busy)
+              .onClick(() => {
+                this.confirmLeaveOpen = true;
+              })
+
+            if (this.confirmLeaveOpen) {
+              NativeConfirmDialogHost({
+                title: L('Remove this share?'),
+                confirmLabel: L('Remove'),
+                destructive: true,
+                cancelLabel: L('Cancel'),
+                palette: this.palette,
+                onConfirm: () => {
+                  if (!this.busy) {
+                    this.leaveSharedSessionNow();
+                  }
+                },
+                onCancel: () => {
+                  this.confirmLeaveOpen = false;
+                },
+              })
             }
           }
         }
@@ -6042,10 +5718,12 @@ export struct SessionShareSheetView {
                   .fontColor(this.palette.inkSecondary)
                 Blank()
                 if (this.createdInviteUrl.length > 0) {
-                  Text(L('Make Another'))
+                  Button(L('Make Another'), { type: ButtonType.Normal, stateEffect: true })
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.brandAccent)
+                    .backgroundColor(Color.Transparent)
+                    .padding({ left: 6, right: 0, top: 2, bottom: 2 })
                     .onClick(() => {
                       if (!this.busy) {
                         this.requestInviteAction(false);
@@ -6497,76 +6175,6 @@ export struct SessionShareSheetView {
   }
 
   @Builder
-  renderPrimaryRoleSegment(isCollaboratorGroup: boolean, label: string) {
-    Text(label)
-      .layoutWeight(1)
-      .textAlign(TextAlign.Center)
-      .fontSize(12.5)
-      .fontWeight(
-        isCollaboratorGroup === (this.inviteRole !== 'observer')
-          ? FontWeight.Medium
-          : FontWeight.Regular
-      )
-      .fontColor(
-        isCollaboratorGroup === (this.inviteRole !== 'observer')
-          ? this.palette.ink
-          : this.palette.inkSecondary
-      )
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .backgroundColor(
-        isCollaboratorGroup === (this.inviteRole !== 'observer')
-          ? this.palette.surface
-          : 'transparent'
-      )
-      .borderRadius(7)
-      .shadow(
-        isCollaboratorGroup === (this.inviteRole !== 'observer')
-          ? {
-              radius: 4,
-              color: this.palette.shadowCard,
-              offsetX: 0,
-              offsetY: 1,
-            }
-          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-      )
-      .onClick(() => {
-        if (isCollaboratorGroup) {
-          if (this.inviteRole === 'observer') {
-            this.selectInviteRole('collaborator');
-          }
-        } else {
-          this.selectInviteRole('observer');
-        }
-      })
-  }
-
-  @Builder
-  renderSubRoleSegment(roleId: string, label: string) {
-    Text(label)
-      .layoutWeight(1)
-      .textAlign(TextAlign.Center)
-      .fontSize(12.5)
-      .fontWeight(this.inviteRole === roleId ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.inviteRole === roleId ? this.palette.ink : this.palette.inkSecondary)
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .backgroundColor(this.inviteRole === roleId ? this.palette.surface : 'transparent')
-      .borderRadius(7)
-      .shadow(
-        this.inviteRole === roleId
-          ? {
-              radius: 4,
-              color: this.palette.shadowCard,
-              offsetX: 0,
-              offsetY: 1,
-            }
-          : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
-      )
-      .onClick(() => {
-        this.selectInviteRole(roleId);
-      })
-  }
-
-  @Builder
   renderCollaboratorMenuOption(sh: SessionShareEntryDto, roleId: string, label: string) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       Row({ space: 8 }) {
@@ -6700,18 +6308,6 @@ export struct AcceptShareSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Mathematically centered 48vp sheet header
       Stack({ alignContent: Alignment.Center }) {
         Text(L('Join Session'))
@@ -7298,18 +6894,6 @@ export struct PublishSessionSheetView {
 
   build() {
     Column() {
-      // Standardized sheet drag grabber
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Mathematically centered 48vp sheet header (+ session title subtitle matching iOS PublishPanel.swift)
       Stack({ alignContent: Alignment.Center }) {
         Column({ space: 1 }) {
@@ -7350,11 +6934,12 @@ export struct PublishSessionSheetView {
 
           Blank()
 
-          Text(L('Done'))
+          Button(L('Done'), { type: ButtonType.Normal, stateEffect: true })
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
-            .padding({ top: 6, bottom: 6, left: 8 })
+            .backgroundColor(Color.Transparent)
+            .padding({ top: 6, bottom: 6, left: 8, right: 0 })
             .onClick(() => {
               AppStore.instance.closeSheet();
             })
@@ -7415,27 +7000,26 @@ export struct PublishSessionSheetView {
           })
 
         // 32x32 Copy button -> green checkmark feedback
-        Row() {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: this.urlCopiedFeedback ? 'checkmark' : 'doc.on.doc',
             sizeVp: 15,
             color: this.urlCopiedFeedback ? this.palette.success : this.palette.ink,
           })
         }
+        .padding(0)
         .width(32)
         .height(32)
-        .borderRadius(16)
         .backgroundColor(
           this.urlCopiedFeedback ? this.palette.successSoft : this.palette.surfaceElevated
         )
-        .justifyContent(FlexAlign.Center)
         .accessibilityText(L('Copy Link'))
         .onClick(() => {
           this.copyPublishedUrl();
         })
 
         // 32x32 System Share button
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'square.and.arrow.up',
             sizeVp: 15,
@@ -7445,7 +7029,6 @@ export struct PublishSessionSheetView {
         .padding(0)
         .width(32)
         .height(32)
-        .borderRadius(16)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Share…'))
         .onClick(() => {
@@ -7533,57 +7116,28 @@ export struct PublishSessionSheetView {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
 
-    // Public visibility confirmation card (calm surface card without harsh warning border)
+    // Public visibility confirmation (native system dialog)
     if (this.confirmPublicOpen) {
-      Column({ space: 10 }) {
-        Text(L('Let anyone view this?'))
-          .fontSize(14.5)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-        Text(
-          (this.effectivePublishInfo()?.asks.length ?? 0) > 0
-            ? `${L('Anyone with the link can open it without signing in, and the link can be passed on.')} ${L(
-                '%lld waiting requests will be closed.',
-                this.effectivePublishInfo()?.asks.length ?? 0
-              )}`
-            : L('Anyone with the link can open it without signing in, and the link can be passed on.')
-        )
-          .fontSize(12.5)
-          .lineHeight(18)
-          .fontColor(this.palette.inkSecondary)
-        Row({ space: 8 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(10)
-            .onClick(() => {
-              this.confirmPublicOpen = false;
-            })
-          Button(L('Let Anyone View'))
-            .layoutWeight(1)
-            .height(38)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor($r('app.color.fixed_light_content'))
-            .borderRadius(10)
-            .enabled(!this.busy)
-            .onClick(() => {
-              this.switchVisibility(true);
-            })
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .padding(14)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .alignItems(HorizontalAlign.Start)
+      NativeConfirmDialogHost({
+        title: L('Let anyone view this?'),
+        message: (this.effectivePublishInfo()?.asks.length ?? 0) > 0
+          ? `${L('Anyone with the link can open it without signing in, and the link can be passed on.')} ${L(
+              '%lld waiting requests will be closed.',
+              this.effectivePublishInfo()?.asks.length ?? 0
+            )}`
+          : L('Anyone with the link can open it without signing in, and the link can be passed on.'),
+        confirmLabel: L('Let Anyone View'),
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          if (!this.busy) {
+            this.switchVisibility(true);
+          }
+        },
+        onCancel: () => {
+          this.confirmPublicOpen = false;
+        },
+      })
     }
 
     if (this.effectivePublishInfo() === null || this.effectivePublishInfo()?.published !== true) {
@@ -7818,10 +7372,11 @@ export struct PublishSessionSheetView {
                     .layoutWeight(1)
                     .alignItems(HorizontalAlign.Start)
 
-                    Text(L('Remove'))
+                    Button(L('Remove'), { type: ButtonType.Normal, stateEffect: true })
                       .fontSize(13)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.inkSecondary)
+                      .backgroundColor(Color.Transparent)
                       .padding({ left: 8, right: 4, top: 6, bottom: 6 })
                       .onClick(() => {
                         this.removeViewer(v);
@@ -7851,33 +7406,39 @@ export struct PublishSessionSheetView {
             this.effectivePublishInfo()?.newerTurns !== null &&
             this.effectivePublishInfo()?.newerTurns !== undefined
           ) {
-            Row({ space: 10 }) {
-              Text(L('publish.update'))
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 10 }) {
+                Text(L('publish.update'))
+                  .fontSize(14.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
 
-              Blank()
+                Blank()
 
-              if (this.busy) {
-                LoadingProgress()
-                  .width(16)
-                  .height(16)
-                  .color(this.palette.inkSecondary)
-              } else {
-                Text(
-                  (this.effectivePublishInfo()?.newerTurns ?? 0) > 0
-                    ? L('%lld new turns since', this.effectivePublishInfo()?.newerTurns ?? 0)
-                    : L('The conversation changed since')
-                )
-                  .fontSize(12.5)
-                  .fontColor(this.palette.inkSecondary)
+                if (this.busy) {
+                  LoadingProgress()
+                    .width(16)
+                    .height(16)
+                    .color(this.palette.inkSecondary)
+                } else {
+                  Text(
+                    (this.effectivePublishInfo()?.newerTurns ?? 0) > 0
+                      ? L('%lld new turns since', this.effectivePublishInfo()?.newerTurns ?? 0)
+                      : L('The conversation changed since')
+                  )
+                    .fontSize(12.5)
+                    .fontColor(this.palette.inkSecondary)
+                }
               }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
             .height(48)
+            .borderRadius(0)
+            .backgroundColor(Color.Transparent)
             .padding({ left: 14, right: 14 })
-            .alignItems(VerticalAlign.Center)
+            .enabled(!this.busy)
             .opacity(this.busy ? 0.55 : 1.0)
             .onClick(() => {
               if (!this.busy) {
@@ -7885,15 +7446,13 @@ export struct PublishSessionSheetView {
               }
             })
 
-            if (!this.confirmUnpublishOpen) {
-              Divider()
-                .color(this.palette.borderSubtle)
-                .strokeWidth(0.5)
-                .margin({ left: 14 })
-            }
+            Divider()
+              .color(this.palette.borderSubtle)
+              .strokeWidth(0.5)
+              .margin({ left: 14 })
           }
 
-          if (!this.confirmUnpublishOpen) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             Row() {
               Text(L('Stop Sharing…'))
                 .fontSize(14.5)
@@ -7902,68 +7461,46 @@ export struct PublishSessionSheetView {
               Blank()
             }
             .width('100%')
-            .height(48)
-            .padding({ left: 14, right: 14 })
             .alignItems(VerticalAlign.Center)
-            .opacity(this.busy ? 0.55 : 1.0)
-            .onClick(() => {
-              if (!this.busy) {
-                this.confirmUnpublishOpen = true;
-              }
-            })
           }
+          .width('100%')
+          .height(48)
+          .borderRadius(0)
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 14, right: 14 })
+          .enabled(!this.busy)
+          .opacity(this.busy ? 0.55 : 1.0)
+          .onClick(() => {
+            if (!this.busy) {
+              this.confirmUnpublishOpen = true;
+            }
+          })
         }
         .width('100%')
         .backgroundColor(this.palette.surface)
         .borderRadius(16)
         .border({ width: 0.5, color: this.palette.border })
+        .clip(true)
 
         if (this.confirmUnpublishOpen) {
-          Column({ space: 10 }) {
-            Text(L('Stop sharing?'))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.danger)
-            Text(
-              L(
-                'The link stops working and the copy on the server is deleted. What people already saw or saved can’t be taken back. Sharing again makes a new link.'
-              )
-            )
-              .fontSize(12.5)
-              .lineHeight(18)
-              .fontColor(this.palette.inkSecondary)
-            Row({ space: 8 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surface)
-                .fontColor(this.palette.ink)
-                .borderRadius(10)
-                .onClick(() => {
-                  this.confirmUnpublishOpen = false;
-                })
-              Button(L('publish.stop'))
-                .layoutWeight(1)
-                .height(38)
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.danger)
-                .fontColor($r('app.color.fixed_light_content'))
-                .borderRadius(10)
-                .enabled(!this.busy)
-                .onClick(() => {
-                  this.confirmUnpublishNow();
-                })
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .padding(14)
-          .backgroundColor(this.palette.dangerSoft)
-          .borderRadius(16)
-          .alignItems(HorizontalAlign.Start)
+          NativeConfirmDialogHost({
+            title: L('Stop sharing?'),
+            message: L(
+              'The link stops working and the copy on the server is deleted. What people already saw or saved can’t be taken back. Sharing again makes a new link.'
+            ),
+            confirmLabel: L('publish.stop'),
+            destructive: true,
+            cancelLabel: L('Cancel'),
+            palette: this.palette,
+            onConfirm: () => {
+              if (!this.busy) {
+                this.confirmUnpublishNow();
+              }
+            },
+            onCancel: () => {
+              this.confirmUnpublishOpen = false;
+            },
+          })
         }
 
         if (this.resolveAsOfText(this.effectivePublishInfo()).length > 0) {

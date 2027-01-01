@@ -12,7 +12,6 @@ import { HdsSnackBar, SnackBarIconType, SnackBarOperationType } from '@kit.UIDes
 import {
   triggerHaptic,
   DARK_PALETTE,
-  hermeshBarBlurOptions,
   hermeshImmersiveMaterial,
   HermeshSymbol,
   MovingMarkView,
@@ -122,8 +121,17 @@ function isFullHeightSheet(kind: string): boolean {
     kind === 'AddGroup' ||
     kind === 'Scope' ||
     kind === 'Share' ||
-    kind === 'Publish'
+    kind === 'Publish' ||
+    kind === 'MigrateSession'
   );
+}
+
+function isResizableDetentSheet(kind: string): boolean {
+  return kind === 'SessionChanges' || kind === 'ShareWho' || kind === 'AcceptShare';
+}
+
+function isSheetHostFillingHeight(kind: string): boolean {
+  return isFullHeightSheet(kind) || isResizableDetentSheet(kind);
 }
 
 @Entry
@@ -394,6 +402,31 @@ struct Index {
     return card !== null && card.isHer;
   }
 
+  private isSigningModalVisible(): boolean {
+    return (
+      this.signingBatch !== null &&
+      !(
+        this.signingBusy &&
+        this.signingError.length === 0 &&
+        (this.signingBatch.expected === true || AppStore.instance.e2eAllowNoPin)
+      )
+    );
+  }
+
+  private sheetHostDetents(): [SheetSize | Length, (SheetSize | Length)?] | undefined {
+    if (this.activeSheet !== null && isResizableDetentSheet(this.activeSheet.kind)) {
+      return [SheetSize.MEDIUM, SheetSize.LARGE];
+    }
+    return undefined;
+  }
+
+  private sheetHostHeight(): SheetSize {
+    if (this.activeSheet !== null && isFullHeightSheet(this.activeSheet.kind)) {
+      return SheetSize.LARGE;
+    }
+    return SheetSize.FIT_CONTENT;
+  }
+
   build() {
     WithTheme({
       theme: appTheme(this.darkMode),
@@ -515,42 +548,108 @@ struct Index {
         this.renderReadyMainView()
       }
 
-      // Account Settings Modal Sheet (below SheetHost so sheets opened from Settings sit on top!)
-      if (this.accountSheetOpen && this.phase === 'Ready') {
-        this.renderAccountSettingsModal()
-      }
+      // Account Settings Modal Sheet (native bindSheet, below SheetHost so sheets opened from Settings sit on top)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(
+          this.accountSheetOpen && this.phase === 'Ready',
+          this.renderAccountSettingsModal(),
+          {
+            height: SheetSize.LARGE,
+            preferType: this.wideLayout ? SheetType.CENTER : SheetType.BOTTOM,
+            dragBar: true,
+            showClose: false,
+            backgroundColor: paletteForMode(this.darkMode).bg,
+            systemMaterial: hermeshImmersiveMaterial(this.darkMode, uiMaterial.ImmersiveStyle.THICK, false),
+            onWillDismiss: (action: DismissSheetAction) => {
+              if (AppStore.instance.eraseInProgress) {
+                return;
+              }
+              if (action.reason === DismissReason.PRESS_BACK && this.accountRouteStack.length > 0) {
+                AppStore.instance.popRoute();
+                return;
+              }
+              AppStore.instance.closeAccountSettings();
+              action.dismiss();
+            },
+          }
+        )
 
-      // Global SheetHost (all 25 SheetKind modals)
-      if (this.activeSheet !== null && this.phase === 'Ready') {
-        this.renderSheetHostModal()
-      }
+      // Global SheetHost (all 25 SheetKind modals hosted by native bindSheet)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(
+          this.activeSheet !== null && this.phase === 'Ready',
+          this.renderSheetHostModal(),
+          {
+            height: this.sheetHostHeight(),
+            detents: this.sheetHostDetents(),
+            preferType: this.wideLayout ? SheetType.CENTER : SheetType.BOTTOM,
+            dragBar: true,
+            showClose: false,
+            backgroundColor: paletteForMode(this.darkMode).bg,
+            systemMaterial: hermeshImmersiveMaterial(this.darkMode, uiMaterial.ImmersiveStyle.THICK, false),
+            onWillDismiss: (action: DismissSheetAction) => {
+              if (
+                action.reason === DismissReason.PRESS_BACK &&
+                AppStore.instance.sheetBackHandler !== null &&
+                AppStore.instance.sheetBackHandler()
+              ) {
+                return;
+              }
+              AppStore.instance.closeSheet();
+              action.dismiss();
+            },
+          }
+        )
 
-      // Full-screen Computer Control overlay
-      if (this.activeScreen !== null) {
-        ScreenControlOverlay({
-          config: this.activeScreen,
-          palette: paletteForMode(this.darkMode),
+      // Full-screen Computer Control overlay (native bindContentCover so it sits above sheets)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindContentCover(this.activeScreen !== null, this.renderScreenControlCover(), {
+          modalTransition: ModalTransition.NONE,
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            AppStore.instance.closeScreenControl();
+            action.dismiss();
+          },
         })
-      }
 
-      // HUKS Hardware Signing Modal (hidden when silent root creation is running)
-      if (this.signingBatch !== null && !(this.signingBusy && this.signingError.length === 0 &&
-        (this.signingBatch.expected === true || AppStore.instance.e2eAllowNoPin))) {
-        SigningModalOverlay({
-          batch: this.signingBatch,
-          busy: this.signingBusy,
-          errorText: this.signingError,
-          palette: paletteForMode(this.darkMode),
+      // HUKS Hardware Signing Modal (native bindContentCover so signing triggered from a sheet sits above it)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindContentCover(this.isSigningModalVisible(), this.renderSigningCover(), {
+          modalTransition: ModalTransition.NONE,
+          backgroundColor: Color.Transparent,
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            if (this.signingBusy) {
+              return;
+            }
+            AppStore.instance.cancelCurrentSigningBatch();
+            action.dismiss();
+          },
         })
-      }
 
-      // 2-digit Pairing JoinMatch Modal
-      if (this.joinMatch !== null) {
-        JoinMatchOverlay({
-          info: this.joinMatch,
-          palette: paletteForMode(this.darkMode),
+      // 2-digit Pairing JoinMatch Modal (native bindContentCover so pairing triggered from a sheet sits above it)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindContentCover(this.joinMatch !== null, this.renderJoinMatchCover(), {
+          modalTransition: ModalTransition.NONE,
+          backgroundColor: Color.Transparent,
+          onWillDismiss: (action: DismissContentCoverAction) => {
+            AppStore.instance.dismissJoinMatchOverlay();
+            action.dismiss();
+          },
         })
-      }
 
       // Global Problem Alert (native system dialog)
       if (this.problemAlert.length > 0) {
@@ -1027,60 +1126,71 @@ struct Index {
   }
 
   @Builder
+  renderScreenControlCover() {
+    if (this.activeScreen !== null) {
+      ScreenControlOverlay({
+        config: this.activeScreen,
+        palette: paletteForMode(this.darkMode),
+      })
+    }
+  }
+
+  @Builder
+  renderSigningCover() {
+    if (this.isSigningModalVisible() && this.signingBatch !== null) {
+      SigningModalOverlay({
+        batch: this.signingBatch,
+        busy: this.signingBusy,
+        errorText: this.signingError,
+        palette: paletteForMode(this.darkMode),
+      })
+    }
+  }
+
+  @Builder
+  renderJoinMatchCover() {
+    if (this.joinMatch !== null) {
+      JoinMatchOverlay({
+        info: this.joinMatch,
+        palette: paletteForMode(this.darkMode),
+      })
+    }
+  }
+
+  @Builder
   renderAccountSettingsModal() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          if (!AppStore.instance.eraseInProgress) {
-            AppStore.instance.closeAccountSettings();
-          }
-        })
-
+    Column() {
       Column() {
-        Column() {
-          if (this.accountRouteStack.length > 0) {
-            ForEach(
-              [this.accountRouteStack[this.accountRouteStack.length - 1]],
-              (topAccRoute: AppRouteEntry) => {
-                this.renderPushedRouteEntry(topAccRoute)
-              },
-              (r: AppRouteEntry) =>
-                `acc-rt-${this.accountRouteStack.length}-${r.kind}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
-            )
-          } else {
-            EnvironmentsGrantsRouteView({
-              routeKind: 'AccountSettingsRoot',
-              route: createRouteEntry('AccountSettingsRoot'),
-              world: this.world,
-              isDemo: this.isDemo,
-              darkMode: this.darkMode,
-              palette: paletteForMode(this.darkMode),
-            })
-          }
-        }
-        .width('100%')
-        .layoutWeight(1)
-
-        if (this.isDemo) {
-          this.renderSheetDemoCaption()
+        if (this.accountRouteStack.length > 0) {
+          ForEach(
+            [this.accountRouteStack[this.accountRouteStack.length - 1]],
+            (topAccRoute: AppRouteEntry) => {
+              this.renderPushedRouteEntry(topAccRoute)
+            },
+            (r: AppRouteEntry) =>
+              `acc-rt-${this.accountRouteStack.length}-${r.kind}-${r.id}-${r.sessionId}-${r.machineId}-${r.path}-${r.extra}`
+          )
+        } else {
+          EnvironmentsGrantsRouteView({
+            routeKind: 'AccountSettingsRoot',
+            route: createRouteEntry('AccountSettingsRoot'),
+            world: this.world,
+            isDemo: this.isDemo,
+            darkMode: this.darkMode,
+            palette: paletteForMode(this.darkMode),
+          })
         }
       }
       .width('100%')
-      .constraintSize({ maxWidth: 620 })
-      .height('92%')
-      .backgroundColor(this.darkMode ? '#D9141418' : '#E6F5F5FA')
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, hermeshBarBlurOptions(this.darkMode))
-      .borderRadius({ topLeft: 32, topRight: 32 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
-      .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
-      .clip(true)
-      .safeAreaPadding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .layoutWeight(1)
+
+      if (this.isDemo) {
+        this.renderSheetDemoCaption()
+      }
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(paletteForMode(this.darkMode).bg)
   }
 
   @Builder
@@ -1099,120 +1209,101 @@ struct Index {
 
   @Builder
   renderSheetHostEntry(sheet: AppSheetEntry) {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          AppStore.instance.closeSheet();
-        })
-
+    Column() {
       Column() {
-        Column() {
-          if (sheet.kind === 'UsageLimits') {
-            UsageLimitsSheetView({
-              wideLayout: this.wideLayout,
-              world: this.world,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'Search') {
-            SessionSearchSheetView({
-              world: this.world,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'ImportSessions') {
-            ImportSessionsSheetView({
-              world: this.world,
-              machineId: sheet.machineId,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'Pairing') {
-            PairingApprovalSheetView({
-              pairingCode: sheet.id,
-              world: this.world,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'SessionInfo') {
-            SessionInfoSheetView({
-              sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
-              machineId: sheet.machineId,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'SessionChanges') {
-            SessionChangesSheetView({
-              sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
-              machineId: sheet.machineId,
-              turnOrdinal: sheet.turn,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'MigrateSession') {
-            MigrateSessionSheetView({
-              sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
-              targetMachineId: sheet.machineId,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'Share' || sheet.kind === 'ShareWho') {
-            SessionShareSheetView({
-              sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
-              machineId: sheet.machineId,
-              whoOnly: sheet.kind === 'ShareWho',
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'AcceptShare') {
-            AcceptShareSheetView({
-              inviteLink: sheet.extra.length > 0 ? sheet.extra : sheet.id,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'Publish') {
-            PublishSessionSheetView({
-              sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'HerOffice') {
-            HerOfficeSheetView({
-              machineId: sheet.machineId,
-              sessionId: sheet.sessionId,
-              filePath: sheet.extra,
-              fileName: sheet.secondExtra,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else if (sheet.kind === 'HerWorkbook') {
-            HerWorkbookSheetView({
-              machineId: sheet.machineId,
-              sessionId: sheet.sessionId,
-              filePath: sheet.extra,
-              fileName: sheet.secondExtra,
-              palette: paletteForMode(this.darkMode),
-            })
-          } else {
-            ManagementSheetDispatcherView({
-              sheet: sheet,
-              world: this.world,
-              palette: paletteForMode(this.darkMode),
-            })
-          }
-        }
-        .width('100%')
-        .layoutWeight(isFullHeightSheet(sheet.kind) ? 1 : 0)
-
-        if (this.isDemo) {
-          this.renderSheetDemoCaption()
+        if (sheet.kind === 'UsageLimits') {
+          UsageLimitsSheetView({
+            wideLayout: this.wideLayout,
+            world: this.world,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'Search') {
+          SessionSearchSheetView({
+            world: this.world,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'ImportSessions') {
+          ImportSessionsSheetView({
+            world: this.world,
+            machineId: sheet.machineId,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'Pairing') {
+          PairingApprovalSheetView({
+            pairingCode: sheet.id,
+            world: this.world,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'SessionInfo') {
+          SessionInfoSheetView({
+            sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
+            machineId: sheet.machineId,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'SessionChanges') {
+          SessionChangesSheetView({
+            sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
+            machineId: sheet.machineId,
+            turnOrdinal: sheet.turn,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'MigrateSession') {
+          MigrateSessionSheetView({
+            sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
+            targetMachineId: sheet.machineId,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'Share' || sheet.kind === 'ShareWho') {
+          SessionShareSheetView({
+            sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
+            machineId: sheet.machineId,
+            whoOnly: sheet.kind === 'ShareWho',
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'AcceptShare') {
+          AcceptShareSheetView({
+            inviteLink: sheet.extra.length > 0 ? sheet.extra : sheet.id,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'Publish') {
+          PublishSessionSheetView({
+            sessionId: sheet.sessionId.length > 0 ? sheet.sessionId : sheet.id,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'HerOffice') {
+          HerOfficeSheetView({
+            machineId: sheet.machineId,
+            sessionId: sheet.sessionId,
+            filePath: sheet.extra,
+            fileName: sheet.secondExtra,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else if (sheet.kind === 'HerWorkbook') {
+          HerWorkbookSheetView({
+            machineId: sheet.machineId,
+            sessionId: sheet.sessionId,
+            filePath: sheet.extra,
+            fileName: sheet.secondExtra,
+            palette: paletteForMode(this.darkMode),
+          })
+        } else {
+          ManagementSheetDispatcherView({
+            sheet: sheet,
+            world: this.world,
+            palette: paletteForMode(this.darkMode),
+          })
         }
       }
       .width('100%')
-      .constraintSize({ maxWidth: 640, maxHeight: sheet.kind === 'SessionChanges' ? '94%' : undefined })
-      .height(isFullHeightSheet(sheet.kind) ? '94%' : 'auto')
-      .backgroundColor(this.darkMode ? '#D9141418' : '#E6F5F5FA')
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, hermeshBarBlurOptions(this.darkMode))
-      .borderRadius({ topLeft: 32, topRight: 32 })
-      .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: paletteForMode(this.darkMode).border })
-      .shadow({ radius: 32, color: '#38000000', offsetX: 0, offsetY: -6 })
-      .clip(true)
-      .safeAreaPadding({ bottom: this.keyboardHeightVp > 0 ? 0 : this.bottomInsetVp })
+      .layoutWeight(isSheetHostFillingHeight(sheet.kind) ? 1 : 0)
+
+      if (this.isDemo) {
+        this.renderSheetDemoCaption()
+      }
     }
     .width('100%')
-    .height('100%')
+    .height(isSheetHostFillingHeight(sheet.kind) ? '100%' : 'auto')
+    .backgroundColor(paletteForMode(this.darkMode).bg)
   }
 
   @Builder

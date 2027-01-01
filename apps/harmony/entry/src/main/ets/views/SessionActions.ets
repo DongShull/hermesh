@@ -1,5 +1,6 @@
+import { uiMaterial } from '@kit.ArkUI';
 import {
-  AgentLogoView, copyTextToClipboard, HermeshPalette, HermeshSymbol, LIGHT_PALETTE,
+  AgentLogoView, copyTextToClipboard, hermeshImmersiveMaterial, HermeshPalette, HermeshSymbol, LIGHT_PALETTE,
   NativeConfirmDialogHost, SharedGitDeliveryGlyphView,
 } from '../design/Theme';
 import {
@@ -228,7 +229,6 @@ export function sessionDeleteMessage(row: SessionTreeRowDto): string {
 
 @Component
 export struct SessionActions {
-  @Consume workspaceBottomVp: number;
   @Prop @Watch('onActionRowChanged') actionMenuRow: SessionTreeRowDto | null = null;
   @Prop searchExcerpt: string = '';
   @Prop searchExcerptLabel: string = '';
@@ -237,14 +237,17 @@ export struct SessionActions {
   onClose: () => void = () => {};
 
   @State continueOnExpanded: boolean = false;
+  @State sheetOpen: boolean = false;
 
   aboutToAppear(): void {
     this.continueOnExpanded = false;
+    this.sheetOpen = this.actionMenuRow !== null;
     this.inspectCurrentRowGit();
   }
 
   private onActionRowChanged(): void {
     this.continueOnExpanded = false;
+    this.sheetOpen = this.actionMenuRow !== null;
     this.inspectCurrentRowGit();
   }
 
@@ -569,79 +572,87 @@ export struct SessionActions {
     return items;
   }
 
-  @Builder
-  renderSheetGrabber() {
-    Row()
-      .width(36)
-      .height(4)
-      .borderRadius(2)
-      .backgroundColor(this.palette.fill3)
-      .margin({ bottom: 4 })
+  build() {
+    Column()
+      .width(0)
+      .height(0)
+      .hitTestBehavior(HitTestMode.None)
+      .bindSheet(this.sheetOpen && this.actionMenuRow !== null, this.renderActionSheetContent(), {
+        height: SheetSize.FIT_CONTENT,
+        preferType: SheetType.BOTTOM,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.palette.bg,
+        systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.sheetOpen = false;
+          this.onClose();
+          action.dismiss();
+        },
+      })
   }
 
-  build() {
+  @Builder
+  renderActionSheetContent() {
     if (this.actionMenuRow !== null) {
-      Column() {
-        Column({ space: 12 }) {
-          this.renderSheetGrabber()
-
-          // Rich Session & Git/PR Delivery Preview Header Card (matching iOS SessionGitPreviewCard)
-          Column({ space: 10 }) {
-            Row({ space: 10 }) {
-              Column() {
-                AgentLogoView({
-                  agentId: this.actionMenuRow.isHer ? 'her' : this.actionMenuRow.agent,
-                  sizeVp: 24,
-                  isDark: this.palette.isDark,
-                  running: this.isRowRunning(this.actionMenuRow),
-                })
-              }
-              .padding({ top: 1 })
-
-              Column({ space: 3 }) {
-                Text(this.actionMenuRow.title)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .maxLines(3)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-
-                Text(
-                  this.actionMenuRow.timeText.length > 0
-                    ? `${this.actionMenuRow.subtitle} · ${this.actionMenuRow.timeText}`
-                    : this.actionMenuRow.subtitle
-                )
-                  .fontSize(12)
-                  .fontFeature('"tnum" 1')
-                  .fontColor(this.palette.inkSecondary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .padding(0)
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .accessibilityText(L('Close'))
-              .onClick(() => {
-                this.onClose();
+      Column({ space: 12 }) {
+        // Rich Session & Git/PR Delivery Preview Header Card (matching iOS SessionGitPreviewCard)
+        Column({ space: 10 }) {
+          Row({ space: 10 }) {
+            Column() {
+              AgentLogoView({
+                agentId: this.actionMenuRow.isHer ? 'her' : this.actionMenuRow.agent,
+                sizeVp: 24,
+                isDark: this.palette.isDark,
+                running: this.isRowRunning(this.actionMenuRow),
               })
             }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
+            .padding({ top: 1 })
+
+            Column({ space: 3 }) {
+              Text(this.actionMenuRow.title)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(3)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+
+              Text(
+                this.actionMenuRow.timeText.length > 0
+                  ? `${this.actionMenuRow.subtitle} · ${this.actionMenuRow.timeText}`
+                  : this.actionMenuRow.subtitle
+              )
+                .fontSize(12)
+                .fontFeature('"tnum" 1')
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              HermeshSymbol({
+                name: 'xmark',
+                sizeVp: 13,
+                color: this.palette.inkSecondary,
+                strokeWidth: 2.1,
+              })
+            }
+            .padding(0)
+            .width(30)
+            .height(30)
+            .backgroundColor(this.palette.fill2)
+            .accessibilityText(L('Close'))
+            .onClick(() => {
+              this.sheetOpen = false;
+              this.onClose();
+            })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
 
             if (this.searchExcerpt.trim().length > 0) {
               Column({ space: 3 }) {
@@ -922,36 +933,41 @@ export struct SessionActions {
                     .color(this.palette.separator)
                     .margin({ left: 42 })
                 }
-                Row({ space: 12 }) {
-                  HermeshSymbol({
-                    name: spec.icon,
-                    sizeVp: 17,
-                    color: spec.disabled ? this.palette.disabledInk : this.palette.ink,
-                    strokeWidth: 1.85,
-                  })
-                  Column({ space: 2 }) {
-                    Text(spec.label)
-                      .fontSize(15)
-                      .fontColor(spec.disabled ? this.palette.disabledInk : this.palette.ink)
-                    if (spec.subtitle !== undefined && spec.subtitle.length > 0) {
-                      Text(spec.subtitle)
-                        .fontSize(12)
-                        .fontColor(this.palette.inkTertiary)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 12 }) {
+                    HermeshSymbol({
+                      name: spec.icon,
+                      sizeVp: 17,
+                      color: spec.disabled ? this.palette.disabledInk : this.palette.ink,
+                      strokeWidth: 1.85,
+                    })
+                    Column({ space: 2 }) {
+                      Text(spec.label)
+                        .fontSize(15)
+                        .fontColor(spec.disabled ? this.palette.disabledInk : this.palette.ink)
+                      if (spec.subtitle !== undefined && spec.subtitle.length > 0) {
+                        Text(spec.subtitle)
+                          .fontSize(12)
+                          .fontColor(this.palette.inkTertiary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+                    if (spec.id === 'migrate_expand') {
+                      HermeshSymbol({
+                        name: this.continueOnExpanded ? 'chevron.down' : 'chevron.right',
+                        sizeVp: 12,
+                        color: this.palette.inkTertiary,
+                      })
                     }
                   }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-                  if (spec.id === 'migrate_expand') {
-                    HermeshSymbol({
-                      name: this.continueOnExpanded ? 'chevron.down' : 'chevron.right',
-                      sizeVp: 12,
-                      color: this.palette.inkTertiary,
-                    })
-                  }
+                  .width('100%')
                 }
                 .width('100%')
+                .borderRadius(0)
+                .backgroundColor(Color.Transparent)
                 .padding({
                   left: spec.id.startsWith('migrate:') && this.continueOnExpanded ? 32 : 14,
                   right: 14,
@@ -1006,23 +1022,10 @@ export struct SessionActions {
           .onClick(() => {
             this.onAction('delete');
           })
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: 540 })
-        .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.workspaceBottomVp + 12) })
-        .backgroundColor(this.palette.bg)
-        .borderRadius({ topLeft: 26, topRight: 26 })
-        .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-        .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-        .onClick(() => {})
       }
       .width('100%')
-      .height('100%')
-      .backgroundColor($r('app.color.scrim_soft'))
-      .justifyContent(FlexAlign.End)
-      .onClick(() => {
-        this.onClose();
-      })
+      .padding({ left: 16, right: 16, top: 12, bottom: 24 })
+      .backgroundColor(this.palette.bg)
     }
   }
 
@@ -1030,15 +1033,35 @@ export struct SessionActions {
 
 @Component
 export struct ArchiveConfirmModal {
-  @Consume workspaceBottomVp: number;
   @Prop title: string = '';
   @Prop childCount: number = 0;
-  @Prop check: ArchiveCheckResultDto | null = null;
+  @Prop @Watch('onCheckChanged') check: ArchiveCheckResultDto | null = null;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
   @State alsoDeleteFiles: boolean = false;
   @State showAllLocalFiles: boolean = false;
+  @State localFilesSheetOpen: boolean = false;
   onConfirm: (files: string[]) => void = () => {};
   onClose: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.alsoDeleteFiles = false;
+    this.showAllLocalFiles = false;
+    this.localFilesSheetOpen = this.shouldShowLocalFilesSheet();
+  }
+
+  private onCheckChanged(): void {
+    this.alsoDeleteFiles = false;
+    this.showAllLocalFiles = false;
+    this.localFilesSheetOpen = this.shouldShowLocalFilesSheet();
+  }
+
+  private shouldShowLocalFilesSheet(): boolean {
+    return (
+      this.check !== null &&
+      Math.max(this.childCount, this.check.childCount) === 0 &&
+      this.check.localFiles.length > 0
+    );
+  }
 
   private visibleLocalFiles(): string[] {
     const files = this.check?.localFiles ?? [];
@@ -1077,234 +1100,237 @@ export struct ArchiveConfirmModal {
     return parts.join(sep);
   }
 
-  @Builder
-  renderSheetGrabber() {
-    Row()
-      .width(36)
-      .height(4)
-      .borderRadius(2)
-      .backgroundColor(this.palette.fill3)
-      .margin({ bottom: 4 })
+  build() {
+    Column() {
+      if (this.check !== null) {
+        if (Math.max(this.childCount, this.check.childCount) > 0) {
+          NativeConfirmDialogHost({
+            title: this.archiveChildDialogTitle(
+              this.title,
+              Math.max(this.childCount, this.check.childCount)
+            ),
+            message: this.archiveChildDialogBody(
+              Math.max(this.childCount, this.check.childCount),
+              this.check.uncommittedTaskCount
+            ),
+            confirmLabel: L('Archive All'),
+            cancelLabel: L('Cancel'),
+            palette: this.palette,
+            onConfirm: () => {
+              this.onConfirm([]);
+            },
+            onCancel: () => {
+              this.onClose();
+            },
+          })
+        } else if (this.check.localFiles.length === 0) {
+          NativeConfirmDialogHost({
+            title: L('Archive “%@”?', this.title),
+            message: L(
+              '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
+              this.check.uncommittedFiles
+            ),
+            confirmLabel: L('Archive'),
+            cancelLabel: L('Cancel'),
+            palette: this.palette,
+            onConfirm: () => {
+              this.onConfirm([]);
+            },
+            onCancel: () => {
+              this.onClose();
+            },
+          })
+        }
+      }
+    }
+    .width(0)
+    .height(0)
+    .hitTestBehavior(HitTestMode.None)
+    .bindSheet(this.localFilesSheetOpen && this.shouldShowLocalFilesSheet(), this.renderLocalFilesArchiveSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      preferType: SheetType.CENTER,
+      dragBar: true,
+      showClose: false,
+      backgroundColor: this.palette.bg,
+      systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+      onWillDismiss: (action: DismissSheetAction) => {
+        this.localFilesSheetOpen = false;
+        this.onClose();
+        action.dismiss();
+      },
+    })
   }
 
-  build() {
+  @Builder
+  renderLocalFilesArchiveSheet() {
     if (this.check !== null) {
-      if (Math.max(this.childCount, this.check.childCount) > 0) {
-        NativeConfirmDialogHost({
-          title: this.archiveChildDialogTitle(
-            this.title,
-            Math.max(this.childCount, this.check.childCount)
-          ),
-          message: this.archiveChildDialogBody(
-            Math.max(this.childCount, this.check.childCount),
-            this.check.uncommittedTaskCount
-          ),
-          confirmLabel: L('Archive All'),
-          cancelLabel: L('Cancel'),
-          palette: this.palette,
-          onConfirm: () => {
-            this.onConfirm([]);
-          },
-          onCancel: () => {
-            this.onClose();
-          },
-        })
-      } else if (this.check.localFiles.length === 0) {
-        NativeConfirmDialogHost({
-          title: L('Archive “%@”?', this.title),
-          message: L(
-            '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-            this.check.uncommittedFiles
-          ),
-          confirmLabel: L('Archive'),
-          cancelLabel: L('Cancel'),
-          palette: this.palette,
-          onConfirm: () => {
-            this.onConfirm([]);
-          },
-          onCancel: () => {
-            this.onClose();
-          },
-        })
-      } else {
-        Column() {
-          Column({ space: 14 }) {
-            this.renderSheetGrabber()
+      Column({ space: 14 }) {
+        Row() {
+          Text(L('Archive “%@”?', this.title))
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+            .layoutWeight(1)
 
-            Row() {
-              Text(L('Archive “%@”?', this.title))
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .layoutWeight(1)
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            HermeshSymbol({
+              name: 'xmark',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+              strokeWidth: 2.1,
+            })
+          }
+          .padding(0)
+          .width(30)
+          .height(30)
+          .backgroundColor(this.palette.fill2)
+          .accessibilityText(L('Close'))
+          .onClick(() => {
+            this.localFilesSheetOpen = false;
+            this.onClose();
+          })
+        }
+        .width('100%')
 
-              Button({ type: ButtonType.Normal, stateEffect: true }) {
-                HermeshSymbol({
-                  name: 'xmark',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                  strokeWidth: 2.1,
-                })
-              }
-              .padding(0)
-              .width(30)
-              .height(30)
-              .borderRadius(15)
-              .backgroundColor(this.palette.fill2)
-              .accessibilityText(L('Close'))
-              .onClick(() => {
-                this.onClose();
-              })
-            }
+        if (this.check.uncommittedFiles > 0) {
+          Text(
+            L(
+              '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
+              this.check.uncommittedFiles
+            )
+          )
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
             .width('100%')
+        }
 
-            if (this.check.uncommittedFiles > 0) {
-              Text(
-                L(
-                  '%lld files are not committed. Archiving saves these changes; unarchive to restore them.',
-                  this.check.uncommittedFiles
-                )
-              )
-                .fontSize(13)
-                .fontColor(this.palette.inkSecondary)
+        Column({ space: 0 }) {
+          Column({ space: 6 }) {
+            Text(L('%lld items may not be temporary', this.check.localFiles.length))
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .width('100%')
+
+            if (this.visibleLocalFiles().length > 6) {
+              Scroll() {
+                Column({ space: 4 }) {
+                  ForEach(
+                    this.visibleLocalFiles(),
+                    (filePath: string, fIdx: number) => {
+                      Text(filePath)
+                        .fontFamily('monospace')
+                        .fontSize(11.5)
+                        .fontColor(this.palette.inkSecondary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .width('100%')
+                    },
+                    (filePath: string, fIdx: number) => `lf-scr-${fIdx}-${filePath}`
+                  )
+                }
                 .width('100%')
-            }
-
-            Column({ space: 0 }) {
-              Column({ space: 6 }) {
-                Text(L('%lld items may not be temporary', this.check.localFiles.length))
-                  .fontSize(13.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.ink)
-                  .width('100%')
-
-                if (this.visibleLocalFiles().length > 6) {
-                  Scroll() {
-                    Column({ space: 4 }) {
-                      ForEach(
-                        this.visibleLocalFiles(),
-                        (filePath: string, fIdx: number) => {
-                          Text(filePath)
-                            .fontFamily('monospace')
-                            .fontSize(11.5)
-                            .fontColor(this.palette.inkSecondary)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                            .width('100%')
-                        },
-                        (filePath: string, fIdx: number) => `lf-scr-${fIdx}-${filePath}`
-                      )
-                    }
-                    .width('100%')
-                  }
-                  .width('100%')
-                  .constraintSize({ maxHeight: 150 })
-                  .align(Alignment.Top)
-                } else {
-                  Column({ space: 4 }) {
-                    ForEach(
-                      this.visibleLocalFiles(),
-                      (filePath: string, fIdx: number) => {
-                        Text(filePath)
-                          .fontFamily('monospace')
-                          .fontSize(11.5)
-                          .fontColor(this.palette.inkSecondary)
-                          .maxLines(1)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          .width('100%')
-                      },
-                      (filePath: string, fIdx: number) => `lf-${fIdx}-${filePath}`
-                    )
-                  }
-                  .width('100%')
-                }
-
-                if (!this.showAllLocalFiles && this.check.localFiles.length > 3) {
-                  Text(L('%lld more items', this.check.localFiles.length - 3))
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.brandAccent)
-                    .padding({ top: 2 })
-                    .onClick(() => {
-                      this.showAllLocalFiles = true;
-                    })
-                }
               }
               .width('100%')
-              .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-              .alignItems(HorizontalAlign.Start)
-
-              Divider()
-                .strokeWidth(0.5)
-                .color(this.palette.separator)
-
-              Row({ space: 10 }) {
-                Column({ space: 2 }) {
-                  Text(L('Also delete these files'))
-                    .fontSize(13.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                  Text(L('This can’t be undone'))
-                    .fontSize(11.5)
-                    .fontColor(this.palette.inkSecondary)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-
-                Toggle({ type: ToggleType.Switch, isOn: this.alsoDeleteFiles })
-                  .selectedColor(this.palette.danger)
-                  .onChange((isOn: boolean) => {
-                    this.alsoDeleteFiles = isOn;
-                  })
+              .constraintSize({ maxHeight: 150 })
+              .align(Alignment.Top)
+            } else {
+              Column({ space: 4 }) {
+                ForEach(
+                  this.visibleLocalFiles(),
+                  (filePath: string, fIdx: number) => {
+                    Text(filePath)
+                      .fontFamily('monospace')
+                      .fontSize(11.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  },
+                  (filePath: string, fIdx: number) => `lf-${fIdx}-${filePath}`
+                )
               }
               .width('100%')
-              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             }
-            .width('100%')
-            .backgroundColor(this.palette.surface)
-            .borderRadius(16)
-            .border({ width: 0.5, color: this.palette.borderSubtle })
 
-            Button(this.alsoDeleteFiles ? L('Archive and Delete') : L('Archive'))
-              .width('100%')
-              .height(44)
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .backgroundColor(this.alsoDeleteFiles ? this.palette.danger : this.palette.brandAccent)
-              .fontColor($r('app.color.fixed_light_content'))
-              .borderRadius(22)
-              .onClick(() => {
-                this.onConfirm(this.alsoDeleteFiles ? this.check!.localFiles : []);
+            if (!this.showAllLocalFiles && this.check.localFiles.length > 3) {
+              Button(L('%lld more items', this.check.localFiles.length - 3), {
+                type: ButtonType.Normal,
+                stateEffect: true,
               })
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .backgroundColor(Color.Transparent)
+                .padding({ left: 0, right: 8, top: 2, bottom: 2 })
+                .onClick(() => {
+                  this.showAllLocalFiles = true;
+                })
+            }
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+          .alignItems(HorizontalAlign.Start)
 
-            Button(L('Cancel'))
-              .width('100%')
-              .height(42)
-              .fontSize(14)
-              .backgroundColor(this.palette.surfaceElevated)
-              .fontColor(this.palette.inkSecondary)
-              .borderRadius(21)
-              .onClick(() => {
-                this.onClose();
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
+
+          Row({ space: 10 }) {
+            Column({ space: 2 }) {
+              Text(L('Also delete these files'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+              Text(L('This can’t be undone'))
+                .fontSize(11.5)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Toggle({ type: ToggleType.Switch, isOn: this.alsoDeleteFiles })
+              .selectedColor(this.palette.danger)
+              .onChange((isOn: boolean) => {
+                this.alsoDeleteFiles = isOn;
               })
           }
           .width('100%')
-          .constraintSize({ maxWidth: 540 })
-          .padding({ left: 16, right: 16, top: 10, bottom: Math.max(24, this.workspaceBottomVp + 12) })
-          .backgroundColor(this.palette.bg)
-          .borderRadius({ topLeft: 26, topRight: 26 })
-          .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
-          .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: -6 })
-          .onClick(() => {})
+          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         }
         .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.scrim_soft'))
-        .justifyContent(FlexAlign.End)
-        .onClick(() => {
-          this.onClose();
-        })
+        .backgroundColor(this.palette.surface)
+        .borderRadius(16)
+        .border({ width: 0.5, color: this.palette.borderSubtle })
+
+        Button(this.alsoDeleteFiles ? L('Archive and Delete') : L('Archive'))
+          .width('100%')
+          .height(44)
+          .fontSize(14.5)
+          .fontWeight(FontWeight.Bold)
+          .backgroundColor(this.alsoDeleteFiles ? this.palette.danger : this.palette.brandAccent)
+          .fontColor($r('app.color.fixed_light_content'))
+          .borderRadius(22)
+          .onClick(() => {
+            this.localFilesSheetOpen = false;
+            this.onConfirm(this.alsoDeleteFiles ? this.check!.localFiles : []);
+          })
+
+        Button(L('Cancel'))
+          .width('100%')
+          .height(42)
+          .fontSize(14)
+          .backgroundColor(this.palette.surfaceElevated)
+          .fontColor(this.palette.inkSecondary)
+          .borderRadius(21)
+          .onClick(() => {
+            this.localFilesSheetOpen = false;
+            this.onClose();
+          })
       }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 24 })
+      .backgroundColor(this.palette.bg)
     }
   }
 

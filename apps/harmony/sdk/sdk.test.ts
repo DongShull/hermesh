@@ -7579,21 +7579,22 @@ describe("Harmony shell, validation and locale boundaries", () => {
   const drawer = read("views/OverviewAndSessionsView");
   const account = read("views/AccountSettingsAndSheetsView");
 
-  test("changes pill opens a content-sized sheet with a scrollable list and a large diff", () => {
+  test("changes pill opens a multi-detent native bindSheet with a scrollable list and a large diff", () => {
     const detail = read("views/SessionDetailView");
     assert.match(detail, /Text\(L\('Changes'\)\)[^]*?this\.openSessionChangesSheet\(0\)/);
     assert.match(detail, /createSheetEntry\('SessionChanges'/);
     const fullHeight = shell.slice(shell.indexOf("function isFullHeightSheet")).split("}")[0];
     assert.doesNotMatch(fullHeight, /SessionChanges/);
-    assert.ok(shell.includes("maxHeight: sheet.kind === 'SessionChanges' ? '94%'"));
+    const resizable = shell.slice(shell.indexOf("function isResizableDetentSheet")).split("}")[0];
+    assert.match(resizable, /SessionChanges/);
+    assert.match(shell, /return \[SheetSize\.MEDIUM, SheetSize\.LARGE\]/);
     const changes = read("views/SessionMigrationAndShareSheets").split("export struct SessionChangesSheetView")[1]
       .split("  renderDirGroupSection(")[0];
-    assert.ok(changes.includes("this.embedded || this.expanded || this.selectedFilePath.length > 0 ? '100%' : 'auto'"));
-    assert.match(changes, /maxHeight: .*\? '100%' : '50%'/);
-    assert.ok(changes.includes("this.expanded = event.offsetY < 0"));
+    assert.doesNotMatch(changes, /PanGesture\(/);
+    assert.ok(changes.includes(".height('100%')"));
     const body = changes.split("if (this.isActiveScopeLoading()) {").pop()!;
     assert.ok(body.includes("Text(L('No changes'))"));
-    assert.equal(body.match(/layoutWeight\(this.embedded \|\| this.expanded \? 1 : 0\)/g)?.length, 5);
+    assert.ok((body.match(/\.layoutWeight\(1\)/g)?.length ?? 0) >= 5);
     assert.match(body, /Scroll\(\) \{[^]*?\.flexShrink\(1\)/);
   });
 
@@ -10666,5 +10667,85 @@ describe("Harmony API 26 native settings, environments and Her sub-pages (N11-N1
     // N11 appearance cards and machine/branch chips use native Button
     assert.match(n11, /renderAppearanceCard[\s\S]*?Button\(\{\s*type:\s*ButtonType\.Normal,\s*stateEffect:\s*true\s*\}\)/);
     assert.match(n11, /renderMachineChip[\s\S]*?Button\(\{\s*type:\s*ButtonType\.Capsule,\s*stateEffect:\s*true\s*\}\)/);
+  });
+});
+
+describe("Harmony API 26 native global SheetHost, SessionActions and SessionMigrationAndShareSheets (N10 & N20)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+  const has36x4Grabber = (src: string): boolean => /\.width\(36\)\s*\n\s*\.height\(4\)/.test(src);
+
+  test("N10 Index hosts AccountSettings and all 25 SheetHost kinds via native bindSheet and covers via bindContentCover", () => {
+    const index = read("pages/Index.ets");
+
+    assert.doesNotMatch(index, /#66000000|\$r\('app\.color\.scrim'\)/, "Index SheetHost should have no hand-drawn modal scrims");
+    assert.ok((index.match(/\.bindSheet\(/g) ?? []).length >= 2, "Index should bind AccountSettings and SheetHost natively");
+    assert.ok((index.match(/\.bindContentCover\(/g) ?? []).length >= 3, "Index should elevate screen/signing/joinMatch covers above sheets");
+
+    // AccountSettings onWillDismiss preserves eraseInProgress guard and accountRouteStack back-pop
+    assert.match(index, /if \(AppStore\.instance\.eraseInProgress\)\s*\{\s*return;\s*\}/);
+    assert.match(index, /action\.reason === DismissReason\.PRESS_BACK && this\.accountRouteStack\.length > 0[\s\S]*?AppStore\.instance\.popRoute\(\)/);
+
+    // SheetHost onWillDismiss preserves sheetBackHandler and closeSheet
+    assert.match(index, /action\.reason === DismissReason\.PRESS_BACK &&[\s\S]*?AppStore\.instance\.sheetBackHandler\(\)/);
+    assert.match(index, /AppStore\.instance\.closeSheet\(\);\s*action\.dismiss\(\);/);
+
+    // SigningModalOverlay cover preserves signingBusy guard
+    assert.match(index, /if \(this\.signingBusy\)\s*\{\s*return;\s*\}\s*AppStore\.instance\.cancelCurrentSigningBatch\(\)/);
+
+    // All primary sheet kinds remain wired in renderSheetHostEntry
+    for (const kind of [
+      "UsageLimits", "Search", "ImportSessions", "Pairing", "SessionInfo", "SessionChanges",
+      "MigrateSession", "Share", "ShareWho", "AcceptShare", "Publish", "HerOffice", "HerWorkbook",
+    ]) {
+      assert.ok(index.includes(`'${kind}'`), `SheetHost must keep ${kind}`);
+    }
+    assert.match(index, /ManagementSheetDispatcherView\(\{/);
+  });
+
+  test("N11 and N10-hosted sheet views remove hand-drawn 36x4 drag bars now supplied natively by bindSheet", () => {
+    for (const rel of [
+      "views/AccountSettingsAndSheetsView.ets",
+      "views/SessionActions.ets",
+      "views/SessionMigrationAndShareSheets.ets",
+    ]) {
+      assert.equal(has36x4Grabber(read(rel)), false, `${rel} should have zero hand-drawn 36x4 drag bars`);
+    }
+
+    const usageLimits = read("views/OverviewAndSessionsView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
+    assert.equal(has36x4Grabber(usageLimits), false, "UsageLimitsSheetView should rely on native bindSheet drag bar");
+
+    const pairingSheet = read("views/ScreenAndSigningOverlays.ets")
+      .split("export struct PairingApprovalSheetView")[1]
+      ?.split("export struct SigningModalOverlay")[0] ?? "";
+    assert.equal(has36x4Grabber(pairingSheet), false, "PairingApprovalSheetView should rely on native bindSheet drag bar");
+
+    const importSheet = read("views/SessionsHubAndNewView.ets").split("export struct ImportSessionsSheetView")[1] ?? "";
+    assert.equal(has36x4Grabber(importSheet), false, "ImportSessionsSheetView should rely on native bindSheet drag bar");
+  });
+
+  test("N20 SessionActions and ArchiveConfirmModal migrate scrim sheets to native bindSheet and buttons", () => {
+    const actions = read("views/SessionActions.ets");
+
+    assert.doesNotMatch(actions, /app\.color\.scrim/, "SessionActions should have no hand-drawn scrims");
+    assert.doesNotMatch(actions, /renderSheetGrabber/, "SessionActions should not draw manual grabbers");
+    assert.ok((actions.match(/\.bindSheet\(/g) ?? []).length >= 2, "SessionActions and ArchiveConfirmModal should use native bindSheet");
+    assert.ok((actions.match(/NativeConfirmDialogHost\(/g) ?? []).length >= 2, "ArchiveConfirmModal keeps native confirm dialogs for child and uncommitted branches");
+    assert.match(actions, /export function SessionRowContextMenu\([\s\S]*?Menu\(\)/);
+    assert.match(actions, /onWillDismiss:\s*\(action:\s*DismissSheetAction\)\s*=>\s*\{\s*this\.sheetOpen = false;\s*this\.onClose\(\);\s*action\.dismiss\(\);/);
+    assert.match(actions, /onWillDismiss:\s*\(action:\s*DismissSheetAction\)\s*=>\s*\{\s*this\.localFilesSheetOpen = false;\s*this\.onClose\(\);\s*action\.dismiss\(\);/);
+    assert.match(actions, /hermeshImmersiveMaterial\(this\.palette\.isDark/);
+  });
+
+  test("N20 SessionMigrationAndShareSheets uses native confirm dialogs, ArchiveConfirmModal, native pill buttons, and suppresses dark shadows", () => {
+    const migration = read("views/SessionMigrationAndShareSheets.ets");
+
+    assert.match(migration, /if \(this\.archiveConfirmOpen && this\.archiveCheck !== null\)\s*\{\s*ArchiveConfirmModal\(/);
+    assert.match(migration, /if \(this\.deleteConfirmOpen\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(migration, /if \(this\.confirmLeaveOpen\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(migration, /if \(this\.confirmPublicOpen\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.match(migration, /if \(this\.confirmUnpublishOpen\)\s*\{\s*NativeConfirmDialogHost\(/);
+    assert.doesNotMatch(migration, /renderRewindModeChip|renderPrimaryRoleSegment|renderSubRoleSegment/);
+    assert.doesNotMatch(migration, /#00000000/);
+    assert.ok((migration.match(/!this\.palette\.isDark &&/g) ?? []).length >= 3, "pill buttons suppress shadows in dark mode");
   });
 });

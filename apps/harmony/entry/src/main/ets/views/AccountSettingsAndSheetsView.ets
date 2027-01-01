@@ -812,18 +812,6 @@ struct AccountSettingsRootPane {
 
   build() {
     Column() {
-      // Top Sheet Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Top Navigation Bar
       Row() {
         Row().width(30).height(30)
@@ -1410,19 +1398,6 @@ struct AccountDetailRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         this.renderSubHeader(L('Account'))
 
         Scroll() {
@@ -2133,19 +2108,6 @@ struct SharingSettingsRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         Row() {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
@@ -2769,19 +2731,6 @@ struct TrustedDevicesRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         Row() {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
@@ -3018,19 +2967,6 @@ struct AppearanceRoutePane {
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       Row() {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
@@ -3289,19 +3225,6 @@ struct NotificationsRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         Row() {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
@@ -4029,19 +3952,6 @@ struct NetworkDiagnosticsRoutePane {
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       Row() {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
@@ -4726,19 +4636,6 @@ struct TwoStepEraseRoutePane {
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       // Header (Back button hidden while erase is in progress)
       Row() {
         if (this.eraseId.length === 0 && !this.working && !AppStore.instance.eraseInProgress) {
@@ -5349,18 +5246,6 @@ struct AddMachineSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -5735,18 +5620,6 @@ struct EnterPairingCodeSheetPane {
 
   build() {
     Column({ space: 16 }) {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8 })
-      .justifyContent(FlexAlign.Center)
-
       Row() {
         Row() {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
@@ -5864,18 +5737,6 @@ struct ScanPairingQrSheetPane {
 
   build() {
     Column({ space: 16 }) {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8 })
-      .justifyContent(FlexAlign.Center)
-
       Row() {
         Row().width(30).height(30)
         Text(L('Scan the Code'))
@@ -6031,18 +5892,6 @@ struct AddTrustedDeviceSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -6919,18 +6768,6 @@ struct AddProjectSheetPane {
   @Builder
   renderProjectFormView() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
@@ -7615,18 +7452,6 @@ struct AddProjectSheetPane {
   @Builder
   renderFolderBrowserView() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Browser Top Bar
       Row({ space: 8 }) {
         Row() {
@@ -8296,18 +8121,6 @@ struct AddProjectGroupSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
@@ -8807,18 +8620,6 @@ struct GrantScopeSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
@@ -9199,18 +9000,6 @@ struct RenewGrantSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       Column({ space: 18 }) {
         Row() {
           Row() {
@@ -9538,18 +9327,6 @@ struct ClientWakeSheetPane {
   build() {
     Stack() {
       Column() {
-        // Top Drag Grabber Pill
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-
         // Header
         Row() {
           if (this.canStepBack()) {
@@ -10220,18 +9997,6 @@ struct ConnectAgentSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -10749,18 +10514,6 @@ struct McpOnDisclosureSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
