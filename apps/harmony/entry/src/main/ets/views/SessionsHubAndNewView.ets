@@ -415,6 +415,7 @@ function gitMarkStrokeHex(gitMarkKind: string, gitPrState: string, palette: Herm
 }
 
 function gitGlyphStateForMark(gitMarkKind: string, gitPrState: string): string {
+  if (gitMarkKind === 'branch') return 'branch';
   if (gitMarkKind === 'pr' && gitPrState === 'merged') {
     return 'merged';
   }

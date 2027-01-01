@@ -761,19 +761,24 @@ export struct SharedGitDeliveryGlyphView {
       return 'M2.5 3.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.5 12.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM10.1 12.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.2 5.3L4.2 10.7M11.8 10.7L11.8 5.6Q11.8 3.6 9.8 3.6L7.8 3.6M9.3 2.1L7.6 3.6L9.3 5.1';
     } else if (this.state === 'unpushed' || this.state === 'ahead' || this.state === 'dirty') {
       return 'M5.8 10.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM8.0 8.4L8.0 2.6M5.4 5.1L8.0 2.5L10.6 5.1';
-    } else {
-      return 'M2.8 3.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.8 12.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM9.8 5.2a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.5 5.2L4.5 10.8M11.5 6.9Q11.5 9.4 4.5 9.6';
     }
+    return '';
   }
 
   build() {
-    Shape() {
-      Path().commands(this.commands())
-        .fill(Color.Transparent).stroke(this.resolvedColor()).strokeWidth(1.45)
-        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+    if (this.commands() === '') {
+      Image($r('app.media.session_fork'))
+        .width(this.sizeVp).height(this.sizeVp)
+        .fillColor(this.resolvedColor())
+    } else {
+      Shape() {
+        Path().commands(this.commands())
+          .fill(Color.Transparent).stroke(this.resolvedColor()).strokeWidth(1.45)
+          .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+      }
+      .viewPort({ x: 0, y: 0, width: 16, height: 16 })
+      .width(this.sizeVp).height(this.sizeVp)
     }
-    .viewPort({ x: 0, y: 0, width: 16, height: 16 })
-    .width(this.sizeVp).height(this.sizeVp)
   }
 }
 

@@ -4479,14 +4479,14 @@ export struct HerPane {
             }
             if (this.farFromEnd) {
               Button({ type: ButtonType.Circle }) {
-                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([$r('app.color.fixed_light_content')])
+                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([this.palette.ink])
               }
               .id('to-end')
               .accessibilityText(L('Scroll to bottom'))
               .width(44).height(44).margin({ left: 16, right: 16, bottom: 12 })
-              .buttonStyle(ButtonStyleMode.EMPHASIZED)
-              .backgroundColor(this.palette.brandAccent)
-              .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surface)
+              .border({ width: 1, color: this.palette.border })
               .onClick(() => {
                 this.followEnd = true;
                 this.resetScrollAway();
@@ -7421,18 +7421,16 @@ export struct HerPane {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 16,
-              color: this.palette.fixedLight,
+              color: this.canSendComposer() ? this.palette.fixedLight : this.palette.inkSecondary,
               strokeWidth: 2.2,
             })
           }
           .padding(0)
           .width(36)
           .height(36)
-          .buttonStyle(ButtonStyleMode.EMPHASIZED)
-          .backgroundColor(this.palette.brandAccent)
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
           .enabled(this.canSendComposer())
-          .opacity(this.canSendComposer() ? 1.0 : this.palette.disabledOpacity)
-          .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
           .accessibilityText(L('Send'))
           .onClick(() => {
             this.requestSendComposer();

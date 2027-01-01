@@ -426,6 +426,7 @@ struct Index {
   }
 
   private sheetHostHeight(): SheetSize {
+    if (this.activeSheet?.kind === 'SessionChanges') return SheetSize.MEDIUM;
     if (this.activeSheet !== null && isFullHeightSheet(this.activeSheet.kind)) {
       return SheetSize.LARGE;
     }

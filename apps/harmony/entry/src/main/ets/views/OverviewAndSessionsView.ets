@@ -981,13 +981,13 @@ export struct DrawerSidebarView {
   }
 
   private rowGitGlyphState(row: SessionTreeRowDto): string {
-    if (row.gitPrState === 'merged') {
+    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
       return 'merged';
     }
     if (row.gitMarkKind === 'pr') {
       return 'pr_open';
     }
-    return 'pushed';
+    return 'branch';
   }
 
   private rowGitGlyphColor(row: SessionTreeRowDto): string {
@@ -4912,8 +4912,8 @@ export struct OverviewPane {
         .margin({ top: 12 })
     }
     .width('100%')
-    .constraintSize({ minHeight: alone ? 112 : 146 })
-    .padding({ left: 14, right: 14, top: 12, bottom: 14 })
+    .constraintSize({ minHeight: alone ? 0 : 146 })
+    .padding({ left: 14, right: 14, top: 12, bottom: 8 })
     .backgroundColor(this.palette.surface)
     .borderRadius(26)
     .alignItems(HorizontalAlign.Start)

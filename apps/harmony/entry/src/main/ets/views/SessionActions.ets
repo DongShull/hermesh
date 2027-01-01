@@ -285,6 +285,7 @@ export struct SessionActions {
   }
 
   private rowGitGlyphState(row: SessionTreeRowDto): string {
+    if (row.gitMarkKind === 'branch') return 'branch';
     if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
       return 'merged';
     }

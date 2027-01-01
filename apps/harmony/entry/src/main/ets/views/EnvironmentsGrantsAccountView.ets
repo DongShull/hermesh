@@ -1352,7 +1352,7 @@ struct MachineDetailRouteView {
         Column() {
           Row({ space: 12 }) {
             Image($r('app.media.agent_providers_terminal'))
-              .width(18).height(18)
+              .width(30).height(30)
               .objectFit(ImageFit.Contain)
               .fillColor(this.palette.ink)
             Text(L('Agent Providers'))

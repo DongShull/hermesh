@@ -10638,6 +10638,9 @@ describe("Harmony API 26 theme resources", () => {
       assert.equal(p.borderSubtle, dark ? "#222227" : "#ECECF0");
       assert.equal(p.separator, dark ? "#2A2A30" : "#E5E5EA");
       assert.equal(p.ink, dark ? "#F5F5F7" : "#111113");
+      assert.equal(p.fixedLight, "#FFFFFF");
+      assert.equal(p.brandAccent, dark ? "#4A66FF" : "#3D5BFF");
+      assert.equal(p.inkSecondary, dark ? "#98989F" : "#636366");
       assert.equal(p.brandAccentSoft, dark ? "#295B79FF" : "#1A3D5BFF");
       assert.equal(p.disabledOpacity, 0.38);
       const theme = api.appTheme(dark).colors;
@@ -11152,9 +11155,72 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.doesNotMatch(hub, /HerAvatarView\(/);
   });
 
+  test("New session mirrors both pet ears around the same center", () => {
+    const pet = read("views/HerHeaderPetView.ets");
+    assert.match(read("views/SessionsHubAndNewView.ets"), /renderHerPresenceAvatar\(\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\) \{\s*HerHeaderPetView/);
+    assert.match(pet, /if \(rightSide\) \{\s*this.ctx.translate\(120, 0\);\s*this.ctx.scale\(-1, 1\)/);
+    assert.match(pet, /this.drawEar\(false, earL\);\s*this.drawEar\(true, earR\)/);
+  });
+
+  test("Provider terminal scales into a 30vp list slot", () => {
+    const row = read("views/EnvironmentsGrantsAccountView.ets").split("app.media.agent_providers_terminal")[1].split("Text(")[0];
+    assert.match(row, /\.width\(30\).height\(30\)\s*\.objectFit\(ImageFit.Contain\)/);
+    assert.match(read("../resources/base/media/agent_providers_terminal.svg"), /stroke-linejoin="round"/);
+  });
+
+  test("Session menus and drawer share the fork SVG", () => {
+    const detail = read("views/SessionDetailView.ets");
+    assert.match(detail, /renderBubbleMenuRow\('arrow.triangle.branch', L\('Fork from Here'\)/);
+    assert.match(detail, /app.media.session_fork'\)\)\s*.width\(17\).height\(17\)\s*.fillColor\(this.palette.inkSecondary\)/);
+    const drawer = read("views/OverviewAndSessionsView.ets");
+    const state = drawer.split("private rowGitGlyphState")[1].split("private rowGitGlyphColor")[0];
+    assert.match(state, /return 'branch'/);
+    assert.match(drawer, /SharedGitDeliveryGlyphView\(\{\s*state: this.rowGitGlyphState\(row\),\s*sizeVp: 15,\s*color: this.rowGitGlyphColor\(row\)/);
+    assert.match(read("views/SessionsHubAndNewView.ets"), /if \(gitMarkKind === 'branch'\) return 'branch'/);
+    assert.match(read("views/SessionActions.ets"), /if \(row.gitMarkKind === 'branch'\) return 'branch'/);
+    assert.match(read("design/Theme.ets"), /app.media.session_fork'\)\)\s*.width\(this.sizeVp\).height\(this.sizeVp\)\s*.fillColor\(this.resolvedColor\(\)\)/);
+  });
+
+  test("Clipped bubbles retain expansion and long press", () => {
+    const her = read("views/HerAndOfficeView.ets");
+    const detail = read("views/SessionDetailView.ets");
+    assert.match(her.split("this.renderOwnerText(entry,")[1].split("@Builder")[0], /\.clip\(true\)[^]*?LongPressGesture\(\)/);
+    assert.match(her.split("CollapsibleBubbleText({")[1].split("@Builder")[0], /onToggle:[^]*?this.expandedMessages =/);
+    assert.match(detail.split("CollapsibleBubbleText({")[1].split("@Builder")[0], /onToggle:[^]*?toggleStepExpanded[^]*?\.clip\(true\)[^]*?renderUserBubbleContextMenu\(entry\), ResponseType.LongPress/);
+  });
+
+  test("Changes opens at medium height before expansion", () => {
+    const host = read("pages/Index.ets");
+    assert.match(host, /private sheetHostHeight\(\): SheetSize \{\s*if \(this.activeSheet\?\.kind === 'SessionChanges'\) return SheetSize.MEDIUM/);
+    assert.match(host, /height: this.sheetHostHeight\(\),[^]*?detents: this.sheetHostDetents\(\)/);
+  });
+
+  test("Running tile keeps a compact activity bar footer", () => {
+    const tile = read("views/OverviewAndSessionsView.ets").split("renderSingleRunningTile(s:")[1].split("@Builder")[0];
+    assert.match(tile, /ActivityBarView\([^]*?minHeight: alone \? 0 : 146[^]*?top: 12, bottom: 8/);
+  });
+
+  for (const [file, id] of [["HerAndOfficeView", "to-end"], ["SessionDetailView", "session-bottom"]]) {
+    test(id + " uses theme ink on surface", () => {
+      const src = read("views/" + file + ".ets");
+      const at = src.indexOf(".id('" + id + "')");
+      const button = src.slice(src.lastIndexOf("Button({", at), src.indexOf(".onClick(", at));
+      assert.match(button, /sys.symbol.arrow_down[^]*?fontColor\(\[this.palette.ink\]\)/);
+      assert.match(button, /buttonStyle\(ButtonStyleMode.NORMAL\)\s*.backgroundColor\(this.palette.surface\)/);
+      assert.doesNotMatch(button, /fixed_light_content|visualEffect/);
+    });
+  }
+
+  test("Her send keeps contrast without double dimming", () => {
+    const send = read("views/HerAndOfficeView.ets").split("name: 'arrow.up',")[1].split(".onClick(")[0];
+    assert.match(send, /color: this.canSendComposer\(\) \? this.palette.fixedLight : this.palette.inkSecondary/);
+    assert.match(send, /backgroundColor\(this.canSendComposer\(\) \? this.palette.brandAccent : this.palette.surfaceElevated\)/);
+    assert.doesNotMatch(send, /\.opacity|visualEffect/);
+  });
+
   test("Machine Agent Providers entry fills the icon slot with a terminal", () => {
     const env = read("views/EnvironmentsGrantsAccountView.ets");
-    assert.match(env, /Image\(\$r\('app\.media\.agent_providers_terminal'\)\)\s*\.width\(18\)\.height\(18\)\s*\.objectFit\(ImageFit\.Contain\)\s*\.fillColor\(this\.palette\.ink\)\s*Text\(L\('Agent Providers'\)\)/);
+    assert.match(env, /Image\(\$r\('app\.media\.agent_providers_terminal'\)\)\s*\.width\(30\)\.height\(30\)\s*\.objectFit\(ImageFit\.Contain\)\s*\.fillColor\(this\.palette\.ink\)\s*Text\(L\('Agent Providers'\)\)/);
     const svg = read("../resources/base/media/agent_providers_terminal.svg");
     assert.match(svg, /viewBox="0 0 18 18"/);
     assert.match(svg, /<rect x="0.9" y="2.2" width="16.2" height="13.6"/);
@@ -11164,8 +11230,8 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
   test("Fork Session uses branching arrowheads instead of Git node circles", () => {
     const svg = read("../resources/base/media/session_fork.svg");
     assert.doesNotMatch(svg, /<circle/);
-    assert.match(svg, /M8.5 16v-2.5C[^"]+3.6 5M8.5 13.5C[^"]+13.4 5/);
-    assert.match(svg, /M3.6 0.5 [^"]+ZM13.4 0.5 [^"]+Z/);
+    assert.match(svg, /M4 16V4\.5M4 14C[^"]+13 5V4\.5/);
+    assert.match(svg, /M4 \.6 [^"]+ZM13 \.6 [^"]+Z/);
   });
 
   test("Her and ordinary messages clip the collapsed fade at their rounded bubble edges", () => {

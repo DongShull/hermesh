@@ -5723,18 +5723,18 @@ export struct SessionDetailView {
                     if (this.detail.pendingRequests[0]?.kind === 'question' || this.detail.pendingRequests[0]?.kind === 'plan_review') {
                       AgentLogoView({ agentId: this.agentRawId(), sizeVp: 18, isDark: this.palette.isDark })
                     }
-                    Text(this.bottomLabel()).fontSize(13).fontColor($r('app.color.fixed_light_content')).maxLines(1)
+                    Text(this.bottomLabel()).fontSize(13).fontColor(this.palette.ink).maxLines(1)
                   }
-                  SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([$r('app.color.fixed_light_content')])
+                  SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([this.palette.ink])
                 }.padding({ left: 11, right: 11 })
               }
                 .id('session-bottom')
                 .accessibilityText(this.bottomLabel() || L('Scroll to bottom'))
                 .height(44)
                 .padding(0)
-                .buttonStyle(ButtonStyleMode.EMPHASIZED)
-                .backgroundColor(this.palette.brandAccent)
-                .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .backgroundColor(this.palette.surface)
+                .border({ width: 1, color: this.palette.border })
                 .margin({ left: 16, right: 16, bottom: 12 })
                 .onClick(() => {
                   this.scrollToTranscriptEnd(true);
@@ -6804,7 +6804,7 @@ export struct SessionDetailView {
         this.renderBubbleMenuRow('arrow.uturn.backward', L('Rewind to Here…'), '', false, () => {
           this.openRewindForTurn(entry.item);
         })
-        this.renderBubbleMenuRow('git.branch', L('Fork from Here'), '', false, () => {
+        this.renderBubbleMenuRow('arrow.triangle.branch', L('Fork from Here'), '', false, () => {
           this.executeForkFromTurn(entry.item.turn, entry.item.text, entry.item.attachments);
         })
       }
