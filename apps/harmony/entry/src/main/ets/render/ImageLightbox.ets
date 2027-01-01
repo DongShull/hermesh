@@ -122,11 +122,17 @@ export struct ImageLightbox {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.eye')).fontSize(19).fontColor([Color.White])
         }
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .backgroundColor('#26FFFFFF')
         .width(40).height(40).accessibilityText(L('Preview')).enabled(this.picture !== null)
         .onClick(() => {
           if (this.bytes) AppStore.instance.previewBytes(this.name(), this.bytes, '');
         })
-        Button(L('Done')).onClick(() => this.close())
+        Button(L('Done'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor('#26FFFFFF')
+          .fontColor(Color.White)
+          .onClick(() => this.close())
       }.padding({ left: 16, right: 16 })
       Swiper() {
         ForEach(this.items, (item: LightboxItem, i: number) => {
@@ -135,7 +141,11 @@ export struct ImageLightbox {
               Image(this.picture).width('100%').height('100%').objectFit(ImageFit.Contain)
                 .scale({ x: this.zoom, y: this.zoom }).translate({ x: this.x, y: this.y })
             } else if (i === this.index && this.failed) {
-              Button(L('Retry')).onClick(() => { this.load(i); })
+              Button(L('Retry'))
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                .backgroundColor('#3D5BFF')
+                .fontColor(Color.White)
+                .onClick(() => { this.load(i); })
             } else {
               LoadingProgress().width(32).height(32)
             }
@@ -184,13 +194,21 @@ export struct ImageLightbox {
               void this.save();
             }
           })
-        Button(L('Share…')).onClick(() => {
-          if (this.bytes) AppStore.instance.shareBytes(this.name(), this.bytes);
-        })
-        Button(L('Copy Path')).onClick(() => {
-          copyTextToClipboard(this.items[this.index].path);
-          AppStore.instance.showToast(L('Copied'));
-        })
+        Button(L('Share…'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor('#26FFFFFF')
+          .fontColor(Color.White)
+          .onClick(() => {
+            if (this.bytes) AppStore.instance.shareBytes(this.name(), this.bytes);
+          })
+        Button(L('Copy Path'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor('#26FFFFFF')
+          .fontColor(Color.White)
+          .onClick(() => {
+            copyTextToClipboard(this.items[this.index].path);
+            AppStore.instance.showToast(L('Copied'));
+          })
       }.enabled(this.picture !== null)
     }.width('100%').height('100%').backgroundColor(Color.Black).padding({
       top: Math.max(24, AppStore.instance.topInsetVp + 8), bottom: Math.max(24, AppStore.instance.bottomInsetVp + 12),

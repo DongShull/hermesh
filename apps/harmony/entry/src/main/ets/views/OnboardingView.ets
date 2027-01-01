@@ -1288,6 +1288,7 @@ export struct OnboardingView {
                 })
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(24)
@@ -1329,6 +1330,7 @@ export struct OnboardingView {
             }
             .height(32)
             .padding({ left: 13, right: 13 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor('#14FFFFFF')
             .borderRadius(16)
             .border({ width: 0.5, color: '#22FFFFFF' })
@@ -1638,6 +1640,7 @@ export struct OnboardingView {
           .height(32)
           .padding(0)
           .borderRadius(16)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(INK_SURFACE_ELEVATED)
           .border({ width: 0.5, color: INK_HAIRLINE })
           .onClick(() => {
@@ -1856,6 +1859,7 @@ export struct OnboardingView {
       }
       .layoutWeight(1)
       .height(36)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor('#14FFFFFF')
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
@@ -1880,6 +1884,7 @@ export struct OnboardingView {
       }
       .layoutWeight(1)
       .height(36)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor('#14FFFFFF')
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
@@ -2673,6 +2678,7 @@ export struct OnboardingView {
           .height(44)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(INK_SURFACE_ELEVATED)
           .fontColor(INK_TEXT)
           .borderRadius(22)
@@ -2716,6 +2722,7 @@ export struct OnboardingView {
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
     .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(INK_CTA_BG)
     .borderRadius(25)
     .shadow(
@@ -2751,6 +2758,7 @@ export struct OnboardingView {
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
     .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor('#14FFFFFF')
     .borderRadius(25)
     .border({ width: 0.5, color: '#22FFFFFF' })
@@ -2775,6 +2783,7 @@ export struct OnboardingView {
         .height(30)
         .padding(0)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor('#14FFFFFF')
         .border({ width: 0.5, color: '#22FFFFFF' })
         .onClick(() => {
@@ -3396,6 +3405,7 @@ export struct PostSetupGuideView {
         .height(30)
         .padding(0)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .onClick(() => {
@@ -3477,6 +3487,7 @@ export struct PostSetupGuideView {
           }
           .width('100%')
           .height(50)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(25)
           .onClick(() => {
@@ -3510,6 +3521,7 @@ export struct PostSetupGuideView {
           .height(50)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(25)
@@ -3575,6 +3587,7 @@ export struct PostSetupGuideView {
             .height(50)
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(25)
@@ -3623,6 +3636,7 @@ export struct PostSetupGuideView {
       }
       .layoutWeight(1)
       .height(compact ? 36 : 44)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(compact ? this.palette.surfaceElevated : this.palette.surface)
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
@@ -3647,6 +3661,7 @@ export struct PostSetupGuideView {
       }
       .layoutWeight(1)
       .height(compact ? 36 : 44)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(compact ? this.palette.surfaceElevated : this.palette.surface)
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
@@ -3712,6 +3727,7 @@ export struct PostSetupGuideView {
           .height(38)
           .fontSize(13.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .fontColor(this.palette.ink)
           .borderRadius(19)
@@ -3737,6 +3753,7 @@ export struct PostSetupGuideView {
         }
         .layoutWeight(1)
         .height(38)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
@@ -4252,6 +4269,7 @@ export struct PostSetupGuideView {
             .height(34)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(17)

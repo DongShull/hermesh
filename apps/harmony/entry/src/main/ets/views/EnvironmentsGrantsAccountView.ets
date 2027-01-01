@@ -515,6 +515,7 @@ struct EnvRouteHeaderBar {
         .width(40)
         .height(40)
         .borderRadius(20)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Back'))
@@ -533,6 +534,7 @@ struct EnvRouteHeaderBar {
         .width(40)
         .height(40)
         .borderRadius(20)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Menu'))
@@ -572,6 +574,7 @@ struct EnvRouteHeaderBar {
         .width(40)
         .height(40)
         .borderRadius(20)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .opacity(this.trailingDisabled ? 0.4 : 1)
@@ -595,6 +598,7 @@ struct EnvRouteHeaderBar {
           .width(40)
           .height(40)
           .borderRadius(20)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .opacity(this.trailingDisabled ? 0.4 : 1)
           .enabled(!this.trailingDisabled)
@@ -610,6 +614,7 @@ struct EnvRouteHeaderBar {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.trailingFilled ? this.palette.fixedLight : this.palette.ink)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(
               this.trailingFilled ? this.palette.brandAccent : this.palette.surfaceElevated
             )
@@ -1222,6 +1227,7 @@ struct MachineDetailRouteView {
               }
               .height(34)
               .padding({ left: 14, right: 14 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .borderRadius(17)
               .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -1245,6 +1251,7 @@ struct MachineDetailRouteView {
                 }
                 .height(34)
                 .padding({ left: 14, right: 14 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .borderRadius(17)
                 .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -1290,6 +1297,7 @@ struct MachineDetailRouteView {
               .padding({ left: 14, right: 14 })
               .fontSize(12.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.indicatorOrange)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
@@ -1585,6 +1593,7 @@ struct MachineDetailRouteView {
                   .padding({ left: 13, right: 13 })
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(15)
@@ -1653,6 +1662,7 @@ struct MachineDetailRouteView {
             .height(46)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(14)
@@ -1713,6 +1723,7 @@ struct MachineDetailRouteView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -1752,6 +1763,7 @@ struct MachineDetailRouteView {
             }
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .onClick(() => {
@@ -1773,6 +1785,7 @@ struct MachineDetailRouteView {
             }
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .onClick(() => {
@@ -1805,6 +1818,7 @@ struct MachineDetailRouteView {
           }
           .padding({ top: 4, bottom: 4, left: 0, right: 0 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .width('100%')
           .onClick(() => {
@@ -1850,6 +1864,7 @@ struct MachineDetailRouteView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -1885,6 +1900,7 @@ struct MachineDetailRouteView {
             }
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .onClick(() => {
@@ -1906,6 +1922,7 @@ struct MachineDetailRouteView {
             }
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .onClick(() => {
@@ -2295,6 +2312,7 @@ struct EnvironmentHerRouteView {
           .padding(0)
           .width('100%')
           .height(46)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(14)
           .onClick(() => {
@@ -2319,6 +2337,7 @@ struct EnvironmentHerRouteView {
               .height(46)
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(14)
@@ -2546,6 +2565,7 @@ struct RemoteDesktopRouteView {
             .padding(0)
             .width('100%')
             .height(46)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(14)
             .enabled(this.mustMachine().online)
@@ -2657,6 +2677,7 @@ struct HerProviderAction {
             Button(L('Confirm in Chat'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.indicatorOrange)
               .fontColor($r('app.color.fixed_light_content'))
               .onClick(() => {
@@ -2674,6 +2695,7 @@ struct HerProviderAction {
             }
             .height(34)
             .padding({ left: 12, right: 12 })
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .onClick(() => {
               const session = this.linked();
@@ -2683,6 +2705,9 @@ struct HerProviderAction {
         }
         if (!this.active()) {
           Button(this.fix ? L('Ask Her to Fix') : L('Ask Her to Install'))
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
             .fontSize(13).enabled(!this.busy).onClick(() => { this.start(); })
         }
       }
@@ -3135,6 +3160,7 @@ struct ProvidersRouteView {
                           .padding({ left: 12, right: 12 })
                           .fontSize(11.5)
                           .fontWeight(FontWeight.Medium)
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor(this.palette.surfaceElevated)
                           .fontColor(this.palette.ink)
                           .borderRadius(14)
@@ -3154,6 +3180,7 @@ struct ProvidersRouteView {
                       .padding({ left: 12, right: 12 })
                       .fontSize(12)
                       .fontWeight(FontWeight.Medium)
+                      .buttonStyle(ButtonStyleMode.EMPHASIZED)
                       .backgroundColor(this.palette.brandAccent)
                       .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(14)
@@ -3574,6 +3601,7 @@ struct ProvidersRouteView {
               .padding({ left: 12, right: 12 })
               .fontSize(11.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(14)
@@ -3594,6 +3622,7 @@ struct ProvidersRouteView {
           .padding({ left: 13, right: 13 })
           .fontSize(12.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.brandAccent)
           .borderRadius(15)
@@ -3617,6 +3646,7 @@ struct ProvidersRouteView {
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           AppStore.instance.openExternalUrl(providerInstallDocUrl(agentId));
@@ -3740,6 +3770,7 @@ struct ProvidersRouteView {
         .width('100%')
         .height(44)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(14)
@@ -3752,6 +3783,7 @@ struct ProvidersRouteView {
         .width('100%')
         .height(42)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .fontColor(this.palette.ink)
         .borderRadius(14)
@@ -4408,6 +4440,7 @@ struct MachineAgentRouteView {
                 .width('100%')
                 .height(42)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
@@ -4444,6 +4477,7 @@ struct MachineAgentRouteView {
               }
               .width('100%')
               .height(40)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(14)
               .onClick(() => {
@@ -4455,6 +4489,7 @@ struct MachineAgentRouteView {
               .width('100%')
               .height(40)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(14)
@@ -4552,6 +4587,7 @@ struct MachineAgentRouteView {
                   }
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding(0)
                 .onClick(() => {
@@ -4611,6 +4647,7 @@ struct MachineAgentRouteView {
                   .width('100%')
                   .height(40)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(14)
@@ -4632,6 +4669,7 @@ struct MachineAgentRouteView {
                   .width('100%')
                   .height(40)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(14)
@@ -4850,6 +4888,7 @@ struct MachineAgentRouteView {
                       .padding({ left: 12, right: 12 })
                       .fontSize(12)
                       .fontWeight(FontWeight.Medium)
+                      .buttonStyle(ButtonStyleMode.NORMAL)
                       .backgroundColor(
                         this.proxyProbeMs >= 0
                           ? this.palette.successSoft
@@ -4989,6 +5028,7 @@ struct MachineAgentRouteView {
                             })
                           }
                         }
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.brandAccentSoft)
                         .borderRadius(6)
                         .padding({ left: 8, right: 7, top: 4, bottom: 4 })
@@ -5037,6 +5077,7 @@ struct MachineAgentRouteView {
                     .height(42)
                     .fontSize(14)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(14)
@@ -5162,6 +5203,7 @@ struct MachineAgentRouteView {
                         .padding({ left: 12, right: 12 })
                         .fontSize(12)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.surfaceElevated)
                         .fontColor(this.palette.ink)
                         .borderRadius(14)
@@ -5185,6 +5227,7 @@ struct MachineAgentRouteView {
                     .padding({ left: 12, right: 12 })
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(14)
@@ -5208,6 +5251,7 @@ struct MachineAgentRouteView {
                     .padding({ left: 13, right: 13 })
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(15)
@@ -5248,6 +5292,7 @@ struct MachineAgentRouteView {
                     .height(42)
                     .fontSize(14)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(14)
@@ -5362,6 +5407,7 @@ struct MachineAgentRouteView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .constraintSize({ minHeight: 50 })
@@ -6024,6 +6070,7 @@ struct NetworkRouteView {
           .fontSize(13.5)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.brandAccent)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.showNetworkHelp = false;
@@ -6315,6 +6362,7 @@ struct NetworkRouteView {
                           })
                         }
                       }
+                      .buttonStyle(ButtonStyleMode.NORMAL)
                       .backgroundColor(this.palette.brandAccentSoft)
                       .borderRadius(6)
                       .padding({ left: 8, right: 7, top: 4, bottom: 4 })
@@ -6363,6 +6411,7 @@ struct NetworkRouteView {
                   .height(42)
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(14)
@@ -6414,6 +6463,7 @@ struct NetworkRouteView {
                 }
               }
               .padding({ left: 10, right: 11, top: 5, bottom: 5 })
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .borderRadius(13)
               .opacity(this.findMachine()?.online === true ? 1 : this.palette.disabledOpacity)
@@ -6564,6 +6614,7 @@ struct NetworkRouteView {
         .padding({ left: 12, right: 12 })
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(
           this.probeMs >= 0
             ? this.palette.successSoft
@@ -6607,6 +6658,7 @@ struct NetworkRouteView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -6651,6 +6703,7 @@ struct NetworkRouteView {
                   .width('100%')
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .width('100%')
                 .constraintSize({ minHeight: 48 })
@@ -6708,6 +6761,7 @@ struct NetworkRouteView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -6751,6 +6805,7 @@ struct NetworkRouteView {
             .padding({ left: 13, right: 13 })
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(
               this.exProbeMs >= 0
                 ? this.palette.successSoft
@@ -6847,6 +6902,7 @@ struct NetworkRouteView {
                   })
                 }
               }
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.brandAccentSoft)
               .borderRadius(6)
               .padding({ left: 8, right: 7, top: 4, bottom: 4 })
@@ -6888,6 +6944,7 @@ struct NetworkRouteView {
           .layoutWeight(1)
           .height(42)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(14)
@@ -6898,6 +6955,7 @@ struct NetworkRouteView {
           .layoutWeight(1)
           .height(42)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -7113,6 +7171,7 @@ struct ProjectsRouteView {
                 .height(46)
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
@@ -7141,6 +7200,7 @@ struct ProjectsRouteView {
                 .padding(0)
                 .width('100%')
                 .height(46)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .borderRadius(14)
                 .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -7507,6 +7567,7 @@ struct ProjectDetailRouteView {
               .width('100%')
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
@@ -7541,6 +7602,7 @@ struct ProjectDetailRouteView {
               .width('100%')
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
@@ -7584,6 +7646,7 @@ struct ProjectDetailRouteView {
           .padding(0)
           .width('100%')
           .height(46)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -7606,6 +7669,7 @@ struct ProjectDetailRouteView {
             .height(46)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(14)
@@ -7695,6 +7759,7 @@ struct ProjectDetailRouteView {
               .padding({ left: 15, right: 15 })
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
@@ -7779,6 +7844,7 @@ struct ProjectDetailRouteView {
                       }
                       .padding({ left: 6, right: 6, top: 4, bottom: 4 })
                       .borderRadius(6)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .onClick(() => {
                         const g: ProjectDto | null = this.findProject();
@@ -7840,6 +7906,7 @@ struct ProjectDetailRouteView {
               .width('100%')
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .width('100%')
             .constraintSize({ minHeight: 50 })
@@ -7872,6 +7939,7 @@ struct ProjectDetailRouteView {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(14)
@@ -7910,6 +7978,7 @@ struct ProjectDetailRouteView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -7956,6 +8025,7 @@ struct ProjectDetailRouteView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .constraintSize({ minHeight: 48 })
@@ -8687,6 +8757,7 @@ struct StorageRouteView {
                         .padding({ left: 12, right: 12 })
                         .fontSize(11.5)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.surfaceElevated)
                         .fontColor(this.palette.ink)
                         .borderRadius(14)
@@ -8942,6 +9013,7 @@ struct StorageRouteView {
               }
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(6)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .onClick(() => {
                 this.selectMode = !this.selectMode;
@@ -9199,6 +9271,7 @@ struct StorageRouteView {
         .padding({ left: 15, right: 15 })
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.danger)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(18)
@@ -9331,6 +9404,7 @@ struct StorageRouteView {
           .width(32)
           .height(32)
           .borderRadius(16)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
@@ -9356,6 +9430,7 @@ struct StorageRouteView {
               .width('100%')
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .width('100%')
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -9479,6 +9554,7 @@ struct StorageRouteView {
           .padding(0)
           .width('100%')
           .height(44)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(14)
           .onClick(() => {
@@ -9504,6 +9580,7 @@ struct StorageRouteView {
             .width('100%')
             .height(44)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.danger)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
@@ -9791,6 +9868,7 @@ struct GrantsListRouteView {
                     .padding({ left: 13, right: 13 })
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(15)
@@ -10241,6 +10319,7 @@ struct GrantDetailRouteView {
           }
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             const d: GrantDetailDto | null = this.getDetail();
@@ -10391,6 +10470,7 @@ struct GrantDetailRouteView {
               .height(46)
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(14)
@@ -10403,6 +10483,7 @@ struct GrantDetailRouteView {
               .height(46)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .borderRadius(14)
@@ -10417,6 +10498,7 @@ struct GrantDetailRouteView {
             .height(46)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(14)
@@ -10601,6 +10683,7 @@ struct GrantDetailRouteView {
           .layoutWeight(1)
           .height(42)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(14)
@@ -10611,6 +10694,7 @@ struct GrantDetailRouteView {
           .layoutWeight(1)
           .height(42)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)

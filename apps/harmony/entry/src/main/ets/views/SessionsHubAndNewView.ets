@@ -798,6 +798,7 @@ struct SessionActionHost {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -827,6 +828,7 @@ struct SessionActionHost {
             .layoutWeight(1)
             .height(42)
             .fontSize(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(21)
@@ -839,6 +841,7 @@ struct SessionActionHost {
             .height(42)
             .fontSize(14)
             .fontWeight(FontWeight.Bold)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(21)
@@ -1675,6 +1678,7 @@ export struct SessionsHubView {
           .padding(0)
           .width(36)
           .height(36)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Back'))
@@ -1693,6 +1697,7 @@ export struct SessionsHubView {
           .padding(0)
           .width(36)
           .height(36)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Menu'))
@@ -1721,6 +1726,7 @@ export struct SessionsHubView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('Search'))
@@ -1740,6 +1746,7 @@ export struct SessionsHubView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.showViewMenu ? this.palette.surfaceElevated : this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('View Options'))
@@ -1783,6 +1790,7 @@ export struct SessionsHubView {
             })
           }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(8)
         .padding({ left: 2, right: 4, top: 2, bottom: 2 })
@@ -1836,6 +1844,7 @@ export struct SessionsHubView {
       .width('92%')
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
       .margin({ bottom: 6 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.warningSoft)
       .borderRadius(12)
       .border({ width: 0.5, color: this.palette.warning })
@@ -1862,6 +1871,7 @@ export struct SessionsHubView {
             strokeWidth: 2.0,
           })
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width(32)
@@ -1884,6 +1894,7 @@ export struct SessionsHubView {
           }
           .height(35)
           .padding({ left: 14, right: 14 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.machineFilter.length === 0 ? this.palette.surfaceElevated : Color.Transparent)
           .border({
             width: 1,
@@ -1941,6 +1952,7 @@ export struct SessionsHubView {
                 this.dropOnMachine(m);
               })
               .padding({ left: 12, right: 13 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.dragHoverKey === `pill:${m.machineId}`
                   ? (this.dragHoverBlocked ? this.palette.warningSoft : this.palette.brandAccentSoft)
@@ -2052,6 +2064,7 @@ export struct SessionsHubView {
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
       .margin({ bottom: 6 })
       .borderRadius(14)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
       .onClick(() => {
@@ -2308,6 +2321,7 @@ export struct SessionsHubView {
         .width('100%')
       }
       .borderRadius(8)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .layoutWeight(1)
       .padding({ left: 26, right: sec.canStartScoped ? 6 : 22, top: 12, bottom: 5 })
@@ -2318,7 +2332,7 @@ export struct SessionsHubView {
       if (this.sectionMachine(sec)) {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
-        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
+        }.width(32).height(32).buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).accessibilityText(L('More'))
           .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true, false))
       }
       if (sec.canStartScoped) {
@@ -2330,6 +2344,7 @@ export struct SessionsHubView {
             strokeWidth: 2.0,
           })
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width(36)
@@ -2557,6 +2572,7 @@ export struct SessionsHubView {
             })
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width(34)
@@ -2696,6 +2712,7 @@ export struct SessionsHubView {
         Button(row.pinned ? L('Unpin') : L('Pin'))
           .height(36)
           .fontSize(12)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(8)
@@ -2708,6 +2725,7 @@ export struct SessionsHubView {
       Button(L('Rename'))
         .height(36)
         .fontSize(12)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .fontColor(this.palette.ink)
         .borderRadius(8)
@@ -2720,6 +2738,7 @@ export struct SessionsHubView {
         Button(row.status === 'archived' ? L('Unarchive') : L('Archive'))
           .height(36)
           .fontSize(12)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.warningSoft)
           .fontColor(this.palette.warning)
           .borderRadius(8)
@@ -2732,6 +2751,7 @@ export struct SessionsHubView {
       Button(L('Delete'))
         .height(36)
         .fontSize(12)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.dangerSoft)
         .fontColor(this.palette.danger)
         .borderRadius(8)
@@ -2756,6 +2776,7 @@ export struct SessionsHubView {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .layoutWeight(1)
       .padding({ left: 20, right: 16, top: 6, bottom: 6 })
@@ -2781,6 +2802,7 @@ export struct SessionsHubView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 26, right: 16, top: 8, bottom: 8 })
@@ -2810,6 +2832,7 @@ export struct SessionsHubView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(8)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
@@ -2831,6 +2854,7 @@ export struct SessionsHubView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(6)
         .padding({ left: 4, right: 4, top: 2, bottom: 2 })
@@ -2864,6 +2888,7 @@ export struct SessionsHubView {
         .padding(0)
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.fill2)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -2911,6 +2936,7 @@ export struct SessionsHubView {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -2967,6 +2993,7 @@ export struct SessionsHubView {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3000,6 +3027,7 @@ export struct SessionsHubView {
                   .width('100%')
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3031,6 +3059,7 @@ export struct SessionsHubView {
                   .width('100%')
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3054,6 +3083,7 @@ export struct SessionsHubView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -4919,6 +4949,7 @@ export struct NewSessionView {
           .padding(0)
           .width(36)
           .height(36)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Menu'))
@@ -5020,6 +5051,7 @@ export struct NewSessionView {
                 }
                 .height(32)
                 .padding({ left: 12, right: 12 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.brandAccentSoft)
                 .onClick(() => {
                   this.retryOptimisticStart();
@@ -5033,6 +5065,7 @@ export struct NewSessionView {
                 }
                 .height(32)
                 .padding({ left: 12, right: 12 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .onClick(() => {
                   this.editOptimisticStart();
@@ -5082,6 +5115,7 @@ export struct NewSessionView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('Back'))
@@ -5100,6 +5134,7 @@ export struct NewSessionView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('Menu'))
@@ -5428,6 +5463,7 @@ export struct NewSessionView {
           }
         }
         .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.fill)
         .onClick(() => {
           this.activePicker = 'her_environment';
@@ -5469,6 +5505,7 @@ export struct NewSessionView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .constraintSize({ maxWidth: '78%' })
       .padding({ left: 2, right: 2, bottom: 3 })
@@ -5521,6 +5558,7 @@ export struct NewSessionView {
         }
       }
       .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.fill)
       .onClick(() => {
         this.composerFocused = false;
@@ -5566,6 +5604,7 @@ export struct NewSessionView {
                 .height(38)
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(19)
@@ -5578,6 +5617,7 @@ export struct NewSessionView {
                 .height(38)
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(19)
@@ -5590,6 +5630,7 @@ export struct NewSessionView {
                 .height(38)
                 .fontSize(13.5)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(19)
@@ -5603,6 +5644,7 @@ export struct NewSessionView {
                   .height(38)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(19)
@@ -5615,6 +5657,7 @@ export struct NewSessionView {
                   .height(38)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(19)
@@ -5715,6 +5758,7 @@ export struct NewSessionView {
         }
         .height(32)
         .padding({ left: 11, right: 11 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
           this.toggleWorktreeImmediate();
@@ -5755,6 +5799,7 @@ export struct NewSessionView {
           }
           .height(32)
           .padding({ left: 11, right: 11 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
@@ -5820,6 +5865,7 @@ export struct NewSessionView {
           }
           .height(32)
           .padding({ left: 11, right: 11 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
@@ -5858,6 +5904,7 @@ export struct NewSessionView {
       }
       .height(36)
       .padding({ left: 11, right: 11 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.warningSoft)
       .onClick(() => {
         this.openPrimarySignedOutLogin();
@@ -5880,6 +5927,7 @@ export struct NewSessionView {
       }
       .height(36)
       .padding({ left: 11, right: 11 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.brandAccentSoft)
       .onClick(() => {
         this.openAgentSetup();
@@ -5926,6 +5974,7 @@ export struct NewSessionView {
       }
       .height(36)
       .padding({ left: 11, right: 11 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
       .onClick(() => {
         this.composerFocused = false;
@@ -5965,6 +6014,7 @@ export struct NewSessionView {
                     .padding(0)
                     .width(20)
                     .height(20)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor($r('app.color.screen_control_bg'))
                     .margin(3)
                     .accessibilityText(L('Remove'))
@@ -6008,6 +6058,7 @@ export struct NewSessionView {
                     .padding(0)
                     .width(20)
                     .height(20)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor($r('app.color.screen_control_bg'))
                     .margin(3)
                     .accessibilityText(L('Remove'))
@@ -6045,6 +6096,7 @@ export struct NewSessionView {
                       })
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding(0)
                     .width(20)
@@ -6117,6 +6169,7 @@ export struct NewSessionView {
                       })
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding(0)
                     .width(20)
@@ -6180,6 +6233,7 @@ export struct NewSessionView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .opacity(AppStore.instance.isDemo ? 0.4 : 1.0)
         .enabled(!AppStore.instance.isDemo)
@@ -6211,6 +6265,7 @@ export struct NewSessionView {
           }
           .height(34)
           .padding({ left: 10, right: 11 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.planMode ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
           .accessibilitySelected(this.planMode)
           .onClick(() => {
@@ -6233,6 +6288,7 @@ export struct NewSessionView {
         .padding(0)
         .width(36)
         .height(36)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .opacity(this.canSend() ? 1.0 : this.palette.disabledOpacity)
         .enabled(this.canSend())
@@ -6308,6 +6364,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6372,6 +6429,7 @@ export struct NewSessionView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -6418,6 +6476,7 @@ export struct NewSessionView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -6450,6 +6509,7 @@ export struct NewSessionView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -6495,6 +6555,7 @@ export struct NewSessionView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -6556,6 +6617,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6619,6 +6681,7 @@ export struct NewSessionView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -6660,6 +6723,7 @@ export struct NewSessionView {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .borderRadius(16)
               .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -6702,6 +6766,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6761,6 +6826,7 @@ export struct NewSessionView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -6815,6 +6881,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6970,6 +7037,7 @@ export struct NewSessionView {
                             .width('100%')
                           }
                           .borderRadius(0)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .width('100%')
                           .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -7037,6 +7105,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -7152,6 +7221,7 @@ export struct NewSessionView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -7226,6 +7296,7 @@ export struct NewSessionView {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -7296,6 +7367,7 @@ export struct NewSessionView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -7363,6 +7435,7 @@ export struct NewSessionView {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -7394,6 +7467,7 @@ export struct NewSessionView {
               .layoutWeight(1)
               .padding(15)
               .borderRadius(16)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
@@ -7419,6 +7493,7 @@ export struct NewSessionView {
               .layoutWeight(1)
               .padding(15)
               .borderRadius(16)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
@@ -7482,6 +7557,7 @@ export struct NewSessionView {
                       .alignItems(VerticalAlign.Top)
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -7538,6 +7614,7 @@ export struct NewSessionView {
         .padding(0)
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.fill2)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -7561,6 +7638,7 @@ export struct NewSessionView {
           .layoutWeight(1)
           .height(42)
           .fontSize(14)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(21)
@@ -7573,6 +7651,7 @@ export struct NewSessionView {
           .height(42)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(21)
@@ -8269,6 +8348,7 @@ export struct SessionSearchSheetView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(8)
           .padding({ left: 6, right: 4, top: 8, bottom: 8 })
@@ -8300,6 +8380,7 @@ export struct SessionSearchSheetView {
                   .fontSize(12.5)
                   .fontColor(this.palette.brandAccent)
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .borderRadius(6)
               .padding({ left: 6, right: 4, top: 2, bottom: 2 })
@@ -8344,6 +8425,7 @@ export struct SessionSearchSheetView {
                         })
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .padding(0)
                       .width(18)
@@ -8423,6 +8505,7 @@ export struct SessionSearchSheetView {
                   }
                   .height(34)
                   .padding({ left: 14, right: 14 })
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .onClick(() => {
                     this.includeArchived = true;
@@ -8435,6 +8518,7 @@ export struct SessionSearchSheetView {
                     .height(34)
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(17)
@@ -8504,6 +8588,7 @@ export struct SessionSearchSheetView {
                     }
                     .width('100%')
                   }
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .borderRadius(10)
                   .width('100%')
@@ -8600,6 +8685,7 @@ export struct SessionSearchSheetView {
             }
             .height(30)
             .padding({ left: 11, right: 11 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(chip.active ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
             .border({
               width: 0.75,
@@ -8620,6 +8706,7 @@ export struct SessionSearchSheetView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(8)
           .padding({ left: 6, right: 6, top: 5, bottom: 5 })
@@ -8859,6 +8946,7 @@ export struct SessionSearchSheetView {
         .padding(0)
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.fill2)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -8929,6 +9017,7 @@ export struct SessionSearchSheetView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -9476,6 +9565,7 @@ export struct ImportSessionsSheetView {
         .padding(0)
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.fill2)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -9511,6 +9601,7 @@ export struct ImportSessionsSheetView {
                 }
                 .height(34)
                 .padding({ left: 11, right: 12 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(
                   this.selectedMachineId === m.machineId ? this.palette.brandAccentSoft : this.palette.surface
                 )
@@ -9554,6 +9645,7 @@ export struct ImportSessionsSheetView {
               }
               .height(34)
               .padding({ left: 10, right: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.selectedInstanceId === ag.instanceId ? this.palette.brandAccentSoft : this.palette.surface
               )
@@ -9657,6 +9749,7 @@ export struct ImportSessionsSheetView {
           .height(36)
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(18)
@@ -9698,6 +9791,7 @@ export struct ImportSessionsSheetView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(6)
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
@@ -9710,6 +9804,7 @@ export struct ImportSessionsSheetView {
                 .fontSize(12.5)
                 .fontColor(this.palette.inkSecondary)
             }
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .borderRadius(6)
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
@@ -9731,6 +9826,7 @@ export struct ImportSessionsSheetView {
             }
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .onClick(() => {
@@ -9831,6 +9927,7 @@ export struct ImportSessionsSheetView {
           .width(20)
           .height(20)
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .border({ width: 1.25, color: this.palette.brandAccent })
           .onClick(() => {
@@ -9901,6 +9998,7 @@ export struct ImportSessionsSheetView {
           })
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width(22)
@@ -10024,6 +10122,7 @@ export struct ImportSessionsSheetView {
     .width('100%')
     .padding({ left: 8, right: 8, top: 8, bottom: 8 })
     .borderRadius(10)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.selectedNativeIds.includes(s.nativeId) ? this.palette.brandAccentSoft : Color.Transparent)
     .accessibilitySelected(this.selectedNativeIds.includes(s.nativeId))
     .onClick(() => {
@@ -10054,6 +10153,7 @@ export struct ImportSessionsSheetView {
             .height(34)
             .fontSize(12.5)
             .fontWeight(FontWeight.Bold)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(17)
@@ -10102,6 +10202,7 @@ export struct ImportSessionsSheetView {
           .height(38)
           .fontSize(13.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.inkSecondary)
           .borderRadius(19)
@@ -10114,6 +10215,7 @@ export struct ImportSessionsSheetView {
           .height(38)
           .fontSize(13.5)
           .fontWeight(FontWeight.Bold)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(19)

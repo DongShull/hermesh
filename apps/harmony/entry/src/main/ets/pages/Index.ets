@@ -717,6 +717,7 @@ struct Index {
       Button(L('Demo Workspace'))
         .height(44)
         .padding({ left: 22, right: 22 })
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(paletteForMode(this.darkMode).brandAccent)
         .fontColor('#FFFFFF')
         .fontWeight(FontWeight.Medium)
@@ -1341,6 +1342,7 @@ struct Index {
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(paletteForMode(this.darkMode).accentText)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(8)
         .padding({ left: 10, right: 10, top: 8, bottom: 8 })
@@ -1354,6 +1356,7 @@ struct Index {
         .fontColor('#FFFFFF')
         .height(34)
         .padding({ left: 14, right: 14 })
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(paletteForMode(this.darkMode).brandAccent)
         .onClick(() => {
           AppStore.instance.exitDemoMode(true);

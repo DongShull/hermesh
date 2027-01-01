@@ -1177,6 +1177,7 @@ export struct DrawerSidebarView {
           .padding(0)
           .width(44)
           .height(44)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Search'))
@@ -1195,6 +1196,7 @@ export struct DrawerSidebarView {
             .padding(0)
             .width(44)
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .border({ width: 0.5, color: this.palette.border })
             .onClick(() => {
@@ -1239,6 +1241,7 @@ export struct DrawerSidebarView {
                 .width('100%')
                 .height(48)
                 .padding({ left: 16, right: 16 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(
                   this.rootName === 'NewSession' && this.routeDepth === 0
                     ? this.palette.surfaceElevated
@@ -1295,6 +1298,7 @@ export struct DrawerSidebarView {
               .width('100%')
               .height(48)
               .padding({ left: 16, right: 16 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.rootName === 'Her' && this.routeDepth === 0
                   ? this.palette.surfaceElevated
@@ -1347,6 +1351,7 @@ export struct DrawerSidebarView {
               .width('100%')
               .height(48)
               .padding({ left: 16, right: 16 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.rootName === 'Overview' && this.routeDepth === 0
                   ? this.palette.surfaceElevated
@@ -1375,6 +1380,7 @@ export struct DrawerSidebarView {
                   color: this.viewMenuOpen ? this.palette.brandAccent : this.palette.inkSecondary,
                 })
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(44)
@@ -1496,6 +1502,7 @@ export struct DrawerSidebarView {
           .padding(0)
           .width(44)
           .height(44)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .accessibilityText(L('Settings'))
           .onClick(() => {
@@ -1541,6 +1548,7 @@ export struct DrawerSidebarView {
             .padding(0)
             .width(44)
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('New'))
@@ -1628,6 +1636,7 @@ export struct DrawerSidebarView {
                   .fontColor(this.grouping === g.id ? this.palette.fixedLight : this.palette.ink)
               }
               .height(28)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.grouping === g.id ? this.palette.brandAccent : this.palette.surfaceElevated
               )
@@ -1669,6 +1678,7 @@ export struct DrawerSidebarView {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width('100%')
@@ -1696,6 +1706,7 @@ export struct DrawerSidebarView {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width('100%')
@@ -1723,6 +1734,7 @@ export struct DrawerSidebarView {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width('100%')
@@ -1756,6 +1768,7 @@ export struct DrawerSidebarView {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width('100%')
@@ -1783,6 +1796,7 @@ export struct DrawerSidebarView {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width('100%')
@@ -1805,6 +1819,7 @@ export struct DrawerSidebarView {
               .width('100%')
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding(0)
             .width('100%')
@@ -1841,6 +1856,7 @@ export struct DrawerSidebarView {
           .width('100%')
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width('100%')
@@ -1868,6 +1884,7 @@ export struct DrawerSidebarView {
           .width('100%')
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width('100%')
@@ -1895,6 +1912,7 @@ export struct DrawerSidebarView {
           .width('100%')
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width('100%')
@@ -2048,6 +2066,7 @@ export struct DrawerSidebarView {
           .width('100%')
         }
         .borderRadius(8)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .layoutWeight(1)
@@ -2059,7 +2078,7 @@ export struct DrawerSidebarView {
         if (this.sectionMachine(sec)) {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.more')).fontSize(16).fontColor([this.palette.inkSecondary])
-        }.width(32).height(32).backgroundColor(Color.Transparent).accessibilityText(L('More'))
+        }.width(32).height(32).buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).accessibilityText(L('More'))
           .bindMenu(MachineMenuItems(this.sectionMachine(sec)!, true, false))
       }
       if (sec.canStartScoped) {
@@ -2071,6 +2090,7 @@ export struct DrawerSidebarView {
               strokeWidth: 2.0,
             })
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width(32)
@@ -2278,6 +2298,7 @@ export struct DrawerSidebarView {
             .animation({ duration: 180, curve: Curve.FastOutSlowIn })
           }
           .padding(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .width(34)
           .height(this.showMetadata ? 38 : 44)
@@ -2395,6 +2416,7 @@ export struct DrawerSidebarView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .constraintSize({ minHeight: isChild ? 34 : 36 })
@@ -2529,6 +2551,7 @@ export struct DrawerSidebarView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.loadingOlder ? this.palette.inkSecondary : this.palette.brandAccent)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(8)
         .padding({ left: 8, right: 8, top: 12, bottom: 8 })
@@ -2559,6 +2582,7 @@ export struct DrawerSidebarView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(6)
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
@@ -2602,6 +2626,7 @@ export struct DrawerSidebarView {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -2636,6 +2661,7 @@ export struct DrawerSidebarView {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -2703,6 +2729,7 @@ export struct DrawerSidebarView {
             .layoutWeight(1)
             .height(38)
             .fontSize(13.5)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.inkSecondary)
             .borderRadius(10)
@@ -2716,6 +2743,7 @@ export struct DrawerSidebarView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
             .enabled(this.renameDraftTitle.trim().length > 0 && this.renameModalRow.sessionId.length > 0)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(10)
@@ -2945,6 +2973,7 @@ export struct CompactRailView {
             .width(48)
             .height(48)
             .borderRadius(14)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .accessibilityText(L('Menu'))
             .onClick(() => {
@@ -2981,6 +3010,7 @@ export struct CompactRailView {
             .width(48)
             .height(48)
             .borderRadius(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(
               this.rootName === 'NewSession' && this.routeDepth === 0
                 ? this.palette.surfaceElevated
@@ -3025,6 +3055,7 @@ export struct CompactRailView {
                 .width(48)
                 .height(48)
                 .borderRadius(14)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(
                   this.rootName === 'Her' && this.routeDepth === 0
                     ? this.palette.surfaceElevated
@@ -3086,6 +3117,7 @@ export struct CompactRailView {
               .width(48)
               .height(48)
               .borderRadius(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.rootName === 'Overview' && this.routeDepth === 0
                   ? this.palette.surfaceElevated
@@ -3115,6 +3147,7 @@ export struct CompactRailView {
             .width(48)
             .height(48)
             .borderRadius(14)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .accessibilityText(L('Search'))
             .onClick(() => {
@@ -3160,6 +3193,7 @@ export struct CompactRailView {
       .padding(0)
       .width(44)
       .height(44)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .accessibilityText(L('Settings'))
       .margin({ top: 6, bottom: Math.max(10, this.bottomInsetVp) })
@@ -3236,6 +3270,7 @@ export struct CompactRailView {
         .width(48)
         .height(48)
         .borderRadius(14)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(g.isSelected ? this.palette.surfaceElevated : Color.Transparent)
         .accessibilitySelected(g.isSelected)
         .onClick(() => {
@@ -3324,6 +3359,7 @@ export struct CompactRailView {
               }
               .width('100%')
             }
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .width('100%')
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
@@ -3374,6 +3410,7 @@ export struct CompactRailView {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -3409,6 +3446,7 @@ export struct CompactRailView {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -4299,7 +4337,9 @@ export struct OverviewPane {
             .padding(0)
             .width(44)
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
             .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .accessibilityText(L('Menu'))
@@ -4369,7 +4409,9 @@ export struct OverviewPane {
         .padding(0)
         .width(44)
         .height(44)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
+        .border({ width: 0.5, color: this.palette.border })
         .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
         .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
         .accessibilityText(L('Add'))
@@ -4454,6 +4496,7 @@ export struct OverviewPane {
       }
       .width('100%')
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .borderRadius(14)
     .width('100%')
@@ -4495,6 +4538,7 @@ export struct OverviewPane {
       }
       .height(40)
       .padding({ left: 18, right: 18 })
+      .buttonStyle(ButtonStyleMode.EMPHASIZED)
       .backgroundColor(this.palette.brandAccent)
       .onClick(() => {
         this.handleRunDemoTask();
@@ -4714,6 +4758,7 @@ export struct OverviewPane {
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.answeringNeedId !== card.id)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(22)
@@ -4737,6 +4782,7 @@ export struct OverviewPane {
                   .width('100%')
                   .constraintSize({ minHeight: 44 })
                   .enabled(this.answeringNeedId !== card.id)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(22)
@@ -4757,6 +4803,7 @@ export struct OverviewPane {
               .height(44)
               .fontSize(14.5)
               .fontWeight(card.prominent ? FontWeight.Bold : FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 card.prominent ? this.palette.brandAccent : this.palette.surfaceElevated
               )
@@ -4772,6 +4819,7 @@ export struct OverviewPane {
               .height(44)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(22)
@@ -4932,6 +4980,7 @@ export struct OverviewPane {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 18, right: 18, top: 16, bottom: 16 })
@@ -5191,6 +5240,7 @@ export struct OverviewPane {
               .fontColor(this.palette.brandAccent)
           }
           .id('through-remote-desktop')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .borderRadius(8)
           .padding({ left: 6, right: 12, top: 8, bottom: 8 })
@@ -5208,6 +5258,7 @@ export struct OverviewPane {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(8)
         .padding({ left: 6, right: 4, top: 6, bottom: 6 })
@@ -5304,6 +5355,7 @@ export struct OverviewPane {
           .width('100%')
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .width('100%')
         .height(46)
@@ -6047,6 +6099,7 @@ export struct UsageLimitsSheetView {
         .fontWeight(FontWeight.Bold)
         .fontColor(this.activeTab === tab ? this.palette.ink : this.palette.inkTertiary)
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .borderRadius(10)
     .padding({ left: 8, right: 8, top: 6, bottom: 6 })
@@ -6068,6 +6121,7 @@ export struct UsageLimitsSheetView {
         }
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -6106,6 +6160,7 @@ export struct UsageLimitsSheetView {
         }
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .id('stats-refresh').accessibilityText(L('Refresh'))
         .onClick(() => {
@@ -6309,6 +6364,7 @@ export struct UsageLimitsSheetView {
         }
         .height(32)
         .padding({ left: 10, right: 10 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(
           this.rangeMenuOpen ? this.palette.brandAccentSoft : this.palette.surfaceElevated
         )
@@ -6340,6 +6396,7 @@ export struct UsageLimitsSheetView {
         }
         .height(32)
         .padding({ left: 10, right: 10 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(
           this.activeFilterChips().length > 0 || this.filterMenuOpen
             ? this.palette.brandAccentSoft
@@ -6366,6 +6423,7 @@ export struct UsageLimitsSheetView {
                   .fontColor(this.usageRange === r.id ? $r('app.color.fixed_light_content') : this.palette.ink)
               }
               .height(30)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(
                 this.usageRange === r.id ? this.palette.brandAccent : this.palette.surface
               )
@@ -6409,6 +6467,7 @@ export struct UsageLimitsSheetView {
                 }
                 .height(32)
                 .padding({ left: 11, right: 11 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.brandAccentSoft)
                 .onClick(() => {
                   this.clearActiveFilter(chip.id);
@@ -6582,6 +6641,7 @@ export struct UsageLimitsSheetView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ top: 6, bottom: 6 })
@@ -6705,6 +6765,7 @@ export struct UsageLimitsSheetView {
                   HermeshSymbol({ name: 'chevron.up', sizeVp: 11, color: this.palette.brandAccent })
                 }
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .borderRadius(8)
               .width('100%')
@@ -7035,7 +7096,7 @@ export struct UsageLimitsSheetView {
   @Builder
   skeletonBlock(w: number, h: number, radius: number, bottom: number) {
     Row().width(w).height(h).borderRadius(radius)
-      .backgroundColor($r('sys.color.comp_background_tertiary'))
+      .backgroundColor(this.palette.fill)
       .margin({ bottom: bottom })
   }
 
@@ -7074,7 +7135,7 @@ export struct UsageLimitsSheetView {
                   .width('100%')
                   .height(12 + ((i * 17) % 48))
                   .borderRadius(this.usageRange === 'week' ? 5 : 3)
-                  .backgroundColor($r('sys.color.comp_background_tertiary'))
+                  .backgroundColor(this.palette.fill)
               }
               .layoutWeight(1)
               .height(72)
@@ -7135,7 +7196,7 @@ export struct UsageLimitsSheetView {
                     .layoutWeight(1)
                     .aspectRatio(1)
                     .borderRadius(2.5)
-                    .backgroundColor($r('sys.color.comp_background_tertiary'))
+                    .backgroundColor(this.palette.fill)
                 },
                 (col: number) => `skel-cell-${row}-${col}`
               )

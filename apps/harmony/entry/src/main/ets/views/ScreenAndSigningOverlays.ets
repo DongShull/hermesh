@@ -2202,6 +2202,7 @@ export struct ScreenControlOverlay {
               .width(30)
               .height(30)
               .borderRadius(15)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor('#1FFFFFFF')
               .accessibilityText(L('Dismiss'))
               .onClick(() => {
@@ -2450,6 +2451,7 @@ export struct ScreenControlOverlay {
         }
         .height(38)
         .padding({ left: 18, right: 18 })
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
@@ -2554,6 +2556,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .padding(0)
     .width(38)
@@ -2618,6 +2621,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .padding(0)
     .width(38)
@@ -2643,6 +2647,7 @@ export struct ScreenControlOverlay {
     .width(38)
     .height(38)
     .borderRadius(19)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.panning ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Pan Screen'))
     .onClick(() => {
@@ -2660,6 +2665,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .padding(0)
     .width(38)
@@ -2685,6 +2691,7 @@ export struct ScreenControlOverlay {
     .width(38)
     .height(38)
     .borderRadius(19)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.showKeyboardBar ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Keyboard'))
     .onClick(() => {
@@ -2710,6 +2717,7 @@ export struct ScreenControlOverlay {
         strokeWidth: 2.0,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .padding(0)
     .width(38)
@@ -2784,6 +2792,7 @@ export struct ScreenControlOverlay {
           .fontSize(12.5)
           .fontWeight(FontWeight.Medium)
           .padding({ left: 14, right: 14 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.textToSend.length > 0 ? this.palette.brandAccent : '#1FFFFFFF')
           .fontColor(this.textToSend.length > 0 ? this.palette.fixedLight : '#8E8E93')
           .borderRadius(17)
@@ -2854,6 +2863,7 @@ export struct ScreenControlOverlay {
           .padding(0)
           .width(40)
           .height(34)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor('#1FFFFFFF')
           .border({ width: 0.5, color: '#29FFFFFF' })
           .borderRadius(10)
@@ -3636,6 +3646,7 @@ export struct PairingApprovalSheetView {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -3741,6 +3752,7 @@ export struct PairingApprovalSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .margin({ top: 10 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -3999,6 +4011,7 @@ export struct PairingApprovalSheetView {
                           .height(34)
                           .fontSize(12.5)
                           .fontWeight(FontWeight.Medium)
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor(
                             this.scopeChoice.ttlDays === days
                               ? this.palette.brandAccent
@@ -4092,6 +4105,7 @@ export struct PairingApprovalSheetView {
             .width('100%')
             .height(48)
             .enabled(this.canApprove(this.mustPairing()))
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(
               this.canApprove(this.mustPairing()) ? this.palette.brandAccent : this.palette.surfaceElevated
             )
@@ -4139,6 +4153,7 @@ export struct PairingApprovalSheetView {
           }
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
@@ -4265,6 +4280,7 @@ export struct PairingApprovalSheetView {
                                 .width('100%')
                               }
                               .borderRadius(0)
+                              .buttonStyle(ButtonStyleMode.TEXTUAL)
                               .backgroundColor(Color.Transparent)
                               .width('100%')
                               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -4322,6 +4338,7 @@ export struct PairingApprovalSheetView {
           }
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
@@ -4416,6 +4433,7 @@ export struct PairingApprovalSheetView {
                         .width('100%')
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -4496,6 +4514,7 @@ export struct PairingApprovalSheetView {
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
               .margin({ top: 10 })
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(24)
@@ -4627,6 +4646,7 @@ export struct PairingApprovalSheetView {
           }
           .width('100%')
           .height(48)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(24)
           .onClick(() => {
@@ -4650,6 +4670,7 @@ export struct PairingApprovalSheetView {
             }
             .layoutWeight(1)
             .height(48)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(24)
             .onClick(() => {
@@ -4672,6 +4693,7 @@ export struct PairingApprovalSheetView {
             }
             .layoutWeight(1)
             .height(48)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .borderRadius(24)
@@ -4686,6 +4708,7 @@ export struct PairingApprovalSheetView {
             .height(44)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -4862,6 +4885,7 @@ export struct SigningModalOverlay {
             .height(48)
             .fontSize(15.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -5098,6 +5122,7 @@ export struct SigningModalOverlay {
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .border({ width: 0.5, color: this.palette.border })
@@ -5124,6 +5149,7 @@ export struct SigningModalOverlay {
             .height(48)
             .enabled(!this.busy)
             .opacity(this.busy ? 0.68 : 1.0)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(24)
             .onClick(() => {
@@ -5202,6 +5228,7 @@ export struct JoinMatchOverlay {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
@@ -5296,6 +5323,7 @@ export struct JoinMatchOverlay {
               .height(48)
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .border({ width: 0.5, color: this.palette.border })
@@ -5309,6 +5337,7 @@ export struct JoinMatchOverlay {
               .height(48)
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(24)

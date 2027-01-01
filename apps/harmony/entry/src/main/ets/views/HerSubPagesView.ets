@@ -837,6 +837,7 @@ struct HerSubPageHeader {
         .padding(0)
         .width(40)
         .height(40)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .borderRadius(20)
         .border({ width: 0.5, color: this.palette.border })
@@ -860,6 +861,7 @@ struct HerSubPageHeader {
           .padding(0)
           .width(40)
           .height(40)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.trailingActive ? this.palette.brandAccent : this.palette.surface)
           .borderRadius(20)
           .border({
@@ -887,6 +889,7 @@ struct HerSubPageHeader {
           }
           .height(40)
           .padding({ left: 13, right: 14 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.trailingActive ? this.palette.brandAccent : this.palette.surface)
           .borderRadius(20)
           .border({
@@ -907,6 +910,7 @@ struct HerSubPageHeader {
           .height(40)
           .constraintSize({ minWidth: 40 })
           .padding({ left: 13, right: 13 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .borderRadius(20)
           .border({ width: 0.5, color: this.palette.border })
@@ -1162,6 +1166,7 @@ struct HerInlineApprovalPanelView {
           .width('100%')
           .height(38)
           .fontSize(13.5)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(12)
@@ -1179,6 +1184,7 @@ struct HerInlineApprovalPanelView {
         .fontSize(14)
         .fontWeight(FontWeight.Bold)
         .enabled(!this.submitting)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.effectiveScope() === 'fullAccess' ? this.palette.warning : this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(14)
@@ -1190,6 +1196,7 @@ struct HerInlineApprovalPanelView {
         .fontSize(13.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.palette.danger)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .borderRadius(10)
         .width('100%')
@@ -1297,6 +1304,7 @@ struct HerStepsListView {
                   }
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding({ top: 2 })
                 .onClick(() => {
@@ -1343,6 +1351,7 @@ struct HerStepsListView {
                 .width('100%')
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width('100%')
@@ -1586,6 +1595,7 @@ struct HerProgressPageView {
                 .enabled(!this.herState.loadingHistory)
                 .height(38)
                 .fontSize(13.5)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .fontColor(this.palette.accentText)
                 .borderRadius(19)
@@ -1793,6 +1803,7 @@ struct HerProgressPageView {
                   color: this.palette.inkSecondary,
                 })
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(34)
@@ -1846,6 +1857,7 @@ struct HerProgressPageView {
           }
           .padding({ left: 8, right: 4, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.selectedOriginPost = null;
@@ -2012,6 +2024,7 @@ struct HerProgressPageView {
                 .height(40)
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(20)
@@ -2031,6 +2044,7 @@ struct HerProgressPageView {
               .width('100%')
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
@@ -2280,6 +2294,7 @@ struct HerProgressAgentPageView {
                 Button(this.safeDetail().loadingEarlierSteps ? herL('Checking…') : herL('Earlier Steps'))
                   .height(34)
                   .fontSize(12.5)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surface)
                   .fontColor(this.palette.accentText)
                   .borderRadius(17)
@@ -2395,6 +2410,7 @@ struct HerProgressAgentPageView {
                 .height(36)
                 .fontSize(13)
                 .enabled(!this.stopping)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.dangerSoft)
                 .fontColor(this.palette.danger)
                 .borderRadius(18)
@@ -2432,6 +2448,7 @@ struct HerProgressAgentPageView {
         }
         .padding({ left: 8, right: 4, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.infoOpen = false;
@@ -2543,6 +2560,7 @@ struct HerProgressAgentPageView {
         }
         .width('100%')
         .padding(10)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .borderRadius(12)
         .onClick(() => {
@@ -2580,6 +2598,7 @@ struct HerProgressAgentPageView {
           }
           .padding({ left: 8, right: 4, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.originOpen = false;
@@ -2637,6 +2656,7 @@ struct HerProgressAgentPageView {
           .width('100%')
           .height(40)
           .fontSize(14)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(20)
@@ -2755,6 +2775,7 @@ struct HerRoutinesPageView {
               .height(38)
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(19)
@@ -3186,6 +3207,7 @@ struct HerRoutineDetailPageView {
                 .height(40)
                 .fontSize(14)
                 .enabled(!this.busy)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -3200,6 +3222,7 @@ struct HerRoutineDetailPageView {
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .enabled(!this.busy)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
@@ -3212,6 +3235,7 @@ struct HerRoutineDetailPageView {
               .width('100%')
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .borderRadius(12)
@@ -3226,6 +3250,7 @@ struct HerRoutineDetailPageView {
               .height(40)
               .fontSize(14)
               .enabled(!this.busy)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(12)
@@ -3327,6 +3352,7 @@ struct HerRoutineDetailPageView {
                   .width('100%')
                   .height(38)
                   .fontSize(13.5)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surface)
                   .fontColor(this.palette.accentText)
                   .borderRadius(12)
@@ -3710,6 +3736,7 @@ struct HerRoutineRunPageView {
                 .height(36)
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.accentText)
                 .borderRadius(10)
@@ -3784,6 +3811,7 @@ struct HerRoutineRunPageView {
               .height(40)
               .fontSize(14)
               .enabled(!this.actionBusy)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .borderRadius(12)
@@ -3801,6 +3829,7 @@ struct HerRoutineRunPageView {
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
                   .enabled(!this.actionBusy)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
@@ -3813,6 +3842,7 @@ struct HerRoutineRunPageView {
                 .width('100%')
                 .height(40)
                 .fontSize(14)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .fontColor(this.palette.accentText)
                 .borderRadius(12)
@@ -4392,6 +4422,7 @@ struct HerFilesPageView {
               .width(28)
               .height(28)
               .borderRadius(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.brandAccentSoft)
               .accessibilityText(herL('Show All Sources'))
               .onClick(() => {
@@ -4455,6 +4486,7 @@ struct HerFilesPageView {
     .layoutWeight(1)
     .height(30)
     .borderRadius(9)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.filterKind === kind ? this.palette.surface : 'transparent')
     .onClick(() => {
       if (this.filterKind !== kind) {
@@ -4684,6 +4716,7 @@ struct HerFilesPageView {
                               }
                               .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                               .borderRadius(6)
+                              .buttonStyle(ButtonStyleMode.TEXTUAL)
                               .backgroundColor(Color.Transparent)
                               .onClick(() => {
                                 this.openOfficeOrWorkbookForDeliverable(f, 0);
@@ -4696,6 +4729,7 @@ struct HerFilesPageView {
                               }
                               .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                               .borderRadius(6)
+                              .buttonStyle(ButtonStyleMode.TEXTUAL)
                               .backgroundColor(Color.Transparent)
                               .onClick(() => {
                                 this.openDeliverableModal(f, 0);
@@ -4725,6 +4759,7 @@ struct HerFilesPageView {
               .width('100%')
               .height(38)
               .fontSize(13.5)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.accentText)
               .borderRadius(12)
@@ -4773,6 +4808,7 @@ struct HerFilesPageView {
             }
             .padding({ top: 4, bottom: 4, right: 6, left: 2 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.sourceKey = '';
@@ -4793,6 +4829,7 @@ struct HerFilesPageView {
           }
           .padding({ top: 4, bottom: 4, left: 6, right: 2 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.sourcePickerOpen = false;
@@ -4923,6 +4960,7 @@ struct HerFilesPageView {
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.palette.surfaceElevated)
     .borderRadius(12)
     .opacity(count === 0 && this.sourceKey !== key ? 0.45 : 1.0)
@@ -5032,6 +5070,7 @@ struct HerFilesPageView {
             }
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               const f = this.selectedFile;
@@ -5047,6 +5086,7 @@ struct HerFilesPageView {
           }
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             const f = this.selectedFile;
@@ -5068,6 +5108,7 @@ struct HerFilesPageView {
             }
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               const b = this.versionBytes;
@@ -5085,6 +5126,7 @@ struct HerFilesPageView {
             }
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               const b = this.versionBytes;
@@ -5102,6 +5144,7 @@ struct HerFilesPageView {
           }
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.selectedFile = null;
@@ -5122,6 +5165,7 @@ struct HerFilesPageView {
                     .fontSize(12)
                     .fontWeight(this.selectedVersionIdx === vIdx ? FontWeight.Bold : FontWeight.Regular)
                     .fontColor(this.selectedVersionIdx === vIdx ? this.palette.fixedLight : this.palette.ink)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(
                       this.selectedVersionIdx === vIdx
                         ? this.palette.brandAccent
@@ -5155,6 +5199,7 @@ struct HerFilesPageView {
             .height(38)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
@@ -5828,6 +5873,7 @@ struct HerSettingsPageView {
     .padding(0)
     .layoutWeight(1)
     .height(42)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.activeTab === id ? this.palette.surface : Color.Transparent)
     .shadow(
       this.activeTab === id && !this.palette.isDark
@@ -5941,6 +5987,7 @@ struct HerSettingsPageView {
             .height(38)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
@@ -6345,6 +6392,7 @@ struct HerSettingsPageView {
             .height(42)
             .fontSize(14.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.brandAccentSoft)
             .fontColor(this.palette.accentText)
             .borderRadius(12)
@@ -6491,6 +6539,7 @@ struct HerSettingsPageView {
       }
       .width('100%')
       .padding(16)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .borderRadius(20)
       .border({ width: 0.5, color: this.palette.border })
@@ -6513,6 +6562,7 @@ struct HerSettingsPageView {
     .layoutWeight(1)
     .height(30)
     .borderRadius(9)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.normalizedPermissionMode() === modeId ? this.palette.surface : 'transparent')
     .onClick(() => {
       if (modeId === 'bypass-permissions') {
@@ -7185,6 +7235,7 @@ struct HerModelPageView {
                   Button(L('Cancel'))
                     .height(32)
                     .fontSize(12.5)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(16)
@@ -7195,6 +7246,7 @@ struct HerModelPageView {
                   Button(herL('Forget Account'))
                     .height(32)
                     .fontSize(12.5)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.danger)
                     .borderRadius(16)
@@ -7207,6 +7259,7 @@ struct HerModelPageView {
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.oauthBusy)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(16)
@@ -7263,6 +7316,7 @@ struct HerModelPageView {
                   Button(L('Cancel'))
                     .height(32)
                     .fontSize(12.5)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(16)
@@ -7273,6 +7327,7 @@ struct HerModelPageView {
                   Button(L('Disconnect'))
                     .height(32)
                     .fontSize(12.5)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.danger)
                     .borderRadius(16)
@@ -7285,6 +7340,7 @@ struct HerModelPageView {
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.oauthBusy)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(16)
@@ -7413,6 +7469,7 @@ struct HerModelPageView {
                   .width('100%')
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding(14)
@@ -7506,6 +7563,7 @@ struct HerModelPageView {
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.apiKeyDraft = '';
@@ -7543,6 +7601,7 @@ struct HerModelPageView {
                 }
                 .width('100%')
                 .padding(12)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(12)
                 .onClick(() => {
@@ -7609,6 +7668,7 @@ struct HerModelPageView {
           }
           .padding({ left: 2, right: 6, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             const url: string = this.chosenKeyProvider?.keyUrl ?? '';
@@ -7624,6 +7684,7 @@ struct HerModelPageView {
           .fontSize(14.5)
           .fontWeight(FontWeight.Medium)
           .enabled(!this.savingKey && this.apiKeyDraft.trim().length > 0)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(12)
@@ -7751,6 +7812,7 @@ struct HerModelChoicePageView {
             }
             .width('100%')
             .padding(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
@@ -7811,6 +7873,7 @@ struct HerModelChoicePageView {
                           .width('100%')
                         }
                         .borderRadius(0)
+                        .buttonStyle(ButtonStyleMode.TEXTUAL)
                         .backgroundColor(Color.Transparent)
                         .width('100%')
                         .padding(14)
@@ -8153,6 +8216,7 @@ struct HerProviderPageView {
         }
         .padding({ left: 2, right: 6, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .width('100%')
         .onClick(() => {
@@ -8174,6 +8238,7 @@ struct HerProviderPageView {
         Button(L('Cancel'))
           .layoutWeight(1)
           .height(38)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(10)
@@ -8187,6 +8252,7 @@ struct HerProviderPageView {
           .layoutWeight(1)
           .height(38)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(10)
@@ -8277,6 +8343,7 @@ struct HerProviderPageView {
             .height(40)
             .fontSize(14)
             .enabled(!this.refreshing && !this.providerRow.refreshing)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .borderRadius(12)
@@ -8303,6 +8370,7 @@ struct HerProviderPageView {
             .width('100%')
             .height(40)
             .fontSize(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .borderRadius(12)
@@ -8320,6 +8388,7 @@ struct HerProviderPageView {
             .width('100%')
             .height(40)
             .fontSize(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(12)
@@ -8558,6 +8627,7 @@ struct HerMemoryPageView {
                 .width('100%')
                 .height(40)
                 .fontSize(14)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.dangerSoft)
                 .fontColor(this.palette.danger)
                 .borderRadius(12)
@@ -8632,6 +8702,7 @@ struct HerMemoryPageView {
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.pagePreviewTitle = '';
@@ -8833,6 +8904,7 @@ struct HerSkillsPageView {
                   .height(36)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(18)
@@ -8938,6 +9010,7 @@ struct HerSkillsPageView {
           .fontWeight(FontWeight.Medium)
           .enabled(!this.uploading && this.isMachineOnline())
           .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -9109,6 +9182,7 @@ struct HerSkillsPageView {
           Button(L('Cancel'))
             .layoutWeight(1)
             .height(38)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(10)
@@ -9120,6 +9194,7 @@ struct HerSkillsPageView {
             .height(38)
             .fontWeight(FontWeight.Medium)
             .enabled(this.dryRunResult.skill !== null)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(10)
@@ -9152,6 +9227,7 @@ struct HerSkillsPageView {
           }
           .padding({ left: 6, right: 2, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.brokenOpen = false;
@@ -9316,6 +9392,7 @@ struct HerSkillDetailPageView {
                   .fontSize(14)
                   .enabled(this.isMachineOnline())
                   .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.dangerSoft)
                   .fontColor(this.palette.danger)
                   .borderRadius(12)
@@ -9434,6 +9511,7 @@ struct HerSkillDetailPageView {
           }
           .padding({ left: 6, right: 2, top: 2, bottom: 2 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             const cmd: string = this.skillItem?.command ?? '';
@@ -9558,6 +9636,7 @@ struct HerSkillDetailPageView {
           }
           .padding({ left: 6, right: 2, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.fileModalOpen = false;
@@ -9867,6 +9946,7 @@ struct HerConnectorConnectModal {
             Button(L('Cancel'))
               .layoutWeight(1)
               .height(40)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
@@ -9882,6 +9962,7 @@ struct HerConnectorConnectModal {
                 this.urlInput.trim().length > 0 &&
                 this.addressProblem().length === 0
               )
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
@@ -9927,6 +10008,7 @@ struct HerConnectorConnectModal {
             Button(L('Cancel'))
               .layoutWeight(1)
               .height(40)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
@@ -9946,6 +10028,7 @@ struct HerConnectorConnectModal {
               .height(40)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
@@ -9972,6 +10055,7 @@ struct HerConnectorConnectModal {
             }
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.tokenWhyChosen = true;
@@ -10026,6 +10110,7 @@ struct HerConnectorConnectModal {
             }
             .padding({ left: 2, right: 6, top: 4, bottom: 4 })
             .borderRadius(6)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               AppStore.instance.openExternalUrl(this.tokenPageUrl);
@@ -10048,6 +10133,7 @@ struct HerConnectorConnectModal {
             Button(this.tokenWhyChosen ? L('Back') : L('Cancel'))
               .layoutWeight(1)
               .height(40)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
@@ -10065,6 +10151,7 @@ struct HerConnectorConnectModal {
               .height(40)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy && this.tokenInput.trim().length > 0)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
@@ -10094,6 +10181,7 @@ struct HerConnectorConnectModal {
             .height(40)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.accentText)
             .borderRadius(20)
@@ -10108,6 +10196,7 @@ struct HerConnectorConnectModal {
             .width('100%')
             .height(40)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(20)
@@ -10135,6 +10224,7 @@ struct HerConnectorConnectModal {
             )
               .layoutWeight(1)
               .height(40)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(20)
@@ -10150,6 +10240,7 @@ struct HerConnectorConnectModal {
               .layoutWeight(1)
               .height(40)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(20)
@@ -10599,6 +10690,7 @@ struct HerConnectorsPageView {
                         }
                         .padding({ left: 6, right: 6, top: 4, bottom: 4 })
                         .borderRadius(6)
+                        .buttonStyle(ButtonStyleMode.TEXTUAL)
                         .backgroundColor(Color.Transparent)
                         .enabled(!this.isConnectorsOffline())
                         .opacity(this.isConnectorsOffline() ? 0.45 : 1)
@@ -10664,6 +10756,7 @@ struct HerConnectorsPageView {
                   }
                   .padding({ left: 6, right: 2, top: 4, bottom: 4 })
                   .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     AppStore.instance.pushRoute(createRouteEntry('HerConnectorGroup', grp.groupId));
@@ -10746,6 +10839,7 @@ struct HerConnectorsPageView {
           .height(42)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .fontColor(this.palette.accentText)
           .borderRadius(14)
@@ -11071,6 +11165,7 @@ struct HerConnectorDetailPageView {
               .height(36)
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(18)
@@ -11189,6 +11284,7 @@ struct HerConnectorDetailPageView {
                 .height(36)
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(
                   this.detail.connector.statusLook === 'needsLogin'
                     ? this.palette.warning
@@ -11355,6 +11451,7 @@ struct HerConnectorDetailPageView {
               }
               .padding({ left: 6, right: 2, top: 2, bottom: 2 })
               .borderRadius(6)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .enabled(!this.checking)
               .onClick(() => {
@@ -11376,6 +11473,7 @@ struct HerConnectorDetailPageView {
               .width('100%')
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(12)
@@ -12221,6 +12319,7 @@ struct HerChannelAddPageView {
         .width('100%')
         .height(42)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(21)
@@ -12282,6 +12381,7 @@ struct HerChannelAddPageView {
         Button(L('Later'))
           .height(40)
           .fontSize(14)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(20)
@@ -12364,6 +12464,7 @@ struct HerChannelAddPageView {
           .height(42)
           .fontWeight(FontWeight.Medium)
           .enabled(!this.submittingDigits && this.wxDigits.length > 0)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -12402,6 +12503,7 @@ struct HerChannelAddPageView {
         Button(herL('Get a New Code'))
           .height(40)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(20)
@@ -12472,6 +12574,7 @@ struct HerChannelAddPageView {
             .height(42)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(14)
@@ -12486,6 +12589,7 @@ struct HerChannelAddPageView {
             .height(40)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.accentText)
             .borderRadius(14)
@@ -12505,6 +12609,7 @@ struct HerChannelAddPageView {
           }
           .padding({ left: 8, right: 8, top: 6, bottom: 4 })
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             AppStore.instance.pushRoute(createRouteEntry('HerChannelAdd', 'feishuByHand'));
@@ -12542,6 +12647,7 @@ struct HerChannelAddPageView {
               .fontColor(this.palette.ink)
           }
           .padding({ left: 18, right: 18, top: 10, bottom: 10 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(12)
           .onClick(() => {
@@ -12612,6 +12718,7 @@ struct HerChannelAddPageView {
           .height(42)
           .fontWeight(FontWeight.Medium)
           .enabled(!this.busy && this.botTokenInput.trim().length > 0)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -12662,6 +12769,7 @@ struct HerChannelAddPageView {
           }
           .width('100%')
           .padding(12)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(12)
           .onClick(() => {
@@ -12686,6 +12794,7 @@ struct HerChannelAddPageView {
           }
           .width('100%')
           .padding(12)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(12)
           .onClick(() => {
@@ -12739,6 +12848,7 @@ struct HerChannelAddPageView {
           .height(42)
           .fontWeight(FontWeight.Medium)
           .enabled(!this.busy && this.appIdInput.trim().length > 0 && this.appSecretInput.trim().length > 0)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -12933,6 +13043,7 @@ struct HerChannelAccountPageView {
                 .height(40)
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
@@ -13013,6 +13124,7 @@ struct HerChannelAccountPageView {
                 .height(40)
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.dangerSoft)
                 .fontColor(this.palette.danger)
                 .borderRadius(12)
@@ -13126,6 +13238,7 @@ struct HerChannelAccountPageView {
             .width('100%')
             .height(40)
             .fontSize(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(12)
@@ -13362,6 +13475,7 @@ struct HerChannelPlacePageView {
                             .fontWeight(FontWeight.Medium)
                             .fontColor(person.blocked ? this.palette.accentText : this.palette.danger)
                             .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.surfaceElevated)
                             .onClick(() => {
                               const eng = AppStore.instance.getEngine();
@@ -13405,6 +13519,7 @@ struct HerChannelPlacePageView {
               .width('100%')
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(12)
@@ -13641,6 +13756,7 @@ struct HerSearchPageView {
               .height(36)
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(18)
@@ -13733,6 +13849,7 @@ struct HerSearchPageView {
               }
               .padding({ left: 6, right: 2, top: 2, bottom: 2 })
               .borderRadius(6)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .enabled(this.searchData.enabled)
               .onClick(() => {
@@ -13799,6 +13916,7 @@ struct HerSearchPageView {
                             .width(30)
                             .height(30)
                             .borderRadius(8)
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.surfaceElevated)
                             .opacity(idx === 0 ? 0.35 : 1.0)
                             .enabled(idx > 0 && !this.movingSource)
@@ -13817,6 +13935,7 @@ struct HerSearchPageView {
                             .width(30)
                             .height(30)
                             .borderRadius(8)
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.surfaceElevated)
                             .opacity(idx === this.searchSourceCount() - 1 ? 0.35 : 1.0)
                             .enabled(idx < this.searchSourceCount() - 1 && !this.movingSource)
@@ -13835,6 +13954,7 @@ struct HerSearchPageView {
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.accentText)
                             .padding({ left: 11, right: 11, top: 5, bottom: 5 })
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.brandAccentSoft)
                             .onClick(() => {
                               if (src.needs === 'account') {
@@ -13870,6 +13990,7 @@ struct HerSearchPageView {
                           }
                           .padding({ left: 2, right: 4, top: 2, bottom: 2 })
                           .borderRadius(6)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .onClick(() => {
                             this.keyDraft = '';
@@ -13887,6 +14008,7 @@ struct HerSearchPageView {
                           }
                           .padding({ left: 2, right: 4, top: 2, bottom: 2 })
                           .borderRadius(6)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .onClick(() => {
                             this.runTest(src);
@@ -13901,6 +14023,7 @@ struct HerSearchPageView {
                           }
                           .padding({ left: 2, right: 4, top: 2, bottom: 2 })
                           .borderRadius(6)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .onClick(() => {
                             this.confirmRemoveTarget = src;
@@ -13988,6 +14111,7 @@ struct HerSearchPageView {
           }
           .padding({ left: 2, right: 6, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             const url: string = this.keyTarget?.keyPageUrl ?? '';
@@ -14013,6 +14137,7 @@ struct HerSearchPageView {
           Button(L('Cancel'))
             .layoutWeight(1)
             .height(38)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(10)
@@ -14026,6 +14151,7 @@ struct HerSearchPageView {
             .height(38)
             .fontWeight(FontWeight.Medium)
             .enabled(!this.savingKey && this.keyDraft.trim().length > 0)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(10)
@@ -14410,6 +14536,7 @@ struct HerLiveBrowserView {
         }
         .padding({ left: 4, right: 6, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.stopStream();
@@ -14432,6 +14559,7 @@ struct HerLiveBrowserView {
         }
         .padding({ left: 6, right: 4, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .enabled(this.controlsInteractive())
         .opacity(this.controlsInteractive() ? 1.0 : this.palette.disabledOpacity)
@@ -14466,6 +14594,7 @@ struct HerLiveBrowserView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.accentText)
             .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .onClick(() => {
               this.resetZoom();
@@ -14489,6 +14618,7 @@ struct HerLiveBrowserView {
               .height(36)
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(18)
@@ -14585,6 +14715,7 @@ struct HerLiveBrowserView {
           .height(40)
           .padding(0)
           .enabled(this.controlsInteractive() && this.typedText.length > 0)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(20)
           .onClick(() => {
@@ -14602,6 +14733,7 @@ struct HerLiveBrowserView {
           .height(40)
           .padding(0)
           .enabled(this.controlsInteractive())
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(10)
           .onClick(() => {
@@ -14619,6 +14751,7 @@ struct HerLiveBrowserView {
           .height(40)
           .padding(0)
           .enabled(this.controlsInteractive())
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .borderRadius(10)
           .onClick(() => {
@@ -14886,6 +15019,7 @@ struct HerBrowserPageView {
               .height(36)
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(18)
@@ -14961,6 +15095,7 @@ struct HerBrowserPageView {
                 }
                 .padding({ left: 6, right: 2, top: 2, bottom: 2 })
                 .borderRadius(6)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .onClick(() => {
                   const cur = this.settings;
@@ -15012,6 +15147,7 @@ struct HerBrowserPageView {
                   .height(36)
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.accentText)
                   .borderRadius(10)
@@ -15024,6 +15160,7 @@ struct HerBrowserPageView {
                   .width('100%')
                   .height(36)
                   .fontSize(13)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.dangerSoft)
                   .fontColor(this.palette.danger)
                   .borderRadius(10)
@@ -15069,6 +15206,7 @@ struct HerBrowserPageView {
                     .fontSize(13.5)
                     .fontWeight(FontWeight.Medium)
                     .enabled(!this.installing)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(12)
@@ -15138,6 +15276,7 @@ struct HerBrowserPageView {
                     }
                     .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                     .borderRadius(6)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .onClick(() => {
                       const next =
@@ -15157,6 +15296,7 @@ struct HerBrowserPageView {
                     }
                     .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                     .borderRadius(6)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .onClick(() => {
                       void this.applyBrowserEdits(browserSiteEdits(ex.origin, null));
@@ -15193,6 +15333,7 @@ struct HerBrowserPageView {
                 }
                 .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                 .borderRadius(6)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .onClick(() => {
                   this.newSiteLevel =
@@ -15210,6 +15351,7 @@ struct HerBrowserPageView {
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.newSiteInput.trim().length > 0)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(10)
@@ -15376,6 +15518,7 @@ struct HerEnvironmentPageView {
                         .width('100%')
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding(14)
@@ -15408,6 +15551,7 @@ struct HerEnvironmentPageView {
                   .width('100%')
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .width('100%')
                 .padding(14)
@@ -15489,6 +15633,7 @@ struct HerEnvironmentPageView {
               .fontSize(14.5)
               .enabled(!this.busy && this.isMachineOnline())
               .opacity(this.isMachineOnline() ? 1.0 : this.palette.disabledOpacity)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.dangerSoft)
               .fontColor(this.palette.danger)
               .borderRadius(14)
@@ -15563,6 +15708,7 @@ struct HerEnvironmentPageView {
         }
         .padding({ left: 6, right: 2, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.addMachineOpen = false;
@@ -15612,6 +15758,7 @@ struct HerEnvironmentPageView {
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .enabled(m.canEnable)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(17)
@@ -15828,6 +15975,7 @@ struct HerStoragePageView {
                 .height(34)
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.accentText)
                 .borderRadius(17)

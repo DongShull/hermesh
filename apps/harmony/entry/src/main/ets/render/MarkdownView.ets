@@ -468,7 +468,11 @@ struct MermaidCardView {
           .alignItems(VerticalAlign.Center)
         } else {
           if (this.failed) {
-            Button(L('Retry')).onClick(() => { this.loadDiagram(); })
+            Button(L('Retry'))
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .onClick(() => { this.loadDiagram(); })
           }
           CodeFenceCard({
             lang: 'mermaid',
@@ -499,14 +503,22 @@ struct MermaidCardView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
           Blank()
-          Button(L('Share…')).onClick(() => {
-            const pdf = this.pdfBytes;
-            if (pdf) AppStore.instance.shareBytes('diagram.pdf', pdf, 'application/pdf');
-          })
-          Button(L('Save')).onClick(() => {
-            const pdf = this.pdfBytes;
-            if (pdf) AppStore.instance.saveBytesWithDocumentPicker('diagram.pdf', pdf);
-          })
+          Button(L('Share…'))
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .onClick(() => {
+              const pdf = this.pdfBytes;
+              if (pdf) AppStore.instance.shareBytes('diagram.pdf', pdf, 'application/pdf');
+            })
+          Button(L('Save'))
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor(this.palette.fixedLight)
+            .onClick(() => {
+              const pdf = this.pdfBytes;
+              if (pdf) AppStore.instance.saveBytesWithDocumentPicker('diagram.pdf', pdf);
+            })
           Text(L('Done'))
             .fontSize(15)
             .fontWeight(FontWeight.Medium)

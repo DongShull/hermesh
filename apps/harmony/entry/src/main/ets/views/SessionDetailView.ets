@@ -871,6 +871,7 @@ struct ExpandedToolsCard {
         .padding(0)
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .shadow(
@@ -2300,6 +2301,7 @@ export struct SessionDetailView {
               .height(34)
               .fontSize(12.5)
               .fontWeight(FontWeight.Bold)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(9)
@@ -2311,6 +2313,7 @@ export struct SessionDetailView {
               .layoutWeight(1)
               .height(34)
               .fontSize(12.5)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(9)
@@ -5267,6 +5270,7 @@ export struct SessionDetailView {
                       strokeWidth: 2.1,
                     })
                   }
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .padding(0)
                   .width(20)
@@ -5309,6 +5313,7 @@ export struct SessionDetailView {
             strokeWidth: 1.9,
           })
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .id('side-panel-new')
@@ -5325,6 +5330,7 @@ export struct SessionDetailView {
             strokeWidth: 1.85,
           })
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .id('side-panel-max')
@@ -5343,6 +5349,7 @@ export struct SessionDetailView {
             strokeWidth: 1.85,
           })
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .id('side-panel-hide')
@@ -5499,6 +5506,7 @@ export struct SessionDetailView {
           .padding(0)
           .width(28)
           .height(28)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Refresh'))
           .onClick(() => {
@@ -5581,6 +5589,7 @@ export struct SessionDetailView {
                 }
                 .width('100%')
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding({ left: 12 + row.depth * 16, right: 14, top: 9, bottom: 9 })
                 .onClick(() => {
@@ -5659,6 +5668,7 @@ export struct SessionDetailView {
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.fixed_light_content'))
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(14)
         .onClick(() => {
@@ -5712,6 +5722,7 @@ export struct SessionDetailView {
                 .accessibilityText(this.bottomLabel() || L('Scroll to bottom'))
                 .height(44)
                 .padding(0)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
                 .margin({ left: 16, right: 16, bottom: 12 })
@@ -5878,6 +5889,7 @@ export struct SessionDetailView {
           .padding(0)
           .width(40)
           .height(40)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -5907,6 +5919,7 @@ export struct SessionDetailView {
             .padding(0)
             .width(40)
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -5931,7 +5944,7 @@ export struct SessionDetailView {
           if (this.isObserverOnly()) {
             Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({ name: 'plusminus', sizeVp: 18, color: this.palette.ink })
-            }.width(40).height(40).backgroundColor(this.palette.surface)
+            }.width(40).height(40).buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(this.palette.surface)
               .accessibilityText(L('Changes')).onClick(() => { this.openSessionChangesSheet(0); })
           }
           if (this.detail !== null && this.detail.presence.length > 0 && !this.isObserverOnly()) {
@@ -5949,6 +5962,7 @@ export struct SessionDetailView {
             }
             .width(40)
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -5977,6 +5991,7 @@ export struct SessionDetailView {
             }
             .width(40)
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -6062,6 +6077,7 @@ export struct SessionDetailView {
             ? 166
             : 220,
       })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
       .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -6146,6 +6162,7 @@ export struct SessionDetailView {
       }
       .height(40)
       .padding({ left: 8, right: 8 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
       .shadow(
@@ -6190,6 +6207,7 @@ export struct SessionDetailView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -7106,6 +7124,7 @@ export struct SessionDetailView {
               strokeWidth: this.copiedReplyStepId === entry.item.id ? 2.2 : 1.75,
             })
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width(28)
@@ -7304,6 +7323,7 @@ export struct SessionDetailView {
                         }
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .padding(0)
                       .onClick(() => {
@@ -8172,6 +8192,7 @@ export struct SessionDetailView {
                   })
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding(0)
                 .width(24)
@@ -8290,6 +8311,7 @@ export struct SessionDetailView {
           Button(L('Interrupt'))
             .height(30)
             .fontSize(12)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(8)
@@ -8364,6 +8386,7 @@ export struct SessionDetailView {
                   }
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding(0)
                 .onClick(() => {
@@ -8441,6 +8464,7 @@ export struct SessionDetailView {
                   }
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding(0)
                 .onClick(() => {
@@ -8632,6 +8656,7 @@ export struct SessionDetailView {
         }
         .height(30)
         .padding({ left: 11, right: 11 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.gitPopoverOpen ? this.palette.fill2 : Color.Transparent)
         .onClick(() => {
           if (
@@ -8715,6 +8740,7 @@ export struct SessionDetailView {
           }
           .height(30)
           .padding({ left: 11, right: 11 })
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.openSessionChangesSheet(0);
@@ -9192,6 +9218,7 @@ export struct SessionDetailView {
                                 }
                               }
                               .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                              .buttonStyle(ButtonStyleMode.NORMAL)
                               .backgroundColor(this.palette.surface)
                               .borderRadius(10)
                               .onClick(() => {
@@ -9237,6 +9264,7 @@ export struct SessionDetailView {
                           Button(L('Decline'))
                             .height(30)
                             .fontSize(12)
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.surfaceElevated)
                             .fontColor(this.palette.danger)
                             .borderRadius(9)
@@ -9248,6 +9276,7 @@ export struct SessionDetailView {
                             .height(30)
                             .fontSize(12)
                             .fontWeight(FontWeight.Bold)
+                            .buttonStyle(ButtonStyleMode.EMPHASIZED)
                             .backgroundColor(this.palette.brandAccent)
                             .fontColor($r('app.color.fixed_light_content'))
                             .borderRadius(9)
@@ -9260,6 +9289,7 @@ export struct SessionDetailView {
                             Button(L('Edit'))
                               .height(30)
                               .fontSize(12)
+                              .buttonStyle(ButtonStyleMode.NORMAL)
                               .backgroundColor(this.palette.surfaceElevated)
                               .fontColor(this.palette.ink)
                               .borderRadius(9)
@@ -9271,6 +9301,7 @@ export struct SessionDetailView {
                           Button(L('Withdraw'))
                             .height(30)
                             .fontSize(12)
+                            .buttonStyle(ButtonStyleMode.NORMAL)
                             .backgroundColor(this.palette.surfaceElevated)
                             .fontColor(this.palette.danger)
                             .borderRadius(9)
@@ -9384,6 +9415,7 @@ export struct SessionDetailView {
               Button(L('Got it'))
                 .height(28)
                 .fontSize(11.5)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(9)
@@ -9485,6 +9517,7 @@ export struct SessionDetailView {
                 })
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(26)
@@ -9518,6 +9551,7 @@ export struct SessionDetailView {
                 })
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(26)
@@ -9686,6 +9720,7 @@ export struct SessionDetailView {
                       })
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding(0)
                     .width(28)
@@ -9719,6 +9754,7 @@ export struct SessionDetailView {
                     .layoutWeight(1)
                     .height(38)
                     .fontSize(13)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(12)
@@ -9741,6 +9777,7 @@ export struct SessionDetailView {
                       .height(38)
                       .fontSize(13)
                       .fontWeight(FontWeight.Bold)
+                      .buttonStyle(ButtonStyleMode.EMPHASIZED)
                       .backgroundColor(this.palette.brandAccent)
                       .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(12)
@@ -9760,6 +9797,7 @@ export struct SessionDetailView {
                       .layoutWeight(1)
                       .height(38)
                       .fontSize(13)
+                      .buttonStyle(ButtonStyleMode.NORMAL)
                       .backgroundColor(this.palette.surfaceElevated)
                       .fontColor(this.palette.ink)
                       .borderRadius(12)
@@ -9772,6 +9810,7 @@ export struct SessionDetailView {
                       .height(38)
                       .fontSize(13)
                       .fontWeight(FontWeight.Bold)
+                      .buttonStyle(ButtonStyleMode.EMPHASIZED)
                       .backgroundColor(this.palette.brandAccent)
                       .fontColor($r('app.color.fixed_light_content'))
                       .opacity(
@@ -9852,6 +9891,7 @@ export struct SessionDetailView {
               }
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding(0)
             .onClick(() => {
@@ -9978,6 +10018,7 @@ export struct SessionDetailView {
             .padding(0)
             .width('100%')
             .height(44)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.indicatorOrange)
             .borderRadius(14)
             .opacity(this.requestSubmitting ? 0.5 : 1.0)
@@ -10354,6 +10395,7 @@ export struct SessionDetailView {
                 .layoutWeight(1)
                 .height(38)
                 .fontSize(13)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -10367,6 +10409,7 @@ export struct SessionDetailView {
                 .height(38)
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .opacity(!this.requestSubmitting && this.planFeedbackText.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
@@ -10383,6 +10426,7 @@ export struct SessionDetailView {
                 .layoutWeight(1)
                 .height(38)
                 .fontSize(13)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -10395,6 +10439,7 @@ export struct SessionDetailView {
                 .height(38)
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
@@ -10504,6 +10549,7 @@ export struct SessionDetailView {
               })
             }
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding(0)
             .width(30)
@@ -10526,6 +10572,7 @@ export struct SessionDetailView {
               .layoutWeight(1)
               .height(38)
               .fontSize(13)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(12)
@@ -10538,6 +10585,7 @@ export struct SessionDetailView {
               .height(38)
               .fontSize(13)
               .fontWeight(FontWeight.Bold)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .opacity(!this.requestSubmitting && this.secretInputText.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
@@ -10671,6 +10719,7 @@ export struct SessionDetailView {
                 }
                 .height(24)
                 .padding({ left: 8, right: 8 })
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .onClick(() => {
                   this.cancelEditingProposalInComposer();
@@ -10721,6 +10770,7 @@ export struct SessionDetailView {
                           .width(20)
                           .height(20)
                           .margin(3)
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor('#99000000')
                           .accessibilityText(L('Remove'))
                           .onClick(() => {
@@ -10754,6 +10804,7 @@ export struct SessionDetailView {
                             })
                           }
                           .borderRadius(0)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .padding(0)
                           .width(18)
@@ -10845,6 +10896,7 @@ export struct SessionDetailView {
                 .padding(0)
                 .width(36)
                 .height(36)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .opacity(this.isDemoMode ? 0.42 : 1.0)
                 .enabled(!this.isDemoMode)
@@ -10890,6 +10942,7 @@ export struct SessionDetailView {
                 }
                 .height(36)
                 .padding({ left: 10, right: 10 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .onClick(() => {
                   this.pendingProviderSwitch = null;
@@ -10908,6 +10961,7 @@ export struct SessionDetailView {
                 }
                 .height(36)
                 .padding({ left: 12, right: 12 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.planMode ? this.palette.brandAccentSoft : this.palette.surfaceElevated)
                 .accessibilitySelected(this.planMode)
                 .onClick(() => {
@@ -10933,6 +10987,7 @@ export struct SessionDetailView {
                 }
                 .height(36)
                 .padding({ left: 10, right: 10 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.brandAccentSoft)
                 .onClick(() => {
                   this.composerText = this.composerText.replace(/^[ \t]*![ \t]?/, '');
@@ -10954,6 +11009,7 @@ export struct SessionDetailView {
                 .padding(0)
                 .width(36)
                 .height(36)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .accessibilityText(L('Stop'))
                 .onClick(() => {
@@ -10971,6 +11027,7 @@ export struct SessionDetailView {
                 }
                 .height(36)
                 .padding({ left: 14, right: 14 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .id('session-send')
                 .accessibilityText(this.editingProposalTarget() !== null ? L('Save') : L('Send'))
@@ -10990,6 +11047,7 @@ export struct SessionDetailView {
                 .padding(0)
                 .width(36)
                 .height(36)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
                 .enabled(this.canSendComposer())
                 .accessibilityText(L('Send'))
@@ -11091,6 +11149,7 @@ export struct SessionDetailView {
           })
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width(26)
@@ -11143,6 +11202,7 @@ export struct SessionDetailView {
           })
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding(0)
         .width(26)
@@ -11214,6 +11274,7 @@ export struct SessionDetailView {
                 })
               }
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(24)
@@ -11246,6 +11307,7 @@ export struct SessionDetailView {
     .padding(0)
     .width(30)
     .height(30)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.palette.fill2)
     .accessibilityText(L('Close'))
     .onClick(() => {
@@ -11361,6 +11423,7 @@ export struct SessionDetailView {
         Button(L('Stop'))
           .height(28)
           .fontSize(11.5)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(9)
@@ -11404,6 +11467,7 @@ export struct SessionDetailView {
             .padding(0)
             .width(30)
             .height(30)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.fill2)
             .accessibilityText(L('Back'))
             .onClick(() => {
@@ -11426,6 +11490,7 @@ export struct SessionDetailView {
               Button(L('Stop'))
                 .height(28)
                 .fontSize(11.5)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.dangerSoft)
                 .fontColor(this.palette.danger)
                 .borderRadius(9)
@@ -11497,6 +11562,7 @@ export struct SessionDetailView {
                   }
                   .height(28)
                   .padding({ left: 8, right: 8 })
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     this.confirmStopAllBg = false;
@@ -11504,6 +11570,7 @@ export struct SessionDetailView {
                   Button(L('Stop All'))
                     .height(28)
                     .fontSize(11.5)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.danger)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(9)
@@ -11516,6 +11583,7 @@ export struct SessionDetailView {
                 Button(L('Stop All'))
                   .height(30)
                   .fontSize(12)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.dangerSoft)
                   .fontColor(this.palette.danger)
                   .borderRadius(15)
@@ -11643,6 +11711,7 @@ export struct SessionDetailView {
               .fontWeight(FontWeight.Bold)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .onClick(() => {
@@ -11727,6 +11796,7 @@ export struct SessionDetailView {
                   }
                   .height(28)
                   .padding({ left: 10, right: 10 })
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(
                     this.rewindTurnOrdinal === turnStep.turn
                       ? this.palette.brandAccent
@@ -11857,6 +11927,7 @@ export struct SessionDetailView {
             .layoutWeight(1)
             .height(42)
             .fontSize(13.5)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(12)
@@ -11874,6 +11945,7 @@ export struct SessionDetailView {
             .height(42)
             .fontSize(13.5)
             .fontWeight(FontWeight.Bold)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
@@ -11918,6 +11990,7 @@ export struct SessionDetailView {
     }
     .width('100%')
     .padding(11)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.rewindMode === modeId ? this.palette.brandAccentSoft : this.palette.fill)
     .borderRadius(12)
     .border({
@@ -11965,6 +12038,7 @@ export struct SessionDetailView {
             }
             .layoutWeight(1)
             .padding(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
@@ -11989,6 +12063,7 @@ export struct SessionDetailView {
             }
             .layoutWeight(1)
             .padding(14)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.border })
@@ -12059,6 +12134,7 @@ export struct SessionDetailView {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 11, bottom: 11 })
@@ -12166,6 +12242,7 @@ export struct SessionDetailView {
                   color: this.palette.inkSecondary,
                 })
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(28)
@@ -12191,6 +12268,7 @@ export struct SessionDetailView {
                   strokeWidth: 2.0,
                 })
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding(0)
               .width(28)
@@ -12244,6 +12322,7 @@ export struct SessionDetailView {
                   .width('100%')
                   .padding({ top: 5, bottom: 5 })
                   .borderRadius(8)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     if (/^https?:\/\//i.test(pr.url)) {
@@ -12380,6 +12459,7 @@ export struct SessionDetailView {
                   .width('100%')
                   .padding({ top: 3, bottom: 3 })
                   .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     if (gm.pullRequests.length > 0 && /^https?:\/\//i.test(gm.pullRequests[0].url)) {
@@ -12436,6 +12516,7 @@ export struct SessionDetailView {
             .width('100%')
             .padding({ top: 4, bottom: 4 })
             .borderRadius(8)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.openSessionChangesSheet(0);
@@ -12478,6 +12559,7 @@ export struct SessionDetailView {
               .layoutWeight(1)
               .height(40)
               .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding({ left: 12, right: 10 })
               .onClick(() => {
@@ -12500,6 +12582,7 @@ export struct SessionDetailView {
                   })
                 }
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding(0)
                 .width(42)
@@ -12554,6 +12637,7 @@ export struct SessionDetailView {
                         .width('100%')
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 10, right: 10, top: 9, bottom: 9 })
@@ -12587,6 +12671,7 @@ export struct SessionDetailView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 10, right: 10, top: 9, bottom: 9 })
@@ -12620,6 +12705,7 @@ export struct SessionDetailView {
             .width('100%')
             .height(40)
             .margin({ top: 2 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.gitPrimaryActionBgHex(this.detail.session))
             .borderRadius(12)
             .border({ width: 0.5, color: this.gitPrimaryActionBorderHex(this.detail.session) })
@@ -12696,6 +12782,7 @@ export struct SessionDetailView {
               Button(L('Cancel'))
                 .layoutWeight(1)
                 .height(40)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -12706,6 +12793,7 @@ export struct SessionDetailView {
                 .layoutWeight(1)
                 .height(40)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(12)
@@ -12872,6 +12960,7 @@ export struct SessionDetailView {
                               .width('100%')
                             }
                             .borderRadius(0)
+                            .buttonStyle(ButtonStyleMode.TEXTUAL)
                             .backgroundColor(Color.Transparent)
                             .width('100%')
                             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -12929,6 +13018,7 @@ export struct SessionDetailView {
               .fontWeight(FontWeight.Bold)
               .fontColor(this.renameDraft.trim().length > 0 ? this.palette.brandAccent : this.palette.inkTertiary)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .enabled(this.renameDraft.trim().length > 0 && !this.actionModalBusy)
@@ -13350,6 +13440,7 @@ export struct SessionFileRouteView {
           .padding(0)
           .width(40)
           .height(40)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Back'))
@@ -13429,6 +13520,7 @@ export struct SessionFileRouteView {
           }
           .height(34)
           .padding({ left: 11, right: 11 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
@@ -13447,6 +13539,7 @@ export struct SessionFileRouteView {
         .padding(0)
         .width(40)
         .height(40)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('More'))
@@ -13536,6 +13629,7 @@ export struct SessionFileRouteView {
         .height(40)
         .borderRadius(0)
         .padding({ left: 14, right: 14 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
         .onClick(() => {
@@ -13604,6 +13698,7 @@ export struct SessionFileRouteView {
             .padding(0)
             .width(32)
             .height(32)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom Out'))
@@ -13619,6 +13714,7 @@ export struct SessionFileRouteView {
             }
             .height(28)
             .padding({ left: 8, right: 8 })
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.zoomScale = 1.0;
@@ -13635,6 +13731,7 @@ export struct SessionFileRouteView {
             .padding(0)
             .width(32)
             .height(32)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom In'))
@@ -13760,7 +13857,12 @@ export struct SessionFileRouteView {
           .fontSize(15.5)
 
           if (usesSystemPreview(this.fileDetail.path, this.fileDetail.mimeType)) {
-            Button(L('Preview')).enabled(!this.exporting).onClick(() => { this.exportWholeFile(true); })
+            Button(L('Preview'))
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor($r('app.color.fixed_light_content'))
+              .enabled(!this.exporting)
+              .onClick(() => { this.exportWholeFile(true); })
           } else {
             Text(
               this.fileDetail.kind === 'too_large'
@@ -13792,6 +13894,7 @@ export struct SessionFileRouteView {
           }
           .height(40)
           .padding({ left: 18, right: 18 })
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(20)
           .opacity(this.exporting ? 0.65 : 1.0)
@@ -13901,6 +14004,7 @@ export struct SessionFileRouteView {
           }
           .height(28)
           .padding({ left: 10, right: 10 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
             this.activeTurnId = '';
@@ -13945,6 +14049,7 @@ export struct SessionFileRouteView {
           }
           .height(28)
           .padding({ left: 10, right: 10 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .onClick(() => {
             this.activeTurnId = this.route.turnId;
@@ -14205,6 +14310,7 @@ export struct SessionFolderRouteView {
         .padding(0)
         .width(40)
         .height(40)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .border({ width: 0.5, color: this.palette.border })
         .accessibilityText(L('Back'))
@@ -14733,6 +14839,7 @@ export struct SessionAttachmentRouteView {
           .padding(0)
           .width(40)
           .height(40)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Back'))
@@ -14807,6 +14914,7 @@ export struct SessionAttachmentRouteView {
           }
           .height(34)
           .padding({ left: 11, right: 11 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
@@ -14826,6 +14934,7 @@ export struct SessionAttachmentRouteView {
           .padding(0)
           .width(40)
           .height(40)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .border({ width: 0.5, color: this.palette.border })
           .accessibilityText(L('Share'))
@@ -14934,6 +15043,7 @@ export struct SessionAttachmentRouteView {
             .padding(0)
             .width(32)
             .height(32)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom Out'))
@@ -14949,6 +15059,7 @@ export struct SessionAttachmentRouteView {
             }
             .height(28)
             .padding({ left: 8, right: 8 })
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.zoomScale = 1.0;
@@ -14965,6 +15076,7 @@ export struct SessionAttachmentRouteView {
             .padding(0)
             .width(32)
             .height(32)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .accessibilityText(L('Zoom In'))
@@ -15138,11 +15250,15 @@ export struct SessionAttachmentRouteView {
           .fontSize(15.5)
 
           if (this.rawBytes !== null && usesSystemPreview(this.resolvedName(), this.route.attachmentMimeType)) {
-            Button(L('Preview')).onClick(() => {
-              if (this.rawBytes !== null) {
-                AppStore.instance.previewBytes(this.resolvedName(), this.rawBytes, this.route.attachmentMimeType);
-              }
-            })
+            Button(L('Preview'))
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor($r('app.color.fixed_light_content'))
+              .onClick(() => {
+                if (this.rawBytes !== null) {
+                  AppStore.instance.previewBytes(this.resolvedName(), this.rawBytes, this.route.attachmentMimeType);
+                }
+              })
           } else {
             Text(L('This file isn’t text, so it isn’t shown here'))
               .fontSize(13)
@@ -15166,6 +15282,7 @@ export struct SessionAttachmentRouteView {
           }
           .height(40)
           .padding({ left: 18, right: 18 })
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .onClick(() => {
             this.exportAttachment();

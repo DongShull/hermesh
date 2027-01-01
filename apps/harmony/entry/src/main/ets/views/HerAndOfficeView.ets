@@ -1273,6 +1273,7 @@ struct HerSecureCardView {
                 .fontSize(13)
                 .enabled(this.convOnline && !this.submitting)
                 .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1286,6 +1287,7 @@ struct HerSecureCardView {
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
                   .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1299,6 +1301,7 @@ struct HerSecureCardView {
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
                   .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1312,6 +1315,7 @@ struct HerSecureCardView {
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.convOnline && !this.submitting)
                   .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
@@ -1357,6 +1361,7 @@ struct HerSecureCardView {
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding(0)
                     .width(28)
@@ -1406,6 +1411,7 @@ struct HerSecureCardView {
                 .fontSize(13)
                 .enabled(this.convOnline && !this.isFormBusy())
                 .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1988,6 +1994,7 @@ struct HerOnboardingCardView {
               .layoutWeight(1)
               .height(36)
               .fontSize(13)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(18)
@@ -1999,6 +2006,7 @@ struct HerOnboardingCardView {
               .height(36)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(18)
@@ -2138,6 +2146,7 @@ struct HerOnboardingCardView {
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy && this.keyInput.trim().length > 0)
               .opacity(!this.busy && this.keyInput.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
@@ -4369,6 +4378,7 @@ export struct HerPane {
                   .fontWeight(FontWeight.Medium)
                   .enabled(m.canEnable && this.turningOnMachineId.length === 0)
                   .opacity(m.canEnable ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(17)
@@ -4432,6 +4442,7 @@ export struct HerPane {
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
                   .padding({ left: 18, right: 18 })
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surface)
                   .fontColor(this.palette.danger)
                   .borderRadius(18)
@@ -4484,6 +4495,7 @@ export struct HerPane {
               .id('to-end')
               .accessibilityText(L('Scroll to bottom'))
               .width(44).height(44).margin({ left: 16, right: 16, bottom: 12 })
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .visualEffect(hermeshPointLightEffect(this.palette.isDark, true))
               .onClick(() => {
@@ -4518,6 +4530,7 @@ export struct HerPane {
             Button(L('Unarchive'))
               .height(34)
               .fontSize(13)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(17)
@@ -4554,6 +4567,7 @@ export struct HerPane {
               .id('her-put-away')
               .height(32)
               .padding({ left: 12, right: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .onClick(() => {
@@ -4572,6 +4586,7 @@ export struct HerPane {
               .id('her-put-away-close')
               .width(32)
               .height(32)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .border({ width: 0.5, color: this.palette.borderSubtle })
               .accessibilityText(L('Close'))
@@ -4725,6 +4740,7 @@ export struct HerPane {
       .padding(0)
       .width(44)
       .height(44)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
       .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -4858,6 +4874,7 @@ export struct HerPane {
             .padding(0)
             .width(44)
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -4888,6 +4905,7 @@ export struct HerPane {
                 }
                 .width(44)
                 .height(44)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
                 .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -4915,6 +4933,7 @@ export struct HerPane {
             .accessibilityText(L('More'))
             .width(44)
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
             .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
@@ -4938,6 +4957,7 @@ export struct HerPane {
           .padding(0)
           .width(72)
           .height(72)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .accessibilityText(L('Her’s Settings'))
           .onClick(() => {
@@ -4959,6 +4979,7 @@ export struct HerPane {
               }
               .height(30)
               .padding({ left: 11, right: 10 })
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .onClick(() => {
                 this.cycleCapsuleTask();
@@ -4975,6 +4996,7 @@ export struct HerPane {
               .padding(0)
               .width(34)
               .height(30)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .accessibilityText(herL('Tasks from This Conversation'))
               .onClick(() => {
@@ -5121,9 +5143,13 @@ export struct HerPane {
           .fontColor(this.palette.inkSecondary)
           .textAlign(TextAlign.Center)
         Text(this.herState.statusDetail).fontSize(13).fontColor(this.palette.inkSecondary)
-        Button(L('Network Diagnostics')).onClick(() => {
-          AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
-        })
+        Button(L('Network Diagnostics'))
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
+          .backgroundColor(this.palette.brandAccent)
+          .fontColor($r('app.color.fixed_light_content'))
+          .onClick(() => {
+            AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
+          })
       } else {
         HermeshSymbol({
           name: 'exclamationmark.triangle',
@@ -5155,6 +5181,7 @@ export struct HerPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .padding({ left: 18, right: 18 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .borderRadius(19)
@@ -5168,6 +5195,7 @@ export struct HerPane {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .padding({ left: 18, right: 18 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .borderRadius(19)
@@ -5282,10 +5310,14 @@ export struct HerPane {
   @Builder
   renderFullMessage() {
     Column() {
-      Button(L('Done')).onClick(() => {
-        this.fullMessage = '';
-        this.fullMessageRow = null;
-      })
+      Button(L('Done'))
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .backgroundColor(this.palette.surfaceElevated)
+        .fontColor(this.palette.ink)
+        .onClick(() => {
+          this.fullMessage = '';
+          this.fullMessageRow = null;
+        })
       Scroll() {
         Text(this.fullMessage)
           .fontSize(15)
@@ -5408,6 +5440,7 @@ export struct HerPane {
               }
               .height(30)
               .padding({ left: 14, right: 14 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
@@ -5490,6 +5523,7 @@ export struct HerPane {
     .width('100%')
     .height(40)
     .padding({ left: 15, right: 13 })
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.palette.surface)
     .border({ width: 0.5, color: this.palette.border })
     .margin({ bottom: 10 })
@@ -5553,6 +5587,7 @@ export struct HerPane {
               })
               .height(44)
               .padding({ left: 15, right: 15 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
@@ -5602,6 +5637,7 @@ export struct HerPane {
         })
       }
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .padding({ left: 2, right: 2, top: 2, bottom: 2 })
     .borderRadius(8)
@@ -5629,6 +5665,7 @@ export struct HerPane {
               .fontColor(this.palette.ink)
           }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
@@ -5650,6 +5687,7 @@ export struct HerPane {
               .fontColor(this.palette.ink)
           }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
@@ -5671,6 +5709,7 @@ export struct HerPane {
               .fontColor(this.palette.ink)
           }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
@@ -5891,6 +5930,7 @@ export struct HerPane {
                 }
               }
               .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(14)
               .constraintSize({ maxWidth: 220 })
@@ -5947,6 +5987,7 @@ export struct HerPane {
                 }
                 .width('100%')
                 .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor('#29FFFFFF')
                 .borderRadius(10)
                 .onClick(() => {
@@ -6284,6 +6325,7 @@ export struct HerPane {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
@@ -6301,6 +6343,7 @@ export struct HerPane {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
@@ -6577,6 +6620,7 @@ export struct HerPane {
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
                     .enabled(this.answeringDelegatedKey !== ds.sessionId)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(17)
@@ -6806,6 +6850,7 @@ export struct HerPane {
       }
       .height(32)
       .padding({ left: 10, right: 10 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
       .opacity(this.followEnd || this.envPickerOpen ? 1 : 0.4)
       .onClick(() => {
@@ -6868,6 +6913,7 @@ export struct HerPane {
       }
       .height(30)
       .padding({ left: 10, right: 10 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
       .onClick(() => {
         const other = this.unreadOtherMachine();
@@ -7021,6 +7067,7 @@ export struct HerPane {
             }
             .width('100%')
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .border({ width: 0.5, color: this.palette.border })
@@ -7054,6 +7101,7 @@ export struct HerPane {
           .height(44)
           .enabled(!this.approvalSubmitting && this.isHerConvOnline())
           .opacity(this.approvalSubmitting || !this.isHerConvOnline() ? 0.5 : 1.0)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(
             this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess'
               ? this.palette.indicatorOrange
@@ -7074,6 +7122,7 @@ export struct HerPane {
           }
           .width('100%')
           .height(34)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .enabled(!this.approvalSubmitting && this.isHerConvOnline())
           .onClick(() => {
@@ -7193,6 +7242,7 @@ export struct HerPane {
                       color: this.palette.inkTertiary,
                     })
                   }
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .padding(0)
                   .width(32)
@@ -7240,6 +7290,7 @@ export struct HerPane {
                     .width(22)
                     .height(22)
                     .margin(3)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor('#88000000')
                     .accessibilityText(L('Remove'))
                     .onClick(() => {
@@ -7273,6 +7324,7 @@ export struct HerPane {
                           color: this.palette.inkTertiary,
                         })
                       }
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .padding(0)
                       .width(28)
@@ -7298,6 +7350,7 @@ export struct HerPane {
                       }
                       .height(28)
                       .padding({ left: 8, right: 8 })
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .onClick(() => {
                         this.insertPastedFileAsText(fi);
@@ -7350,6 +7403,7 @@ export struct HerPane {
           .padding(0)
           .width(36)
           .height(36)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .enabled(this.herState.statusPhase !== 'noModel' && !AppStore.instance.isDemo)
           .opacity(this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo ? 0.45 : 1.0)
@@ -7384,6 +7438,7 @@ export struct HerPane {
           .padding(0)
           .width(36)
           .height(36)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .enabled(this.canSendComposer())
           .opacity(this.canSendComposer() ? 1.0 : this.palette.disabledOpacity)
@@ -7541,6 +7596,7 @@ export struct HerPane {
                   .layoutWeight(1)
                   .padding({ top: 9, bottom: 9 })
                   .borderRadius(10)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     this.taskListOpen = false;
@@ -7564,6 +7620,7 @@ export struct HerPane {
                   .padding(0)
                   .width(32)
                   .height(32)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .onClick(() => {
                     this.taskListOpen = false;
@@ -7727,6 +7784,7 @@ export struct HerPane {
           Button(L('Cancel'))
             .layoutWeight(1)
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(12)
@@ -7736,6 +7794,7 @@ export struct HerPane {
           Button(L('Rename'))
             .layoutWeight(1)
             .height(40)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(12)
@@ -7796,6 +7855,7 @@ export struct HerPane {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ left: 8, right: 4, top: 4, bottom: 4 })
         .onClick(() => {
@@ -7997,6 +8057,7 @@ export struct HerPane {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
@@ -8024,6 +8085,7 @@ export struct HerPane {
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
@@ -8083,6 +8145,7 @@ export struct HerPane {
             .width('100%')
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -8120,6 +8183,7 @@ export struct HerPane {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -8153,6 +8217,7 @@ export struct HerPane {
             .fontSize(14)
             .fontColor(this.palette.inkSecondary)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ left: 8, right: 4, top: 4, bottom: 4 })
         .onClick(() => {
@@ -8263,6 +8328,7 @@ export struct HerPane {
               .layoutWeight(1)
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(12)
@@ -8276,6 +8342,7 @@ export struct HerPane {
               .height(40)
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
@@ -8337,6 +8404,7 @@ export struct HerPane {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.brandAccent)
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
@@ -8352,6 +8420,7 @@ export struct HerPane {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.brandAccent)
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
@@ -8369,6 +8438,7 @@ export struct HerPane {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.brandAccent)
               }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
@@ -8380,6 +8450,7 @@ export struct HerPane {
                 .fontSize(14)
                 .fontColor(this.palette.inkSecondary)
             }
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {

@@ -76,17 +76,8 @@ export interface HermeshPalette {
 export let LIGHT_PALETTE: HermeshPalette;
 export let DARK_PALETTE: HermeshPalette;
 
-function color(manager: resourceManager.ResourceManager, fallback: Resource, system?: Resource): string {
-  let argb: number;
-  if (system !== undefined) {
-    try {
-      argb = manager.getColorSync(system.id);
-    } catch {
-      argb = manager.getColorSync(fallback.id);
-    }
-  } else {
-    argb = manager.getColorSync(fallback.id);
-  }
+function color(manager: resourceManager.ResourceManager, resource: Resource): string {
+  const argb: number = manager.getColorSync(resource.id);
   const hex = (argb >>> 0).toString(16).padStart(8, '0').toUpperCase();
   return '#' + (hex.startsWith('FF') ? hex.slice(2) : hex);
 }
@@ -95,7 +86,7 @@ function resolvePalette(resources: resourceManager.ResourceManager, dark: boolea
   const config = resources.getOverrideConfiguration();
   config.colorMode = dark ? resourceManager.ColorMode.DARK : resourceManager.ColorMode.LIGHT;
   const manager = resources.getOverrideResourceManager(config);
-  const ink = color(manager, $r('app.color.ink'), $r('sys.color.font_primary'));
+  const ink = color(manager, $r('app.color.ink'));
   let disabledOpacity = 0.4;
   try {
     disabledOpacity = manager.getNumber($r('sys.float.interactive_disable').id);
@@ -105,19 +96,19 @@ function resolvePalette(resources: resourceManager.ResourceManager, dark: boolea
   return {
     isDark: dark,
     fixedLight: color(manager, $r('app.color.fixed_light_content')),
-    disabledInk: color(manager, $r('app.color.ink_tertiary'), $r('sys.color.font_fourth')),
-    bg: color(manager, $r('app.color.bg'), $r('sys.color.background_primary')),
-    surface: color(manager, $r('app.color.surface'), $r('sys.color.comp_background_list_card')),
-    surfaceElevated: color(manager, $r('app.color.surface_elevated'), $r('sys.color.comp_background_float')),
+    disabledInk: color(manager, $r('app.color.ink_tertiary')),
+    bg: color(manager, $r('app.color.bg')),
+    surface: color(manager, $r('app.color.surface')),
+    surfaceElevated: color(manager, $r('app.color.surface_elevated')),
     surfaceCode: color(manager, $r('app.color.surface_code')),
     ink: ink,
-    inkSecondary: color(manager, $r('app.color.ink_secondary'), $r('sys.color.font_secondary')),
-    inkTertiary: color(manager, $r('app.color.ink_tertiary'), $r('sys.color.font_tertiary')),
-    border: color(manager, $r('app.color.border'), $r('sys.color.comp_border_color')),
-    borderSubtle: color(manager, $r('app.color.border_subtle'), $r('sys.color.comp_outline_color')),
-    separator: color(manager, $r('app.color.separator'), $r('sys.color.comp_divider')),
-    fill: color(manager, $r('app.color.fill'), $r('sys.color.comp_background_tertiary')),
-    fill2: color(manager, $r('app.color.fill2'), $r('sys.color.comp_background_secondary')),
+    inkSecondary: color(manager, $r('app.color.ink_secondary')),
+    inkTertiary: color(manager, $r('app.color.ink_tertiary')),
+    border: color(manager, $r('app.color.border')),
+    borderSubtle: color(manager, $r('app.color.border_subtle')),
+    separator: color(manager, $r('app.color.separator')),
+    fill: color(manager, $r('app.color.fill')),
+    fill2: color(manager, $r('app.color.fill2')),
     fill3: color(manager, $r('app.color.fill3')),
     accent: color(manager, $r('app.color.accent')),
     accentSoft: color(manager, $r('app.color.accent_soft')),
@@ -191,8 +182,21 @@ export function appTheme(dark: boolean): CustomTheme {
       fontPrimary: p.ink,
       fontSecondary: p.inkSecondary,
       fontTertiary: p.inkTertiary,
+      fontOnPrimary: p.fixedLight,
       fontEmphasize: p.brandAccent,
+      iconPrimary: p.ink,
+      iconSecondary: p.inkSecondary,
+      iconTertiary: p.inkTertiary,
+      iconOnPrimary: p.fixedLight,
       backgroundPrimary: p.bg,
+      backgroundSecondary: p.surface,
+      backgroundEmphasize: p.brandAccent,
+      compBackgroundPrimary: p.surface,
+      compBackgroundSecondary: p.fill2,
+      compBackgroundTertiary: p.fill,
+      compBackgroundEmphasize: p.brandAccent,
+      compBackgroundNeutral: p.surfaceElevated,
+      compEmphasizeSecondary: p.brandAccentSoft,
       compDivider: p.separator,
       interactivePressed: $r('sys.color.interactive_pressed'),
       interactiveHover: $r('sys.color.interactive_hover'),

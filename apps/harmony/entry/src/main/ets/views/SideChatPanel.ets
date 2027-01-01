@@ -395,6 +395,7 @@ export struct SideChatPanel {
           }
           .width('100%')
           .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .borderRadius(8)
           .onClick(() => {
@@ -411,6 +412,7 @@ export struct SideChatPanel {
             }
           }
           .padding({ left: 8, right: 10, top: 5, bottom: 5 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .borderRadius(12)
           .onClick(() => {
@@ -469,6 +471,7 @@ export struct SideChatPanel {
         .width('100%')
         .padding(0)
         .borderRadius(8)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.toggleStepExpanded(step.id);
@@ -546,6 +549,7 @@ export struct SideChatPanel {
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           Text(L('Copy')).fontColor(this.palette.inkSecondary).fontSize(13)
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ left: 4, right: 4, top: 2, bottom: 2 })
         .borderRadius(6)
@@ -555,6 +559,7 @@ export struct SideChatPanel {
             Text(L('Take to Main Chat')).fontColor(this.palette.brandAccent).fontSize(13)
           }
           .id('side-bring-' + step.id)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
           .borderRadius(6)
@@ -577,6 +582,7 @@ export struct SideChatPanel {
           Button({ type: ButtonType.Circle, stateEffect: true }) {
             SymbolGlyph($r('sys.symbol.more')).fontSize(20).fontColor([this.palette.ink])
           }.width(40).height(40).id('side-more').accessibilityText(L('Side Chat Menu'))
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .enabled(!this.busy)
             .bindMenu(this.actions())
@@ -584,6 +590,7 @@ export struct SideChatPanel {
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           SymbolGlyph($r('sys.symbol.xmark')).fontSize(20).fontColor([this.palette.ink])
         }.width(40).height(40).id('side-close').accessibilityText(L('Close'))
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .onClick(() => { this.close(); })
       }.width('100%')
@@ -596,6 +603,7 @@ export struct SideChatPanel {
         }
         .height(32)
         .padding({ left: 12, right: 12 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.brandAccentSoft)
         .onClick(() => { this.close(); })
       }
@@ -626,7 +634,7 @@ export struct SideChatPanel {
               ForEach([L('How far along is it now?'), L('What has changed so far?'), L('Anything missed or risky?')],
                 (question: string, index: number) => {
                   Button(question).id('side-suggestion-' + index).fontSize(14)
-                    .fontColor(this.palette.ink).backgroundColor(this.palette.surface)
+                    .fontColor(this.palette.ink).buttonStyle(ButtonStyleMode.NORMAL).backgroundColor(this.palette.surface)
                     .onClick(() => {
                       this.draft = question;
                       this.persist();
@@ -636,7 +644,11 @@ export struct SideChatPanel {
             }
           } else if (this.detail) {
             if (this.detail.hasEarlierItems) {
-              Button(L('Load More')).onClick(() => { this.act('earlier'); })
+              Button(L('Load More'))
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .backgroundColor(this.palette.surfaceElevated)
+                .fontColor(this.palette.ink)
+                .onClick(() => { this.act('earlier'); })
             }
             ForEach(this.detail.steps, (step: RichTranscriptStepDto) => {
               this.message(step)
@@ -717,6 +729,7 @@ export struct SideChatPanel {
             .width('100%')
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .borderRadius(8)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => { this.quotes.splice(idx, 1); this.persist(); })
           })
@@ -731,6 +744,7 @@ export struct SideChatPanel {
             .width('100%')
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .borderRadius(8)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => { this.files.splice(idx, 1); this.persist(); })
           })
@@ -758,17 +772,23 @@ export struct SideChatPanel {
             .layoutWeight(1)
             .padding({ left: 4, right: 4, top: 6, bottom: 6 })
             .borderRadius(10)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.modelSearchQuery = '';
               this.modelPickerOpen = true;
             })
             if (this.sideIsWorking() && this.sideId.length > 0) {
-              Button(L('Stop')).id('side-stop').onClick(() => { this.act('stop'); })
+              Button(L('Stop'))
+                .id('side-stop')
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .backgroundColor(this.palette.dangerSoft)
+                .fontColor(this.palette.danger)
+                .onClick(() => { this.act('stop'); })
             }
             Button({ type: ButtonType.Circle, stateEffect: true }) {
               SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(20).fontColor([$r('app.color.fixed_light_content')])
-            }.width(40).height(40).id('side-send').accessibilityText(L('Send')).backgroundColor(this.palette.brandAccent)
+            }.width(40).height(40).id('side-send').accessibilityText(L('Send')).buttonStyle(ButtonStyleMode.EMPHASIZED).backgroundColor(this.palette.brandAccent)
               .enabled(!this.isMachineOffline() && (this.draft.trim().length > 0 || this.quotes.length > 0 || this.files.length > 0))
               .onClick(() => { this.act('send'); })
           }.width('100%')
@@ -801,6 +821,7 @@ export struct SideChatPanel {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .onClick(() => {
@@ -840,6 +861,7 @@ export struct SideChatPanel {
             }
             .width('100%')
             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.model === undefined ? this.palette.brandAccentSoft : this.palette.fill)
             .borderRadius(12)
             .accessibilitySelected(this.model === undefined)
@@ -889,6 +911,7 @@ export struct SideChatPanel {
                           .width('100%')
                         }
                         .borderRadius(0)
+                        .buttonStyle(ButtonStyleMode.TEXTUAL)
                         .backgroundColor(Color.Transparent)
                         .padding(0)
                         .width('100%')
@@ -916,6 +939,7 @@ export struct SideChatPanel {
                               .height(26)
                               .padding({ left: 10, right: 10 })
                               .margin({ right: 6, bottom: 4 })
+                              .buttonStyle(ButtonStyleMode.NORMAL)
                               .backgroundColor(
                                 this.model?.reasoningEffort === eff
                                   ? this.palette.brandAccent

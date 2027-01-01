@@ -1190,6 +1190,7 @@ export struct HerOfficeSheetView {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -1228,6 +1229,7 @@ export struct HerOfficeSheetView {
         .width(34)
         .height(34)
         .borderRadius(17)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .enabled(!this.working && !this.editing)
@@ -1294,6 +1296,7 @@ export struct HerOfficeSheetView {
             }
             .height(32)
             .padding({ left: 12, right: 13 })
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .onClick(() => {
@@ -1315,6 +1318,7 @@ export struct HerOfficeSheetView {
             }
             .height(32)
             .padding({ left: 11, right: 12 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .borderRadius(10)
             .border({ width: 0.5, color: this.palette.border })
@@ -1338,6 +1342,7 @@ export struct HerOfficeSheetView {
               }
               .height(32)
               .padding({ left: 11, right: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .borderRadius(10)
               .border({ width: 0.5, color: this.palette.border })
@@ -1362,6 +1367,7 @@ export struct HerOfficeSheetView {
               }
               .height(32)
               .padding({ left: 11, right: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .borderRadius(10)
               .border({ width: 0.5, color: this.palette.border })
@@ -1387,6 +1393,7 @@ export struct HerOfficeSheetView {
             }
             .height(32)
             .padding({ left: 11, right: 12 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .borderRadius(10)
             .border({ width: 0.5, color: this.palette.border })
@@ -1458,6 +1465,7 @@ export struct HerOfficeSheetView {
         }
         .height(34)
         .padding({ left: 14, right: 14 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.canSubmitReplace() ? this.palette.brandAccent : this.palette.surfaceElevated)
         .borderRadius(9)
         .enabled(this.canSubmitReplace())
@@ -1573,6 +1581,7 @@ export struct HerOfficeSheetView {
             })
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width(26)
@@ -1601,6 +1610,7 @@ export struct HerOfficeSheetView {
             })
           }
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding(0)
           .width(26)
@@ -1641,6 +1651,7 @@ export struct HerOfficeSheetView {
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.fixed_light_content'))
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .padding({ left: 18, right: 18 })
@@ -1710,6 +1721,7 @@ export struct HerOfficeSheetView {
         }
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .padding({ top: 6, bottom: 6, right: 12 })
       .enabled(this.canGoPrevPage())
@@ -1776,6 +1788,7 @@ export struct HerOfficeSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(!this.reviewBusy)
@@ -1853,6 +1866,7 @@ export struct HerOfficeSheetView {
             }
             .height(34)
             .padding({ left: 14, right: 14 })
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(10)
             .onClick(() => {
@@ -1896,6 +1910,7 @@ export struct HerOfficeSheetView {
                   }
                   .height(34)
                   .padding({ left: 12, right: 13 })
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surface)
                   .borderRadius(10)
                   .border({ width: 0.5, color: this.palette.border })
@@ -2043,6 +2058,7 @@ export struct HerOfficeSheetView {
       }
       .height(34)
       .padding({ left: 14, right: 14 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.reviewBusy ? this.palette.surfaceElevated : this.palette.successSoft)
       .borderRadius(10)
       .enabled(!this.reviewBusy)
@@ -2066,6 +2082,7 @@ export struct HerOfficeSheetView {
       }
       .height(34)
       .padding({ left: 14, right: 14 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.reviewBusy ? this.palette.surfaceElevated : this.palette.dangerSoft)
       .borderRadius(10)
       .enabled(!this.reviewBusy)
@@ -2974,6 +2991,7 @@ export struct HerWorkbookSheetView {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
@@ -3012,6 +3030,7 @@ export struct HerWorkbookSheetView {
         .width(34)
         .height(34)
         .borderRadius(17)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .enabled(!this.busy)
@@ -3257,6 +3276,7 @@ export struct HerWorkbookSheetView {
           .width(32)
           .height(28)
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.canStepColLeft())
@@ -3277,6 +3297,7 @@ export struct HerWorkbookSheetView {
           .width(32)
           .height(28)
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.canStepColRight())
@@ -3308,6 +3329,7 @@ export struct HerWorkbookSheetView {
           .width(32)
           .height(28)
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.canStepRowUp())
@@ -3327,6 +3349,7 @@ export struct HerWorkbookSheetView {
           .width(32)
           .height(28)
           .borderRadius(8)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .enabled(this.canStepRowDown())
@@ -3373,6 +3396,7 @@ export struct HerWorkbookSheetView {
           }
         }
         .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .padding({ top: 4, bottom: 4, left: 4, right: 4 })
         .enabled(this.canQuoteSelectedCell())
@@ -3726,6 +3750,7 @@ export struct HerWorkbookSheetView {
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(11)
             .onClick(() => {
@@ -3743,6 +3768,7 @@ export struct HerWorkbookSheetView {
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .borderRadius(11)
             .onClick(() => {
@@ -3760,6 +3786,7 @@ export struct HerWorkbookSheetView {
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(11)
             .onClick(() => {
@@ -3777,6 +3804,7 @@ export struct HerWorkbookSheetView {
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .borderRadius(11)
             .onClick(() => {

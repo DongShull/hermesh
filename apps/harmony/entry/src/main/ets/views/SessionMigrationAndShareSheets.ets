@@ -561,6 +561,7 @@ struct OfficialOnlyNoticeView {
           .padding({ left: 22, right: 22 })
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(21)
@@ -1358,6 +1359,7 @@ export struct SessionInfoSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -1405,6 +1407,7 @@ export struct SessionInfoSheetView {
                       .padding({ left: 14, right: 14 })
                       .fontSize(13)
                       .fontWeight(FontWeight.Medium)
+                      .buttonStyle(ButtonStyleMode.NORMAL)
                       .backgroundColor(this.palette.surfaceElevated)
                       .fontColor(this.palette.inkSecondary)
                       .borderRadius(16)
@@ -1417,6 +1420,7 @@ export struct SessionInfoSheetView {
                       .padding({ left: 16, right: 16 })
                       .fontSize(13)
                       .fontWeight(FontWeight.Medium)
+                      .buttonStyle(ButtonStyleMode.EMPHASIZED)
                       .backgroundColor(this.palette.brandAccent)
                       .fontColor($r('app.color.fixed_light_content'))
                       .borderRadius(16)
@@ -1451,6 +1455,7 @@ export struct SessionInfoSheetView {
                     .width(30)
                     .height(30)
                     .borderRadius(15)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .accessibilityText(L('Rename Session'))
                     .onClick(() => {
@@ -1814,6 +1819,7 @@ export struct SessionInfoSheetView {
                             : this.palette.inkSecondary
                         )
                         .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(
                           this.selectedProviderId === prov.instanceId
                             ? this.palette.surface
@@ -1888,6 +1894,7 @@ export struct SessionInfoSheetView {
                         .width('100%')
                       }
                       .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -1931,6 +1938,7 @@ export struct SessionInfoSheetView {
                               : this.palette.inkSecondary
                           )
                           .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor(
                             this.selectedEffort === rc.id ? this.palette.surface : Color.Transparent
                           )
@@ -2270,6 +2278,7 @@ export struct SessionInfoSheetView {
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ left: 6, right: 4, top: 2, bottom: 2 })
             .onClick(() => {
@@ -2337,6 +2346,7 @@ export struct SessionInfoSheetView {
                     .height(34)
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(9)
@@ -2350,6 +2360,7 @@ export struct SessionInfoSheetView {
                     .height(34)
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(9)
@@ -2389,6 +2400,7 @@ export struct SessionInfoSheetView {
         .height(46)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .fontColor(this.palette.ink)
         .borderRadius(14)
@@ -2421,6 +2433,7 @@ export struct SessionInfoSheetView {
         .height(46)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surface)
         .fontColor(this.palette.danger)
         .borderRadius(14)
@@ -2849,6 +2862,7 @@ export struct SessionChangesSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -3223,6 +3237,7 @@ export struct SessionChangesSheetView {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Changes'))
         .onClick(() => {
@@ -3240,6 +3255,7 @@ export struct SessionChangesSheetView {
         .height(30)
         .padding({ left: 12, right: 12 })
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .onClick(() => {
           this.openFileAndCloseSheet(this.selectedFilePath);
@@ -3256,6 +3272,7 @@ export struct SessionChangesSheetView {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -3814,6 +3831,7 @@ export struct MigrateSessionSheetView {
           Button(L('Cancel'), { type: ButtonType.Normal, stateEffect: true })
             .fontSize(15)
             .fontColor(this.palette.inkSecondary)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ left: 0, top: 6, bottom: 6, right: 8 })
             .onClick(() => {
@@ -3921,6 +3939,7 @@ export struct MigrateSessionSheetView {
           Button(L('Cancel'))
             .height(38)
             .padding({ left: 24, right: 24 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.dangerSoft)
             .fontColor(this.palette.danger)
             .borderRadius(19)
@@ -3989,6 +4008,7 @@ export struct MigrateSessionSheetView {
                 .height(46)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
@@ -4100,6 +4120,7 @@ export struct MigrateSessionSheetView {
                 .height(46)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
@@ -4147,6 +4168,7 @@ export struct MigrateSessionSheetView {
                 .height(46)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(14)
@@ -4316,6 +4338,7 @@ export struct MigrateSessionSheetView {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -4409,6 +4432,7 @@ export struct MigrateSessionSheetView {
           .height(48)
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -4515,6 +4539,7 @@ export struct MigrateSessionSheetView {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -4569,6 +4594,7 @@ export struct MigrateSessionSheetView {
                         this.chosenModelSlug === m.slug ? this.palette.ink : this.palette.inkSecondary
                       )
                       .padding({ left: 11, right: 11, top: 6, bottom: 6 })
+                      .buttonStyle(ButtonStyleMode.NORMAL)
                       .backgroundColor(
                         this.chosenModelSlug === m.slug ? this.palette.surface : Color.Transparent
                       )
@@ -4632,6 +4658,7 @@ export struct MigrateSessionSheetView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -5077,6 +5104,7 @@ export struct SessionShareSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -5089,6 +5117,7 @@ export struct SessionShareSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ top: 6, bottom: 6, left: 8, right: 0 })
             .onClick(() => {
@@ -5303,6 +5332,7 @@ export struct SessionShareSheetView {
               .height(46)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.danger)
               .borderRadius(14)
@@ -5483,6 +5513,7 @@ export struct SessionShareSheetView {
                     .height(36)
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .fontColor(this.palette.ink)
                     .borderRadius(10)
@@ -5494,6 +5525,7 @@ export struct SessionShareSheetView {
                     .height(36)
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .fontColor($r('app.color.fixed_light_content'))
                     .borderRadius(10)
@@ -5538,6 +5570,7 @@ export struct SessionShareSheetView {
                   .padding({ left: 14, right: 14 })
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
                   .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
@@ -5598,6 +5631,7 @@ export struct SessionShareSheetView {
                     .width(32)
                     .height(32)
                     .borderRadius(16)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .accessibilityText(L('Copy Link'))
                     .onClick(() => {
@@ -5638,6 +5672,7 @@ export struct SessionShareSheetView {
                     .width(32)
                     .height(32)
                     .borderRadius(16)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .accessibilityText(L('Share…'))
                     .onClick(() => {
@@ -5656,6 +5691,7 @@ export struct SessionShareSheetView {
                     .width(32)
                     .height(32)
                     .borderRadius(16)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .onClick(() => {
                       this.clearCurrentInviteLink();
@@ -5702,6 +5738,7 @@ export struct SessionShareSheetView {
                 .padding(0)
                 .width('100%')
                 .height(46)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .borderRadius(14)
                 .opacity(this.busy ? 0.55 : 1.0)
@@ -5722,6 +5759,7 @@ export struct SessionShareSheetView {
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.brandAccent)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding({ left: 6, right: 0, top: 2, bottom: 2 })
                     .onClick(() => {
@@ -5802,6 +5840,7 @@ export struct SessionShareSheetView {
                           .height(34)
                           .fontSize(13)
                           .fontWeight(FontWeight.Medium)
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor(this.palette.surfaceElevated)
                           .fontColor(this.palette.ink)
                           .borderRadius(9)
@@ -5814,6 +5853,7 @@ export struct SessionShareSheetView {
                           .height(34)
                           .fontSize(13)
                           .fontWeight(FontWeight.Medium)
+                          .buttonStyle(ButtonStyleMode.EMPHASIZED)
                           .backgroundColor(this.palette.brandAccent)
                           .fontColor($r('app.color.fixed_light_content'))
                           .borderRadius(9)
@@ -5972,6 +6012,7 @@ export struct SessionShareSheetView {
                               .height(34)
                               .fontSize(12.5)
                               .fontWeight(FontWeight.Medium)
+                              .buttonStyle(ButtonStyleMode.NORMAL)
                               .backgroundColor(this.palette.surface)
                               .fontColor(this.palette.ink)
                               .borderRadius(9)
@@ -5983,6 +6024,7 @@ export struct SessionShareSheetView {
                               .height(34)
                               .fontSize(12.5)
                               .fontWeight(FontWeight.Medium)
+                              .buttonStyle(ButtonStyleMode.EMPHASIZED)
                               .backgroundColor(this.palette.danger)
                               .fontColor($r('app.color.fixed_light_content'))
                               .borderRadius(9)
@@ -6044,6 +6086,7 @@ export struct SessionShareSheetView {
                             .width('100%')
                           }
                           .borderRadius(0)
+                          .buttonStyle(ButtonStyleMode.TEXTUAL)
                           .backgroundColor(Color.Transparent)
                           .width('100%')
                           .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -6195,6 +6238,7 @@ export struct SessionShareSheetView {
       .width('100%')
     }
     .borderRadius(0)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -6330,6 +6374,7 @@ export struct AcceptShareSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6383,6 +6428,7 @@ export struct AcceptShareSheetView {
             .height(48)
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(24)
@@ -6422,6 +6468,7 @@ export struct AcceptShareSheetView {
             .height(48)
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(24)
@@ -6512,6 +6559,7 @@ export struct AcceptShareSheetView {
                 .height(48)
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(24)
@@ -6525,6 +6573,7 @@ export struct AcceptShareSheetView {
                 .height(44)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.inkSecondary)
                 .borderRadius(22)
@@ -6926,6 +6975,7 @@ export struct PublishSessionSheetView {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6938,6 +6988,7 @@ export struct PublishSessionSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ top: 6, bottom: 6, left: 8, right: 0 })
             .onClick(() => {
@@ -7010,6 +7061,7 @@ export struct PublishSessionSheetView {
         .padding(0)
         .width(32)
         .height(32)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(
           this.urlCopiedFeedback ? this.palette.successSoft : this.palette.surfaceElevated
         )
@@ -7029,6 +7081,7 @@ export struct PublishSessionSheetView {
         .padding(0)
         .width(32)
         .height(32)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Share…'))
         .onClick(() => {
@@ -7047,6 +7100,7 @@ export struct PublishSessionSheetView {
         .width(32)
         .height(32)
         .borderRadius(16)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Open'))
         .onClick(() => {
@@ -7165,6 +7219,7 @@ export struct PublishSessionSheetView {
           .height(46)
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(14)
@@ -7208,6 +7263,7 @@ export struct PublishSessionSheetView {
               .padding({ left: 16, right: 16 })
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
@@ -7269,6 +7325,7 @@ export struct PublishSessionSheetView {
                         .height(34)
                         .fontSize(13)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.surfaceElevated)
                         .fontColor(this.palette.ink)
                         .borderRadius(9)
@@ -7281,6 +7338,7 @@ export struct PublishSessionSheetView {
                         .height(34)
                         .fontSize(13)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.EMPHASIZED)
                         .backgroundColor(this.palette.brandAccent)
                         .fontColor($r('app.color.fixed_light_content'))
                         .borderRadius(9)
@@ -7376,6 +7434,7 @@ export struct PublishSessionSheetView {
                       .fontSize(13)
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.inkSecondary)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
                       .backgroundColor(Color.Transparent)
                       .padding({ left: 8, right: 4, top: 6, bottom: 6 })
                       .onClick(() => {
@@ -7436,6 +7495,7 @@ export struct PublishSessionSheetView {
             .width('100%')
             .height(48)
             .borderRadius(0)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .padding({ left: 14, right: 14 })
             .enabled(!this.busy)
@@ -7466,6 +7526,7 @@ export struct PublishSessionSheetView {
           .width('100%')
           .height(48)
           .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .padding({ left: 14, right: 14 })
           .enabled(!this.busy)

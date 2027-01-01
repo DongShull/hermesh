@@ -835,6 +835,7 @@ struct AccountSettingsRootPane {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -1578,6 +1579,7 @@ struct AccountDetailRoutePane {
                 .height(46)
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.warningSoft)
                 .fontColor(this.palette.warning)
                 .borderRadius(23)
@@ -1605,6 +1607,7 @@ struct AccountDetailRoutePane {
                     .width('100%')
                   }
                   .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -1632,6 +1635,7 @@ struct AccountDetailRoutePane {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -1663,6 +1667,7 @@ struct AccountDetailRoutePane {
                       .width('100%')
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
@@ -1767,6 +1772,7 @@ struct AccountDetailRoutePane {
       .width(36)
       .height(36)
       .borderRadius(18)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
       .accessibilityText(L('Back'))
       .onClick(() => {
@@ -2121,6 +2127,7 @@ struct SharingSettingsRoutePane {
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -2168,6 +2175,7 @@ struct SharingSettingsRoutePane {
                         .height(38)
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.surfaceElevated)
                         .fontColor(this.palette.ink)
                         .borderRadius(19)
@@ -2180,6 +2188,7 @@ struct SharingSettingsRoutePane {
                         .height(38)
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.EMPHASIZED)
                         .backgroundColor(this.palette.brandAccent)
                         .fontColor($r('app.color.fixed_light_content'))
                         .borderRadius(19)
@@ -2408,6 +2417,7 @@ struct SharingSettingsRoutePane {
             .height(36)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(18)
@@ -2420,6 +2430,7 @@ struct SharingSettingsRoutePane {
             .height(36)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(18)
@@ -2462,6 +2473,7 @@ struct SharingSettingsRoutePane {
           }
           .padding({ left: 4, right: 4, top: 2, bottom: 2 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.promptStopSharingAll(grp);
@@ -2518,6 +2530,7 @@ struct SharingSettingsRoutePane {
         }
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.revokingPersonName = entry.personName;
@@ -2557,6 +2570,7 @@ struct SharingSettingsRoutePane {
         .padding({ left: 14, right: 14 })
         .fontSize(12.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(16)
@@ -2614,6 +2628,7 @@ struct SharingSettingsRoutePane {
         }
         .padding({ left: 6, right: 6, top: 4, bottom: 4 })
         .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.leavingItem = item;
@@ -2744,6 +2759,7 @@ struct TrustedDevicesRoutePane {
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -2899,6 +2915,7 @@ struct TrustedDevicesRoutePane {
           }
           .height(30)
           .padding({ left: 10, right: 12 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .borderRadius(15)
           .onClick(() => {
@@ -2980,6 +2997,7 @@ struct AppearanceRoutePane {
         .width(36)
         .height(36)
         .borderRadius(18)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Back'))
         .onClick(() => {
@@ -3065,6 +3083,7 @@ struct AppearanceRoutePane {
     .layoutWeight(1)
     .padding(0)
     .borderRadius(14)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .accessibilitySelected(this.currentMode === tag)
     .onClick(() => {
@@ -3238,6 +3257,7 @@ struct NotificationsRoutePane {
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -3965,6 +3985,7 @@ struct NetworkDiagnosticsRoutePane {
         .width(36)
         .height(36)
         .borderRadius(18)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Back'))
         .onClick(() => {
@@ -4073,6 +4094,7 @@ struct NetworkDiagnosticsRoutePane {
           }
           .width('100%')
           .height(46)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .onClick(() => {
@@ -4096,6 +4118,7 @@ struct NetworkDiagnosticsRoutePane {
               }
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .borderRadius(6)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
               .backgroundColor(Color.Transparent)
               .onClick(() => {
                 this.refreshDiagnosticsLog();
@@ -4150,6 +4173,7 @@ struct NetworkDiagnosticsRoutePane {
                 }
                 .layoutWeight(1)
                 .height(38)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
@@ -4175,6 +4199,7 @@ struct NetworkDiagnosticsRoutePane {
                 }
                 .layoutWeight(1)
                 .height(38)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
@@ -4651,6 +4676,7 @@ struct TwoStepEraseRoutePane {
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -4826,6 +4852,7 @@ struct TwoStepEraseRoutePane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.danger)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
@@ -4916,6 +4943,7 @@ struct TwoStepEraseRoutePane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.danger)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
@@ -5265,6 +5293,7 @@ struct AddMachineSheetPane {
         }
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -5347,6 +5376,7 @@ struct AddMachineSheetPane {
                 }
                 .width('100%')
                 .height(44)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .borderRadius(22)
                 .onClick(() => {
@@ -5357,6 +5387,7 @@ struct AddMachineSheetPane {
                   .height(34)
                   .fontSize(13)
                   .fontColor(this.palette.brandAccent)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .bindMenu(this.renderCantScanMenu())
               } else {
@@ -5406,6 +5437,7 @@ struct AddMachineSheetPane {
             }
             .width('100%')
             .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(22)
             .onClick(() => {
@@ -5443,6 +5475,7 @@ struct AddMachineSheetPane {
     .padding(0)
     .layoutWeight(1)
     .height(72)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.osKind === tag ? this.palette.surface : this.palette.surfaceElevated)
     .borderRadius(18)
     .border({
@@ -5473,6 +5506,7 @@ struct AddMachineSheetPane {
     .padding(0)
     .layoutWeight(1)
     .height(34)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.isViaApp() === isAppTab ? this.palette.surface : 'transparent')
     .borderRadius(8)
     .accessibilitySelected(this.isViaApp() === isAppTab)
@@ -5532,6 +5566,7 @@ struct AddMachineSheetPane {
         }
         .height(30)
         .padding({ left: 10, right: 12 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .borderRadius(15)
         .onClick(() => {
@@ -5554,6 +5589,7 @@ struct AddMachineSheetPane {
         }
         .height(30)
         .padding({ left: 10, right: 10 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .borderRadius(15)
         .onClick(() => {
@@ -5574,6 +5610,7 @@ struct AddMachineSheetPane {
       .height(44)
       .fontSize(13.5)
       .fontWeight(FontWeight.Medium)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.successSoft)
       .fontColor(this.palette.success)
       .borderRadius(22)
@@ -5634,6 +5671,7 @@ struct EnterPairingCodeSheetPane {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -5655,6 +5693,7 @@ struct EnterPairingCodeSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
@@ -5755,6 +5794,7 @@ struct ScanPairingQrSheetPane {
         }
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -5786,6 +5826,7 @@ struct ScanPairingQrSheetPane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
@@ -5800,6 +5841,7 @@ struct ScanPairingQrSheetPane {
         .height(44)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .fontColor(this.palette.ink)
         .borderRadius(22)
@@ -5911,6 +5953,7 @@ struct AddTrustedDeviceSheetPane {
         }
         .width(30)
         .height(30)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -6009,6 +6052,7 @@ struct AddTrustedDeviceSheetPane {
                     }
                     .layoutWeight(1)
                     .height(42)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
                     .backgroundColor(this.palette.brandAccent)
                     .borderRadius(21)
                     .onClick(() => {
@@ -6032,6 +6076,7 @@ struct AddTrustedDeviceSheetPane {
                     }
                     .height(42)
                     .padding({ left: 14, right: 14 })
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.surfaceElevated)
                     .borderRadius(21)
                     .onClick(() => {
@@ -6117,6 +6162,7 @@ struct AddTrustedDeviceSheetPane {
       .height(46)
       .fontSize(14.5)
       .fontWeight(FontWeight.Medium)
+      .buttonStyle(ButtonStyleMode.EMPHASIZED)
       .backgroundColor(this.palette.brandAccent)
       .fontColor($r('app.color.fixed_light_content'))
       .borderRadius(23)
@@ -6659,6 +6705,7 @@ struct AddProjectSheetPane {
             .layoutWeight(1)
             .height(42)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(21)
@@ -6669,6 +6716,7 @@ struct AddProjectSheetPane {
             .layoutWeight(1)
             .height(42)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(21)
@@ -6722,6 +6770,7 @@ struct AddProjectSheetPane {
             .height(42)
             .fontSize(14.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(21)
@@ -6736,6 +6785,7 @@ struct AddProjectSheetPane {
             .height(42)
             .fontSize(14.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(21)
@@ -6750,6 +6800,7 @@ struct AddProjectSheetPane {
             .height(38)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
             .backgroundColor(Color.Transparent)
             .fontColor(this.palette.inkSecondary)
             .borderRadius(19)
@@ -6783,6 +6834,7 @@ struct AddProjectSheetPane {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -6811,6 +6863,7 @@ struct AddProjectSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
@@ -7273,6 +7326,7 @@ struct AddProjectSheetPane {
       }
     }
     .padding({ left: 13, right: 13, top: 8, bottom: 8 })
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.surface)
     .border({
       width: 0.5,
@@ -7364,6 +7418,7 @@ struct AddProjectSheetPane {
         .width('100%')
       }
       .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -7408,6 +7463,7 @@ struct AddProjectSheetPane {
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.defaultBranch.length === 0 ? this.palette.fixedLight : this.palette.ink)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.surface)
             .border({
               width: 0.5,
@@ -7426,6 +7482,7 @@ struct AddProjectSheetPane {
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.defaultBranch === br ? this.palette.fixedLight : this.palette.ink)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.defaultBranch === br ? this.palette.brandAccent : this.palette.surface)
                 .border({
                   width: 0.5,
@@ -7467,6 +7524,7 @@ struct AddProjectSheetPane {
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Back'))
           .onClick(() => {
@@ -7494,6 +7552,7 @@ struct AddProjectSheetPane {
             .padding({ left: 11, right: 11 })
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(15)
@@ -7526,6 +7585,7 @@ struct AddProjectSheetPane {
             .padding(0)
             .width(28)
             .height(28)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .onClick(() => {
@@ -7556,6 +7616,7 @@ struct AddProjectSheetPane {
           }
           .padding({ left: 6, right: 6, top: 4, bottom: 4 })
           .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.typedPathDraft = this.browsePath;
@@ -7615,6 +7676,7 @@ struct AddProjectSheetPane {
                 .padding({ left: 14, right: 14 })
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(18)
@@ -7650,6 +7712,7 @@ struct AddProjectSheetPane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
@@ -7681,6 +7744,7 @@ struct AddProjectSheetPane {
       }
       .padding({ left: 6, right: 6, top: 4, bottom: 4 })
       .borderRadius(6)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
       .backgroundColor(Color.Transparent)
       .enabled(!crumb.isCurrent)
       .onClick(() => {
@@ -8136,6 +8200,7 @@ struct AddProjectGroupSheetPane {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -8164,6 +8229,7 @@ struct AddProjectGroupSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
@@ -8635,6 +8701,7 @@ struct GrantScopeSheetPane {
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -8658,6 +8725,7 @@ struct GrantScopeSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
@@ -9015,6 +9083,7 @@ struct RenewGrantSheetPane {
             .width(30)
             .height(30)
             .borderRadius(15)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .accessibilityText(L('Close'))
             .onClick(() => {
@@ -9038,6 +9107,7 @@ struct RenewGrantSheetPane {
               .padding({ left: 14, right: 14 })
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(15)
@@ -9091,6 +9161,7 @@ struct RenewGrantSheetPane {
     .padding(0)
     .layoutWeight(1)
     .height(38)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.selectedDays === days ? this.palette.surface : 'transparent')
     .borderRadius(10)
     .accessibilitySelected(this.selectedDays === days)
@@ -9342,6 +9413,7 @@ struct ClientWakeSheetPane {
             .width(36)
             .height(36)
             .borderRadius(18)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .accessibilityText(L('Back'))
             .onClick(() => {
@@ -9373,6 +9445,7 @@ struct ClientWakeSheetPane {
             .width(30)
             .height(30)
             .borderRadius(15)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .accessibilityText(L('Close'))
             .onClick(() => {
@@ -9526,6 +9599,7 @@ struct ClientWakeSheetPane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
@@ -9633,6 +9707,7 @@ struct ClientWakeSheetPane {
                 .padding({ left: 14, right: 14 })
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(15)
@@ -9656,6 +9731,7 @@ struct ClientWakeSheetPane {
             .height(46)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(23)
@@ -9669,6 +9745,7 @@ struct ClientWakeSheetPane {
               .height(44)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(22)
@@ -9681,6 +9758,7 @@ struct ClientWakeSheetPane {
                 .height(44)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(22)
@@ -9709,6 +9787,7 @@ struct ClientWakeSheetPane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
@@ -9723,6 +9802,7 @@ struct ClientWakeSheetPane {
           .height(44)
           .fontSize(14.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(22)
@@ -9735,6 +9815,7 @@ struct ClientWakeSheetPane {
           .height(44)
           .fontSize(14.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(22)
@@ -10018,6 +10099,7 @@ struct ConnectAgentSheetPane {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -10086,6 +10168,7 @@ struct ConnectAgentSheetPane {
               .height(46)
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
               .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(23)
@@ -10195,6 +10278,7 @@ struct ConnectAgentSheetPane {
                   .height(44)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.successSoft)
                   .fontColor(this.palette.success)
                   .borderRadius(22)
@@ -10237,6 +10321,7 @@ struct ConnectAgentSheetPane {
                   }
                   .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                   .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     this.connectMethod = 'mcp';
@@ -10261,6 +10346,7 @@ struct ConnectAgentSheetPane {
                   }
                   .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                   .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .backgroundColor(Color.Transparent)
                   .onClick(() => {
                     this.connectMethod = 'cli';
@@ -10287,6 +10373,7 @@ struct ConnectAgentSheetPane {
                 }
                 .layoutWeight(1)
                 .height(46)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
                 .onClick(() => {
                   copyTextToClipboard(this.activeInstructionText());
@@ -10310,6 +10397,7 @@ struct ConnectAgentSheetPane {
                 }
                 .layoutWeight(1)
                 .height(46)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
                 .onClick(() => {
@@ -10365,6 +10453,7 @@ struct ConnectAgentSheetPane {
     .padding(0)
     .layoutWeight(1)
     .height(32)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.preferConnectorUrl === useConnector ? this.palette.surface : 'transparent')
     .borderRadius(8)
     .accessibilitySelected(this.preferConnectorUrl === useConnector)
@@ -10415,6 +10504,7 @@ struct ConnectAgentSheetPane {
     }
     .padding({ top: 4, bottom: 4, left: 2, right: 2 })
     .borderRadius(14)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
     .backgroundColor(Color.Transparent)
     .layoutWeight(1)
     .accessibilitySelected(this.selectedAgentId === spec.id)
@@ -10464,6 +10554,7 @@ struct ConnectAgentSheetPane {
         .height(44)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(22)
@@ -10535,6 +10626,7 @@ struct McpOnDisclosureSheetPane {
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .accessibilityText(L('Close'))
         .onClick(() => {
@@ -10625,6 +10717,7 @@ struct McpOnDisclosureSheetPane {
           .padding(0)
           .width('100%')
           .height(46)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .enabled(this.understood && !this.busy)

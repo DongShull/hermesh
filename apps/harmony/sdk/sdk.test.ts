@@ -10574,7 +10574,7 @@ describe("Harmony API 26 theme resources", () => {
     assert.match(read("pages/Index.ets"), /WithTheme\(\{[^]*colorMode: this.darkMode \? ThemeColorMode.DARK : ThemeColorMode.LIGHT/);
   });
 
-  test("forced modes resolve distinct resources and preserve alpha when system colors are unavailable", () => {
+  test("forced modes resolve calibrated app palette tokens without system white/black/transparent overrides", () => {
     const api = runInNewContext(stripTypeScriptTypes(palette.replace(/^import .*$/gm, "").replace(/^export /gm, "")) +
       "\n({initializePalettes, paletteForMode, appTheme})", {
       resourceManager: { ColorMode: { DARK: 0, LIGHT: 1 } },
@@ -10586,8 +10586,14 @@ describe("Harmony API 26 theme resources", () => {
         const table = colors(colorMode === 0 ? "dark" : "base");
         return {
           getColorSync(id: string) {
-            if (id === "sys.color.font_primary") return colorMode === 0 ? 0xffeeeeee : 0xff222222;
-            if (id.startsWith("sys.")) throw new Error("Unavailable");
+            // Simulate real HarmonyOS sys.color.* tokens that broke light-mode canvas, borders and buttons
+            if (id === "sys.color.background_primary") return 0xffffffff;
+            if (id === "sys.color.comp_background_list_card") return 0xffffffff;
+            if (id === "sys.color.comp_background_float") return 0xff1f1f1f;
+            if (id === "sys.color.comp_border_color") return 0x00ffffff;
+            if (id === "sys.color.comp_outline_color") return 0x00000000;
+            if (id === "sys.color.font_primary") return colorMode === 0 ? 0xffeeeeee : 0xe6000000;
+            if (id.startsWith("sys.")) throw new Error("Unexpected system color read: " + id);
             const hex = table.get(id.slice("app.color.".length))!.slice(1);
             return Number.parseInt(hex.length === 6 ? "FF" + hex : hex, 16) | 0;
           },
@@ -10599,11 +10605,151 @@ describe("Harmony API 26 theme resources", () => {
       const p = api.paletteForMode(dark);
       assert.equal(p.isDark, dark);
       assert.equal(p.bg, dark ? "#0B0B0D" : "#F2F2F7");
-      assert.equal(p.ink, dark ? "#EEEEEE" : "#222222");
+      assert.equal(p.surface, dark ? "#17171A" : "#FFFFFF");
+      assert.notEqual(p.bg, p.surface, "page background must stay distinct from card surface");
+      assert.equal(p.surfaceElevated, dark ? "#222227" : "#F4F4F7");
+      assert.equal(p.border, dark ? "#2C2C32" : "#E2E2E8");
+      assert.equal(p.borderSubtle, dark ? "#222227" : "#ECECF0");
+      assert.equal(p.separator, dark ? "#2A2A30" : "#E5E5EA");
+      assert.equal(p.ink, dark ? "#F5F5F7" : "#111113");
       assert.equal(p.brandAccentSoft, dark ? "#295B79FF" : "#1A3D5BFF");
       assert.equal(p.disabledOpacity, 0.38);
-      assert.equal(api.appTheme(dark).colors.brand, p.brandAccent);
+      const theme = api.appTheme(dark).colors;
+      assert.equal(theme.brand, p.brandAccent);
+      assert.equal(theme.backgroundPrimary, p.bg);
+      assert.equal(theme.backgroundSecondary, p.surface);
+      assert.equal(theme.compBackgroundPrimary, p.surface);
+      assert.equal(theme.compBackgroundSecondary, p.fill2);
+      assert.equal(theme.compBackgroundTertiary, p.fill);
+      assert.equal(theme.compBackgroundEmphasize, p.brandAccent);
+      assert.equal(theme.compBackgroundNeutral, p.surfaceElevated);
+      assert.equal(theme.fontOnPrimary, p.fixedLight);
+      assert.equal(theme.compDivider, p.separator);
     }
+  });
+
+  test("visual regression guard: no mismatched sys.color overrides, every Button declares buttonStyle and backgroundColor, and card borders remain intact", () => {
+    // 1. Palette.ets must not override Hermesh's calibrated canvas/card/border/button colors with sys.color.*
+    for (const forbidden of [
+      "sys.color.background_primary",
+      "sys.color.comp_background_list_card",
+      "sys.color.comp_background_float",
+      "sys.color.comp_border_color",
+      "sys.color.comp_outline_color",
+      "sys.color.comp_background_tertiary",
+      "sys.color.comp_background_secondary",
+    ]) {
+      assert.equal(palette.includes(forbidden), false, `Palette.ets must not override app palette with ${forbidden}`);
+    }
+
+    const overview = read("views/OverviewAndSessionsView.ets");
+    assert.equal(
+      overview.includes("$r('sys.color.comp_background_tertiary')"),
+      false,
+      "OverviewAndSessionsView should use this.palette.fill instead of sys.color.comp_background_tertiary",
+    );
+
+    // 2. Every native Button in entry/ets must declare explicit .buttonStyle(ButtonStyleMode.*) and .backgroundColor(...)
+    const missingStyle: string[] = [];
+    const missingBg: string[] = [];
+    let totalButtons = 0;
+    for (const file of listEtsFiles(etsRootDir)) {
+      const src = fs.readFileSync(file, "utf8");
+      const rel = path.relative(etsRootDir, file);
+      const lines = src.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (line.trimStart().startsWith("//")) continue;
+        const m = line.match(/(?<![A-Za-z0-9_])Button\s*\(/);
+        if (!m) continue;
+        totalButtons++;
+        // Verify this Button's file has matching buttonStyle & backgroundColor on its own chain
+        // Walk lines until paren/brace balance closes the Button body, then scan its chained modifiers
+        let paren = 0;
+        let brace = 0;
+        let seenParen = false;
+        let seenBrace = false;
+        let endLine = i;
+        let endCol = 0;
+        outer: for (let j = i; j < lines.length; j++) {
+          const s = lines[j]!;
+          const startC = j === i ? m.index! : 0;
+          let quote: string | null = null;
+          let esc = false;
+          for (let c = startC; c < s.length; c++) {
+            const ch = s[c]!;
+            if (quote !== null) {
+              if (esc) { esc = false; }
+              else if (ch === "\\") { esc = true; }
+              else if (ch === quote) { quote = null; }
+              continue;
+            }
+            if (ch === "'" || ch === '"' || ch === "`") {
+              quote = ch;
+              continue;
+            }
+            if (ch === "/" && s[c + 1] === "/" && (c === 0 || s[c - 1] !== "\\")) break;
+            if (ch === "(") { paren++; seenParen = true; }
+            else if (ch === ")") {
+              paren--;
+              if (seenParen && paren === 0 && !seenBrace) {
+                const rest = s.slice(c + 1).trim();
+                if (rest.startsWith("{")) continue;
+                if (rest === "" && j + 1 < lines.length && lines[j + 1]!.trimStart().startsWith("{")) continue;
+                endLine = j;
+                endCol = c + 1;
+                break outer;
+              }
+            } else if (ch === "{" && paren === 0) { brace++; seenBrace = true; }
+            else if (ch === "}" && paren === 0) {
+              brace--;
+              if (seenBrace && brace === 0) {
+                endLine = j;
+                endCol = c + 1;
+                break outer;
+              }
+            }
+          }
+        }
+        let chain = lines[endLine]!.slice(endCol);
+        for (let k = endLine + 1; k < lines.length; k++) {
+          const st = lines[k]!.trim();
+          if (st.startsWith(".")) {
+            chain += "\n" + lines[k]!;
+            let bp = (st.match(/\(/g)?.length ?? 0) - (st.match(/\)/g)?.length ?? 0);
+            let bc = (st.match(/\{/g)?.length ?? 0) - (st.match(/\}/g)?.length ?? 0);
+            while ((bp > 0 || bc > 0) && k + 1 < lines.length) {
+              k++;
+              chain += "\n" + lines[k]!;
+              bp += (lines[k]!.match(/\(/g)?.length ?? 0) - (lines[k]!.match(/\)/g)?.length ?? 0);
+              bc += (lines[k]!.match(/\{/g)?.length ?? 0) - (lines[k]!.match(/\}/g)?.length ?? 0);
+            }
+          } else if (st === "" || st.startsWith("//")) {
+            continue;
+          } else {
+            break;
+          }
+        }
+        if (!chain.includes(".buttonStyle(ButtonStyleMode.")) {
+          missingStyle.push(`${rel}:${i + 1}`);
+        }
+        if (!chain.includes(".backgroundColor(")) {
+          missingBg.push(`${rel}:${i + 1}`);
+        }
+      }
+    }
+    assert.ok(totalButtons >= 800, `expected >= 800 native Buttons, got ${totalButtons}`);
+    assert.deepEqual(missingStyle, [], "every Button must explicitly declare .buttonStyle(ButtonStyleMode.*)");
+    assert.deepEqual(missingBg, [], "every Button must explicitly declare .backgroundColor(...)");
+
+    // 3. Key views retain card borders and surfaces
+    const hub = read("views/SessionsHubAndNewView.ets");
+    const her = read("views/HerAndOfficeView.ets");
+    const detail = read("views/SessionDetailView.ets");
+    assert.ok((overview.match(/\.border\(\{/g) ?? []).length >= 23, "OverviewAndSessionsView keeps card & button borders");
+    assert.ok((hub.match(/\.border\(\{/g) ?? []).length >= 60, "SessionsHubAndNewView keeps card & pill borders");
+    assert.ok((her.match(/\.border\(\{/g) ?? []).length >= 50, "HerAndOfficeView keeps card & composer borders");
+    assert.ok((detail.match(/\.border\(\{/g) ?? []).length >= 95, "SessionDetailView keeps card & composer borders");
   });
 });
 

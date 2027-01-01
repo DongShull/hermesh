@@ -644,6 +644,7 @@ export struct SessionActions {
             .padding(0)
             .width(30)
             .height(30)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.fill2)
             .accessibilityText(L('Close'))
             .onClick(() => {
@@ -705,6 +706,7 @@ export struct SessionActions {
                       })
                     }
                     .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
                     .backgroundColor(Color.Transparent)
                     .padding(0)
                     .width(24)
@@ -787,6 +789,7 @@ export struct SessionActions {
                     .width(26)
                     .height(24)
                     .borderRadius(7)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
                     .backgroundColor(this.palette.fill)
                     .accessibilityText(L('Copy'))
                     .onClick(() => {
@@ -967,6 +970,7 @@ export struct SessionActions {
                 }
                 .width('100%')
                 .borderRadius(0)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding({
                   left: spec.id.startsWith('migrate:') && this.continueOnExpanded ? 32 : 14,
@@ -1016,6 +1020,7 @@ export struct SessionActions {
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .borderRadius(16)
           .border({ width: 0.5, color: this.palette.borderSubtle })
@@ -1183,6 +1188,7 @@ export struct ArchiveConfirmModal {
           .padding(0)
           .width(30)
           .height(30)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.fill2)
           .accessibilityText(L('Close'))
           .onClick(() => {
@@ -1261,6 +1267,7 @@ export struct ArchiveConfirmModal {
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.brandAccent)
+                .buttonStyle(ButtonStyleMode.TEXTUAL)
                 .backgroundColor(Color.Transparent)
                 .padding({ left: 0, right: 8, top: 2, bottom: 2 })
                 .onClick(() => {
@@ -1308,6 +1315,7 @@ export struct ArchiveConfirmModal {
           .height(44)
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.alsoDeleteFiles ? this.palette.danger : this.palette.brandAccent)
           .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(22)
@@ -1320,6 +1328,7 @@ export struct ArchiveConfirmModal {
           .width('100%')
           .height(42)
           .fontSize(14)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.inkSecondary)
           .borderRadius(21)
