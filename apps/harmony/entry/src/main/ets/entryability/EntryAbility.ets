@@ -10,6 +10,7 @@ import { DEBUG } from '../../../../build/default/generated/profile/default/Build
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want, contextConstant } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { AppStore, LaunchAutomationParams } from '../model/AppModel';
+import { initializePalettes } from '../design/Palette';
 import { bootstrapRuntime } from '../model/Bootstrap';
 import { RenderBridgeManager } from '../render/RenderEngines';
 
@@ -68,6 +69,7 @@ export default class EntryAbility extends UIAbility {
       });
     } catch {}
 
+    initializePalettes(this.context.resourceManager);
     bootstrapRuntime(this.context.resourceManager, true);
     RenderBridgeManager.instance.configure(this.context.resourceManager, this.tempDir);
 

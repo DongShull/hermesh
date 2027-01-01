@@ -6,6 +6,7 @@
 //   - Renders global Computer Control screen overlay, HUKS hardware-signing sheet,
 //     2-digit MatchCard, problem alert, and 6-second Undo Toast.
 
+import { appTheme } from '../design/Palette';
 import { ColorMetrics, LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { HdsSnackBar, SnackBarIconType, SnackBarOperationType } from '@kit.UIDesignKit';
 import {
@@ -394,12 +395,17 @@ struct Index {
   }
 
   build() {
-    Stack() {
-      this.renderShell()
+    WithTheme({
+      theme: appTheme(this.darkMode),
+      colorMode: this.darkMode ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+    }) {
+      Stack() {
+        this.renderShell()
+      }
+      .backgroundColor(paletteForMode(this.darkMode).bg)
+      .width('100%')
+      .height('100%')
     }
-    .backgroundColor(paletteForMode(this.darkMode).bg)
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -712,7 +718,7 @@ struct Index {
                 }
                 .width(this.menuWidth)
                 .height('100%')
-                .backgroundColor(this.darkMode ? '#121212' : '#FFFFFF')
+                .backgroundColor(paletteForMode(this.darkMode).sidebar)
                 .border({ width: { right: 0.5 }, color: paletteForMode(this.darkMode).border })
 
                 Column()
@@ -741,7 +747,7 @@ struct Index {
               }
               .width(322)
               .height('100%')
-              .backgroundColor(this.darkMode ? '#121212' : '#FFFFFF')
+              .backgroundColor(paletteForMode(this.darkMode).sidebar)
               .opacity(
                 0.4 + 0.6 * Math.min(1, Math.max(0, ((this.drawerOpen ? 322 : 0) + this.drawerDragOffsetVp) / 322))
               )
@@ -763,7 +769,7 @@ struct Index {
                 Column()
                   .width('100%')
                   .height('100%')
-                  .backgroundColor(this.darkMode ? '#70242429' : '#40000000')
+                  .backgroundColor(paletteForMode(this.darkMode).drawerMask)
                   .opacity(
                     Math.min(1, Math.max(0, ((this.drawerOpen ? 322 : 0) + this.drawerDragOffsetVp) / 322))
                   )
@@ -1220,7 +1226,7 @@ struct Index {
     }
     .width('100%')
     .padding({ top: 8, bottom: 8, left: 16, right: 16 })
-    .backgroundColor(this.darkMode ? '#151518' : '#F4F4F7')
+    .backgroundColor(paletteForMode(this.darkMode).demoBar)
     .border({ width: { top: 0.5 }, color: paletteForMode(this.darkMode).borderSubtle })
   }
 
@@ -1264,7 +1270,7 @@ struct Index {
     }
     .width('100%')
     .padding({ left: 18, right: 18, top: 10, bottom: Math.max(10, this.bottomInsetVp) })
-    .backgroundColor(this.darkMode ? '#CC17171A' : '#CCFFFFFF')
+    .backgroundColor(paletteForMode(this.darkMode).demoOverlay)
     .systemMaterial(hermeshImmersiveMaterial(this.darkMode, uiMaterial.ImmersiveStyle.THICK, false, false))
     .border({ width: { top: 0.5 }, color: paletteForMode(this.darkMode).border })
   }

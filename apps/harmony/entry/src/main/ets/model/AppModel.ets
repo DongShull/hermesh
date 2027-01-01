@@ -1,3 +1,4 @@
+import { paletteForMode } from '../design/Palette';
 import inputMethod from '@ohos.inputMethod';
 import { triggerHaptic } from '../design/Haptic';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -731,8 +732,9 @@ export class AppStore {
 
   private updateSystemBars(): void {
     if (this.mainWindow === null) return;
-    const ink = this.darkMode ? '#FFFFFF' : '#111111';
-    const bgHex = this.darkMode ? '#0B0B0D' : '#F2F2F7';
+    const palette = paletteForMode(this.darkMode);
+    const ink = palette.ink;
+    const bgHex = palette.bg;
     try {
       this.mainWindow.setWindowBackgroundColor(bgHex);
     } catch {
