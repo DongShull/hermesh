@@ -8653,24 +8653,32 @@ describe("Harmony navigation and composer parity", () => {
     assert.doesNotMatch(build, /linearGradient|backgroundColor|hostedAccountInitial/);
   });
 
-  test("Sidebar scroll regions end above the pinned avatars with scrollable bottom space", () => {
-    const drawer = overview.split("this.renderSessionsFooter()")[1].split("Dedicated pinned bottom footer bar")[0];
-    assert.match(drawer, /\.layoutWeight\(1\)\s*\.clip\(true\)\s*\.contentEndOffset\(24\)/);
-    assert.ok(drawer.includes("RemindersView("));
-    const rail = overview.split("struct CompactRailView")[1].split("Pinned bottom 44x44 Account avatar")[0];
-    assert.match(rail, /Scroll\(\) \{[\s\S]*bottom: 24 \}\)[\s\S]*\.layoutWeight\(1\)\s*\.clip\(true\)/);
+  test("Sidebar scroll regions extend behind the floating controls and reserve their height at the end", () => {
+    const drawer = overview.split("export struct DrawerSidebarView")[1].split("if (this.actionMenuRow")[0];
+    assert.match(drawer, /Stack\(\{ alignContent: Alignment.BottomStart \}\) \{\s*Column\(\) \{/);
+    assert.match(drawer, /\.contentEndOffset\(this.bottomOverlayHeight\)[\s\S]*?\.height\('100%'\)\s*sidebarBottomFade\(this.drawerBgHex/);
+    const overlay = drawer.split("sidebarBottomFade(")[1];
+    assert.match(overlay, /Column\(\) \{\s*RemindersView\(/);
+    assert.ok(overlay.includes("this.bottomOverlayHeight = Number(size.height)"));
+    assert.ok(overlay.includes("Blank().hitTestBehavior(HitTestMode.None)"));
+    assert.equal(overlay.match(/hitTestBehavior\(HitTestMode.None\)/g)?.length, 3);
+    assert.doesNotMatch(overlay, /backgroundColor\(this.drawerBgHex|backgroundColor\(this.palette.sidebar/);
+    const rail = overview.split("export struct CompactRailView")[1];
+    assert.match(rail, /Stack\(\{ alignContent: Alignment.Bottom \}\) \{\s*Scroll\(\) \{/);
+    assert.match(rail, /bottom: 44 \+ 6 \+ Math.max\(10, this.bottomInsetVp\)[\s\S]*?\.height\('100%'\)[\s\S]*?sidebarBottomFade\(this.railBgHex/);
+    const fade = overview.split("function sidebarBottomFade")[1].split("@Component")[0];
+    assert.match(fade, /linearGradient[\s\S]*hexWithAlpha\(color, 0\)[\s\S]*hitTestBehavior\(HitTestMode.None\)/);
   });
 
-  test("Drawer and compact rail use transparent rows behind circular avatars", () => {
-    const footer = overview.split("Dedicated pinned bottom footer bar")[1].split("if (this.actionMenuRow")[0];
-    const rail = overview.split("Pinned bottom 44x44 Account avatar")[1];
-    for (const area of [footer, rail]) {
-      const target = area.split(".onClick(")[0];
-      assert.match(target, /Row\(\) \{\s*AccountAvatarBadgeView.*sizeVp: 44/);
+  test("Only the 44vp avatar anchors each account popup", () => {
+    for (const area of overview.split("sidebarBottomFade(this.").slice(1)) {
+      const target = area.split(".bindPopup(this.accountMenuOpen")[0];
+      assert.match(target, /Row\(\) \{\s*AccountAvatarBadgeView.*sizeVp: 44.*\s*\}\s*\.width\(44\)\s*\.height\(44\)/);
       assert.ok(target.includes(".backgroundColor(Color.Transparent)"));
       assert.ok(target.includes(".accessibilityRole(AccessibilityRoleType.BUTTON)"));
+      assert.ok(target.includes("this.accountMenuOpen = !this.accountMenuOpen"));
+      assert.doesNotMatch(target, /hitTestBehavior\(HitTestMode.None\)/);
     }
-    assert.ok(!footer.includes("drawerBgHex()"));
   });
 
   test("Usage callouts clamp each measured width to the chart and rise by their own height", () => {

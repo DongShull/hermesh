@@ -297,6 +297,18 @@ function personInitialText(name: string): string {
   return '?';
 }
 
+@Builder
+function sidebarBottomFade(color: string, inset: number) {
+  Row()
+    .width('100%')
+    .height(22 + Math.max(10, inset))
+    .linearGradient({
+      direction: GradientDirection.Bottom,
+      colors: [[hexWithAlpha(color, 0), 0], [color, 1]],
+    })
+    .hitTestBehavior(HitTestMode.None)
+}
+
 @Component
 struct AccountAvatarBadgeView {
   @Prop world: WorldSnapshotDto = AppStore.instance.world;
@@ -528,6 +540,7 @@ export struct DrawerSidebarView {
   @State nestSubtasks: boolean = true;
   @State showArchived: boolean = false;
   @State topInsetVp: number = AppStore.instance.topInsetVp;
+  @State bottomOverlayHeight: number = 0;
   @State bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
   @State viewMenuOpen: boolean = false;
   @State accountMenuOpen: boolean = false;
@@ -1149,7 +1162,7 @@ export struct DrawerSidebarView {
         .width('100%')
         .padding({ left: 24, right: 16, top: this.topInsetVp + 8, bottom: 14 })
 
-        // Main virtualized scrollable navigation & sessions list (never bleeds behind pinned bottom footer)
+        // Main virtualized scrollable navigation & sessions list
         List({ space: 0 }) {
           ListItem() {
             Column({ space: 2 }) {
@@ -1373,8 +1386,7 @@ export struct DrawerSidebarView {
         }
         .width('100%')
         .layoutWeight(1)
-        .clip(true)
-        .contentEndOffset(24)
+        .contentEndOffset(this.bottomOverlayHeight)
         .cachedCount(6)
         .onScrollIndex((first: number, last: number) => {
           // The first ListItem holds navigation above the lazy session rows.
@@ -1389,10 +1401,14 @@ export struct DrawerSidebarView {
             this.handleLoadOlderSessions();
           }
         })
+      }
+      .width('100%')
+      .height('100%')
 
+      sidebarBottomFade(this.drawerBgHex(), this.bottomInsetVp)
+      Column() {
         RemindersView({ palette: this.palette })
 
-        // Dedicated pinned bottom footer bar BELOW Scroll() so list rows never collide with avatar
         Row() {
           Row() {
             AccountAvatarBadgeView({ world: this.world, sizeVp: 44, palette: this.palette })
@@ -1430,7 +1446,7 @@ export struct DrawerSidebarView {
             },
           })
 
-          Blank()
+          Blank().hitTestBehavior(HitTestMode.None)
 
           if (this.sidebarExpanded) {
             Button({ type: ButtonType.Circle, stateEffect: true }) {
@@ -1458,9 +1474,13 @@ export struct DrawerSidebarView {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: Math.max(10, this.bottomInsetVp) })
+        .hitTestBehavior(HitTestMode.None)
       }
       .width('100%')
-      .height('100%')
+      .hitTestBehavior(HitTestMode.None)
+      .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+        this.bottomOverlayHeight = Number(size.height);
+      })
 
       if (this.actionMenuRow !== null) {
         SessionActions({
@@ -2858,7 +2878,7 @@ export struct CompactRailView {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Bottom }) {
       Scroll() {
         Column({ space: 6 }) {
           // Expand sidebar button (indicatorOrange dot while something in the sidebar waits)
@@ -3039,16 +3059,15 @@ export struct CompactRailView {
           }
         }
         .width('100%')
-        .padding({ top: this.topInsetVp + 8, bottom: 24 })
+        .padding({ top: this.topInsetVp + 8, bottom: 44 + 6 + Math.max(10, this.bottomInsetVp) })
         .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
-      .layoutWeight(1)
-      .clip(true)
+      .height('100%')
       .align(Alignment.Top)
       .scrollBar(BarState.Off)
 
-      // Pinned bottom 44x44 Account avatar button with unclipped root-overlay popover & outside-tap dismiss
+      sidebarBottomFade(this.railBgHex(), this.bottomInsetVp)
       Row() {
         AccountAvatarBadgeView({ world: this.world, sizeVp: 44, palette: this.palette })
       }
@@ -3094,7 +3113,6 @@ export struct CompactRailView {
     }
     .width(74)
     .height('100%')
-    .alignItems(HorizontalAlign.Center)
     .backgroundColor(this.railBgHex())
   }
 
