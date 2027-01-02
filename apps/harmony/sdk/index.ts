@@ -22,6 +22,8 @@ import {
   Workspace,
 } from "@hermesh/proto/identity";
 import {
+  ClientSchema,
+  DeviceSchema,
   GrantSpecSchema,
   MigrationDecisionKind,
   MigrationPhase,
@@ -69,6 +71,7 @@ import {
   RuntimeRequestKind,
   SessionEventSchema,
   SessionProjectionSchema,
+  SessionSchema,
   SessionStatus,
   TurnItemKind,
   WorkspaceStrategySchema,
@@ -940,6 +943,7 @@ export interface ActivityDto {
 }
 
 export interface WorldSnapshotDto {
+  cached?: boolean;
   status: StatusDto;
   machines: MachineDto[];
   projects: ProjectDto[];
@@ -2068,6 +2072,40 @@ function emptySessionCard(): SessionCardDto {
   };
 }
 
+// Render the saved projection without installing stale state in the Watch engine.
+function cachedMachines(snapshot: WorldSnapshotDto): Machine[] {
+  return snapshot.machines.map((m) => create(MachineSchema, {
+    machineId: m.machineId, machineName: m.name, online: m.online, local: m.local,
+    her: { enabled: m.herEnabled, running: m.herRunning, unread: m.herUnread },
+    status: {
+      platform: m.platform, paused: m.paused, runningSessions: m.runningSessions,
+      agents: m.agents.map(({ name, available, disabled, loggedIn }) => ({ name, available, disabled, loggedIn })),
+    },
+  }));
+}
+
+function cachedProjection(snapshot: WorldSnapshotDto): World {
+  return {
+    ...emptyWorld,
+    machines: cachedMachines(snapshot),
+    clients: snapshot.clients.map(({ clientId, label, revoked }) => create(ClientSchema, { clientId, label, revoked })),
+    devices: snapshot.devices.map(({ machineId }) => create(DeviceSchema, { machineId })),
+    sessions: snapshot.sessions.map((s) => create(SessionSchema, {
+      sessionId: s.sessionId, machineId: s.machineId, createdBy: s.createdBy, agent: s.agent,
+      status: s.status === "running" ? SessionStatus.RUNNING : s.status === "waiting" ? SessionStatus.WAITING_INPUT :
+        s.status === "failed" ? SessionStatus.CRASHED : SessionStatus.IDLE,
+    })),
+  };
+}
+
+export function cachedEnvironmentCards(snapshot: WorldSnapshotDto): EnvironmentCardDto[] {
+  return computeEnvironmentCards(cachedProjection(snapshot), Date.now());
+}
+
+export function cachedLinkMap(snapshot: WorldSnapshotDto, width: number, picked: string): LinkMapDto {
+  return computeLinkMap(cachedProjection(snapshot), width, picked);
+}
+
 export function createEmptyWorldSnapshot(): WorldSnapshotDto {
   return {
     status: mapStatus(undefined),
@@ -3134,6 +3172,11 @@ export class HermeshEngine {
 
   withoutSolvedReminders(putOff: PutOffReminderDto[]): PutOffReminderDto[] {
     return withoutSolvedReminders(putOff, this.worldState, Date.now());
+  }
+
+  restoreCachedHer(snapshot: WorldSnapshotDto): void {
+    // Allow the existing offline conversation store to hydrate without opening live streams.
+    this.her.updateWorld(cachedMachines(snapshot).map((m) => ({ ...m, online: false, local: false })));
   }
 
   getEnvironmentCards(): EnvironmentCardDto[] {

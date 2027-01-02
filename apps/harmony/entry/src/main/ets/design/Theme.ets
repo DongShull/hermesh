@@ -400,10 +400,11 @@ export struct AgentLogoView {
         Image($rawfile(this.iconPath()))
           .width('100%')
           .height('100%')
-          .objectFit(ImageFit.Contain)
+          .objectFit(ImageFit.Cover)
       }
       .width(this.sizeVp)
       .height(this.sizeVp)
+      .backgroundColor('#FFFFFF')
       .borderRadius(this.radiusVp())
       .clip(true)
       .shadow(
@@ -775,23 +776,17 @@ export struct SharedGitDeliveryGlyphView {
     } else if (this.state === 'unpushed' || this.state === 'ahead' || this.state === 'dirty') {
       return 'M5.8 10.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM8.0 8.4L8.0 2.6M5.4 5.1L8.0 2.5L10.6 5.1';
     }
-    return '';
+    return 'M2.8 3.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM2.8 12.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM9.8 5.2a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0ZM4.5 5.2V10.8M11.5 6.9Q11.5 9.4 4.5 9.6';
   }
 
   build() {
-    if (this.commands() === '') {
-      Image($r('app.media.session_fork'))
-        .width(this.sizeVp).height(this.sizeVp)
-        .fillColor(this.resolvedColor())
-    } else {
-      Shape() {
-        Path().commands(this.commands())
-          .fill(Color.Transparent).stroke(this.resolvedColor()).strokeWidth(1.45)
-          .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
-      }
-      .viewPort({ x: 0, y: 0, width: 16, height: 16 })
-      .width(this.sizeVp).height(this.sizeVp)
+    Shape() {
+      Path().commands(this.commands())
+        .fill(Color.Transparent).stroke(this.resolvedColor()).strokeWidth(1.45)
+        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
     }
+    .viewPort({ x: 0, y: 0, width: 16, height: 16 })
+    .width(this.sizeVp).height(this.sizeVp)
   }
 }
 
@@ -1492,7 +1487,14 @@ export struct HermeshSymbol {
       .viewPort({ x: 0, y: 0, width: 24, height: 24 })
       .width(this.sizeVp).height(this.sizeVp)
     } else if (['git.branch', 'arrow.triangle.branch'].includes(this.name.trim().toLowerCase())) {
-      SharedGitDeliveryGlyphView({ sizeVp: this.sizeVp, color: this.color })
+      Shape() {
+        Path().commands('M4.8 5.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM4.8 18.4a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM14.8 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0ZM7 7.8V16.2M17 10.2Q17 14 7 14.2')
+          .fill(Color.Transparent).stroke(this.color)
+          .strokeWidth(this.strokeWidth * 24 / Math.max(15, Math.min(24, this.sizeVp)))
+          .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
+      }
+      .viewPort({ x: 0, y: 0, width: 24, height: 24 })
+      .width(this.sizeVp).height(this.sizeVp)
     } else {
       SymbolGlyph($r('sys.symbol.circle')).fontSize(this.sizeVp * 0.6).fontColor([this.color])
         .width(this.sizeVp).height(this.sizeVp)

@@ -4222,7 +4222,7 @@ export struct HerPane {
   }
 
   build() {
-    if (!this.world.loaded) {
+    if (!this.world.loaded && !this.world.cached) {
       Column({ space: 12 }) {
         LoadingProgress()
           .width(28)
@@ -4238,7 +4238,8 @@ export struct HerPane {
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
       .backgroundColor(this.palette.bg)
-    } else if (!this.herState.hasHerMachine || this.herState.statusPhase === 'firstRun') {
+    } else if (this.world.cached ? !this.world.machines.some((m: MachineDto) => m.herEnabled) :
+      !this.herState.hasHerMachine || this.herState.statusPhase === 'firstRun') {
       this.renderFirstRun()
     } else {
       this.renderMainConversationStage()

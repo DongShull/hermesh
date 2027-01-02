@@ -215,6 +215,8 @@ import {
   HARMONY_NET_CAP_VALIDATED,
   HerController,
   HermeshEngine,
+  cachedEnvironmentCards,
+  cachedLinkMap,
   NetworkMonitorTracker,
   isCellularOnlySignature,
   networkSignatureFromCapabilities,
@@ -1478,6 +1480,47 @@ describe("The menu's reminders and the environments' cards (docs/environments.md
 });
 
 describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
+  test("Saved machines, Her and links render before Watch without enabling live work", () => {
+    const engine = HermeshEngine.createDemo();
+    try {
+      const initial = engine.snapshot();
+      assert.ok(!initial.loaded && !initial.cached);
+      const live = engine.applyWatchEvent(create(WatchResponseSchema, {
+        reset: true,
+        machines: [{ machineId: "m1", machineName: "Studio", online: true, her: { enabled: true },
+          status: { agents: [{ name: "claude", available: true }] } }],
+        clients: [{ clientId: "c1", label: "Client" }],
+        sessions: [{ sessionId: "s1", machineId: "m1", createdBy: "c1", status: SessionStatus.RUNNING }],
+      }));
+      const saved = { ...live, cached: true, loaded: false };
+      const cards = cachedEnvironmentCards(saved);
+      assert.equal(cards[0].name, "Studio");
+      assert.equal(cards[0].her, true);
+      assert.equal(cards[0].agents[0].id, "claude");
+      const map = cachedLinkMap(saved, 340, "e:m1");
+      assert.equal(map.environments[0].rawId, "m1");
+      assert.deepEqual(map.filteredSessionIds, ["s1"]);
+      const cold = HermeshEngine.createDemo();
+      try {
+        cold.restoreCachedHer(saved);
+        assert.equal(cold.her.getState().hasHerMachine, true);
+        assert.equal(cold.her.getState().statusPhase, "offline");
+        assert.equal(cold.snapshot().loaded, false);
+        cold.applyWatchEvent(create(WatchResponseSchema, { reset: true }));
+        assert.equal(cold.her.getState().hasHerMachine, false);
+      } finally { cold.stop(); }
+      assert.equal(saved.loaded, false);
+      assert.equal(live.loaded, true);
+      assert.ok(!live.cached);
+    } finally { engine.stop(); }
+    const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
+    assert.match(read("model/AppModel.ets"), /parsed.loaded = false;\s*parsed.cached = true/);
+    for (const file of ["EnvironmentsPane", "HerAndOfficeView"]) {
+      assert.ok(read("views/" + file + ".ets").includes("!this.world.loaded && !this.world.cached"));
+    }
+    assert.ok(read("views/SidebarView.ets").includes("this.gitRefreshRequested || !this.world.loaded"));
+  });
+
   test("covers Reminders, LinkMap, Usage, Sessions, RichDetail, Migration, Environments & HerController", async () => {
     loadAllSyncedStringTables();
     useLanguage(["en"]);
@@ -2817,7 +2860,7 @@ describe("Logo & brand asset parity", () => {
     assert.match(theme, /this\.isDark \? BlendMode\.PLUS : BlendMode\.MULTIPLY/);
     const agentLogoBody = theme.split("export struct AgentLogoView")[1]?.split("export struct ")[0] ?? "";
     assert.ok(agentLogoBody);
-    assert.doesNotMatch(agentLogoBody, /\.backgroundColor\('#FFFFFF'\)/);
+    assert.match(agentLogoBody, /\.backgroundColor\('#FFFFFF'\)/);
 
     for (const rel of [
       "AppScope/resources/base/media/layered_image.json",
@@ -3190,7 +3233,7 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     const theme = fs.readFileSync(path.join(etsRootDir, "design/Theme.ets"), "utf8");
     const renderer = theme.split("export struct HermeshSymbol")[1] ?? "";
     assert.match(theme, /case 'faceid':\s+return \$r\('sys\.symbol\.person_filled_viewfinder'\)/);
-    assert.match(renderer, /'git.branch', 'arrow.triangle.branch'[^]*?SharedGitDeliveryGlyphView/);
+    assert.match(renderer, /'git.branch', 'arrow.triangle.branch'[^]*?Path\(\).commands/);
     assert.match(renderer, /=== 'terminal'[^]*?Path\(\).commands/);
     assert.doesNotMatch(renderer, /Canvas/);
     for (const name of [
@@ -8599,6 +8642,60 @@ describe("Harmony navigation and composer parity", () => {
     assert.deepEqual(calls, ["notificationPrefs.onlyInUseTold=true", "settings", "Notifications"]);
   });
 
+  test("Drawer footer leaves the sidebar visible behind the circular avatar", () => {
+    const footer = overview.split("Dedicated pinned bottom footer bar")[1].split("if (this.actionMenuRow")[0];
+    assert.match(footer, /AccountAvatarBadgeView.*sizeVp: 44/);
+    assert.ok(footer.includes(".backgroundColor(Color.Transparent)"));
+    assert.ok(!footer.includes("drawerBgHex()"));
+  });
+
+  test("Usage callouts clamp each measured width to the chart and rise by their own height", () => {
+    const chart = methods(overview, ["calloutOffsetX"]);
+    Object.assign(chart, {
+      chartWidthVp: 300, sessionCalloutWidth: 180, tokenCalloutWidth: 260,
+      measureForCard: () => ({ buckets: [0, 1, 2] }), pickedBucketForCard: () => 2,
+    });
+    assert.equal(chart.calloutOffsetX(false), 120);
+    assert.equal(chart.calloutOffsetX(true), 40);
+    assert.ok(overview.includes(".constraintSize({ maxWidth: this.chartWidthVp })"));
+    assert.ok(overview.includes(".translate({ y: '-100%' })"));
+    assert.match(overview, /\.flexShrink\(1\)[\s\S]*maxWidth: this.chartWidthVp/);
+  });
+
+  test("Inline prompts align once below the toolbar and stay put during edits and refreshes", () => {
+    const src = view("SessionDetailView");
+    const timers: Array<() => void> = [];
+    const calls: unknown[][] = [];
+    const page = methods(src, ["hasInlinePrompt", "transcriptHeaderCount", "hasMoreVisibleOrRemoteEarlier",
+      "scheduleFollowEnd", "scrollToTranscriptEnd"], {
+      ScrollAlign: { START: "start" }, LengthMetrics: { vp: Number },
+      setTimeout(fn: () => void) { timers.push(fn); return 1; },
+    });
+    Object.assign(page, {
+      detail: { steps: [{}, {}], session: { status: "archived" }, pendingRequests: [{ kind: "question" }] },
+      visibleStepLimit: 1, visibleSteps: () => [{}], migrationJobsVersion: 0, migrationBannerJob: () => ({}),
+      followEnd: true, inlinePromptFocused: false, followTimer: -1, topInsetVp: 24,
+      listScroller: { scrollToIndex(...args: unknown[]) { calls.push(args); } },
+    });
+    page.scheduleFollowEnd(true);
+    timers.shift()!();
+    assert.equal(JSON.stringify(calls), JSON.stringify([[5, false, "start", { extraOffset: -80 }]]));
+    page.scheduleFollowEnd();
+    page.detail.pendingRequests[0].kind = "plan_review";
+    page.scheduleFollowEnd();
+    page.inlinePromptFocused = true;
+    page.scheduleFollowEnd(true);
+    page.inlinePromptFocused = false;
+    page.followEnd = false;
+    page.scheduleFollowEnd(true);
+    assert.equal(timers.length, 0);
+    page.scrollToTranscriptEnd(true);
+    assert.equal(page.followEnd, false);
+    assert.equal(calls[1][2], "start");
+    assert.ok(src.includes(".id('session-inline-prompt')"));
+    assert.ok(src.includes('`qstep-${this.activeRequestId}-${st.id}-${this.questionStepIdx}`'));
+  });
+
   test("P1-2 selecting a folded part uses its buckets and accent instead of Other", () => {
     const chart = methods(overview, ["bucketTotalValueFor", "stackedSegmentsForBucket", "maxBucketValueFor", "partHexColor"]);
     chart.soloPartId = "qwenpaw";
@@ -9549,10 +9646,10 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.equal(releases, 1);
   });
 
-  test("P2-16 Her waits for world.loaded before first-run and gates the way-out buttons", () => {
+  test("P2-16 Her waits only without a cached or live world and gates the way-out buttons", () => {
     const her = view("HerAndOfficeView");
-    assert.match(her, /build\(\) \{\s*if \(!this\.world\.loaded\) \{\s*Column\(\{ space: 12 \}\) \{\s*LoadingProgress\(\)[\s\S]*?Text\(L\('Reading your machines…'\)\)/);
-    assert.match(her, /\} else if \(!this\.herState\.hasHerMachine \|\| this\.herState\.statusPhase === 'firstRun'\) \{\s*this\.renderFirstRun\(\)/);
+    assert.match(her, /build\(\) \{\s*if \(!this\.world\.loaded && !this\.world\.cached\) \{\s*Column\(\{ space: 12 \}\) \{\s*LoadingProgress\(\)[\s\S]*?Text\(L\('Reading your machines…'\)\)/);
+    assert.match(her, /\} else if \(this\.world\.cached \? !this\.world\.machines\.some\([^]*?m\.herEnabled\) :\s*!this\.herState\.hasHerMachine \|\| this\.herState\.statusPhase === 'firstRun'\) \{\s*this\.renderFirstRun\(\)/);
     assert.match(her, /this\.herState\.statusPhase === 'failed' \|\|\s*\(this\.herState\.statusPhase === 'starting' && this\.slowStart\)/);
     const gateStart = her.indexOf("renderStatusGate()");
     const gateEnd = her.indexOf("// --- Conversation Stream ---", gateStart);
@@ -11227,23 +11324,26 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.match(pet, /this.drawEar\(false, earL\);\s*this.drawEar\(true, earR\)/);
   });
 
-  test("Provider terminal scales into a 30vp list slot", () => {
-    const row = read("views/EnvironmentsGrantsAccountView.ets").split("app.media.agent_providers_terminal")[1].split("Text(")[0];
-    assert.match(row, /\.width\(30\).height\(30\)\s*\.objectFit\(ImageFit.Contain\)/);
-    assert.match(read("../resources/base/media/agent_providers_terminal.svg"), /stroke-linejoin="round"/);
+  test("Provider logos use the original white full-bleed assets", () => {
+    const theme = read("design/Theme.ets");
+    for (const id of ["claude", "codex", "antigravity", "deepseek"]) {
+      assert.ok(theme.includes("return 'icons/logo_" + id + ".png'"));
+      assert.ok(fs.existsSync(path.join(etsRootDir, "../resources/rawfile/icons/logo_" + id + ".png")));
+    }
+    assert.match(theme, /Image\(\$rawfile\(this.iconPath\(\)\)\)[^]*?ImageFit.Cover[^]*?backgroundColor\('#FFFFFF'\)/);
   });
 
-  test("Session menus and drawer share the fork SVG", () => {
+  test("Session menus and drawer use their original branch glyphs", () => {
     const detail = read("views/SessionDetailView.ets");
     assert.match(detail, /renderBubbleMenuRow\('arrow.triangle.branch', L\('Fork from Here'\)/);
-    assert.match(detail, /app.media.session_fork'\)\)\s*.width\(17\).height\(17\)\s*.fillColor\(this.palette.inkSecondary\)/);
+    assert.ok(detail.includes("HermeshSymbol({ name: 'git.branch', sizeVp: 17"));
     const drawer = read("views/SidebarView.ets");
     const state = drawer.split("private rowGitGlyphState")[1].split("private rowGitGlyphColor")[0];
     assert.match(state, /return 'branch'/);
     assert.match(drawer, /SharedGitDeliveryGlyphView\(\{\s*state: this.rowGitGlyphState\(row\),\s*sizeVp: 15,\s*color: this.rowGitGlyphColor\(row\)/);
     assert.match(read("views/NewSessionView.ets"), /if \(gitMarkKind === 'branch'\) return 'branch'/);
     assert.match(read("views/SessionActions.ets"), /if \(row.gitMarkKind === 'branch'\) return 'branch'/);
-    assert.match(read("design/Theme.ets"), /app.media.session_fork'\)\)\s*.width\(this.sizeVp\).height\(this.sizeVp\)\s*.fillColor\(this.resolvedColor\(\)\)/);
+    assert.ok(read("design/Theme.ets").includes("M4.5 5.2V10.8M11.5 6.9Q11.5 9.4 4.5 9.6"));
   });
 
   test("Clipped bubbles retain expansion and long press", () => {
@@ -11284,20 +11384,22 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.doesNotMatch(send, /\.opacity|visualEffect/);
   });
 
-  test("Machine Agent Providers entry fills the icon slot with a terminal", () => {
-    const env = read("views/EnvironmentsGrantsAccountView.ets");
-    assert.match(env, /Image\(\$r\('app\.media\.agent_providers_terminal'\)\)\s*\.width\(30\)\.height\(30\)\s*\.objectFit\(ImageFit\.Contain\)\s*\.fillColor\(this\.palette\.ink\)\s*Text\(L\('Agent Providers'\)\)/);
-    const svg = read("../resources/base/media/agent_providers_terminal.svg");
-    assert.match(svg, /viewBox="0 0 18 18"/);
-    assert.match(svg, /<rect x="0.9" y="2.2" width="16.2" height="13.6"/);
-    assert.match(svg, /<path d="M4.1 6.3 7 9l-2.9 2.7M9.2 11.7h4.1"/);
+  test("Agent Providers uses the original 18vp terminal", () => {
+    assert.match(read("views/EnvironmentsGrantsAccountView.ets"), /HermeshSymbol\(\{ name: 'terminal', sizeVp: 18, color: this.palette.ink \}\)\s*Text\(L\('Agent Providers'\)/);
+    assert.ok(read("design/Theme.ets").includes("M7.2 9.2L10.2 12L7.2 14.8"));
   });
 
-  test("Fork Session uses branching arrowheads instead of Git node circles", () => {
-    const svg = read("../resources/base/media/session_fork.svg");
-    assert.doesNotMatch(svg, /<circle/);
-    assert.match(svg, /M4 16V4\.5M4 14C[^"]+13 5V4\.5/);
-    assert.match(svg, /M4 \.6 [^"]+ZM13 \.6 [^"]+Z/);
+  test("Fork actions keep the three-node menu path and no retired icon references", () => {
+    assert.ok(read("design/Theme.ets").includes("M7 7.8V16.2M17 10.2Q17 14 7 14.2"));
+    for (const file of listEtsFiles(etsRootDir)) {
+      assert.doesNotMatch(fs.readFileSync(file, "utf8"), /app.media.(session_fork|agent_providers_terminal)/);
+    }
+  });
+
+  test("Only the session controls paint surfaces on the transparent top bar", () => {
+    const bar = read("views/SessionDetailView.ets").split("  renderTopBar() {")[1].split("\n  }")[0];
+    assert.match(bar, /session-back[^]*?session-more[^]*?ButtonType.Capsule[^]*?backgroundColor\(this.palette.surface\)/);
+    assert.doesNotMatch(bar, /palette.bar|backgroundBlurStyle/);
   });
 
   test("Her and ordinary messages clip the collapsed fade at their rounded bubble edges", () => {
@@ -11519,9 +11621,9 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     const row = detail.split("  renderSessionMenuLabel(iconName:")[1]?.split("@Builder")[0] ?? "";
     assert.match(detail, /renderMoreMenuRow\('session.fork', L\('Fork Session'\)[^]*?this.forkWholeSessionFromMenu\(\)/);
     assert.match(detail, /renderMoreMenuRow\(\s*'session.tasks',\s*L\('Background Tasks'\)/);
-    assert.match(row, /iconName === 'session.fork'\) \{\s*Image\(\$r\('app.media.session_fork'\)\)\s*\.width\(17\).height\(17\)/);
+    assert.ok(row.includes("HermeshSymbol({ name: 'git.branch', sizeVp: 17"));
     assert.match(row, /SymbolGlyph\(iconName === 'session.tasks' \? \$r\('sys.symbol.code_square'\) :\s*resolveSystemSymbol\(iconName\)[^]*?\.fontSize\(17\)/);
-    assert.match(read("../resources/base/media/session_fork.svg"), /viewBox="0 0 17 17"/);
+    assert.ok(row.includes("iconName === 'session.fork'"));
   });
 
   test("Environments end-to-end encrypted card retains the 4563a114 container, hub and machine nodes", () => {

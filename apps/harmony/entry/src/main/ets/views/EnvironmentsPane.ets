@@ -19,6 +19,8 @@ import {
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
+  cachedEnvironmentCards,
+  cachedLinkMap,
   EnvironmentAgentDto,
   EnvironmentCardDto,
   L,
@@ -226,7 +228,8 @@ export struct EnvironmentsPane {
     this.hideMenuButton = s.isSidebarExpanded() || s.isRailVisible();
     this.attentionCount = s.attentionCount();
     const eng = s.getEngine();
-    const cards: Array<EnvironmentCardDto> = eng !== null ? eng.getEnvironmentCards() : [];
+    const cards: Array<EnvironmentCardDto> = this.world.cached ? cachedEnvironmentCards(this.world) :
+      eng !== null ? eng.getEnvironmentCards() : [];
     if (JSON.stringify(cards) !== JSON.stringify(this.cards)) {
       this.cards = cards;
     }
@@ -269,9 +272,10 @@ export struct EnvironmentsPane {
 
   private refreshMap(): void {
     const eng = AppStore.instance.getEngine();
-    let map: LinkMapDto = eng !== null ? eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId) : EMPTY_MAP;
+    let map: LinkMapDto = this.world.cached ? cachedLinkMap(this.world, this.linkMapWidthVp, this.pickedNodeId) :
+      eng !== null ? eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId) : EMPTY_MAP;
     // A node that is gone is not picked.
-    if (eng !== null && this.pickedNodeId.length > 0 && map.pickedNodeId.length === 0) {
+    if (!this.world.cached && eng !== null && this.pickedNodeId.length > 0 && map.pickedNodeId.length === 0) {
       this.pickedNodeId = '';
       map = eng.getLinkMap(this.linkMapWidthVp, '');
     }
@@ -579,7 +583,7 @@ export struct EnvironmentsPane {
       Column() {
         this.renderNavigationBar()
 
-        if (!this.world.loaded) {
+        if (!this.world.loaded && !this.world.cached) {
           // Nothing kept yet: the first launch, or after joining.
           Column({ space: 12 }) {
             MovingMarkView({

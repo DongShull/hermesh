@@ -14,7 +14,6 @@ import {
   AgentLogoView,
   copyTextToClipboard,
   EnvironmentBadgeView,
-  hermeshBarBlurOptions,
   hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
@@ -1064,6 +1063,7 @@ export struct SessionDetailView {
   private sideTreeCache: Map<string, Array<FileEntryDto>> = new Map<string, Array<FileEntryDto>>();
   @State followEnd: boolean = true;
   private followTimer: number = -1;
+  private scrollingTowardEnd: boolean = false;
   private firstVisibleStepId: string = '';
   private backgroundOffset: number = 0;
   private deferredTailProjection: RichSessionDetailDto | null = null;
@@ -1783,6 +1783,7 @@ export struct SessionDetailView {
     }
     this.deferredTailProjection = null;
     this.followEnd = true;
+    this.activeRequestId = '';
     this.visibleStepLimit = 24;
     this.boundSessionId = this.sessionId;
     this.shareGoneName = '';
@@ -1847,6 +1848,7 @@ export struct SessionDetailView {
       if (d.activeBackgroundCount <= 1 && this.confirmStopAllBg) {
         this.confirmStopAllBg = false;
       }
+      const newPrompt = this.hasInlinePrompt() && d.pendingRequests[0].requestId !== this.activeRequestId;
       if (d.pendingRequests.length > 0) {
         const reqId = d.pendingRequests[0].requestId;
         if (reqId !== this.activeRequestId) {
@@ -1870,18 +1872,29 @@ export struct SessionDetailView {
         this.activeRequestId = '';
         this.inlinePromptFocused = false;
       }
-      this.scheduleFollowEnd();
+      this.scheduleFollowEnd(newPrompt);
     });
     if (!receivedSync) {
       this.detail = null;
     }
   }
 
-  private scheduleFollowEnd(): void {
-    if (!this.followEnd || this.followTimer >= 0) return;
+  private hasInlinePrompt(): boolean {
+    const kind = this.detail?.pendingRequests[0]?.kind;
+    return kind === 'question' || kind === 'plan_review';
+  }
+
+  private scheduleFollowEnd(newPrompt: boolean = false): void {
+    if (!this.followEnd || this.inlinePromptFocused || (this.hasInlinePrompt() && !newPrompt)) return;
+    if (this.followTimer >= 0) {
+      if (!newPrompt) return;
+      clearTimeout(this.followTimer);
+    }
     this.followTimer = setTimeout(() => {
       this.followTimer = -1;
-      if (this.followEnd) this.scrollToTranscriptEnd(false);
+      if (this.followEnd && !this.inlinePromptFocused && (newPrompt || !this.hasInlinePrompt())) {
+        this.scrollToTranscriptEnd(false);
+      }
     }, 0);
   }
 
@@ -1896,17 +1909,20 @@ export struct SessionDetailView {
   }
 
   private scrollToTranscriptEnd(smooth: boolean): void {
-    this.resumeTail();
     if (this.detail === null) {
       return;
     }
-    const totalCount = this.transcriptHeaderCount() + this.visibleSteps().length + this.transcriptTrailingCount();
-    if (totalCount > 0) {
-      try {
-        this.listScroller.scrollToIndex(totalCount - 1, smooth, ScrollAlign.END);
-      } catch {
-        // Scroller may not be attached
+    const trailingStart = this.transcriptHeaderCount() + this.visibleSteps().length;
+    try {
+      if (this.hasInlinePrompt()) {
+        this.listScroller.scrollToIndex(trailingStart, smooth, ScrollAlign.START, {
+          extraOffset: LengthMetrics.vp(-(this.topInsetVp + 56)),
+        });
+      } else {
+        this.listScroller.scrollToIndex(trailingStart + this.transcriptTrailingCount() - 1, smooth, ScrollAlign.END);
       }
+    } catch {
+      // Scroller may not be attached.
     }
   }
 
@@ -2790,8 +2806,9 @@ export struct SessionDetailView {
         'code',
         this.runtimeMode
       );
+      this.resumeTail();
       setTimeout(() => {
-        this.scrollToTranscriptEnd(true);
+        if (this.followEnd && !this.hasInlinePrompt()) this.scrollToTranscriptEnd(true);
       }, 60);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
@@ -2906,9 +2923,9 @@ export struct SessionDetailView {
     if (this.detail === null) {
       return 0;
     }
-    let count = 0;
-    if (this.detail.hasEarlierItems) count += 1;
-    if (this.hasPendingMigration()) count += 1;
+    let count = 1; // Status bar and toolbar spacer.
+    if (this.hasMoreVisibleOrRemoteEarlier()) count += 1;
+    if ((this.migrationJobsVersion >= 0 && this.migrationBannerJob() !== null) || this.hasPendingMigration()) count += 1;
     if (this.detail.session !== null && this.detail.session.status === 'archived') count += 1;
     return count;
   }
@@ -3460,7 +3477,10 @@ export struct SessionDetailView {
         throw new Error(L('Unavailable'));
       }
       await eng.sendRichMessage(run.machineId, run.sessionId, body, [], [], this.planMode ? 'plan' : 'code', this.runtimeMode);
-      if (run.sessionId === this.sessionId) this.scrollToTranscriptEnd(true);
+      if (run.sessionId === this.sessionId) {
+        this.resumeTail();
+        this.scrollToTranscriptEnd(true);
+      }
     };
     this.blockRuns.set(key, run);
     return run;
@@ -4351,8 +4371,9 @@ export struct SessionDetailView {
         intent
       );
       triggerHaptic('sent');
+      this.resumeTail();
       setTimeout(() => {
-        this.scrollToTranscriptEnd(true);
+        if (this.followEnd && !this.hasInlinePrompt()) this.scrollToTranscriptEnd(true);
       }, 60);
     } catch (err) {
       triggerHaptic('error');
@@ -5737,6 +5758,7 @@ export struct SessionDetailView {
                 .border({ width: 1, color: this.palette.border })
                 .margin({ left: 16, right: 16, bottom: 12 })
                 .onClick(() => {
+                  this.resumeTail();
                   this.scrollToTranscriptEnd(true);
                 })
             }
@@ -6082,8 +6104,6 @@ export struct SessionDetailView {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: this.topInsetVp + 6, bottom: 8 })
-    .backgroundColor(this.palette.bar)
-    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, hermeshBarBlurOptions(this.palette.isDark))
   }
 
   @Builder
@@ -6229,9 +6249,7 @@ export struct SessionDetailView {
   renderSessionMenuLabel(iconName: string, label: string, subtitle: string, destructive: boolean) {
     Row({ space: SESSION_MENU_GAP }) {
       if (iconName === 'session.fork') {
-        Image($r('app.media.session_fork'))
-          .width(17).height(17)
-          .fillColor(this.palette.inkSecondary)
+        HermeshSymbol({ name: 'git.branch', sizeVp: 17, color: this.palette.inkSecondary })
       } else {
         SymbolGlyph(iconName === 'session.tasks' ? $r('sys.symbol.code_square') :
           resolveSystemSymbol(iconName) ?? $r('sys.symbol.folder'))
@@ -6601,14 +6619,11 @@ export struct SessionDetailView {
           .key((step: RichTranscriptStepDto) => step.id)
 
         // Trailing Item 1: Inline QuestionSteps or PlanReview
-        if (
-          this.detail.pendingRequests.length > 0 &&
-          (this.detail.pendingRequests[0].kind === 'question' ||
-            this.detail.pendingRequests[0].kind === 'plan_review')
-        ) {
+        if (this.hasInlinePrompt()) {
           ListItem() {
             this.renderInlineQuestionOrPlanItem()
           }
+          .id('session-inline-prompt')
           .width('100%')
         }
 
@@ -6653,12 +6668,19 @@ export struct SessionDetailView {
       .width('100%')
       .height('100%')
       .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource) => {
-        if (offset < 0 && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION &&
-          source !== ScrollSource.EDGE_EFFECT) {
-          this.followEnd = false;
-        }
+        const user = source === ScrollSource.DRAG || source === ScrollSource.FLING ||
+          source === ScrollSource.SCROLL_BAR || source === ScrollSource.SCROLL_BAR_FLING ||
+          source === ScrollSource.OTHER_USER_INPUT;
+        this.scrollingTowardEnd = user && offset > 0;
+        if (user && offset < 0) this.followEnd = false;
       })
-      .onReachEnd(() => { if (!AppStore.instance.isBackgrounded) this.resumeTail(); })
+      .onDidScroll(() => {
+        if (this.scrollingTowardEnd && !this.followEnd && !this.hasInlinePrompt() &&
+          !this.inlinePromptFocused && this.listScroller.isAtEnd()) {
+          this.resumeTail();
+        }
+        this.scrollingTowardEnd = false;
+      })
       .onSizeChange(() => { this.scheduleFollowEnd(); })
       .padding({
         left: this.hasQuotaItems && this.heldLeft ? QUOTA_LIST_INSET : 18,
@@ -9859,7 +9881,7 @@ export struct SessionDetailView {
             .alignItems(HorizontalAlign.Start)
           },
           (st: RichQuestionStepDto) =>
-            `qstep-${st.id}-${this.questionStepIdx}-${(this.questionPickedMap[st.id] ?? []).join(',')}-${this.getQuestionCustomText(st.id)}-${this.questionRevealSecret}-${this.requestSubmitting}`
+            `qstep-${this.activeRequestId}-${st.id}-${this.questionStepIdx}`
         )
       }
       .width('100%')

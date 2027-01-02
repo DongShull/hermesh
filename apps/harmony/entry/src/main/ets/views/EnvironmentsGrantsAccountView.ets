@@ -1238,10 +1238,7 @@ struct MachineDetailRouteView {
         // Core Environment Capabilities Card: Providers, Projects, Her
         Column() {
           Row({ space: 12 }) {
-            Image($r('app.media.agent_providers_terminal'))
-              .width(30).height(30)
-              .objectFit(ImageFit.Contain)
-              .fillColor(this.palette.ink)
+            HermeshSymbol({ name: 'terminal', sizeVp: 18, color: this.palette.ink })
             Text(L('Agent Providers'))
               .fontSize(15)
               .fontColor(this.palette.ink)

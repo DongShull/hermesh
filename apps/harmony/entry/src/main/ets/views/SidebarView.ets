@@ -1446,7 +1446,6 @@ export struct DrawerSidebarView {
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: 8, bottom: Math.max(10, this.bottomInsetVp) })
-        .backgroundColor(this.drawerBgHex())
       }
       .width('100%')
       .height('100%')
@@ -3360,6 +3359,8 @@ export struct UsageLimitsSheetView {
   @State pickedBucketIdx: number = -1;
   @State hourAxisWidthVp: number = 300;
   @State chartWidthVp: number = 300;
+  @State tokenCalloutWidth: number = 0;
+  @State sessionCalloutWidth: number = 0;
 
   private usageReqToken: number = 0;
 
@@ -3790,16 +3791,12 @@ export struct UsageLimitsSheetView {
     return `${s}`;
   }
 
-  private calloutTooltipWidthVp(): number {
-    return Math.min(204, Math.max(152, Math.round(this.chartWidthVp * 0.6)));
-  }
-
   private calloutOffsetX(isTokensCard: boolean): number {
     const measure: UsageMeasureDto = this.measureForCard(isTokensCard);
     const idx: number = this.pickedBucketForCard(isTokensCard);
     const count: number = Math.max(1, measure.buckets.length);
     const barCenterX: number = (this.chartWidthVp * (Math.max(0, idx) + 0.5)) / count;
-    const tooltipW: number = this.calloutTooltipWidthVp();
+    const tooltipW: number = isTokensCard ? this.tokenCalloutWidth : this.sessionCalloutWidth;
     return Math.min(
       Math.max(0, barCenterX - tooltipW / 2),
       Math.max(0, this.chartWidthVp - tooltipW)
@@ -4669,7 +4666,7 @@ export struct UsageLimitsSheetView {
           .width('100%')
           .height(72)
 
-          // Floating overlay callout tooltip anchored 6vp above the 72vp bars
+          // Floating overlay callout tooltip measures independently of the bars
           if (
             this.pickedBucketForCard(isTokensCard) >= 0 &&
             this.pickedBucketForCard(isTokensCard) <
@@ -4723,9 +4720,9 @@ export struct UsageLimitsSheetView {
                       Text(pt.name)
                         .fontSize(12)
                         .fontColor(this.palette.ink)
-                        .maxLines(1)
+                        .maxLines(2)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .layoutWeight(1)
+                        .flexShrink(1)
                       Text(
                         this.calloutPartValueLabel(
                           this.measureForCard(isTokensCard),
@@ -4734,18 +4731,24 @@ export struct UsageLimitsSheetView {
                         )
                       )
                         .fontSize(12)
+                        .constraintSize({ maxWidth: this.chartWidthVp * 0.55 })
+                        .wordBreak(WordBreak.BREAK_ALL)
                         .fontWeight(FontWeight.Bold)
                         .fontFeature('"tnum" 1')
                         .fontColor(this.palette.ink)
                     }
-                    .width('100%')
+                    .constraintSize({ maxWidth: this.chartWidthVp - 22 })
                   },
                   (pt: UsagePartDto) =>
                     `call-pt-${isTokensCard ? 'tok' : 'ses'}-${pt.id}-${this.pickedBucketForCard(isTokensCard)}`
                 )
               }
             }
-            .width(this.calloutTooltipWidthVp())
+            .constraintSize({ maxWidth: this.chartWidthVp })
+            .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+              if (isTokensCard) this.tokenCalloutWidth = Number(size.width);
+              else this.sessionCalloutWidth = Number(size.width);
+            })
             .padding({ left: 11, right: 11, top: 8, bottom: 8 })
             .backgroundColor(this.palette.popover)
             .borderRadius(13)
@@ -4756,14 +4759,14 @@ export struct UsageLimitsSheetView {
                 : { radius: 16, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 4 }
             )
             .alignItems(HorizontalAlign.Start)
-            .offset({ x: this.calloutOffsetX(isTokensCard), y: -78 })
+            .position({ x: this.calloutOffsetX(isTokensCard), y: -8 })
+            .translate({ y: '-100%' })
             .onClick(() => {
               this.dismissPickedBucketForCard(isTokensCard);
             })
           }
         }
         .width('100%')
-        .height(72)
         .clip(false)
         .zIndex(10)
         .onAreaChange((_oldArea: Area, newArea: Area) => {

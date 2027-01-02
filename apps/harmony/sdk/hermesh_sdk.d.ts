@@ -262,6 +262,7 @@ export interface ActivityDto {
 }
 
 export interface WorldSnapshotDto {
+  cached?: boolean;
   status: StatusDto;
   machines: MachineDto[];
   projects: ProjectDto[];
@@ -3431,6 +3432,7 @@ export declare class HermeshEngine {
   simulateDemoPairing(kind: string): Promise<string>;
   getReminders(opts: ReminderOptionsDto): ReminderDto[];
   withoutSolvedReminders(putOff: PutOffReminderDto[]): PutOffReminderDto[];
+  restoreCachedHer(snapshot: WorldSnapshotDto): void;
   getEnvironmentCards(): EnvironmentCardDto[];
   getNextGuideStep(): GuideStepDto | null;
   getLinkMap(
@@ -3889,6 +3891,8 @@ export declare const SECTION_INITIAL_LIMIT: number;
 export declare const SECTION_EXPAND_STEP: number;
 export declare const HER_CURATED_CONNECTOR_CATALOG: HerCuratedConnectorSpecDto[];
 
+export declare function cachedEnvironmentCards(snapshot: WorldSnapshotDto): EnvironmentCardDto[];
+export declare function cachedLinkMap(snapshot: WorldSnapshotDto, width: number, picked: string): LinkMapDto;
 export declare function createEmptyWorldSnapshot(): WorldSnapshotDto;
 export declare function installArkJsPolyfills(host?: ArkJsHostConstructors): void;
 export declare function setStringTableLoader(

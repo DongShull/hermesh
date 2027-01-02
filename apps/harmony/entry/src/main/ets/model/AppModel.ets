@@ -1919,6 +1919,7 @@ export class AppStore {
     if (rememberedHerEnv.length > 0) {
       eng.her.selectMachine(rememberedHerEnv);
     }
+    if (this.world.cached && !this.isDemo) eng.restoreCachedHer(this.world);
     this.herState = eng.her.getState();
     this.herUnsub = eng.her.subscribe((st: HerMainStateDto) => {
       this.herState = st;
@@ -1940,6 +1941,8 @@ export class AppStore {
     eng.startWatching(
       (snapshot: WorldSnapshotDto) => {
         const wasRelayConnected = this.world.status.relayConnected;
+        if (this.world.cached && !snapshot.loaded && !snapshot.status.signedOut &&
+          (!snapshot.status.ownerId || snapshot.status.ownerId === this.world.status.ownerId)) return;
         this.watchedLive = true;
         this.world = snapshot;
         this.settleReminders(eng);
@@ -2022,7 +2025,7 @@ export class AppStore {
               this.syncBadge(wasOnboarding);
             }
             this.reconcileActivityHeartbeat();
-            this.scheduleSaveCachedWorld(snapshot);
+            if (snapshot.loaded) this.scheduleSaveCachedWorld(snapshot);
           }
           if (wasOnboarding && this.phase === 'Ready' && this.pendingNotificationParams !== null) {
             const pendingNotif = this.pendingNotificationParams;
@@ -3680,6 +3683,7 @@ export class AppStore {
         if (parsed.status && parsed.status.initialized && !parsed.status.signedOut) {
           parsed.status.relayConnected = false;
           parsed.loaded = false;
+          parsed.cached = true;
           parsed.pairings = [];
           parsed.activity = parsed.activity ?? null;
           this.world = parsed;
