@@ -8653,6 +8653,14 @@ describe("Harmony navigation and composer parity", () => {
     assert.doesNotMatch(build, /linearGradient|backgroundColor|hostedAccountInitial/);
   });
 
+  test("Sidebar scroll regions end above the pinned avatars with scrollable bottom space", () => {
+    const drawer = overview.split("this.renderSessionsFooter()")[1].split("Dedicated pinned bottom footer bar")[0];
+    assert.match(drawer, /\.layoutWeight\(1\)\s*\.clip\(true\)\s*\.contentEndOffset\(24\)/);
+    assert.ok(drawer.includes("RemindersView("));
+    const rail = overview.split("struct CompactRailView")[1].split("Pinned bottom 44x44 Account avatar")[0];
+    assert.match(rail, /Scroll\(\) \{[\s\S]*bottom: 24 \}\)[\s\S]*\.layoutWeight\(1\)\s*\.clip\(true\)/);
+  });
+
   test("Drawer and compact rail use transparent rows behind circular avatars", () => {
     const footer = overview.split("Dedicated pinned bottom footer bar")[1].split("if (this.actionMenuRow")[0];
     const rail = overview.split("Pinned bottom 44x44 Account avatar")[1];

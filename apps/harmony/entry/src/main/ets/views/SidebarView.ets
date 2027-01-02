@@ -1369,11 +1369,12 @@ export struct DrawerSidebarView {
               this.renderSessionsFooter()
             }
             .width('100%')
-            .padding({ bottom: 12 })
           }
         }
         .width('100%')
         .layoutWeight(1)
+        .clip(true)
+        .contentEndOffset(24)
         .cachedCount(6)
         .onScrollIndex((first: number, last: number) => {
           // The first ListItem holds navigation above the lazy session rows.
@@ -3038,11 +3039,12 @@ export struct CompactRailView {
           }
         }
         .width('100%')
-        .padding({ top: this.topInsetVp + 8, bottom: 12 })
+        .padding({ top: this.topInsetVp + 8, bottom: 24 })
         .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
       .layoutWeight(1)
+      .clip(true)
       .align(Alignment.Top)
       .scrollBar(BarState.Off)
 
