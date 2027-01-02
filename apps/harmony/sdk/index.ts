@@ -41,7 +41,6 @@ import {
 import {
   AgentProblem,
   AgentStatusSchema,
-  MachineProblemKind,
   StorageCleanupPhase,
   WorkspaceBlock,
   type NetworkProxyStatus,
@@ -82,7 +81,6 @@ import {
   type SessionEvent,
   type SessionProjection,
 } from "@hermesh/proto/session";
-import { teamState } from "@hermesh/core/team";
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
 import { evaluateMigrationTarget } from "@hermesh/core/migration";
 import { finishedTurns } from "@hermesh/core/unread";
@@ -354,14 +352,13 @@ import {
   buildUsageQueries,
   cleanClientDisplayLabel,
   computeAgentLimits,
+  computeEnvironmentCards,
   computeLinkMap,
   computeNextGuideStep,
-  computeOverviewNeeds,
-  arrivedNeed,
+  computeReminders,
   createPkcePair,
-  deckFrontIndex,
-  needLinkFocus,
   isPlainHttpAddress,
+  machineProblem,
   normalizeNetworkProxyUrl,
   parseHermeshDeepLink,
   parseProxyBypassEntries,
@@ -370,20 +367,25 @@ import {
   resolveConnectUrlFromWellKnown,
   resolveSenderLabel,
   splitWakeWebhookPaste,
+  withoutSolvedReminders,
   type AgentLimitBarDto,
   type AgentLimitCardDto,
+  type EnvironmentAgentDto,
+  type EnvironmentCardDto,
   type GuideStepDto,
   type LinkMapBezierDto,
   type LinkMapDto,
   type LinkMapEdgeDto,
   type LinkMapNodeDto,
-  type NeedCardDto,
-  type NeedLinkFocusDto,
+  type LinkFocusDto,
+  type MachineProblemDto,
   type NormalizedProxyUrlDto,
-  type OverviewNeedsOptionsDto,
   type ParsedDeepLinkDto,
   type PkcePairDto,
+  type PutOffReminderDto,
   type RelayConnectAddressDto,
+  type ReminderDto,
+  type ReminderOptionsDto,
   type UsageBucketDto,
   type UsageChoiceItemDto,
   type UsageFactDto,
@@ -464,13 +466,11 @@ import {
   projectOnMachine,
   projectRichSessionDetail,
   projectSessionSections,
-  projectUnreachableBanner,
   removedSharedSessionIds,
   selectModel,
   stateKnown,
   statusTitle,
   toggleInteractionMode,
-  unreachableMachines,
   withKnownState,
   buildSidePanelTab,
   closeSidePanelTab,
@@ -542,8 +542,6 @@ import {
   type ToolApprovalDetailDto,
   type ToolCallDetailDto,
   type TransientRetryDto,
-  type UnreachableBannerDto,
-  type UnreachableMachineItemDto,
   type WorkspaceDetailItemDto,
   type World,
 } from "./sessionsController.ts";
@@ -631,8 +629,6 @@ const SDK_SUPPLEMENTAL_STRINGS: Record<string, Record<string, string>> = {
     "Proxy URL must not contain a path or query": "Proxy URL must not contain a path or query",
     "Proxy URL must include a valid port (1–65535)": "Proxy URL must include a valid port (1–65535)",
     "Viewer": "Viewer",
-    "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.":
-      "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.",
   },
   "zh-Hans": {
     "Update Hermesh on this machine first": "请先更新这台电脑上的 Hermesh",
@@ -648,8 +644,6 @@ const SDK_SUPPLEMENTAL_STRINGS: Record<string, Record<string, string>> = {
     "Proxy URL must not contain a path or query": "代理地址不能包含路径或查询参数",
     "Proxy URL must include a valid port (1–65535)": "代理地址必须包含有效端口（1–65535）",
     "Viewer": "访客",
-    "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.":
-      "目前只有这台设备能批准。要是丢了，就得重新设置，把电脑和 Agent 都再配对一遍。",
   },
   ja: {
     "Update Hermesh on this machine first": "先にこのコンピュータの Hermesh を更新してください",
@@ -665,8 +659,6 @@ const SDK_SUPPLEMENTAL_STRINGS: Record<string, Record<string, string>> = {
     "Proxy URL must not contain a path or query": "プロキシ URL にパスやクエリを含めることはできません",
     "Proxy URL must include a valid port (1–65535)": "プロキシ URL には有効なポート番号（1〜65535）が必要です",
     "Viewer": "閲覧者",
-    "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.":
-      "現在、承認できるのはこのデバイスだけです。紛失すると最初から設定し直し、コンピュータやエージェントも再ペアリングする必要があります。",
   },
   ko: {
     "Update Hermesh on this machine first": "먼저 이 컴퓨터의 Hermesh를 업데이트하세요",
@@ -682,8 +674,6 @@ const SDK_SUPPLEMENTAL_STRINGS: Record<string, Record<string, string>> = {
     "Proxy URL must not contain a path or query": "프록시 URL에는 경로나 쿼리를 포함할 수 없습니다",
     "Proxy URL must include a valid port (1–65535)": "프록시 URL에는 유효한 포트(1–65535)가 포함되어야 합니다",
     "Viewer": "열람자",
-    "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.":
-      "현재 이 기기만 승인할 수 있습니다. 분실하면 처음부터 다시 설정하고 컴퓨터와 에이전트를 다시 페어링해야 합니다.",
   },
   de: {
     "Update Hermesh on this machine first": "Aktualisiere zuerst Hermesh auf diesem Computer",
@@ -699,8 +689,6 @@ const SDK_SUPPLEMENTAL_STRINGS: Record<string, Record<string, string>> = {
     "Proxy URL must not contain a path or query": "Die Proxy-URL darf keinen Pfad und keine Abfrage enthalten",
     "Proxy URL must include a valid port (1–65535)": "Die Proxy-URL muss einen gültigen Port (1–65535) enthalten",
     "Viewer": "Betrachter",
-    "Only this device can approve. If you lose it, you’ll set up again and pair your machines and agents again.":
-      "Nur dieses Gerät kann genehmigen. Wenn du es verlierst, musst du alles neu einrichten und deine Computer und Agenten erneut koppeln.",
   },
 };
 
@@ -962,7 +950,6 @@ export interface WorldSnapshotDto {
   loaded: boolean;
   workVersion: number;
   hasMoreSessions: boolean;
-  unreachableBanner: UnreachableBannerDto | null;
   sharingAvailable: boolean;
   accountName: string;
   accountEmail: string;
@@ -1393,15 +1380,6 @@ export interface NetworkProxyViewDto {
   hasPassword: boolean;
   bypassList: string[];
   detectedSystemUrl: string;
-}
-
-export interface MachineProblemDto {
-  kind: string;
-  used: number;
-  limit: number;
-  culprit: string;
-  culpritCount: number;
-  detail: string;
 }
 
 export interface ProviderMaintenanceDto {
@@ -2102,7 +2080,6 @@ export function createEmptyWorldSnapshot(): WorldSnapshotDto {
     loaded: false,
     workVersion: 0,
     hasMoreSessions: false,
-    unreachableBanner: null,
     sharingAvailable: false,
     accountName: "",
     accountEmail: "",
@@ -2398,23 +2375,6 @@ function mapPublishedSessionDto(page: PublishedSession | undefined, world: World
     asks: asksOf(page).map(mapPublishedViewerDto),
     viewers: addedTo(page).map(mapPublishedViewerDto),
   };
-}
-
-function mapMachineProblemKind(kind: MachineProblemKind): string {
-  switch (kind) {
-    case MachineProblemKind.PROCESSES:
-      return "processes";
-    case MachineProblemKind.DISK:
-      return "disk";
-    case MachineProblemKind.FILES:
-      return "files";
-    case MachineProblemKind.SHELL_PATH:
-      return "shell_path";
-    case MachineProblemKind.DATA_MOVE:
-      return "data_move";
-    case MachineProblemKind.UNSPECIFIED:
-      return "";
-  }
 }
 
 function mapAgentProblemKind(problem: AgentProblem): string {
@@ -2781,7 +2741,6 @@ export class HermeshEngine {
       loaded: this.worldState.loaded,
       workVersion: this.worldState.workVersion,
       hasMoreSessions: this.worldState.next !== undefined,
-      unreachableBanner: projectUnreachableBanner(this.worldState.machines),
       sharingAvailable: this.worldState.sharing?.available === true,
       accountName: this.worldState.sharing?.accountName ?? "",
       accountEmail: this.worldState.sharing?.accountEmail ?? "",
@@ -3167,17 +3126,18 @@ export class HermeshEngine {
     }
   }
 
-  // --- Overview, Guide, LinkMap & UsageLimits ---
+  // --- Reminders, Environment Cards, Guide, LinkMap & UsageLimits ---
 
-  getOverviewNeeds(opts: OverviewNeedsOptionsDto): NeedCardDto[] {
-    return computeOverviewNeeds(this.worldState, opts);
+  getReminders(opts: ReminderOptionsDto): ReminderDto[] {
+    return computeReminders(this.worldState, opts);
   }
 
-  overviewSessions(running: boolean): SessionCardDto[] {
-    const team = teamState(withKnownState(this.worldState.sessions, this.worldState.machines), 0);
-    const names = this.machineNames();
-    const unread = this.readTracker.unreadIds(this.worldState.sessions);
-    return (running ? team.running : team.finished.slice(0, 3)).map((s) => mapSession(s, names, unread));
+  withoutSolvedReminders(putOff: PutOffReminderDto[]): PutOffReminderDto[] {
+    return withoutSolvedReminders(putOff, this.worldState, Date.now());
+  }
+
+  getEnvironmentCards(): EnvironmentCardDto[] {
+    return computeEnvironmentCards(this.worldState, Date.now());
   }
 
   getNextGuideStep(): GuideStepDto | null {
@@ -3187,14 +3147,10 @@ export class HermeshEngine {
   getLinkMap(
     widthVp: number,
     pickedNodeId: string,
-    focus: NeedLinkFocusDto | null = null,
+    focus: LinkFocusDto | null = null,
     dipped: boolean = false,
   ): LinkMapDto {
     return computeLinkMap(this.worldState, widthVp, pickedNodeId, focus, dipped);
-  }
-
-  getNeedLinkFocus(need: NeedCardDto | null): NeedLinkFocusDto {
-    return needLinkFocus(need, this.worldState);
   }
 
   /** Records the sessions currently visible so Git refreshes prioritize them. */
@@ -5717,14 +5673,7 @@ export class HermeshEngine {
       updatePhase: st?.update?.phase ?? "",
       updateError: st?.update?.error ?? "",
       defaultProxy: mapNetworkProxyView(st?.networkProxy, false),
-      problems: (st?.problems ?? []).map((p) => ({
-        kind: mapMachineProblemKind(p.kind),
-        used: Number(p.used),
-        limit: Number(p.limit),
-        culprit: p.culprit,
-        culpritCount: p.culpritCount,
-        detail: p.detail,
-      })),
+      problems: (st?.problems ?? []).map((p) => machineProblem(p, m.machineName || st?.name || m.machineId.slice(0, 12))),
       providers,
       providerMaintenance,
       providerOperations,
@@ -6538,11 +6487,10 @@ export {
   stateKnown,
   statusTitle,
   toggleInteractionMode,
-  unreachableMachines,
   withKnownState,
   withReasoning,
   groupChangesByRepo,
-  // Deep Links, PKCE, Proxy, Wake & Overview Pure Projections
+  // Deep Links, PKCE, Proxy, Wake, Reminders & Environments Pure Projections
   parseHermeshDeepLink,
   createPkcePair,
   buildHostedLoginUrl,
@@ -6555,10 +6503,9 @@ export {
   splitWakeWebhookPaste,
   cleanClientDisplayLabel,
   resolveSenderLabel,
-  computeOverviewNeeds,
-  arrivedNeed,
-  deckFrontIndex,
-  needLinkFocus,
+  computeReminders,
+  withoutSolvedReminders,
+  computeEnvironmentCards,
   computeNextGuideStep,
   computeLinkMap,
   computeAgentLimits,
@@ -6665,8 +6612,6 @@ export {
   type TodoSpineWindow,
   type ChangedFileEntry,
   type ChangedRepoGroup,
-  type UnreachableMachineItemDto,
-  type UnreachableBannerDto,
   type SessionListOptionsDto,
   type SessionSearchFilterDto,
   buildSidePanelTab,
@@ -6739,8 +6684,12 @@ export {
   type RelayConnectAddressDto,
   type NormalizedProxyUrlDto,
   type WakeWebhookPartsDto,
-  type NeedCardDto,
-  type OverviewNeedsOptionsDto,
+  type MachineProblemDto,
+  type PutOffReminderDto,
+  type ReminderOptionsDto,
+  type ReminderDto,
+  type EnvironmentAgentDto,
+  type EnvironmentCardDto,
   type GuideStepDto,
   type LinkMapBezierDto,
   type LinkMapNodeDto,

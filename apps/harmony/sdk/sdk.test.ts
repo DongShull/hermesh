@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import {
   AdminCommandSchema,
@@ -48,6 +48,7 @@ import {
   HerDownloadResponseSchema,
   HerOpenRequestSchema,
   HerSendResponseSchema,
+  InviteForMeSchema,
   MachineSchema,
   MaintainProviderRequestSchema,
   SetHerCommandConnectorResponseSchema,
@@ -64,12 +65,15 @@ import {
   TurnCountSchema,
   WorkGroupSchema,
   SharedSessionSchema,
+  SharePersonSchema,
+  ShareRequestSchema,
   SharingSchema,
   SigningRequestSchema,
+  TunnelHealthSchema,
   WatchResponseSchema,
   type SigningRequest,
 } from "@hermesh/proto/local";
-import { PublishedSessionSchema, PublishMode } from "@hermesh/proto/publish";
+import { PublishedSessionSchema, PublishMode, PublishedViewerState } from "@hermesh/proto/publish";
 import {
   ClipboardSchema,
   FormatSchema,
@@ -143,6 +147,7 @@ import {
   AgentStatusSchema,
   HerStatusSchema,
   ListFoldersResponseSchema,
+  MachineProblemKind,
   MachineStatusSchema,
   ScreenStatusSchema,
 } from "@hermesh/proto/machine";
@@ -247,7 +252,8 @@ import {
   computeAgentLimits,
   AgentLimitsController,
   type AgentQuotaDto,
-  computeOverviewNeeds,
+  computeEnvironmentCards,
+  computeReminders,
   createPkcePair,
   herCacheFilePath,
   herFilePreviewKind,
@@ -299,9 +305,6 @@ import {
   EnvironmentOrderStabilizer,
   environmentSortTierRank,
   resolveEnvironmentConnectionState,
-  deckFrontIndex,
-  arrivedNeed,
-  needLinkFocus,
   computeLinkMap,
   codingAgentTitle,
   parseRelayConnectAddress,
@@ -326,11 +329,15 @@ import {
   useLanguage,
   mailLocale,
   verificationCode,
+  withoutSolvedReminders,
   type FfiTransport,
   type MigrationProgressDto,
   type NoticeCryptoProvider,
+  type PutOffReminderDto,
   type SigningBatchDto,
 } from "./index.ts";
+import { teamState } from "@hermesh/core/team";
+import type { World } from "@hermesh/core/world";
 import { projectRichSessionDetail, projectSessionSections } from "./sessionsController.ts";
 import { SIGNING_TYPES, matchesSigningExpectation } from "./signingPreview.ts";
 import { emailErrorText, inviteErrorText, publishErrorText } from "./shareErrors.ts";
@@ -1253,8 +1260,6 @@ describe("HermeshEngine Incremental applyWatch & Signer Cancel/DeleteRootKey", (
       assert.equal(snap1.accountName, "Yi");
       assert.equal(snap1.publishedAvailable, true);
       assert.equal(snap1.status.consoleUrl, "https://hermesh.io");
-      assert.ok(snap1.unreachableBanner !== null);
-      assert.equal(snap1.unreachableBanner?.count, 1);
 
       // 2. Incremental WatchResponse removing single project, pairing, device, grant, machine, and session
       // while leaving existing non-removed items intact!
@@ -1296,7 +1301,6 @@ describe("HermeshEngine Incremental applyWatch & Signer Cancel/DeleteRootKey", (
         snap2.sessions.map((s) => s.sessionId),
         ["s1"],
       );
-      assert.equal(snap2.unreachableBanner, null);
 
       // 3. Verify signing batch cancel + deleteRootKey handling
       const receivedBatches: SigningBatchDto[] = [];
@@ -1358,8 +1362,123 @@ describe("HermeshEngine Incremental applyWatch & Signer Cancel/DeleteRootKey", (
   });
 });
 
+describe("The menu's reminders and the environments' cards (docs/environments.md)", () => {
+  const nowMs = 1_800_000_000_000;
+  const at = (sec: number) => create(TimestampSchema, { seconds: BigInt(sec) });
+  /** Online, with these problems (a disk's has 1.6 GB left) and what else its status says. */
+  const machine = (id: string, problems: MachineProblemKind[], status: MessageInitShape<typeof MachineStatusSchema> = {}) =>
+    create(MachineSchema, {
+      machineId: id,
+      machineName: id,
+      online: true,
+      status: { problems: problems.map((kind) => ({ kind, used: 1_717_986_918n })), ...status },
+    });
+  const world = (more: Partial<World>): World => ({ ...emptyWorld, loaded: true, status: create(GetStatusResponseSchema, { relayConnected: true }), ...more });
+  const quiet = { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false, putOff: [], nowMs };
+
+  test("reminders come in order of urgency, and no session is among them", () => {
+    loadAllSyncedStringTables();
+    useLanguage(["en"]);
+    const all = computeReminders(
+      world({
+        machines: [
+          machine("m1", [MachineProblemKind.DISK, MachineProblemKind.FILES]),
+          { ...machine("gone", [MachineProblemKind.DISK]), online: false },
+        ],
+        pairings: [create(PairingDetailsSchema, { code: "482913", verificationCode: "7H4K-9M2P-3X8Q", kind: PairingKind.CLIENT, label: "Claude" })],
+        sessions: [create(SessionSchema, { sessionId: "s1", machineId: "m1", title: "Add a welcome page", status: SessionStatus.WAITING_INPUT })],
+        sharing: create(SharingSchema, {
+          requests: [
+            create(ShareRequestSchema, { offerId: "o1", here: true, sessionId: "s1", machineId: "m1", requester: create(SharePersonSchema, { name: "Lin Chen" }) }),
+            create(ShareRequestSchema, { offerId: "elsewhere", here: false }),
+          ],
+          invitesForMe: [create(InviteForMeSchema, { offerId: "o2", link: "hermesh://share?x", sharer: create(SharePersonSchema, { name: "Ada" }) })],
+        }),
+        published: create(PublishedSessionsSchema, { sessions: [{ sessionId: "s1", machineId: "m1", mode: PublishMode.PEOPLE, viewers: [{ viewerId: "v1", name: "Kim", state: PublishedViewerState.ASKED }] }] }),
+        clients: [
+          create(ClientSchema, { clientId: "c1", grantId: "g1", label: "Cursor", expiresAt: at(nowMs / 1000 + 5 * 86_400 + 60) }),
+          create(ClientSchema, { clientId: "c2", grantId: "g2", label: "Later", expiresAt: at(nowMs / 1000 + 8 * 86_400) }),
+          create(ClientSchema, { clientId: "c3", grantId: "g3", label: "Gone", expiresAt: at(nowMs / 1000 + 60), revoked: true }),
+        ],
+        devices: [create(DeviceSchema, { keyId: "k1", thisDevice: true })],
+      }),
+      { guideState: "later", notificationsAllowed: false, hideSecondDevice: false, isDemo: false, putOff: [], nowMs },
+    );
+    // Nothing of a machine that is offline.
+    assert.deepEqual(
+      all.map((r) => r.id),
+      ["pairing:482913", "problem:m1:2", "problem:m1:3", "share:o1", "page:v1", "invite:o2", `grant:g1:${nowMs / 1000 + 5 * 86_400 + 60}`, "guide", "her", "notifications", "device"],
+    );
+    const [pairing, disk, , share, page, invite, grant] = all;
+    assert.deepEqual([pairing.detail, pairing.code, pairing.later], ["Verification code 7H4K-9M2P-3X8Q", "7H4K-9M2P-3X8Q", "Skipped for now. Never approve unless the verification codes match."]);
+    assert.deepEqual([disk.title, disk.detail, disk.tone, disk.machineId], ["m1’s disk is nearly full", "Only 1.6 GB left", "orange", "m1"]);
+    assert.deepEqual([share.detail, share.sessionId, page.detail, page.sessionId, invite.shareLink], ["Add a welcome page", "s1", "Add a welcome page", "s1", "hermesh://share?x"]);
+    assert.deepEqual([grant.title, grant.detail, grant.grantId], ["Access for “Cursor”", "Expires in 5 days", "g1"]);
+    for (const r of all) assert.ok(r.title && r.action && r.later && r.symbol, r.id);
+  });
+
+  test("a closed reminder stays away, and a grant renewed is told of again", () => {
+    const left = (putOff: PutOffReminderDto[], end = nowMs / 1000) =>
+      computeReminders(
+        world({ machines: [machine("m1", [MachineProblemKind.DISK])], clients: [create(ClientSchema, { clientId: "c1", grantId: "g1", label: "Cursor", expiresAt: at(end) })] }),
+        { ...quiet, putOff },
+      ).map((r) => r.id);
+    const closed = (...ids: string[]) => ids.map((id) => ({ id, atSec: nowMs / 1000 }));
+    assert.equal(left([]).length, 3);
+    assert.deepEqual(left(closed("problem:m1:2", "her")), [`grant:g1:${nowMs / 1000}`]);
+    const renewed = nowMs / 1000 + 6 * 86_400;
+    assert.ok(left(closed(`grant:g1:${nowMs / 1000}`), renewed).includes(`grant:g1:${renewed}`));
+  });
+
+  test("a solved problem is told of again when it returns", () => {
+    const closed = ["problem:m1:2", "problem:m2:2", "problem:m3:2", "problem:m4:2", "her"].map((id) => ({ id, atSec: nowMs / 1000 }));
+    const now = world({
+      machines: [
+        machine("m1", [MachineProblemKind.FILES]),
+        machine("m2", [MachineProblemKind.DISK]),
+        { ...machine("m3", []), status: undefined },
+        { ...machine("m4", []), online: false },
+      ],
+    });
+    const later = nowMs + 86_400_000;
+    assert.deepEqual(withoutSolvedReminders(closed, now, later - 60_000), closed, "not within a day: it may come and go by the minute");
+    assert.deepEqual(withoutSolvedReminders(closed, now, later).map((x) => x.id), ["problem:m2:2", "problem:m3:2", "problem:m4:2", "her"], "only the one known to be over");
+  });
+
+  test("an environment's card says how it stands, what it runs, and how it is reached", () => {
+    loadAllSyncedStringTables();
+    useLanguage(["en"]);
+    const tunnel = (path: string, rttMs = 0) => create(TunnelHealthSchema, { phase: "ready", path, rttMs });
+    const agents = [
+      { name: "claude", available: true, loggedIn: true },
+      { name: "codex", available: true, loggedIn: false },
+      { name: "goose", available: false },
+      { name: "qwen", available: true, loggedIn: true, disabled: true },
+    ];
+    const cards = computeEnvironmentCards(
+      world({
+        machines: [
+          { ...machine("Tower", []), online: false, status: undefined, lastSeen: at(nowMs / 1000 - 720) },
+          { ...machine("MacBook Pro", [MachineProblemKind.DISK], { agents, diskFreeBytes: 1_717_986_918n, runningSessions: 1, her: { enabled: true } }), tunnel: tunnel("quic_lan", 3) },
+          { ...machine("Studio", [], { diskFreeBytes: 442_381_631_488n }), tunnel: tunnel("relay") },
+          { ...machine("Far", []), unreachable: "timeout" },
+        ],
+        sessions: ["a", "b"].map((id) => create(SessionSchema, { sessionId: id, machineId: "MacBook Pro", status: SessionStatus.RUNNING })),
+        devices: [create(DeviceSchema, { keyId: "k1", machineId: "Studio" })],
+      }),
+      nowMs,
+    );
+    assert.deepEqual(cards.map((c) => c.name), ["MacBook Pro", "Studio", "Far", "Tower"], "those online first");
+    const [mac, studio, far, tower] = cards;
+    assert.deepEqual([mac.problem, mac.state, mac.reach, mac.diskFree, mac.diskLow, mac.her, mac.atWork], ["Disk nearly full", "2 running", "Direct LAN · 3 ms", "1.6 GB free", true, true, false]);
+    assert.deepEqual(mac.agents, [{ id: "claude", loggedIn: true }, { id: "codex", loggedIn: false }]);
+    assert.deepEqual([studio.state, studio.reach, studio.diskFree, studio.trusted], ["Online", "Relay", "412 GB free", true]);
+    assert.deepEqual([far.state, tower.state, tower.reach, tower.diskFree], ["Not responding", "Last online 12 min ago", "", ""]);
+  });
+});
+
 describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
-  test("covers Overview, LinkMap, Usage, Sessions, RichDetail, Migration, Environments & HerController", async () => {
+  test("covers Reminders, LinkMap, Usage, Sessions, RichDetail, Migration, Environments & HerController", async () => {
     loadAllSyncedStringTables();
     useLanguage(["en"]);
     const engine = HermeshEngine.createDemo();
@@ -1377,15 +1496,10 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
       assert.equal(world.machines.length, 2);
       assert.ok(world.sessions.length >= 2);
 
-      // 1. Overview Needs, Guide, LinkMap, Limits & UsageView
-      const needs = engine.getOverviewNeeds({
-        guideState: "later",
-        notificationsAllowed: true,
-        hideSecondDevice: true,
-        isDemo: true,
-      });
-      assert.ok(needs.length >= 1);
-      assert.ok(needs.some((n) => n.kind === "question" || n.kind === "pairing"));
+      // 1. Reminders, Environment Cards, Guide, LinkMap, Limits & UsageView
+      const listed = engine.getReminders({ guideState: "later", notificationsAllowed: false, hideSecondDevice: false, isDemo: true, putOff: [] });
+      assert.deepEqual(listed.map((r) => r.id), ["demo", "pairing:482913", "share:offer-sam", "page:viewer-kai", "invite:offer-mo"]);
+      assert.deepEqual(engine.getEnvironmentCards().map((c) => c.name), ["Linux Studio", "Mac mini"]);
 
       const linkMap = engine.getLinkMap(390, "");
       assert.equal(linkMap.widthVp, 390);
@@ -1663,18 +1777,13 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
     }
   });
 
-  test("covers parity fixes: pre-load needs, dotTone/prominent, limits, status mapping, search archive, fork, plan review & 5-lang Demo", async () => {
+  test("covers parity fixes: pre-load reminders, limits, status mapping, search archive, fork, plan review & 5-lang Demo", async () => {
     loadAllSyncedStringTables();
     useLanguage(["en"]);
 
     // 1. Pre-watch empty world never flashes "Her isn't on"
     assert.deepEqual(
-      computeOverviewNeeds(emptyWorld, {
-        guideState: "done",
-        notificationsAllowed: true,
-        hideSecondDevice: true,
-        isDemo: false,
-      }),
+      computeReminders(emptyWorld, { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false, putOff: [] }),
       [],
     );
 
@@ -1855,21 +1964,6 @@ describe("DemoService & HermeshEngine Full P2-P8 Facade Coverage", () => {
 
       const bgCard = snap.sessions.find((s) => s.sessionId === "s-bg-idle")!;
       assert.equal(bgCard.status, "running");
-
-      // NeedCard dotTone, prominent, and listLine detail
-      const needs = eng.getOverviewNeeds({
-        guideState: "done",
-        notificationsAllowed: true,
-        hideSecondDevice: true,
-        isDemo: true,
-      });
-      const pairNeed = needs.find((n) => n.kind === "pairing")!;
-      assert.equal(pairNeed.dotTone, "neutral");
-      assert.equal(pairNeed.prominent, true);
-      const failNeed = needs.find((n) => n.kind === "failed")!;
-      assert.equal(failNeed.dotTone, "red");
-      assert.equal(failNeed.prominent, false);
-      assert.equal(failNeed.detail, "api · Studio");
 
       // Session sections: alwaysActive, includeEmptyMachines for machine grouping, and subtitle format
       const machineSections = eng.getSessionSections(
@@ -2164,7 +2258,7 @@ describe("Drawer session tree", () => {
   });
 
   test("drawer child rows and Show more do not size a tree line against the scroll viewport", () => {
-    const source = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    const source = fs.readFileSync(path.join(etsRootDir, "views/SidebarView.ets"), "utf8");
     for (const builder of ["renderSessionTreeRow", "renderShowMoreRow"]) {
       const body = source.split("  " + builder + "(")[1]?.split("  @Builder")[0];
       assert.ok(body, builder);
@@ -2173,7 +2267,7 @@ describe("Drawer session tree", () => {
   });
 });
 
-describe("Overview and side chat parity", () => {
+describe("Sidebar and side chat parity", () => {
   async function demo() {
     const engine = HermeshEngine.createDemo();
     await new Promise<void>((resolve) => engine.startWatching((w) => {
@@ -2539,15 +2633,13 @@ describe("Multi-Her conversation routing & isolation", () => {
   });
 
   test("UI entrypoints route Her sessions by sessionId instead of hijacking to openRoot('Her')", () => {
-    const overview = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    const overview = fs.readFileSync(path.join(etsRootDir, "views/SidebarView.ets"), "utf8");
     const openTreeBody = overview.split("  private openTreeRow(")[1]?.split("  private ")[0] ?? "";
     assert.ok(openTreeBody);
     assert.doesNotMatch(openTreeBody, /openRoot\(['"]Her['"]\)/);
 
-    const hub = fs.readFileSync(path.join(etsRootDir, "views/SessionsHubAndNewView.ets"), "utf8");
-    const handleRowBody = hub.split("  private handleRowTap(")[1]?.split("  private ")[0] ?? "";
-    assert.ok(handleRowBody);
-    assert.doesNotMatch(handleRowBody, /openRoot\(['"]Her['"]\)/);
+    const hub = fs.readFileSync(path.join(etsRootDir, "views/NewSessionView.ets"), "utf8");
+    assert.match(openTreeBody, /openSessionById\(row.sessionId, row.machineId/);
     const openHitBody = hub.split("  private openHit(")[1]?.split("  private ")[0] ?? "";
     assert.ok(openHitBody);
     assert.doesNotMatch(openHitBody, /openRoot\(['"]Her['"]\)/);
@@ -2685,15 +2777,12 @@ describe("Session list loading performance safeguards", () => {
     assert.match(push, /pushSetupInFlight/);
     assert.match(push, /lastRegisteredToken/);
 
-    const overview = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    const overview = fs.readFileSync(path.join(etsRootDir, "views/SidebarView.ets"), "utf8");
     assert.match(overview, /LazyForEach\(\s*this\.drawerDataSource/);
-    const timerBody = overview.split("  private startLiveTimers()")[1]?.split("  private clampDeck")[0] ?? "";
-    assert.ok(timerBody);
-    assert.doesNotMatch(timerBody, /this\.runningSessions\(/);
-    assert.doesNotMatch(timerBody, /this\.currentLinkMap\(/);
-
-    const hub = fs.readFileSync(path.join(etsRootDir, "views/SessionsHubAndNewView.ets"), "utf8");
-    assert.match(hub, /LazyForEach\(\s*this\.hubDataSource/);
+    const environments = fs.readFileSync(path.join(etsRootDir, "views/EnvironmentsPane.ets"), "utf8");
+    const timer = environments.split("private ensureCometTimer()")[1]?.split("\n  }")[0] ?? "";
+    assert.match(timer, /this.drawLinkMapCanvas/);
+    assert.doesNotMatch(timer, /getLinkMap|refreshMap/);
   });
 });
 
@@ -3159,9 +3248,9 @@ describe("Session detail speed, native SymbolGlyph & parity regressions", () => 
     // Verify all 47 accessibilityDescription misuses on icon buttons were replaced with accessibilityText
     for (const file of [
       "views/EnvironmentsGrantsAccountView.ets",
-      "views/OverviewAndSessionsView.ets",
+      "views/SidebarView.ets",
       "views/SessionMigrationAndShareSheets.ets",
-      "views/SessionsHubAndNewView.ets",
+      "views/NewSessionView.ets",
     ]) {
       const src = fs.readFileSync(path.join(etsRootDir, file), "utf8");
       assert.doesNotMatch(src, /\.accessibilityDescription\(/, file);
@@ -4393,7 +4482,7 @@ describe("High-Priority Group A: Push, Presence, Badge, App Linking & PasteButto
     assert.equal(computeActivityAlerts(true, true, true, false, true), false);
     assert.equal(computeActivityAlerts(true, true, true, true, false), false);
 
-    // 3. computeOverviewNeeds emits onlyInUse card iff relay supports activity, Mac device exists, OS notifications on, not told & not already on
+    // 3. computeReminders emits onlyInUse card iff relay supports activity, Mac device exists, OS notifications on, not told & not already on
     const baseWorld = {
       ...emptyWorld,
       loaded: true,
@@ -4403,54 +4492,54 @@ describe("High-Priority Group A: Push, Presence, Badge, App Linking & PasteButto
         create(DeviceSchema, { keyId: "mac-1", thisDevice: false, platform: "macos" }),
       ],
     };
-    const cardsShown = computeOverviewNeeds(baseWorld, {
+    const cardsShown = computeReminders(baseWorld, {
       guideState: "done",
       notificationsAllowed: true,
       hideSecondDevice: true,
-      isDemo: false,
+      isDemo: false, putOff: [],
       onlyInUseTold: false,
       onlyInUseEnabled: false,
       deviceLabel: "Phone",
     });
     const onlyCard = cardsShown.find((c) => c.kind === "onlyInUse");
-    assert.ok(onlyCard, "onlyInUse overview card must be emitted when Mac exists and relay supports activity");
-    assert.equal(onlyCard.primaryActionLabel, L("Take a Look"));
-    assert.equal(onlyCard.secondaryActionLabel, L("No Thanks"));
+    assert.ok(onlyCard, "onlyInUse reminder must be emitted when Mac exists and relay supports activity");
+    assert.equal(onlyCard.action, L("Take a Look"));
+    assert.equal(onlyCard.later, L("You can find it later in Settings"));
 
     // Suppressed if already told, already enabled, notifications off, demo, no Mac, or relay lacks activity
     assert.equal(
-      computeOverviewNeeds(baseWorld, {
+      computeReminders(baseWorld, {
         guideState: "done",
         notificationsAllowed: true,
         hideSecondDevice: true,
-        isDemo: false,
+        isDemo: false, putOff: [],
         onlyInUseTold: true,
         onlyInUseEnabled: false,
       }).some((c) => c.kind === "onlyInUse"),
       false,
     );
     assert.equal(
-      computeOverviewNeeds(baseWorld, {
+      computeReminders(baseWorld, {
         guideState: "done",
         notificationsAllowed: true,
         hideSecondDevice: true,
-        isDemo: false,
+        isDemo: false, putOff: [],
         onlyInUseTold: false,
         onlyInUseEnabled: true,
       }).some((c) => c.kind === "onlyInUse"),
       false,
     );
     assert.equal(
-      computeOverviewNeeds(
+      computeReminders(
         { ...baseWorld, activity: undefined },
-        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false },
+        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false, putOff: [] },
       ).some((c) => c.kind === "onlyInUse"),
       false,
     );
     assert.equal(
-      computeOverviewNeeds(
+      computeReminders(
         { ...baseWorld, devices: [create(DeviceSchema, { keyId: "phone-1", thisDevice: true, platform: "harmonyos" })] },
-        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false },
+        { guideState: "done", notificationsAllowed: true, hideSecondDevice: true, isDemo: false, putOff: [] },
       ).some((c) => c.kind === "onlyInUse"),
       false,
     );
@@ -4469,11 +4558,11 @@ describe("High-Priority Group A: Push, Presence, Badge, App Linking & PasteButto
     assert.ok(accountSrc.includes("if (this.activitySupported || this.prefs.onlyInUse)"));
     assert.ok(accountSrc.includes("this.onlyInUseToggleOn = this.prefs.onlyInUse;"));
 
-    // 6. OverviewAndSessionsView passes onlyInUse options and handles card actions
-    const overviewSrc = fs.readFileSync(path.join(etsRootDir, "views/OverviewAndSessionsView.ets"), "utf8");
+    // 6. RemindersView passes onlyInUse options and handles card actions
+    const overviewSrc = fs.readFileSync(path.join(etsRootDir, "views/RemindersView.ets"), "utf8");
     assert.ok(overviewSrc.includes("onlyInUseTold:"));
     assert.ok(overviewSrc.includes("onlyInUseEnabled:"));
-    assert.ok(overviewSrc.includes("card.kind === 'onlyInUse'"));
+    assert.ok(overviewSrc.includes("r.kind === 'onlyInUse'"));
   });
 
   test("Item 4: unified SHA-256 notification IDs, structured delivery retraction (Her botId & pairing tag fixes), desktop badge sync, and push cache invalidation", () => {
@@ -4803,8 +4892,8 @@ describe("Harmony signing and hosted agent identity", () => {
 
 describe("Harmony navigation, project groups and environment maintenance", () => {
   const view = (name: string) => fs.readFileSync(path.join(etsRootDir, "views", name + ".ets"), "utf8");
-  const hub = view("SessionsHubAndNewView");
-  const drawer = view("OverviewAndSessionsView");
+  const hub = view("NewSessionView");
+  const drawer = view("SidebarView");
   const env = view("EnvironmentsGrantsAccountView");
   const sheets = view("AccountSettingsAndSheetsView");
   const her = view("HerSubPagesView");
@@ -4836,10 +4925,8 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
     assert.deepEqual(JSON.parse(model.order), { "machine:m": ["b", "a"] });
     model.dropSession("a", { grouping: "machine", id: "machine:m2", key: "m2", rows }, "b");
     assert.equal(model.destination, "m2");
-    for (const page of [hub, drawer]) {
-      assert.match(page, /sec\.key === m\.machineId/);
-      assert.match(page, /toggleSectionCollapsed\(sec\.id\)/);
-    }
+    assert.match(drawer, /sec\.key === m\.machineId/);
+    assert.match(drawer, /toggleSectionCollapsed\(sec\.id\)/);
     assert.match(drawer, /findMachineById\(sec\.key\)/);
   });
 
@@ -4879,8 +4966,8 @@ describe("Harmony navigation, project groups and environment maintenance", () =>
   });
 
   test("12. machine menus, session actions, deletion consequences and archive choices are shared", () => {
+    assert.match(drawer, /MachineMenuItems\(this.sectionMachine\(sec\)!, true/);
     for (const page of [hub, drawer]) {
-      assert.match(page, /MachineMenuItems\(m, true/);
       assert.match(page, /SessionActions\(\{/);
       assert.match(page, /sessionDeleteMessage\(/);
     }
@@ -6361,18 +6448,9 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
     assert.deepEqual(stillLocked.orderedIds, ["z", "a"]);
     assert.equal(stillLocked.nextDeadlineMs, null);
 
-    const hub = read("views/SessionsHubAndNewView.ets");
-    assert.ok(hub.includes("new EnvironmentOrderStabilizer()"));
-    assert.ok(hub.includes("environmentSortTierRank"));
-    assert.ok(hub.includes("AppStore.instance.environmentConnection(m)"));
-    assert.ok(hub.includes("refreshEnvironmentOrder"));
-    assert.ok(hub.includes("connectionState: this.machineConnectionState(m)"));
-    assert.ok(hub.includes("row.status === 'unknown'"));
-    assert.ok(hub.includes("wifi.exclamationmark"));
-    assert.ok(hub.includes("wifi.slash"));
-    assert.ok(hub.includes("icloud.slash"));
-    assert.ok(hub.includes("No network connection"));
-    assert.ok(hub.includes("Reset Custom Order"));
+    const pane = read("views/EnvironmentsPane.ets");
+    assert.match(pane, /getEnvironmentCards\(\)/);
+    assert.match(pane, /Text\(this.card.state\)/);
     const theme = read("design/Theme.ets");
     assert.ok(theme.includes("@Prop connectionState: string = ''"));
     assert.ok(theme.includes("state === 'unreachable'"));
@@ -6380,22 +6458,10 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
     assert.ok(theme.includes("state === 'slow' || state === 'paused'"));
   });
 
-  test("8b. NeedsDeck keeps front by ID, auto-fronts arrivals, dips LinkMap, and resets custom order", () => {
-    const need = (id: string, kind: string, sessionId: string = "") =>
-      ({ id, kind, sessionId }) as unknown as Parameters<typeof arrivedNeed>[0][number];
-    const needs = [need("q:1", "question", "s1"), need("p:2", "pairing"), need("guide", "guide")];
-    assert.equal(deckFrontIndex(needs, "p:2", 0), 1);
-    assert.equal(deckFrontIndex(needs, "gone", 9), 2);
-    assert.equal(deckFrontIndex(needs, "gone", -5), 0);
-    assert.equal(deckFrontIndex([], "", 0), 0);
-    assert.equal(arrivedNeed(needs, ["q:1", "p:2", "guide"]), null);
-    const arrived = arrivedNeed(needs, ["q:1", "guide"]);
-    assert.equal(arrived?.id, "p:2");
-    // Only waiting kinds auto-front: failed/guide/expiring do not steal the deck.
-    const onlyNonArriving = [need("f:1", "failed", "s1"), need("guide", "guide"), need("g:1", "expiring")];
-    assert.equal(arrivedNeed(onlyNonArriving, ["f:1"]), null);
-    const newInvite = arrivedNeed([need("si:9", "shareInvite"), ...needs], ["q:1", "p:2", "guide"]);
-    assert.equal(newInvite?.id, "si:9");
+  test("8b. sidebar reminders collapse to the first ID, environment links follow selection and custom order resets", () => {
+    const reminders = read("views/RemindersView.ets");
+    assert.match(reminders, /this.opened \? this.reminders : this.reminders.slice\(0, 1\)/);
+    assert.match(reminders, /this.known.set\(r.id, r\)/);
 
     const nowSec = BigInt(Math.floor(Date.now() / 1000));
     const world = {
@@ -6413,13 +6479,7 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
         updatedAt: create(TimestampSchema, { seconds: nowSec }),
       })],
     };
-    const focus = needLinkFocus(need("q:1", "question", "s1"), world);
-    assert.deepEqual(focus.nodes, ["s:c1", "e:m1"]);
-    assert.equal(focus.line, "s:c1|e:m1");
-    const expiringFocus = needLinkFocus({ id: "g:g1", kind: "expiring", grantId: "g1", sessionId: "" } as unknown as Parameters<typeof needLinkFocus>[0], world);
-    assert.deepEqual(expiringFocus.nodes, ["s:c1"]);
-    assert.equal(expiringFocus.line, "");
-    assert.deepEqual(needLinkFocus(need("guide", "guide"), world), { nodes: [], line: "" });
+    const focus = { nodes: ["s:c1", "e:m1"], line: "s:c1|e:m1" };
 
     const normal = computeLinkMap(world, 340, "", focus, false);
     const focusedDip = computeLinkMap(world, 340, "", focus, true);
@@ -6434,32 +6494,22 @@ describe("High-Priority Group G: mid-priority gaps 1-8 regression contracts", ()
     assert.equal(otherDip.nodes.find((n) => n.id === "s:c1")!.activeSegmentOpacity, 0.2);
     assert.equal(otherDip.edges[0]!.cometVisible, false);
 
-    const overview = read("views/OverviewAndSessionsView.ets");
-    assert.ok(overview.includes("arrivedNeed(needs, before)"));
-    assert.ok(overview.includes("deckFrontIndex(needs, this.deckFrontId, this.deckIndex)"));
-    assert.ok(overview.includes("this.selectDeckFront(needs[idx].id, idx)"));
-    assert.ok(overview.includes("triggerLinkMapDip()"));
-    assert.ok(overview.includes("}, 900);"));
-    assert.ok(overview.includes("eng.getNeedLinkFocus(this.currentDeckNeed())"));
-    assert.ok(overview.includes("eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId, focus, this.linkMapDip)"));
-    assert.ok(overview.includes(".opacity(node.displayOpacity)"));
-    assert.ok(overview.includes("n.baseLinkOpacity"));
-    assert.ok(overview.includes("n.activeSegmentOpacity"));
-    assert.ok(overview.includes("edge.cometVisible"));
+    const overview = read("views/SidebarView.ets");
+    assert.match(overview, /RemindersView\(\{ palette: this.palette \}\)/);
+    const pane = read("views/EnvironmentsPane.ets");
+    assert.ok(pane.includes("eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId)"));
+    assert.ok(pane.includes(".opacity(node.displayOpacity)"));
+    assert.ok(pane.includes("n.baseLinkOpacity"));
+    assert.ok(pane.includes("n.activeSegmentOpacity"));
+    assert.ok(pane.includes("edge.cometVisible"));
     assert.ok(overview.includes("L('Reset Custom Order')"));
     assert.ok(overview.includes("AppStore.instance.resetCustomSessionOrder()"));
     const app = read("model/AppModel.ets");
     assert.ok(app.includes("hasCustomSessionOrder(): boolean"));
     assert.ok(app.includes("resetCustomSessionOrder(): void"));
     assert.ok(app.includes("this.prefsMap['session.order.' + this.world.status.ownerId] = '{}'"));
-    const hub = read("views/SessionsHubAndNewView.ets");
-    assert.ok(hub.includes("L('Reset Custom Order')"));
-    assert.ok(hub.includes("AppStore.instance.hasCustomSessionOrder()"));
-    assert.ok(hub.includes("AppStore.instance.resetCustomSessionOrder()"));
-
-    // Hub/Drawer/Search call refreshGitStatus (mount sweep + Hub pull-to-refresh force).
-    assert.ok(hub.includes("eng.refreshGitStatus().catch"));
-    assert.ok(hub.includes("eng.refreshGitStatus(true).catch"));
+    const hub = read("views/NewSessionView.ets");
+    assert.ok(overview.includes("AppStore.instance.hasCustomSessionOrder()"));
     assert.ok(overview.includes("eng.refreshGitStatus().catch"));
     const search = hub.slice(hub.indexOf("export struct SessionSearchSheetView"));
     assert.ok(search.includes("eng.refreshGitStatus().catch"));
@@ -6623,18 +6673,18 @@ describe("High-Priority Group H: mid-priority gaps 9-16 regression contracts", (
       demo.stop();
     }
 
-    const hub = read("views/SessionsHubAndNewView.ets");
+    const hub = read("views/NewSessionView.ets");
     assert.match(hub, /bindContextMenu\(\s*SessionRowContextMenu\(hit,/);
     assert.ok(hub.includes("facetStatusCount"));
     assert.match(hub, /countArchivedSearchMatches\(\s*this\.query,[\s\S]*?this\.statusFilter/);
-    const overview = read("views/OverviewAndSessionsView.ets");
+    const overview = read("views/SidebarView.ets");
     assert.ok(overview.includes("foldedPartsFor"));
     assert.ok(overview.includes("PanGesture"));
     assert.ok(overview.includes("bucketIndexForChartX"));
     const account = read("views/AccountSettingsAndSheetsView.ets");
     assert.ok(account.includes("simulateDemoPairing"));
     assert.ok(account.includes("demoPreparing"));
-    assert.ok(read("../../../../sdk/linksAndStats.ts").includes("allParts: UsagePartDto[]"));
+    assert.ok(fs.readFileSync(path.join(here, "linksAndStats.ts"), "utf8").includes("allParts: UsagePartDto[]"));
   });
 
   test("10. rich send intent, force interrupt, repository add and project-group addable IDs", async () => {
@@ -7268,12 +7318,11 @@ describe("High-Priority Group I: mid-priority gaps 17-22 regression contracts", 
   });
 
   test("Native selection and empty-state actions preserve their entry points", () => {
-    const overview = read("views/OverviewAndSessionsView.ets");
-    const empty = overview.split("renderFirstEmptySessionCard() {")[1]?.split("\n  }")[0] ?? "";
-    assert.match(empty, /Button\([\s\S]*?L\('New Session'\)[\s\S]*?openRoot\('NewSession'\)/);
+    const overview = read("views/SidebarView.ets");
+    assert.match(overview, /Button\([\s\S]*?L\('New'\)[\s\S]*?openRoot\('NewSession'\)/);
     const migration = read("views/SessionMigrationAndShareSheets.ets");
     assert.match(migration, /accessibilitySelected\(this\.selectedModelSlug === m\.slug\)\s*\.onClick\(\(\) => \{\s*this\.selectModelFromList\(m\)/);
-    const hub = read("views/SessionsHubAndNewView.ets");
+    const hub = read("views/NewSessionView.ets");
     assert.match(hub, /struct NewSessionAuroraView[^]*?radialGradient[^]*?duration: 12000, iterations: -1/);
     assert.doesNotMatch(hub, /driftTimer/);
   });
@@ -7602,7 +7651,7 @@ describe("Harmony low priority groups 1–3 (iOS parity)", () => {
 describe("Harmony shell, validation and locale boundaries", () => {
   const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel + ".ets"), "utf8");
   const shell = read("pages/Index");
-  const drawer = read("views/OverviewAndSessionsView");
+  const drawer = read("views/SidebarView");
   const account = read("views/AccountSettingsAndSheetsView");
 
   test("changes pill opens a multi-detent native bindSheet with a scrollable list and a large diff", () => {
@@ -7779,7 +7828,7 @@ describe("P0 iOS parity batch (P0-1 through P0-15)", () => {
 
     const envView = readEts("views/EnvironmentsGrantsAccountView");
     const acctView = readEts("views/AccountSettingsAndSheetsView");
-    const hubView = readEts("views/SessionsHubAndNewView");
+    const hubView = readEts("views/NewSessionView");
     const overlayView = readEts("views/ScreenAndSigningOverlays");
     const onboardView = readEts("views/OnboardingView");
     assert.ok(!envView.includes("take it out of the group first."), "removed obsolete blocking group-member toast");
@@ -8309,7 +8358,7 @@ describe("P1 core experience and performance", () => {
   const source = (file: string) => fs.readFileSync(path.join(etsRootDir, file + ".ets"), "utf8");
   const her = source("views/HerAndOfficeView");
   const detail = source("views/SessionDetailView");
-  const hub = source("views/SessionsHubAndNewView");
+  const hub = source("views/NewSessionView");
 
   test("P1-43: virtual Her list and transcript keep identity while Markdown observes replaced items", () => {
     assert.match(her, /@State @Watch\('onHerStateChanged'\) herState/);
@@ -8489,27 +8538,66 @@ describe("P1 core experience and performance", () => {
     assert.equal(liftMath("$" + "x".repeat(5001) + "$").spans.length, 0);
   });
 
-  test("P1-22: hub reports visible session rows, excluding headers and clearing on exit", () => {
-    assert.match(hub, /onScrollIndex\([\s\S]*?this.reportVisibleSessions\(\)/);
+  test("P1-22: drawer reports visible session rows, excluding headers and clearing on exit", () => {
+    const drawer = source("views/SidebarView");
+    assert.match(drawer, /onScrollIndex\([\s\S]*?this.reportVisibleSessions\(\)/);
     const reports: string[][] = [];
-    const page = methods(hub, ["reportVisibleSessions"], {
+    const page = methods(drawer, ["reportVisibleSessions"], {
       AppStore: { instance: { getEngine: () => ({ setVisibleSessions: (ids: string[]) => reports.push([...ids]) }) } },
     });
     const items = ["off", "", "visible", "off2"].map((sessionId) => sessionId ? { row: { sessionId } } : {});
-    page.hubDataSource = { totalCount: () => items.length, getData: (index: number) => items[index] };
+    page.drawerDataSource = { totalCount: () => items.length, getData: (index: number) => items[index] };
     page.visibleStart = 1;
     page.visibleEnd = 2;
     page.reportVisibleSessions();
     assert.deepEqual(reports, [["visible"]]);
-    assert.match(hub, /aboutToDisappear\(\): void \{\s*AppStore.instance.getEngine\(\)\?\.setVisibleSessions\(\[\]\)/);
+    assert.match(drawer, /aboutToDisappear\(\): void \{\s*AppStore.instance.getEngine\(\)\?\.setVisibleSessions\(\[\]\)/);
   });
 });
 
 describe("Harmony navigation and composer parity", () => {
   const view = (name: string) => fs.readFileSync(path.join(etsRootDir, "views", name + ".ets"), "utf8");
-  const overview = view("OverviewAndSessionsView");
-  const hub = view("SessionsHubAndNewView");
+  const overview = view("SidebarView");
+  const hub = view("NewSessionView");
   const model = fs.readFileSync(path.join(etsRootDir, "model/AppModel.ets"), "utf8");
+
+  test("Both account menus open Environments and a problem reminder targets its machine once", () => {
+    assert.equal(overview.match(/EnvironmentsMenuItem\(\{[^}]*openRoot\('Machines'\)/g)?.length, 2);
+    const shell = fs.readFileSync(path.join(etsRootDir, "pages/Index.ets"), "utf8");
+    assert.match(shell, /EnvironmentsPane\(\{/);
+    assert.doesNotMatch(shell, /OverviewPane|SessionsHubView/);
+    const calls: string[] = [];
+    const store = methods(model.replace("  showMachine(", "  private showMachine(")
+      .replace("  takeShownMachine(", "  private takeShownMachine("), ["showMachine", "takeShownMachine"]);
+    store.openRoot = (root: string) => calls.push(root);
+    store.putOffReminder = (id: string) => calls.push(id);
+    const card = methods(view("RemindersView"), ["open"], { AppStore: { instance: store } });
+    card.reminder = { kind: "problem", id: "problem:m1:2", machineId: "m1" };
+    card.open();
+    assert.deepEqual(calls, ["problem:m1:2", "Machines"]);
+    assert.equal(store.takeShownMachine(), "m1");
+    assert.equal(store.takeShownMachine(), "");
+    assert.match(view("EnvironmentsPane"), /takeShownMachine\(\)[^]*?this.scrollToCard\(id\)/);
+  });
+
+  test("The quiet notification reminder remembers dismissal and opens notification settings on tap", () => {
+    const calls: string[] = [];
+    const store = {
+      setBoolPref(key: string, value: boolean) { calls.push(key + "=" + value); },
+      notify() {}, showToast() {},
+      openAccountSettings() { calls.push("settings"); },
+      pushRoute(route: string) { calls.push(route); },
+    };
+    const card = methods(view("RemindersView"), ["open", "close", "openNotificationSettings"], {
+      AppStore: { instance: store }, createRouteEntry: String,
+    });
+    card.reminder = { kind: "onlyInUse" };
+    card.close();
+    assert.deepEqual(calls, ["notificationPrefs.onlyInUseTold=true"]);
+    calls.length = 0;
+    card.open();
+    assert.deepEqual(calls, ["notificationPrefs.onlyInUseTold=true", "settings", "Notifications"]);
+  });
 
   test("P1-2 selecting a folded part uses its buckets and accent instead of Other", () => {
     const chart = methods(overview, ["bucketTotalValueFor", "stackedSegmentsForBucket", "maxBucketValueFor", "partHexColor"]);
@@ -8522,12 +8610,10 @@ describe("Harmony navigation and composer parity", () => {
     assert.match(overview, /toggleSoloPart\(pt.id\)/);
   });
 
-  test("P1-3 compact drawer yields to deck and Her, and can still close", () => {
+  test("P1-3 compact drawer yields to Her composition, and can still close", () => {
     const state = methods(model.replace("  yieldsDrawer(", "  private yieldsDrawer("), ["yieldsDrawer"]);
-    Object.assign(state, { root: "Overview", deckIndex: 0, drawerOpen: false });
+    Object.assign(state, { root: "Machines", drawerOpen: false });
     assert.equal(state.yieldsDrawer(), false);
-    state.deckIndex = 1;
-    assert.equal(state.yieldsDrawer(), true);
     Object.assign(state, { root: "NewSession", composingHer: true });
     assert.equal(state.yieldsDrawer(), true);
     state.drawerOpen = true;
@@ -8544,24 +8630,22 @@ describe("Harmony navigation and composer parity", () => {
       { grouping: "project", sort: "default", showArchived: false, nest: true, sectionLimits }, new Set(), new Set(), new Set())[0];
     const first = section({});
     assert.equal(first.hiddenCount, 17);
-    for (const src of [hub, overview]) {
-      let requests = 0;
-      const load = () => requests++;
-      const list = methods(src, ["expandSectionMore"], { SECTION_INITIAL_LIMIT: 5, SECTION_EXPAND_STEP: 10 });
-      Object.assign(list, { sectionLimits: {}, world: { hasMoreSessions: true }, refreshDrawerData() {}, refreshSections() {},
-        handleLoadOlder: load, handleLoadOlderSessions: load });
-      list.expandSectionMore(first);
-      assert.equal(requests, 0);
-      const more = section(list.sectionLimits);
-      assert.equal(more.hiddenCount, 7);
-      list.expandSectionMore(more);
-      assert.equal(requests, 1);
-      assert.equal(section(list.sectionLimits).hiddenCount, 0);
-      assert.match(src, /saveSessionFolds\('collapsed'/);
-      assert.match(src, /saveSessionFolds\('parents'/);
-      assert.match(src, /bindMenu\(MachineMenuItems/);
-      assert.match(src, /RunningTitleView\(/);
-    }
+    let requests = 0;
+    const load = () => requests++;
+    const list = methods(overview, ["expandSectionMore"], { SECTION_INITIAL_LIMIT: 5, SECTION_EXPAND_STEP: 10 });
+    Object.assign(list, { sectionLimits: {}, world: { hasMoreSessions: true }, refreshDrawerData() {},
+      handleLoadOlderSessions: load });
+    list.expandSectionMore(first);
+    assert.equal(requests, 0);
+    const more = section(list.sectionLimits);
+    assert.equal(more.hiddenCount, 7);
+    list.expandSectionMore(more);
+    assert.equal(requests, 1);
+    assert.equal(section(list.sectionLimits).hiddenCount, 0);
+    assert.match(overview, /saveSessionFolds\('collapsed'/);
+    assert.match(overview, /saveSessionFolds\('parents'/);
+    assert.match(overview, /bindMenu\(MachineMenuItems/);
+    assert.match(overview, /RunningTitleView\(/);
   });
 
   test("P1-6 search local projection skips FTS and preserves attention excerpts and archived visibility", async () => {
@@ -8587,7 +8671,7 @@ describe("Harmony navigation and composer parity", () => {
       assert.ok(search.isSnippetMatched({ snippet: "Please review", needsAttention: true }));
       search.openHit({ status: "archived" });
       assert.deepEqual(actions, ["sessions.showArchived", "open"]);
-      assert.equal(hub.match(/SessionActionHost\(\{/g)?.length, 2);
+      assert.equal(hub.match(/SessionActionHost\(\{/g)?.length, 1);
       assert.match(hub, /hits.slice\(0, 8\)[^]*?inspectSessionsGit\(ids\)/);
     } finally { eng.stop(); }
   });
@@ -8606,28 +8690,16 @@ describe("Harmony navigation and composer parity", () => {
   });
 
   test("P1-8 active child keeps Her parent running, waiting child prevents completion", () => {
-    const eng = HermeshEngine.createDemo();
-    try {
-      const child = create(SessionSchema, { sessionId: "kid", agent: "codex", status: SessionStatus.RUNNING,
-        lineage: { relationship: "her", parentSessionId: "her" } });
-      Object.assign(eng, { worldState: { ...emptyWorld, sessions: [
-        create(SessionSchema, { sessionId: "her", agent: "her", status: SessionStatus.IDLE }), child,
-      ] } });
-      assert.ok(eng.overviewSessions(true).some((s) => s.sessionId === "her"));
-      assert.equal(eng.overviewSessions(false).length, 0);
-      child.status = SessionStatus.WAITING_INPUT;
-      assert.equal(eng.overviewSessions(false).length, 0);
-      child.status = SessionStatus.IDLE;
-      assert.equal(eng.overviewSessions(false).length, 2);
-      const deck = methods(overview, ["quickOptionsFit"]);
-      deck.linkMapWidthVp = 320;
-      deck.getUIContext = () => ({ vp2px: Number, getMeasureUtils: () => ({
-        measureText: ({ textContent }: { textContent: string }) => textContent.length * 10,
-      }) });
-      assert.equal(deck.quickOptionsFit(["Short", "Yes"]), true);
-      assert.equal(deck.quickOptionsFit(["Very long answer that must wrap", "Yes"]), false);
-      assert.match(model, /guideState === 'later' && eng.getNextGuideStep\(\) === null/);
-    } finally { eng.stop(); }
+    const child = create(SessionSchema, { sessionId: "kid", agent: "codex", status: SessionStatus.RUNNING,
+      lineage: { relationship: "her", parentSessionId: "her" } });
+    const team = () => teamState([create(SessionSchema, { sessionId: "her", agent: "her", status: SessionStatus.IDLE }), child], 0);
+    assert.ok(team().running.some((s) => s.sessionId === "her"));
+    assert.equal(team().finished.length, 0);
+    child.status = SessionStatus.WAITING_INPUT;
+    assert.equal(team().finished.length, 0);
+    child.status = SessionStatus.IDLE;
+    assert.equal(team().finished.length, 2);
+    assert.match(model, /guideState === 'later' && eng.getNextGuideStep\(\) === null/);
   });
 
   test("P1-9 default machine prefers ready agents, explicit target wins, Her permissions round trip", async () => {
@@ -9066,7 +9138,7 @@ describe("Harmony P2 polish and boundary parity", () => {
   const view = (name: string): string => read("views/" + name + ".ets");
 
   test("P2-1 usage cards share picked bar and Other state, skeleton placeholders and no Antigravity age stale note", () => {
-    const overview = view("OverviewAndSessionsView");
+    const overview = view("SidebarView");
     assert.match(overview, /@State otherOpened: boolean = false;/);
     assert.match(overview, /@State pickedBucketIdx: number = -1;/);
     assert.doesNotMatch(overview, /pickedSessionsBucketIdx|pickedTokensBucketIdx|openedOtherCard/);
@@ -9086,7 +9158,7 @@ describe("Harmony P2 polish and boundary parity", () => {
   });
 
   test("P2-3 compact rail uses AgentLogoView(running:), includes Her active sessions and sorts popup urgency", () => {
-    const overview = view("OverviewAndSessionsView");
+    const overview = view("SidebarView");
     assert.match(overview, /AgentLogoView\(\{[^]*?running: this\.isAgentGroupOrbiting\(g\),[^]*?\}\)/);
     assert.doesNotMatch(overview, /if \(s\.isHer\) continue;/);
     assert.match(overview, /railUrgencyRank\(a\) - this\.railUrgencyRank\(b\)/);
@@ -9096,28 +9168,19 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.doesNotMatch(theme, /createConicGradient/);
   });
 
-  test("P2-4 SessionsHub last online banner, diagnostics menu item and scroll interaction lock", () => {
-    const hub = view("SessionsHubAndNewView");
-    assert.match(hub, /machineLastOnlineText/);
-    assert.match(hub, /L\('Last online %@', agoText/);
-    assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
-    assert.match(hub, /onScrollStart\(\(\) => \{\s*this\.pillsScrolling = true;/);
-    assert.match(hub, /envOrderStabilizer\.update\(items, Date\.now\(\), globalDown, this\.pillsScrolling\)/);
+  test("P2-4 Environment cards show last online and the machine menu retains diagnostics", () => {
+    assert.match(fs.readFileSync(path.join(here, "linksAndStats.ts"), "utf8"), /L\("Last online %@"/);
+    assert.match(view("EnvironmentsPane"), /bindContextMenu\(this.renderContextMenu/);
+    assert.match(view("EnvironmentsPane"), /MachineMenuItems\(findMachine\(this.card.machineId\)!, true, true\)/);
     const menu = view("MachineMenu");
     assert.match(menu, /if \(diagnostics\) \{[^]*?L\('Connection Diagnostics'\)/);
   });
 
-  test("P2-5 Drawer and SessionsHub sync every list view preference field from the store", () => {
-    const overview = view("OverviewAndSessionsView");
-    const hub = view("SessionsHubAndNewView");
-    for (const src of [overview, hub]) {
-      assert.ok(src.includes("sessions.sort"));
-      assert.ok(src.includes("sessions.newestFirst"));
-      assert.ok(src.includes("sessions.nest"));
-      assert.ok(src.includes("sessions.showArchived"));
-      assert.ok(src.includes("sessions.grouping"));
+  test("P2-5 Drawer syncs every list view preference field from the store", () => {
+    const overview = view("SidebarView");
+    for (const key of ["sort", "newestFirst", "nest", "showArchived", "grouping"]) {
+      assert.ok(overview.includes("sessions." + key));
     }
-    assert.match(hub, /private syncViewPrefsFromStore\(\): void \{[^]*?sessions\.sort[^]*?sessions\.newestFirst[^]*?sessions\.nest[^]*?sessions\.showArchived/);
     assert.match(overview, /private syncStoreState\(\): void \{[^]*?sessions\.sort[^]*?sessions\.newestFirst[^]*?sessions\.nest/);
   });
 
@@ -9179,7 +9242,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.equal(roleSwipeHapticDetent(0.52, false), true);
     assert.equal(roleSwipeHapticDetent(0.52, true), true);
     assert.equal(roleSwipeHapticDetent(0.48, true), false);
-    const hub = view("SessionsHubAndNewView");
+    const hub = view("NewSessionView");
     assert.match(hub, /roleSwipeDragProgress\(this\.dragStartProgress, offsetX\)/);
     assert.match(hub, /triggerHaptic\('selection'\)/);
     assert.match(hub, /curves\.springMotion\(0\.42, 0\.82\)/);
@@ -9206,13 +9269,13 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.equal(needs([], "", "method not found"), true);
     assert.equal(needs([], "", "permission_denied"), false);
     assert.match(src, /\.height\('100%'\)[^]*?\.justifyContent\(FlexAlign\.Center\)/);
-    const overview = view("OverviewAndSessionsView");
+    const overview = view("SidebarView");
     assert.doesNotMatch(overview, /sweepPercent/);
-    assert.match(overview, /ActivityBarView\(\{[^]*?paused: !this\.isLiveAwake\(\)/);
+    const pane = view("EnvironmentsPane");
     const activity = read("design/Theme.ets").split("struct ActivitySweep")[1]?.split("struct RunningDot")[0] ?? "";
     assert.match(activity, /duration: 1700, iterations: -1[^]*?if \(this.paused\)[^]*?ActivitySweep\(/);
     assert.doesNotMatch(activity, /setTimeout/);
-    assert.match(overview, /if \(!this.isLiveAwake\(\) \|\| !this.cachedLinkMapAtWork\) \{\s*this.stopCometTimer\(\);[^]*?this.cometClockSec \+= 0.04;/);
+    assert.match(pane, /if \(!this.isLiveAwake\(\) \|\| !this.map.anyAtWork\) \{\s*this.stopCometTimer\(\);[^]*?this.cometClockSec \+= 0.04;/);
   });
 
   test("Her keeps 3000 code points inline and bounds the sheet preview without splitting emoji", () => {
@@ -9247,7 +9310,7 @@ describe("Harmony P2 polish and boundary parity", () => {
   });
 
   test("P2-12 optimistic startup retry/edit, presence +N overflow and undo-style Clear menu", () => {
-    const hub = view("SessionsHubAndNewView");
+    const hub = view("NewSessionView");
     assert.match(hub, /renderStartingPage\(\)/);
     assert.match(hub, /retryOptimisticStart\(\)/);
     assert.match(hub, /editOptimisticStart\(\)/);
@@ -9383,7 +9446,7 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(session, /updateSidePanelPageTitle\(tabId: string, title: string\)/);
   });
 
-  test("P2-15 archive toast branches, dropSession 0ms preflight and hub capsule drop target", async () => {
+  test("P2-15 archive toast branches, dropSession 0ms preflight and drawer section drop target", async () => {
     assert.equal(archiveToastText("Task", false, 0, false), "Unarchived “Task”");
     assert.equal(archiveToastText("Task", true, 0, false), "Archived “Task”");
     assert.equal(archiveToastText("Task", true, 0, true), "Archived “Task”; local files kept");
@@ -9442,13 +9505,13 @@ describe("Harmony P2 polish and boundary parity", () => {
     assert.match(model, /eng\.preflightSessionMigration\(id, targetMachineId\)/);
     assert.match(model, /triggerHaptic\('warning'\);\s*this\.showToast\(migrationBlockedMessage\(pre\.reason, name\)\)/);
     assert.match(model, /this\.openSheet\(createSheetEntry\('MigrateSession', id, targetMachineId\)\)/);
-    const hub = view("SessionsHubAndNewView");
-    assert.match(hub, /private dropOnMachine\(m: MachineDto\): void/);
-    assert.match(hub, /\.onDrop\(\(\) => \{\s*this\.dropOnMachine\(m\);/);
+    const drawer = view("SidebarView");
+    assert.match(drawer, /onDrop\(\(\) => \{\s*this.dropRow\(sec, ''\)/);
+    assert.match(drawer, /dropSession\(this.draggedSession, sec, target\)/);
     for (const src of [
       view("SessionDetailView"),
-      view("OverviewAndSessionsView"),
-      hub,
+      view("SidebarView"),
+      view("NewSessionView"),
       view("SessionMigrationAndShareSheets"),
     ]) {
       assert.ok(src.includes("archiveToastText("));
@@ -10386,7 +10449,7 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     const appModel = readHarmony("entry/src/main/ets/model/AppModel.ets");
     assert.match(appModel, /if \(section\.grouping === 'pinned' && !source\.pinned\)/);
 
-    const drawer = readHarmony("entry/src/main/ets/views/OverviewAndSessionsView.ets");
+    const drawer = readHarmony("entry/src/main/ets/views/SidebarView.ets");
     assert.match(drawer, /incomingMigrationsFor\(item\.section\.key\)/);
     assert.match(drawer, /Moving to “%@”…/);
     assert.match(drawer, /onDragEnter/);
@@ -10414,7 +10477,7 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.match(env, /s\.status === 'running' \|\| s\.status === 'waiting'/);
     assert.match(env, /shareText\('hermeshd status'\)/);
 
-    const hub = readHarmony("entry/src/main/ets/views/SessionsHubAndNewView.ets");
+    const hub = readHarmony("entry/src/main/ets/views/NewSessionView.ets");
     assert.match(hub, /s\.extra = 'forSession';\s*s\.flag = true;/);
     assert.match(hub, /L\('last known'\)/);
 
@@ -10438,7 +10501,7 @@ describe("Audit high-priority parity fixes (items 1-8)", () => {
     assert.match(subPages, /!this\.deliverableFromClearedConversation\(this\.selectedFile\)/);
     assert.match(subPages, /autoOpenCustom: this\.route\.extra === 'add_custom'/);
 
-    const drawer = readHarmony("entry/src/main/ets/views/OverviewAndSessionsView.ets");
+    const drawer = readHarmony("entry/src/main/ets/views/SidebarView.ets");
     assert.match(drawer, /rawfileIconForChannel\(row\.channelKind\)/);
     assert.match(drawer, /row\.status === 'running' \|\| row\.titleGenerating/);
 
@@ -10671,11 +10734,11 @@ describe("Harmony API 26 theme resources", () => {
       assert.equal(palette.includes(forbidden), false, `Palette.ets must not override app palette with ${forbidden}`);
     }
 
-    const overview = read("views/OverviewAndSessionsView.ets");
+    const overview = read("views/SidebarView.ets");
     assert.equal(
       overview.includes("$r('sys.color.comp_background_tertiary')"),
       false,
-      "OverviewAndSessionsView should use this.palette.fill instead of sys.color.comp_background_tertiary",
+      "SidebarView should use this.palette.fill instead of sys.color.comp_background_tertiary",
     );
 
     // 2. Every native Button in entry/ets must declare explicit .buttonStyle(ButtonStyleMode.*) and .backgroundColor(...)
@@ -10772,11 +10835,12 @@ describe("Harmony API 26 theme resources", () => {
     assert.deepEqual(missingBg, [], "every Button must explicitly declare .backgroundColor(...)");
 
     // 3. Key views retain card borders and surfaces
-    const hub = read("views/SessionsHubAndNewView.ets");
+    const hub = read("views/NewSessionView.ets");
     const her = read("views/HerAndOfficeView.ets");
     const detail = read("views/SessionDetailView.ets");
-    assert.ok((overview.match(/\.border\(\{/g) ?? []).length >= 23, "OverviewAndSessionsView keeps card & button borders");
-    assert.ok((hub.match(/\.border\(\{/g) ?? []).length >= 60, "SessionsHubAndNewView keeps card & pill borders");
+    const navigation = overview + read("views/EnvironmentsPane.ets") + read("views/RemindersView.ets");
+    assert.ok((navigation.match(/\.border\(\{/g) ?? []).length >= 23, "Sidebar, environments and reminders keep card and button borders");
+    assert.ok((hub.match(/\.border\(\{/g) ?? []).length >= 45, "NewSessionView keeps card & pill borders");
     assert.ok((her.match(/\.border\(\{/g) ?? []).length >= 50, "HerAndOfficeView keeps card & composer borders");
     assert.ok((detail.match(/\.border\(\{/g) ?? []).length >= 95, "SessionDetailView keeps card & composer borders");
   });
@@ -10886,7 +10950,7 @@ describe("Harmony API 26 native global SheetHost, SessionActions and SessionMigr
       assert.equal(has36x4Grabber(read(rel)), false, `${rel} should have zero hand-drawn 36x4 drag bars`);
     }
 
-    const usageLimits = read("views/OverviewAndSessionsView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
+    const usageLimits = read("views/SidebarView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
     assert.equal(has36x4Grabber(usageLimits), false, "UsageLimitsSheetView should rely on native bindSheet drag bar");
 
     const pairingSheet = read("views/ScreenAndSigningOverlays.ets")
@@ -10894,7 +10958,7 @@ describe("Harmony API 26 native global SheetHost, SessionActions and SessionMigr
       ?.split("export struct SigningModalOverlay")[0] ?? "";
     assert.equal(has36x4Grabber(pairingSheet), false, "PairingApprovalSheetView should rely on native bindSheet drag bar");
 
-    const importSheet = read("views/SessionsHubAndNewView.ets").split("export struct ImportSessionsSheetView")[1] ?? "";
+    const importSheet = read("views/NewSessionView.ets").split("export struct ImportSessionsSheetView")[1] ?? "";
     assert.equal(has36x4Grabber(importSheet), false, "ImportSessionsSheetView should rely on native bindSheet drag bar");
   });
 
@@ -10925,16 +10989,16 @@ describe("Harmony API 26 native global SheetHost, SessionActions and SessionMigr
   });
 });
 
-describe("Harmony API 26 native Overview, SessionsHub and NewSession views (N16 & N17)", () => {
+describe("Harmony API 26 native Environments, Sidebar and NewSession views (N16 & N17)", () => {
   const read = (rel: string) => fs.readFileSync(path.join(etsRootDir, rel), "utf8");
   const has36x4Grabber = (src: string) =>
     /Row\(\)[\s\S]{0,80}\.width\(36\)[\s\S]{0,80}\.height\(4\)/.test(src);
 
-  test("N17 OverviewAndSessionsView migrates drawer rename, popups, Overview plus menu, badges and Usage filter tabs to native controls", () => {
-    const overview = read("views/OverviewAndSessionsView.ets");
+  test("N17 SidebarView migrates drawer rename, popups, Environments plus menu, badges and Usage filter tabs to native controls", () => {
+    const overview = read("views/SidebarView.ets");
 
-    assert.doesNotMatch(overview, /app\.color\.scrim/, "OverviewAndSessionsView should have no hand-drawn scrim overlays");
-    assert.equal(has36x4Grabber(overview), false, "OverviewAndSessionsView should have zero hand-drawn 36x4 drag bars");
+    assert.doesNotMatch(overview, /app\.color\.scrim/, "SidebarView should have no hand-drawn scrim overlays");
+    assert.equal(has36x4Grabber(overview), false, "SidebarView should have zero hand-drawn 36x4 drag bars");
     assert.doesNotMatch(overview, /renderDrawerRenameModal|plusMenuOpen|renderPlusMenuItem/);
 
     // DrawerSidebarView rename sheet + View Options & Account bindPopup
@@ -10943,46 +11007,47 @@ describe("Harmony API 26 native Overview, SessionsHub and NewSession views (N16 
     assert.match(overview, /\.bindPopup\(this\.accountMenuOpen,/);
     assert.ok((overview.match(/\.bindPopup\(/g) ?? []).length >= 4, "Drawer and CompactRail should host popovers via native bindPopup");
 
-    // OverviewPane trailing '+' menu uses native Menu + MenuItem + SymbolGlyphModifier
-    assert.match(overview, /\.bindMenu\(this\.renderPlusDropdownMenu\(\)\)/);
-    const plusMenu = overview.split("renderPlusDropdownMenu() {")[1]?.split("renderUnreachableNotice(")[0] ?? "";
+    // EnvironmentsPane trailing '+' menu uses native Menu + MenuItem + SymbolGlyphModifier
+    const pane = read("views/EnvironmentsPane.ets");
+    assert.match(pane, /\.bindMenu\(this\.renderPlusDropdownMenu\(\)\)/);
+    const plusMenu = pane.split("renderPlusDropdownMenu() {")[1]?.split("renderLinkMapCard(")[0] ?? "";
     assert.match(plusMenu, /Menu\(\)\s*\{/);
     for (const sym of ["sys.symbol.link", "sys.symbol.desktop", "sys.symbol.barcode_viewfinder", "sys.symbol.hash"]) {
-      assert.ok(plusMenu.includes(sym), `Overview '+' MenuItem should use official ${sym}`);
+      assert.ok(plusMenu.includes(sym), `Environments '+' MenuItem should use official ${sym}`);
     }
 
     // Preserves remote desktop entrypoint ID and native Badges + HermeshSegmentControl
-    assert.ok(overview.includes(".id('through-remote-desktop')"));
-    assert.ok((overview.match(/\bBadge\(\{/g) ?? []).length >= 6, "Drawer, CompactRail and Overview top bar should use native Badge");
+    assert.ok(pane.includes(".id('through-remote-desktop')"));
+    assert.ok(((overview + pane).match(/\bBadge\(\{/g) ?? []).length >= 5, "Drawer, CompactRail and Environments top bar should use native Badge");
     assert.ok((overview.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 3, "UsageLimitsSheetView should use native HermeshSegmentControl for tabs, grouping and filter sub-tabs");
 
-    // All shadows in OverviewAndSessionsView suppress dark mode lighting/shadow
-    assert.ok((overview.match(/this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0,\s*color:\s*Color\.Transparent/g) ?? []).length >= 6);
+    // All shadows in SidebarView suppress dark mode lighting/shadow
+    assert.doesNotMatch(overview + pane, /\.shadow\(\s*\{ radius: [1-9]/);
   });
 
-  test("N16 SessionsHubAndNewView migrates all local scrim sheets to bindSheet, removes all grabbers, and uses native buttons", () => {
-    const hub = read("views/SessionsHubAndNewView.ets");
+  test("N16 NewSessionView migrates all local scrim sheets to bindSheet, removes all grabbers, and uses native buttons", () => {
+    const hub = read("views/NewSessionView.ets");
 
-    assert.doesNotMatch(hub, /app\.color\.scrim/, "SessionsHubAndNewView should have no hand-drawn scrim overlays");
+    assert.doesNotMatch(hub, /app\.color\.scrim/, "NewSessionView should have no hand-drawn scrim overlays");
     assert.doesNotMatch(hub, /renderSheetGrabber|renderRenameModal|renderViewOptionsModal|renderHerAiConsentModal|renderFacetPickerModal/);
-    assert.equal(has36x4Grabber(hub), false, "SessionsHubAndNewView should have zero hand-drawn 36x4 drag bars");
+    assert.equal(has36x4Grabber(hub), false, "NewSessionView should have zero hand-drawn 36x4 drag bars");
     assert.doesNotMatch(hub, /#00000000/);
 
     // All 5 local sheets use native bindSheet with API 26 immersive material
     assert.match(hub, /\.bindSheet\(this\.renameRow !== null,\s*this\.renderRenameSheet\(\)/);
-    assert.match(hub, /\.bindSheet\(this\.showViewMenu,\s*this\.renderViewOptionsSheet\(\)/);
+    assert.match(read("views/SidebarView.ets"), /bindPopup\(this.viewMenuOpen/);
     assert.match(hub, /\.bindSheet\(this\.activePicker\.length > 0,\s*this\.renderPicker\(\)/);
     assert.match(hub, /\.bindSheet\(this\.showHerConsentModal,\s*this\.renderHerAiConsentSheet\(\)/);
     assert.match(hub, /\.bindSheet\(this\.activeFacetModal\.length > 0,\s*this\.renderFacetPickerSheet\(\)/);
-    assert.ok((hub.match(/\.bindSheet\(/g) ?? []).length >= 5);
-    assert.ok((hub.match(/hermeshImmersiveMaterial\(this\.palette\.isDark/g) ?? []).length >= 6);
+    assert.ok((hub.match(/\.bindSheet\(/g) ?? []).length >= 4);
+    assert.ok((hub.match(/hermeshImmersiveMaterial\(this\.palette\.isDark/g) ?? []).length >= 5);
 
     // Preserves native Search, Checkbox, Progress, HermeshSegmentControl, context menus, and suppresses dark shadow on +N badge
     assert.ok((hub.match(/\bSearch\(\{/g) ?? []).length >= 4);
     assert.ok((hub.match(/\bCheckbox\(\)/g) ?? []).length >= 2);
     assert.ok((hub.match(/\bProgress\(\{/g) ?? []).length >= 1);
     assert.ok((hub.match(/HermeshSegmentControl\(\{/g) ?? []).length >= 1);
-    assert.match(hub, /bindContextMenu\(MachineMenuItems\(m, true, true\), ResponseType\.LongPress\)/);
+    assert.match(read("views/EnvironmentsPane.ets"), /bindContextMenu\(this.renderContextMenu\(\), ResponseType\.LongPress\)/);
     assert.match(hub, /this\.palette\.isDark\s*\?\s*\{\s*radius:\s*0,\s*color:\s*Color\.Transparent/);
   });
 });
@@ -11124,7 +11189,7 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
 
   test("Her drawer and compact rail entries match the Network Diagnostics cat", () => {
     const diagnostics = read("views/AccountSettingsAndSheetsView.ets").split("renderDiagRow(p:")[1]?.split("} else")[0] ?? "";
-    const overview = read("views/OverviewAndSessionsView.ets");
+    const overview = read("views/SidebarView.ets");
     const icon = /HerSmallCatView\(\{\s*sizeVp: 20,\s*filled: true,?\s*\}\)/;
     assert.match(diagnostics, icon);
     for (const view of ["DrawerSidebarView", "CompactRailView"]) {
@@ -11148,7 +11213,7 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
   });
 
   test("New Session Her presence uses the aligned pet and keeps role greeting", () => {
-    const hub = read("views/SessionsHubAndNewView.ets");
+    const hub = read("views/NewSessionView.ets");
     const avatar = hub.split("  renderHerPresenceAvatar() {")[1]?.split("@Builder")[0] ?? "";
     assert.match(avatar, /HerHeaderPetView\(\{\s*sizeVp: 72,\s*greet: this\.roleIsHer,\s*\}\)\s*\}\s*\.width\(82\)\s*\.height\(82\)/);
     assert.match(hub, /renderNewSessionPresence\(\) \{[^]*?this\.renderHerPresenceAvatar\(\)/);
@@ -11157,7 +11222,7 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
 
   test("New session mirrors both pet ears around the same center", () => {
     const pet = read("views/HerHeaderPetView.ets");
-    assert.match(read("views/SessionsHubAndNewView.ets"), /renderHerPresenceAvatar\(\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\) \{\s*HerHeaderPetView/);
+    assert.match(read("views/NewSessionView.ets"), /renderHerPresenceAvatar\(\) \{\s*Stack\(\{ alignContent: Alignment.Center \}\) \{\s*HerHeaderPetView/);
     assert.match(pet, /if \(rightSide\) \{\s*this.ctx.translate\(120, 0\);\s*this.ctx.scale\(-1, 1\)/);
     assert.match(pet, /this.drawEar\(false, earL\);\s*this.drawEar\(true, earR\)/);
   });
@@ -11172,11 +11237,11 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     const detail = read("views/SessionDetailView.ets");
     assert.match(detail, /renderBubbleMenuRow\('arrow.triangle.branch', L\('Fork from Here'\)/);
     assert.match(detail, /app.media.session_fork'\)\)\s*.width\(17\).height\(17\)\s*.fillColor\(this.palette.inkSecondary\)/);
-    const drawer = read("views/OverviewAndSessionsView.ets");
+    const drawer = read("views/SidebarView.ets");
     const state = drawer.split("private rowGitGlyphState")[1].split("private rowGitGlyphColor")[0];
     assert.match(state, /return 'branch'/);
     assert.match(drawer, /SharedGitDeliveryGlyphView\(\{\s*state: this.rowGitGlyphState\(row\),\s*sizeVp: 15,\s*color: this.rowGitGlyphColor\(row\)/);
-    assert.match(read("views/SessionsHubAndNewView.ets"), /if \(gitMarkKind === 'branch'\) return 'branch'/);
+    assert.match(read("views/NewSessionView.ets"), /if \(gitMarkKind === 'branch'\) return 'branch'/);
     assert.match(read("views/SessionActions.ets"), /if \(row.gitMarkKind === 'branch'\) return 'branch'/);
     assert.match(read("design/Theme.ets"), /app.media.session_fork'\)\)\s*.width\(this.sizeVp\).height\(this.sizeVp\)\s*.fillColor\(this.resolvedColor\(\)\)/);
   });
@@ -11195,9 +11260,10 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.match(host, /height: this.sheetHostHeight\(\),[^]*?detents: this.sheetHostDetents\(\)/);
   });
 
-  test("Running tile keeps a compact activity bar footer", () => {
-    const tile = read("views/OverviewAndSessionsView.ets").split("renderSingleRunningTile(s:")[1].split("@Builder")[0];
-    assert.match(tile, /ActivityBarView\([^]*?minHeight: alone \? 0 : 146[^]*?top: 12, bottom: 8/);
+  test("Environment sessions through a node show running status and open the session", () => {
+    const pane = read("views/EnvironmentsPane.ets");
+    assert.match(pane, /sessionsThroughPickedNode\(\)[^]*?this.renderSessionRow\(s\)/);
+    assert.match(pane, /RunningWaveDotsView[^]*?AppStore.instance.openSession\(s\)/);
   });
 
   for (const [file, id] of [["HerAndOfficeView", "to-end"], ["SessionDetailView", "session-bottom"]]) {
@@ -11273,12 +11339,10 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
   });
 
   test("Her session rows match the filled 20vp drawer avatar with and without metadata", () => {
-    for (const file of ["OverviewAndSessionsView", "SessionsHubAndNewView"]) {
-      const src = read("views/" + file + ".ets");
-      for (const condition of ["row.isHer && !this.showMetadata", "row.isHer"]) {
-        assert.ok(src.includes("if (" + condition + ") {") &&
-          src.split("if (" + condition + ") {")[1]?.trimStart().startsWith("HerSmallCatView({ sizeVp: 20, filled: true })"));
-      }
+    const src = read("views/SidebarView.ets");
+    for (const condition of ["row.isHer && !this.showMetadata", "row.isHer"]) {
+      assert.ok(src.includes("if (" + condition + ") {") &&
+        src.split("if (" + condition + ") {")[1]?.trimStart().startsWith("HerSmallCatView({ sizeVp: 20, filled: true })"));
     }
     for (const file of ["AccountSettingsAndSheetsView", "EnvironmentsGrantsAccountView"]) {
       const icons = read("views/" + file + ".ets").match(/HerSmallCatView\(\{[^}]+\}\)/g) ?? [];
@@ -11317,7 +11381,7 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
   });
 
   test("Usage and Limits close clears the store, dismisses the native sheet and releases its nonblocking host", () => {
-    const usage = read("views/OverviewAndSessionsView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
+    const usage = read("views/SidebarView.ets").split("export struct UsageLimitsSheetView")[1] ?? "";
     assert.match(usage, /\.accessibilityText\(L\('Close'\)\)\s*\.onClick\(\(\) => \{\s*AppStore\.instance\.closeSheet\(\)/);
     assert.match(read("model/AppModel.ets"), /closeSheet\(\): void \{\s*this.sheetBackHandler = null;\s*this.activeSheet = null;\s*this.notify\(\)/);
     const index = read("pages/Index.ets");
@@ -11370,8 +11434,8 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.ok(fs.existsSync(path.join(mediaDir, "her_cat_wave_paw.svg")), "her_cat_wave_paw.svg must exist");
   });
 
-  test("Overview links preserve the original Canvas cubic controls, stroke order and dark mode", () => {
-    const src = read("views/OverviewAndSessionsView.ets");
+  test("Environments links preserve the original Canvas cubic controls, stroke order and dark mode", () => {
+    const src = read("views/EnvironmentsPane.ets");
     const layer = src.split("private drawLinkMapCanvas(): void {")[1]?.split("\n  }")[0] ?? "";
     assert.match(layer, /map.anyAtWork && !this.palette.isDark/);
     assert.match(layer, /0\.13 \* n.baseLinkOpacity[^]*?setLineDash\(\[2, 5\]\)[^]*?ctx.lineWidth = 1;[^]*?if \(n.activeStrokeWidth > 0\)[^]*?ctx.lineCap = 'round'[^]*?ctx.lineWidth = n.activeStrokeWidth/);
@@ -11413,8 +11477,8 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.equal(settings.match(/ButtonType\.Capsule/g)?.length, settings.match(/\bButton\(/g)?.length);
   });
 
-  test("Overview host logo uses the machine ID and distribution artwork instead of the card title", () => {
-    const src = read("views/OverviewAndSessionsView.ets");
+  test("Environments host logo uses the machine ID and distribution artwork instead of the card title", () => {
+    const src = read("views/EnvironmentsPane.ets");
     assert.match(src, /machineVisualKindForNode\(node: LinkMapNodeDto\)[^]*?m.machineId === node.rawId\)\?\.visualKind/);
     assert.match(src, /lm-node-.*machineVisualKindForNode\(node\)/);
     assert.match(src, /renderLinkMapNodeOverlay\(node: LinkMapNodeDto\)[^]*?EnvironmentBadgeView\(\{\s*visualKind: this.machineVisualKindForNode\(node\)/);
@@ -11460,8 +11524,8 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.match(read("../resources/base/media/session_fork.svg"), /viewBox="0 0 17 17"/);
   });
 
-  test("Overview end-to-end encrypted card retains the 4563a114 container, hub and machine nodes", () => {
-    const src = read("views/OverviewAndSessionsView.ets");
+  test("Environments end-to-end encrypted card retains the 4563a114 container, hub and machine nodes", () => {
+    const src = read("views/EnvironmentsPane.ets");
     const card = src.split("  renderLinkMapCard() {")[1]?.split("  renderLinkMapNodeOverlay(")[0] ?? "";
     const nodes = src.split("  renderLinkMapNodeOverlay(node: LinkMapNodeDto) {")[1]?.split("\n  }")[0] ?? "";
     assert.match(card, /Canvas\(this.linkCanvasCtx\)[^]*?HermeshMarkView\(\{\s*sizeVp: 28,[^]*?\.borderRadius\(25\)\s*\.backgroundColor\(this.palette.menu\)\s*\.border\(\{ width: 0.8, color: hexWithAlpha\(this.palette.ink, 0.1\)/);
@@ -11491,10 +11555,10 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     }
   });
 
-  test("N18 Overview keeps the native 18-week Heatmap alongside the Canvas link map", () => {
-    const overview = read("views/OverviewAndSessionsView.ets");
+  test("N18 Environments keeps the native 18-week Heatmap alongside the Canvas link map", () => {
+    const overview = read("views/SidebarView.ets");
     assert.doesNotMatch(overview, /fillRoundedRect|drawHeatmapCanvas/);
-    assert.match(overview, /Canvas\(this.linkCanvasCtx\)[^]*?\.onReady\(\(\) => \{\s*this.linkCanvasReady = true;\s*this.drawLinkMapCanvas\(\)/);
+    assert.match(read("views/EnvironmentsPane.ets"), /Canvas\(this.linkCanvasCtx\)[^]*?\.onReady\(\(\) => \{\s*this.linkCanvasReady = true;\s*this.drawLinkMapCanvas\(\)/);
     assert.match(overview, /heatmapCellMatrix\(view\)/);
     assert.match(overview, /HEATMAP_LEVEL_ALPHAS\[lvl\]/);
   });
@@ -11513,13 +11577,13 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     }
   });
 
-  test("Only the Her pet, Overview link map and remote desktop pointer use Canvas", () => {
+  test("Only the Her pet, Environments link map and remote desktop pointer use Canvas", () => {
     const canvases: string[] = [];
     for (const file of listEtsFiles(etsRootDir)) {
       for (const match of fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "").matchAll(/\bCanvas\s*\(([^)]*)\)/g)) {
         canvases.push(path.basename(file) + ":" + match[1]);
       }
     }
-    assert.deepEqual(canvases.sort(), ["HerHeaderPetView.ets:this.ctx", "OverviewAndSessionsView.ets:this.linkCanvasCtx", "ScreenAndSigningOverlays.ets:this.marksCtx"]);
+    assert.deepEqual(canvases.sort(), ["EnvironmentsPane.ets:this.linkCanvasCtx", "HerHeaderPetView.ets:this.ctx", "ScreenAndSigningOverlays.ets:this.marksCtx"]);
   });
 });

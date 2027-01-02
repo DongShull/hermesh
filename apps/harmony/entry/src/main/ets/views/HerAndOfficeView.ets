@@ -3,7 +3,7 @@ import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, 
 import { ArchiveConfirmModal } from './SessionActions';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
 //   - Declarative native `HerAvatarView` (Image/Shape/Path + radialGradient + animateTo/keyframeAnimateTo/AnimatorResult)
-//   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `Overview`)
+//   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `NewSession`)
 //   - Header with Menu button, 72vp `HerAvatar`, overlapping `HerCapsule` + `HerTaskList` overlay,
 //     `Progress` button (orange/blue badge), and `⋯` More menu (`Remote Desktop`, `Manage Configuration`, `Her’s Settings`)
 //   - `starting` / `offline` / `failed` gates + conversational `HerOnboardingCardView` (ChatGPT OAuth, 7 Token Plans, 7 API Key providers)
@@ -4285,7 +4285,7 @@ export struct HerPane {
             .padding({ left: 20, right: 20, top: 12, bottom: 12 })
             .onClick(() => {
               AppStore.instance.setBoolPref('herLater', true);
-              AppStore.instance.openRoot('Overview');
+              AppStore.instance.openRoot('NewSession');
             })
         }
         .width('100%')
@@ -6751,7 +6751,7 @@ export struct HerPane {
     .border({ width: 0.5, color: this.palette.border })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      AppStore.instance.openRoot('Overview');
+      AppStore.instance.openSheet(createSheetEntry('UsageLimits'));
     })
   }
 

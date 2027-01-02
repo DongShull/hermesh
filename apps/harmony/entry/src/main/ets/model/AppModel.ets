@@ -53,6 +53,7 @@ import {
   NetworkTransitionResult,
   ParsedDeepLinkDto,
   parseHermeshDeepLink,
+  PutOffReminderDto,
   QuestionStepAnswerInputDto,
   resolveConnectUrlFromWellKnown,
   EnvironmentConnectionDto,
@@ -396,7 +397,6 @@ export interface MigrationDecisionState {
 }
 
 export class AppStore {
-  deckIndex: number = 0;
   composingHer: boolean = false;
 
   // Global session-migration tracking, lifted out of the sheet so the session page
@@ -405,8 +405,7 @@ export class AppStore {
   migrationJobsVersion: number = 0;
 
   yieldsDrawer(): boolean {
-    return !this.drawerOpen && ((this.root === 'Overview' && this.deckIndex > 0) ||
-      (this.root === 'NewSession' && this.composingHer));
+    return !this.drawerOpen && this.root === 'NewSession' && this.composingHer;
   }
 
   dismissKeyboard(): void {
@@ -442,7 +441,7 @@ export class AppStore {
   }
 
   // Navigation shell: Root + Route stack + Sheet host + Account Settings sheet + Drawer/Rail
-  root: string = 'Her'; // 'Her' | 'Overview' | 'Sessions' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
+  root: string = 'Her'; // 'Her' | 'Grants' | 'Machines' | 'NewSession' | 'Session'
   activeTab: string = 'Her'; // kept in sync with root for compatibility
   selectedSessionId: string = '';
   selectedMachineId: string = '';
@@ -477,6 +476,10 @@ export class AppStore {
   // Post-setup Guide & Top Sync status bar
   guideState: string = 'done'; // 'on' | 'later' | 'done'
   guideStep: string = '';
+  /** The menu's reminders the owner closed, and when (docs/environments.md). Kept on this phone. */
+  putOffReminders: Array<PutOffReminderDto> = [];
+  /** A machine a reminder led to the environments page for: the page takes it, shows its card and rings it. */
+  private shownMachineId: string = '';
   syncText: string = '';
   syncOffline: boolean = false;
 
@@ -1133,7 +1136,7 @@ export class AppStore {
     this.guideStep = this.getPref('guide.step', '');
     this.menuRail = this.getBoolPref('menuRail', false);
     this.menuWidth = Math.max(240, Math.min(400, Number(this.getPref('menuWidth')) || 322));
-    const defaultRoot = this.getBoolPref('herLater', false) ? 'Overview' : 'Her';
+    const defaultRoot = this.getBoolPref('herLater', false) ? 'NewSession' : 'Her';
     this.root = defaultRoot;
     this.activeTab = defaultRoot;
 
@@ -1288,8 +1291,8 @@ export class AppStore {
     this.rootSessionId = '';
     this.rootMachineId = '';
     if (this.root === 'Session') {
-      this.root = 'Overview';
-      this.activeTab = 'Overview';
+      this.openRoot('NewSession');
+      return;
     }
     this.notify();
   }
@@ -1467,6 +1470,53 @@ export class AppStore {
     this.setPref('guide', state);
     this.setPref('guide.step', step);
     this.notify();
+  }
+
+  putOffReminder(id: string): void {
+    const closed: PutOffReminderDto = { id: id, atSec: Math.floor(Date.now() / 1000) };
+    this.keepPutOffReminders([...this.putOffReminders.filter((x: PutOffReminderDto) => x.id !== id), closed]);
+    this.notify();
+  }
+
+  private keepPutOffReminders(list: Array<PutOffReminderDto>): void {
+    this.putOffReminders = list;
+    if (!this.isDemo) {
+      this.setPref('reminders.putOff', JSON.stringify(list));
+    }
+  }
+
+  private savedPutOffReminders(): Array<PutOffReminderDto> {
+    try {
+      return JSON.parse(this.getPref('reminders.putOff', '[]')) as Array<PutOffReminderDto>;
+    } catch {
+      return [];
+    }
+  }
+
+  /** A closed reminder of a problem that is over may come again, and a guide put off with no step left is done. */
+  private settleReminders(eng: HermeshEngine): void {
+    if (this.isDemo || !this.world.loaded) {
+      return;
+    }
+    const left = eng.withoutSolvedReminders(this.putOffReminders);
+    if (left.length !== this.putOffReminders.length) {
+      this.keepPutOffReminders(left);
+    }
+    if (this.guideState === 'later' && eng.getNextGuideStep() === null) {
+      this.setPref('guide', 'done');
+    }
+  }
+
+  /** Opens the environments page for one of them: its card is in view, and ringed for a moment. */
+  showMachine(machineId: string): void {
+    this.shownMachineId = machineId;
+    this.openRoot('Machines');
+  }
+
+  takeShownMachine(): string {
+    const id = this.shownMachineId;
+    this.shownMachineId = '';
+    return id;
   }
 
   handleBackPress(): boolean {
@@ -1774,6 +1824,7 @@ export class AppStore {
   private connectLiveEngine(): void {
     this.detachEngine();
     this.isDemo = false;
+    this.putOffReminders = this.savedPutOffReminders();
     const live = HermeshEngine.createLive(new NativeFfiTransport());
     this.engine = live;
     this.bindEngineStreams(live);
@@ -1782,6 +1833,7 @@ export class AppStore {
   enterDemoMode(): void {
     this.detachEngine();
     this.isDemo = true;
+    this.putOffReminders = [];
     this.demoAppearanceMode = '';
     this.applyAppearanceMode();
     const demo = HermeshEngine.createDemo();
@@ -1884,14 +1936,13 @@ export class AppStore {
 
     let initialRootPicked = false;
     let initialPushTriggered = false;
+    let startChecked = false;
     eng.startWatching(
       (snapshot: WorldSnapshotDto) => {
         const wasRelayConnected = this.world.status.relayConnected;
         this.watchedLive = true;
         this.world = snapshot;
-        if (!this.isDemo && this.guideState === 'later' && eng.getNextGuideStep() === null) {
-          this.setGuideState('done');
-        }
+        this.settleReminders(eng);
         this.scheduleTidy();
         if (this.herNotifyTimer >= 0) {
           clearTimeout(this.herNotifyTimer);
@@ -1928,27 +1979,26 @@ export class AppStore {
           }
           if (!initialRootPicked && !this.isDemo) {
             initialRootPicked = true;
-            let anyHer = false;
-            for (let i = 0; i < snapshot.machines.length; i++) {
-              if (snapshot.machines[i].herEnabled) {
-                anyHer = true;
-                break;
-              }
+            if (this.routeStack.length === 0 && this.selectedSessionId.length === 0) {
+              this.root = this.getBoolPref('herLater', false) ? 'NewSession' : 'Her';
+              this.activeTab = this.root;
             }
+          }
+          // Corrected once the machines are known: with none, Environments has the way to a first one.
+          if (!startChecked && !this.isDemo && snapshot.loaded) {
+            startChecked = true;
+            const anyHer = snapshot.machines.some((m: MachineDto) => m.herEnabled);
             if (anyHer && this.getBoolPref('herLater', false)) {
               this.setBoolPref('herLater', false);
             }
-            const herLater = this.getBoolPref('herLater', false);
-            if (this.routeStack.length === 0 && this.selectedSessionId.length === 0) {
+            if (this.routeStack.length === 0 && this.selectedSessionId.length === 0 &&
+              (this.root === 'Her' || this.root === 'NewSession')) {
               if (snapshot.machines.length === 0) {
-                this.root = 'Overview';
-                this.activeTab = 'Overview';
-              } else if (anyHer || !herLater) {
+                this.root = 'Machines';
+                this.activeTab = 'Environments';
+              } else if (anyHer) {
                 this.root = 'Her';
                 this.activeTab = 'Her';
-              } else {
-                this.root = 'Overview';
-                this.activeTab = 'Overview';
               }
             }
           }
@@ -3031,6 +3081,7 @@ export class AppStore {
     this.knownHerSessionIds.clear();
     await deleteAllHuksKeys(this.el2FilesDir);
     this.world = createEmptyWorldSnapshot();
+    this.keepPutOffReminders([]);
     this.phase = 'Onboarding';
     this.notify();
   }
@@ -3567,7 +3618,6 @@ export class AppStore {
         loaded: snapshot.loaded,
         workVersion: snapshot.workVersion,
         hasMoreSessions: snapshot.hasMoreSessions,
-        unreachableBanner: snapshot.unreachableBanner,
         sharingAvailable: snapshot.sharingAvailable,
         accountName: snapshot.accountName,
         accountEmail: snapshot.accountEmail,
@@ -3634,8 +3684,8 @@ export class AppStore {
           parsed.activity = parsed.activity ?? null;
           this.world = parsed;
           if (parsed.machines.length === 0 && this.root === 'Her') {
-            this.root = 'Overview';
-            this.activeTab = 'Overview';
+            this.root = 'Machines';
+            this.activeTab = 'Environments';
           }
           this.phase = 'Ready';
           this.evaluateSyncLine(parsed);

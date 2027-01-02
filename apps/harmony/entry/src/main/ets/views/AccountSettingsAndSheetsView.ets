@@ -670,6 +670,8 @@ struct AccountSettingsRootPane {
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State osNotificationsEnabled: boolean = checkOsNotificationsEnabledSync();
+  /** The guide put off, and its next step; "" when there is none. */
+  @State guideStepLine: string = '';
 
   private unsubscribeStore: (() => void) | null = null;
   private lastBgEpoch: number = -1;
@@ -677,7 +679,9 @@ struct AccountSettingsRootPane {
   aboutToAppear(): void {
     this.lastBgEpoch = AppStore.instance.backgroundEpoch;
     this.refreshOsNotificationStatus();
+    this.refreshGuideStep();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
+      this.refreshGuideStep();
       if (AppStore.instance.backgroundEpoch !== this.lastBgEpoch) {
         this.lastBgEpoch = AppStore.instance.backgroundEpoch;
         this.refreshOsNotificationStatus();
@@ -704,6 +708,12 @@ struct AccountSettingsRootPane {
     } catch {
       // Best-effort check on emulator
     }
+  }
+
+  private refreshGuideStep(): void {
+    const step =
+      AppStore.instance.guideState === 'later' ? AppStore.instance.getEngine()?.getNextGuideStep() : null;
+    this.guideStepLine = step ? L('Step %lld of %lld', step.stepIndex + 1, step.totalSteps) : '';
   }
 
   private activeGrantsCount(): number {
@@ -789,6 +799,7 @@ struct AccountSettingsRootPane {
   }
 
   private navRowSummaryValue(rowKey: string): string {
+    if (rowKey === 'guide') return this.guideStepLine;
     if (rowKey === 'notifications') return this.notificationsSummaryValue();
     if (rowKey === 'appearance') return this.appearanceSummaryValue();
     if (rowKey === 'her') return this.herRowValue();
@@ -899,6 +910,27 @@ struct AccountSettingsRootPane {
           .onClick(() => {
             AppStore.instance.pushRoute(createRouteEntry('Account'));
           })
+        }
+
+        if (this.guideStepLine.length > 0) {
+          ListItem() {
+            Column() {
+              this.renderNavRow(
+                'checklist',
+                L('Get Started'),
+                'guide',
+                false,
+                () => {
+                  AppStore.instance.closeAccountSettings();
+                  AppStore.instance.setGuideState('on', AppStore.instance.guideStep);
+                }
+              )
+            }
+            .width('100%')
+            .backgroundColor(this.palette.surface)
+            .borderRadius(18)
+            .border({ width: 0.5, color: this.palette.border })
+          }
         }
 
         // 2. This Device Section

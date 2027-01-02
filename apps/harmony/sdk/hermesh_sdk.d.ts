@@ -255,23 +255,6 @@ export interface SessionCardDto {
   pendingProposals: number;
 }
 
-export interface UnreachableMachineItemDto {
-  machineId: string;
-  machineName: string;
-  online: boolean;
-  error: string;
-  lastSeenSec: number;
-}
-
-export interface UnreachableBannerDto {
-  count: number;
-  headline: string;
-  detail: string;
-  targetMachineId: string;
-  machineNames: string[];
-  items: UnreachableMachineItemDto[];
-}
-
 export interface ActivityDto {
   on: boolean;
   inUseElsewhere: boolean;
@@ -289,7 +272,6 @@ export interface WorldSnapshotDto {
   loaded: boolean;
   workVersion: number;
   hasMoreSessions: boolean;
-  unreachableBanner: UnreachableBannerDto | null;
   sharingAvailable: boolean;
   accountName: string;
   accountEmail: string;
@@ -698,39 +680,61 @@ export interface WakeWebhookPartsDto {
   bearerKey: string;
 }
 
-export interface NeedCardDto {
-  avatarName: string;
-  avatarUrl: string;
+export interface PutOffReminderDto {
+  id: string;
+  atSec: number;
+}
+
+export interface ReminderOptionsDto {
+  isDemo: boolean;
+  guideState: string;
+  notificationsAllowed: boolean;
+  hideSecondDevice: boolean;
+  onlyInUseTold?: boolean;
+  onlyInUseEnabled?: boolean;
+  deviceLabel?: string;
+  putOff: PutOffReminderDto[];
+  nowMs?: number;
+}
+
+export interface ReminderDto {
   id: string;
   kind: string;
-  badge: string;
+  symbol: string;
+  tone: string;
   title: string;
-  subtitle: string;
   detail: string;
-  primaryActionLabel: string;
-  secondaryActionLabel: string;
+  code: string;
+  action: string;
+  later: string;
   sessionId: string;
   machineId: string;
   pairingCode: string;
   grantId: string;
   shareLink: string;
-  quickOptions: string[];
-  questionRequestId: string;
-  questionItemId: string;
-  urgent: boolean;
-  dotTone: string;
-  prominent: boolean;
 }
 
-export interface OverviewNeedsOptionsDto {
-  guideState: string;
-  notificationsAllowed: boolean;
-  hideSecondDevice: boolean;
-  isDemo: boolean;
-  onlyInUseTold?: boolean;
-  onlyInUseEnabled?: boolean;
-  deviceLabel?: string;
-  nowMs?: number;
+export interface EnvironmentAgentDto {
+  id: string;
+  loggedIn: boolean;
+}
+
+export interface EnvironmentCardDto {
+  machineId: string;
+  name: string;
+  platform: string;
+  online: boolean;
+  trusted: boolean;
+  atWork: boolean;
+  state: string;
+  problem: string;
+  problemSevere: boolean;
+  agents: EnvironmentAgentDto[];
+  agentNames: string;
+  her: boolean;
+  reach: string;
+  diskFree: string;
+  diskLow: boolean;
 }
 
 export interface GuideStepDto {
@@ -2016,6 +2020,10 @@ export interface MachineProblemDto {
   culprit: string;
   culpritCount: number;
   detail: string;
+  severe: boolean;
+  title: string;
+  body: string;
+  short: string;
 }
 
 export interface ProviderMaintenanceDto {
@@ -3418,19 +3426,19 @@ export declare class HermeshEngine {
   submitSignatures(entries: SignedEntryInput[]): Promise<void>;
   rejectSigningBatch(requestIds: string[]): Promise<void>;
 
-  // Overview, Guide, LinkMap & UsageLimits
+  // Reminders, Environment Cards, Guide, LinkMap & UsageLimits
   runDemoTask(): string;
   simulateDemoPairing(kind: string): Promise<string>;
-  getOverviewNeeds(opts: OverviewNeedsOptionsDto): NeedCardDto[];
-  overviewSessions(running: boolean): SessionCardDto[];
+  getReminders(opts: ReminderOptionsDto): ReminderDto[];
+  withoutSolvedReminders(putOff: PutOffReminderDto[]): PutOffReminderDto[];
+  getEnvironmentCards(): EnvironmentCardDto[];
   getNextGuideStep(): GuideStepDto | null;
   getLinkMap(
     widthVp: number,
     pickedNodeId: string,
-    focus?: NeedLinkFocusDto | null,
+    focus?: LinkFocusDto | null,
     dipped?: boolean
   ): LinkMapDto;
-  getNeedLinkFocus(need: NeedCardDto | null): NeedLinkFocusDto;
   setVisibleSessions(ids: string[]): void;
   refreshGitStatus(force?: boolean): Promise<void>;
   inspectSessionsGit(ids: string | string[], force?: boolean): Promise<void>;
@@ -4159,15 +4167,11 @@ export declare class NetworkMonitorTracker {
 }
 
 
-// Need deck & link map focus helpers
-export interface NeedLinkFocusDto {
+// Link map focus
+export interface LinkFocusDto {
   nodes: string[];
   line: string;
 }
-export declare function deckFrontIndex(needs: NeedCardDto[], wasId: string, atIndex: number): number;
-export declare function arrivedNeed(needs: NeedCardDto[], beforeIds: string[]): NeedCardDto | null;
-export declare function needLinkFocus(need: NeedCardDto | null, world: World): NeedLinkFocusDto;
-
 // Environment connection state & stabilized Hub ordering
 export interface EnvironmentMachineStateInput {
   local: boolean;
