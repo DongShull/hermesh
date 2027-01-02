@@ -303,7 +303,10 @@ struct AccountAvatarBadgeView {
   @Prop sizeVp: number = 44;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
-  build() {
+  @State loadedPhotoUrl: string = '';
+
+  @Builder
+  placeholder() {
     Stack({ alignContent: Alignment.Center }) {
       // iOS AccountPicture 3-stop cyan-blue-purple linear gradient (#0891B2 -> #2E6BF0 -> #6E3DF0)
       Row()
@@ -332,20 +335,36 @@ struct AccountAvatarBadgeView {
             color: this.palette.fixedLight,
           })
         }
-
-        if (this.world.status.accountAvatarUrl.startsWith('https://')) {
-          Image(this.world.status.accountAvatarUrl)
-            .width(this.sizeVp)
-            .height(this.sizeVp)
-            .borderRadius(this.sizeVp / 2)
-            .objectFit(ImageFit.Cover)
-        }
       } else {
         HermeshSymbol({
           name: 'server.rack',
           sizeVp: Math.round(this.sizeVp * 0.46),
           color: this.palette.fixedLight,
         })
+      }
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      // Transparent pixels in a loaded photo must reveal the sidebar, not the initial.
+      if (!this.world.status.hosted || !this.loadedPhotoUrl ||
+        this.loadedPhotoUrl !== this.world.status.accountAvatarUrl) {
+        this.placeholder()
+      }
+      if (this.world.status.hosted && this.world.status.accountAvatarUrl.startsWith('https://')) {
+        Image(this.world.status.accountAvatarUrl)
+          .width(this.sizeVp)
+          .height(this.sizeVp)
+          .objectFit(ImageFit.Cover)
+          .onComplete((event) => {
+            if (event?.loadingStatus === 1) {
+              this.loadedPhotoUrl = this.world.status.accountAvatarUrl;
+            }
+          })
+          .onError(() => {
+            this.loadedPhotoUrl = '';
+          })
       }
     }
     .width(this.sizeVp)

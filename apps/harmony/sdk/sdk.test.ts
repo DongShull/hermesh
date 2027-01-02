@@ -8643,6 +8643,16 @@ describe("Harmony navigation and composer parity", () => {
     assert.deepEqual(calls, ["notificationPrefs.onlyInUseTold=true", "settings", "Notifications"]);
   });
 
+  test("Loaded sidebar photos reveal the sidebar through transparent pixels", () => {
+    const badge = overview.split("struct AccountAvatarBadgeView")[1].split("struct EnvironmentsMenuItem")[0];
+    const build = badge.split("build()")[1];
+    assert.match(build, /this\.loadedPhotoUrl !== this\.world\.status\.accountAvatarUrl\) \{\s*this\.placeholder\(\)/);
+    assert.match(build, /onComplete[\s\S]*loadingStatus === 1[\s\S]*this\.loadedPhotoUrl = this\.world\.status\.accountAvatarUrl/);
+    assert.match(build, /onError[\s\S]*this\.loadedPhotoUrl = ''/);
+    assert.ok(build.includes(".clip(true)"));
+    assert.doesNotMatch(build, /linearGradient|backgroundColor|hostedAccountInitial/);
+  });
+
   test("Drawer and compact rail use transparent rows behind circular avatars", () => {
     const footer = overview.split("Dedicated pinned bottom footer bar")[1].split("if (this.actionMenuRow")[0];
     const rail = overview.split("Pinned bottom 44x44 Account avatar")[1];
