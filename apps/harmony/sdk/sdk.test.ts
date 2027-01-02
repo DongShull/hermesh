@@ -11585,10 +11585,15 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     }
   });
 
-  test("Only the session controls paint surfaces on the transparent top bar", () => {
+  test("Ordinary session controls and the status inset share a light blur without a solid bar", () => {
     const bar = read("views/SessionDetailView.ets").split("  renderTopBar() {")[1].split("\n  }")[0];
     assert.match(bar, /session-back[^]*?session-more[^]*?ButtonType.Capsule[^]*?backgroundColor\(this.palette.surface\)/);
-    assert.doesNotMatch(bar, /palette.bar|backgroundBlurStyle/);
+    const material = bar.slice(bar.lastIndexOf(".width('100%')"));
+    assert.match(material, /top: this\.topInsetVp \+ 6, bottom: 8 \}\)\s*\.backgroundBlurStyle\(BlurStyle\.COMPONENT_THIN,/);
+    assert.ok(material.includes("colorMode: this.palette.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT"));
+    assert.ok(material.includes("adaptiveColor: AdaptiveColor.DEFAULT"));
+    assert.ok(material.includes("scale: 0.4,"));
+    assert.doesNotMatch(material, /backgroundColor|shadow|bloom/);
   });
 
   test("Her and ordinary messages clip the collapsed fade at their rounded bubble edges", () => {

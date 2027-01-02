@@ -6110,6 +6110,11 @@ export struct SessionDetailView {
     }
     .width('100%')
     .padding({ left: 14, right: 14, top: this.topInsetVp + 6, bottom: 8 })
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, {
+      colorMode: this.palette.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      adaptiveColor: AdaptiveColor.DEFAULT,
+      scale: 0.4,
+    })
   }
 
   @Builder
