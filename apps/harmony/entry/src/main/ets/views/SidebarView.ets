@@ -1374,13 +1374,14 @@ export struct DrawerSidebarView {
 
         // Dedicated pinned bottom footer bar BELOW Scroll() so list rows never collide with avatar
         Row() {
-          Button({ type: ButtonType.Circle, stateEffect: true }) {
+          Row() {
             AccountAvatarBadgeView({ world: this.world, sizeVp: 44, palette: this.palette })
           }
-          .padding(0)
           .width(44)
           .height(44)
-          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .borderRadius(22)
+          .focusable(true)
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
           .backgroundColor(Color.Transparent)
           .accessibilityText(L('Settings'))
           .onClick(() => {
@@ -3027,13 +3028,14 @@ export struct CompactRailView {
       .scrollBar(BarState.Off)
 
       // Pinned bottom 44x44 Account avatar button with unclipped root-overlay popover & outside-tap dismiss
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Row() {
         AccountAvatarBadgeView({ world: this.world, sizeVp: 44, palette: this.palette })
       }
-      .padding(0)
       .width(44)
       .height(44)
-      .buttonStyle(ButtonStyleMode.TEXTUAL)
+      .borderRadius(22)
+      .focusable(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
       .backgroundColor(Color.Transparent)
       .accessibilityText(L('Settings'))
       .margin({ top: 6, bottom: Math.max(10, this.bottomInsetVp) })

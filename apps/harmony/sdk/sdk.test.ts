@@ -8643,10 +8643,15 @@ describe("Harmony navigation and composer parity", () => {
     assert.deepEqual(calls, ["notificationPrefs.onlyInUseTold=true", "settings", "Notifications"]);
   });
 
-  test("Drawer footer leaves the sidebar visible behind the circular avatar", () => {
+  test("Drawer and compact rail use transparent rows behind circular avatars", () => {
     const footer = overview.split("Dedicated pinned bottom footer bar")[1].split("if (this.actionMenuRow")[0];
-    assert.match(footer, /AccountAvatarBadgeView.*sizeVp: 44/);
-    assert.ok(footer.includes(".backgroundColor(Color.Transparent)"));
+    const rail = overview.split("Pinned bottom 44x44 Account avatar")[1];
+    for (const area of [footer, rail]) {
+      const target = area.split(".onClick(")[0];
+      assert.match(target, /Row\(\) \{\s*AccountAvatarBadgeView.*sizeVp: 44/);
+      assert.ok(target.includes(".backgroundColor(Color.Transparent)"));
+      assert.ok(target.includes(".accessibilityRole(AccessibilityRoleType.BUTTON)"));
+    }
     assert.ok(!footer.includes("drawerBgHex()"));
   });
 
