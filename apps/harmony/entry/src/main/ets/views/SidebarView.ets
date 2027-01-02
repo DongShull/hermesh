@@ -383,6 +383,7 @@ struct AccountAvatarBadgeView {
     .height(this.sizeVp)
     .borderRadius(this.sizeVp / 2)
     .clip(true)
+    .outline({ width: 1, color: this.palette.border, radius: this.sizeVp / 2 + 1 })
   }
 }
 

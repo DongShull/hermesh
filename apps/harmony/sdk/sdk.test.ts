@@ -8651,6 +8651,8 @@ describe("Harmony navigation and composer parity", () => {
     assert.match(build, /onError[\s\S]*this\.loadedPhotoUrl = ''/);
     assert.ok(build.includes(".clip(true)"));
     assert.doesNotMatch(build, /linearGradient|backgroundColor|hostedAccountInitial/);
+    assert.ok(build.includes(".outline({ width: 1, color: this.palette.border, radius: this.sizeVp / 2 + 1 })"));
+    assert.ok(!build.includes(".shadow("));
   });
 
   test("Sidebar scroll regions extend behind the floating controls and reserve their height at the end", () => {
