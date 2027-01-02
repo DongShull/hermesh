@@ -4,8 +4,8 @@ import {
   SessionRowContextMenu,
   ArchiveConfirmModal,
   sessionDeleteMessage,
-  gitPushedTone,
-  gitMergedTone,
+  gitMarkGlyphState,
+  gitMarkTone,
 } from './SessionActions';
 // HarmonyOS NEXT ArkUI Stage Views for:
 //   1. NewSessionView — centered NewSessionPresence Agent vs Her switcher, 26fp hero prompt, placeRow pills,
@@ -357,23 +357,6 @@ function removeStringFromList(list: Array<string>, target: string): Array<string
 
 function herAccentColor(palette: HermeshPalette): string {
   return palette.herAccent;
-}
-
-function gitMarkStrokeHex(gitMarkKind: string, gitPrState: string, palette: HermeshPalette): string {
-  if (gitMarkKind === 'pr') {
-    if (gitPrState === 'merged') return gitMergedTone(palette);
-    if (gitPrState === 'draft' || gitPrState === 'closed') return palette.inkSecondary;
-    return gitPushedTone(palette);
-  }
-  return gitPushedTone(palette);
-}
-
-function gitGlyphStateForMark(gitMarkKind: string, gitPrState: string): string {
-  if (gitMarkKind === 'branch') return 'branch';
-  if (gitMarkKind === 'pr' && gitPrState === 'merged') {
-    return 'merged';
-  }
-  return 'pr_open';
 }
 
 // --- Soft Ambient NewSessionAurora (PresenceView.swift:175-258) ---
@@ -6486,11 +6469,11 @@ export struct SessionSearchSheetView {
               .maxLines(1)
           }
 
-          if (hit.gitMarkKind.length > 0) {
+          if (hit.gitMark.length > 0) {
             SharedGitDeliveryGlyphView({
-              state: gitGlyphStateForMark(hit.gitMarkKind, hit.gitPrState),
+              state: gitMarkGlyphState(hit.gitMark),
               sizeVp: 14.5,
-              color: gitMarkStrokeHex(hit.gitMarkKind, hit.gitPrState, this.palette),
+              color: gitMarkTone(hit.gitMark, this.palette),
               isDark: this.palette.isDark,
             })
               .opacity(hit.status === 'archived' ? 0.55 : 0.8)

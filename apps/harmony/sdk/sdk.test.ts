@@ -131,6 +131,7 @@ import {
   ListOutboxResponseSchema,
   RunStatus,
   SessionProgressSchema,
+  SessionLineageSchema,
   SessionPullRequestSchema,
   SessionSchema,
   SessionStatus,
@@ -11333,17 +11334,172 @@ describe("Harmony API 26 native brand graphics, animations and data visualizatio
     assert.match(theme, /Image\(\$rawfile\(this.iconPath\(\)\)\)[^]*?ImageFit.Cover[^]*?backgroundColor\('#FFFFFF'\)/);
   });
 
-  test("Session menus and drawer use their original branch glyphs", () => {
+  test("Session menus use their original branch glyphs", () => {
     const detail = read("views/SessionDetailView.ets");
     assert.match(detail, /renderBubbleMenuRow\('arrow.triangle.branch', L\('Fork from Here'\)/);
     assert.ok(detail.includes("HermeshSymbol({ name: 'git.branch', sizeVp: 17"));
-    const drawer = read("views/SidebarView.ets");
-    const state = drawer.split("private rowGitGlyphState")[1].split("private rowGitGlyphColor")[0];
-    assert.match(state, /return 'branch'/);
-    assert.match(drawer, /SharedGitDeliveryGlyphView\(\{\s*state: this.rowGitGlyphState\(row\),\s*sizeVp: 15,\s*color: this.rowGitGlyphColor\(row\)/);
-    assert.match(read("views/NewSessionView.ets"), /if \(gitMarkKind === 'branch'\) return 'branch'/);
-    assert.match(read("views/SessionActions.ets"), /if \(row.gitMarkKind === 'branch'\) return 'branch'/);
+    // Forking stays an action in the menu: its glyph never depends on a session's delivered code.
+    const label = detail.split("renderSessionMenuLabel(iconName: string")[1]?.split("@Builder")[0] ?? "";
+    assert.match(label, /if \(iconName === 'session\.fork'\) \{\s*HermeshSymbol\(\{ name: 'git\.branch', sizeVp: 17/);
+    assert.doesNotMatch(label, /gitMark/);
+    assert.match(detail, /renderMoreMenuRow\('session\.fork', L\('Fork Session'\), '', false, \(\) => \{/);
     assert.ok(read("design/Theme.ets").includes("M4.5 5.2V10.8M11.5 6.9Q11.5 9.4 4.5 9.6"));
+  });
+
+  // The Git delivery status of a session row is iOS Session.gitMark (packages/HermeshKit .../HermeshSessions/Sessions.swift):
+  // pushed, a draft PR or merged, and nothing for any other session. Every view maps shape and color from that mark.
+  const GIT_MARK_PALETTE = { gitAdd: "GREEN", gitMergedBadge: "PURPLE", inkSecondary: "GRAY" };
+  const gitMarkRow = (more: Record<string, string | number> = {}) => ({
+    gitMark: "", gitMarkKind: "", gitState: "", gitPrNumber: 0, gitPrState: "", branch: "", gitMembers: [], pullRequests: [],
+    filesChanged: 0, insertions: 0, deletions: 0, ...more,
+  });
+  const gitMarkMapping = () => {
+    const actions = read("views/SessionActions.ets");
+    return runInNewContext(stripTypeScriptTypes(
+      actions.slice(actions.indexOf("export function gitPushedTone"), actions.indexOf("function resolveContinueOnMenuForRow"))
+        .replace(/^export /gm, "") + "\n({ state: gitMarkGlyphState, tone: gitMarkTone })",
+    ));
+  };
+
+  test("Session rows carry the delivered-code mark iOS Session.gitMark computes", () => {
+    loadAllSyncedStringTables();
+    const at = create(TimestampSchema, { seconds: BigInt(Math.floor(Date.now() / 1000)) });
+    const pr = (number: number, state: PullRequestState, headRef = "") =>
+      create(SessionPullRequestSchema, { number, state, url: `https://github.com/org/repo/pull/${number}`, headRef });
+    const session = (sessionId: string, more: MessageInitShape<typeof SessionSchema> = {}) =>
+      create(SessionSchema, { sessionId, machineId: "m1", projectId: "p", agent: "codex", status: SessionStatus.IDLE, updatedAt: at, ...more });
+    const git = (state: GitState, more: MessageInitShape<typeof GitStatusSchema> = {}) => create(GitStatusSchema, { state, ...more });
+    const sessions = [
+      session("plain"),
+      session("dirty", { gitStatus: git(GitState.DIRTY) }),
+      session("unpushed", { gitStatus: git(GitState.UNPUSHED) }),
+      session("clean", { gitStatus: git(GitState.CLEAN) }),
+      session("pushed", { gitStatus: git(GitState.PUSHED, { branch: "feat/pushed" }) }),
+      session("merged", { gitStatus: git(GitState.MERGED, { branch: "feat/merged" }) }),
+      session("pr-open", { gitStatus: git(GitState.PUSHED, { pullRequests: [pr(1, PullRequestState.OPEN)] }) }),
+      session("pr-draft", { gitStatus: git(GitState.PUSHED, { pullRequests: [pr(2, PullRequestState.DRAFT)] }) }),
+      session("pr-merged", { gitStatus: git(GitState.MERGED, { pullRequests: [pr(3, PullRequestState.MERGED)] }) }),
+      session("pr-closed", { gitStatus: git(GitState.PUSHED, { pullRequests: [pr(4, PullRequestState.CLOSED)] }) }),
+      // A draft PR stays a draft while pushed and reads as merged once merged; a branch on no tracked PR is pushed.
+      session("draft-beside-merged-pushed", { gitStatus: git(GitState.PUSHED, { pullRequests: [pr(5, PullRequestState.DRAFT), pr(6, PullRequestState.MERGED)] }) }),
+      session("draft-beside-merged", { gitStatus: git(GitState.MERGED, { pullRequests: [pr(5, PullRequestState.DRAFT), pr(6, PullRequestState.MERGED)] }) }),
+      session("untracked-branch", { gitStatus: git(GitState.PUSHED, { branch: "feat/other", pullRequests: [pr(7, PullRequestState.OPEN, "feat/main")] }) }),
+      session("running-pushed", { status: SessionStatus.RUNNING, gitStatus: git(GitState.PUSHED) }),
+      // A session forked from another reads exactly like any other session.
+      session("fork-pushed", {
+        gitStatus: git(GitState.PUSHED, { branch: "feat/fork" }),
+        lineage: create(SessionLineageSchema, { parentSessionId: "pushed", relationship: "codex" }),
+      }),
+    ];
+    const world = { ...emptyWorld, machines: [create(MachineSchema, { machineId: "m1", machineName: "Box", online: true })], sessions };
+    const opts = { grouping: "status", sort: "default", nest: true, showArchived: true };
+    const expanded = new Set(projectSessionSections(world, opts, new Set<string>(), new Set<string>(), new Set<string>()).map((s) => s.id));
+    const rows = new Map(projectSessionSections(world, opts, expanded, new Set<string>(), new Set<string>())
+      .flatMap((section) => section.rows).map((row) => [row.sessionId, row] as const));
+    assert.deepEqual(Object.fromEntries([...rows].map(([id, row]) => [id, row.gitMark])), {
+      plain: "", dirty: "", unpushed: "", clean: "",
+      pushed: "pushed", merged: "merged",
+      "pr-open": "pushed", "pr-draft": "draft", "pr-merged": "merged", "pr-closed": "",
+      "draft-beside-merged-pushed": "draft", "draft-beside-merged": "merged", "untracked-branch": "pushed",
+      "running-pushed": "", "fork-pushed": "pushed",
+    });
+    // The PR metadata stays on the row for the menus; only the mark decides an icon.
+    assert.deepEqual([rows.get("pushed")!.gitMarkKind, rows.get("pr-open")!.gitMarkKind, rows.get("plain")!.gitMarkKind], ["branch", "pr", ""]);
+  });
+
+  test("Drawer rows and search hits show only the delivered-code mark, drawn as iOS draws it", () => {
+    const mapping = gitMarkMapping();
+    assert.deepEqual(["pushed", "draft", "merged"].map((mark) => [mapping.state(mark), mapping.tone(mark, GIT_MARK_PALETTE)]), [
+      ["pr_open", "GREEN"], ["pr_open", "GRAY"], ["merged", "PURPLE"],
+    ]);
+
+    const drawer = read("views/SidebarView.ets");
+    const drawerRow = runInNewContext(stripTypeScriptTypes(`new class { ${
+      drawer.slice(drawer.indexOf("  private rowGitGlyphState"), drawer.indexOf("  private sharedItemSubtitle"))} }`),
+      { gitMarkGlyphState: mapping.state, gitMarkTone: mapping.tone });
+    drawerRow.palette = GIT_MARK_PALETTE;
+    const drawn = (gitMark: string) => [drawerRow.rowGitGlyphState({ gitMark }), drawerRow.rowGitGlyphColor({ gitMark })];
+    assert.deepEqual(drawn("pushed"), ["pr_open", "GREEN"]);
+    assert.deepEqual(drawn("draft"), ["pr_open", "GRAY"]);
+    assert.deepEqual(drawn("merged"), ["merged", "PURPLE"]);
+    // Nothing delivered means no Git mark, and no mark is ever the fork-shaped branch glyph.
+    const mark = drawer.split("renderRowStatusMark(row: SessionTreeRowDto) {")[1]?.split("@Builder")[0] ?? "";
+    assert.match(mark, /\} else if \(row\.gitMark\.length > 0\) \{/);
+    assert.match(mark, /SharedGitDeliveryGlyphView\(\{\s*state: this.rowGitGlyphState\(row\),\s*sizeVp: 15,\s*color: this.rowGitGlyphColor\(row\)/);
+    assert.doesNotMatch(mark, /gitMarkKind|gitPrState|parentSessionId/);
+    assert.match(drawer, /`\$\{row\.collapsedMark\}\|\$\{row\.gitMark\}\|/);
+    assert.doesNotMatch(drawer, /gitMarkKind/);
+
+    const hub = read("views/NewSessionView.ets");
+    assert.match(hub, /if \(hit\.gitMark\.length > 0\) \{\s*SharedGitDeliveryGlyphView\(\{\s*state: gitMarkGlyphState\(hit\.gitMark\),\s*sizeVp: 14\.5,\s*color: gitMarkTone\(hit\.gitMark, this\.palette\)/);
+    assert.doesNotMatch(hub, /gitMarkKind|gitPrState/);
+
+    // iOS GitPalette.merged, in both modes.
+    const merged = (mode: string) =>
+      /"name": "git_merged", "value": "([^"]+)"/.exec(fs.readFileSync(path.join(appDir, `entry/src/main/resources/${mode}/element/color.json`), "utf8"))?.[1];
+    assert.equal(merged("base"), "#6E59A5");
+    assert.equal(merged("dark"), "#907EC0");
+  });
+
+  test("Long-press preview and session detail draw a delivered session like iOS and keep their other states", () => {
+    const mapping = gitMarkMapping();
+    const actions = read("views/SessionActions.ets");
+    const preview = runInNewContext(stripTypeScriptTypes(`new class { ${
+      actions.slice(actions.indexOf("  private hasRowGitPreview"), actions.indexOf("  private memberStateLabel"))} }`),
+      {
+        gitMarkGlyphState: mapping.state, gitMarkTone: mapping.tone, L: String,
+        gitPushedTone: (p: typeof GIT_MARK_PALETTE) => p.gitAdd, gitMergedTone: (p: typeof GIT_MARK_PALETTE) => p.gitMergedBadge,
+      });
+    preview.palette = {
+      ...GIT_MARK_PALETTE, gitDirty: "DIRTY", gitMergedBadgeSoft: "MERGED_SOFT", gitAddSoft: "ADD_SOFT", gitDirtySoft: "DIRTY_SOFT",
+      gitMergedBadgeBorder: "MERGED_BORDER", gitAddBorder: "ADD_BORDER", gitDirtyBorder: "DIRTY_BORDER",
+      surfaceElevated: "NEUTRAL", borderSubtle: "NEUTRAL_BORDER",
+    };
+    const line = (more: Record<string, string | number>) => {
+      const row = gitMarkRow(more);
+      return [preview.rowGitGlyphState(row), preview.rowGitTone(row), preview.rowGitBoxBg(row), preview.rowGitBoxBorder(row)];
+    };
+    assert.deepEqual(line({ gitMark: "pushed", gitState: "pushed" }), ["pr_open", "GREEN", "ADD_SOFT", "ADD_BORDER"]);
+    assert.deepEqual(line({ gitMark: "merged", gitState: "merged" }), ["merged", "PURPLE", "MERGED_SOFT", "MERGED_BORDER"]);
+    assert.deepEqual(line({ gitMark: "draft", gitPrNumber: 2, gitPrState: "draft", gitState: "pushed" }), ["pr_open", "GRAY", "NEUTRAL", "NEUTRAL_BORDER"]);
+    // The state line keeps what iOS shows for the rest: unpushed work, a closed PR in secondary ink, nothing to deliver.
+    assert.deepEqual(line({ gitState: "unpushed" }), ["dirty", "DIRTY", "DIRTY_SOFT", "DIRTY_BORDER"]);
+    assert.deepEqual(line({ gitMark: "draft", gitPrNumber: 2, gitPrState: "draft", gitState: "pushed" }), ["pr_open", "GRAY", "NEUTRAL", "NEUTRAL_BORDER"]);
+    assert.deepEqual(line({ gitPrNumber: 4, gitPrState: "closed", gitState: "pushed" }), ["pr_open", "GRAY", "NEUTRAL", "NEUTRAL_BORDER"]);
+    assert.deepEqual(line({ gitPrNumber: 4, gitPrState: "closed", gitState: "unpushed" }), ["dirty", "DIRTY", "DIRTY_SOFT", "DIRTY_BORDER"]);
+    assert.deepEqual(line({}), ["branch", "GRAY", "NEUTRAL", "NEUTRAL_BORDER"]);
+    assert.equal(preview.rowGitHeadline(gitMarkRow({ gitMark: "merged" })), "Merged");
+    assert.equal(preview.hasRowGitPreview(gitMarkRow({ gitMark: "pushed" })), true);
+    assert.equal(preview.hasRowGitPreview(gitMarkRow({})), false);
+    assert.doesNotMatch(actions, /gitMarkKind/);
+
+    const detail = read("views/SessionDetailView.ets");
+    const detailView = runInNewContext(stripTypeScriptTypes(`new class { ${
+      detail.slice(detail.indexOf("  private gitGlyphState"), detail.indexOf("  private gitPrStateLabel"))}
+      sessionHasChanges(): boolean { return false; } }`), { gitMarkGlyphState: mapping.state });
+    // gitMerged is the git_merged resource and gitMergedBadge the badge one; both are iOS's merged purple.
+    detailView.palette = { ...GIT_MARK_PALETTE, gitMerged: "PURPLE", gitDirty: "DIRTY", brandAccent: "ACCENT" };
+    // The capsule: a PR shows its own glyph; a branch name keeps the branch glyph iOS draws beside it.
+    const capsule = (more: Record<string, string | number>) => {
+      const sess = gitMarkRow(more);
+      return [detailView.gitGlyphState(sess), detailView.gitToneHex(sess)];
+    };
+    assert.deepEqual(capsule({ gitMark: "pushed", gitState: "pushed", branch: "feat/a" }), ["branch", "GREEN"]);
+    assert.deepEqual(capsule({ gitMark: "merged", gitState: "merged", branch: "feat/a" }), ["branch", "PURPLE"]);
+    assert.deepEqual(capsule({ gitMark: "pushed", gitPrNumber: 1, gitPrState: "open" }), ["pr_open", "GREEN"]);
+    assert.deepEqual(capsule({ gitMark: "draft", gitPrNumber: 2, gitPrState: "draft" }), ["pr_open", "GRAY"]);
+    assert.deepEqual(capsule({ gitMark: "merged", gitPrNumber: 3, gitPrState: "merged" }), ["merged", "PURPLE"]);
+    // iOS has no red PR state: a closed PR is the pushed glyph in secondary ink.
+    assert.deepEqual(capsule({ gitPrNumber: 4, gitPrState: "closed" }), ["pr_open", "GRAY"]);
+    assert.equal(detailView.gitPrStateColor("closed"), "GRAY");
+    // The popover header is iOS SessionGitDeliveryBox's state line, so it shows the mark itself.
+    const header = (more: Record<string, string | number>) => detailView.gitDeliveryGlyphState(gitMarkRow(more));
+    assert.equal(header({ gitMark: "pushed", gitState: "pushed" }), "pr_open");
+    assert.equal(header({ gitMark: "merged", gitState: "merged" }), "merged");
+    assert.equal(header({ gitMark: "draft", gitState: "pushed" }), "pr_open");
+    assert.equal(header({ gitPrNumber: 4, gitPrState: "closed" }), "pr_open");
+    assert.match(detail, /state: this\.gitDeliveryGlyphState\(this\.detail\.session\),\s*sizeVp: 15,\s*color: this\.gitToneHex\(this\.detail\.session\),\s*isDark: this\.palette\.isDark,\s*\}\)\s*Text\(this\.gitDeliveryHeadline\(this\.detail\.session\)\)/);
+    assert.doesNotMatch(detail, /gitMarkKind/);
   });
 
   test("Clipped bubbles retain expansion and long press", () => {

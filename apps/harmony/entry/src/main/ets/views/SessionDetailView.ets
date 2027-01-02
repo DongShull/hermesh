@@ -1,6 +1,6 @@
 import { AgentQuotaStrip, QUOTA_LIST_INSET } from './AgentQuotaStrip';
 import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
-import { ArchiveConfirmModal } from './SessionActions';
+import { ArchiveConfirmModal, gitMarkGlyphState } from './SessionActions';
 // Full Rich SessionDetailView, File/Folder/Attachment Route Viewers, Persistent Drafts & Quoting,
 // Inline Expandable Tool Timeline with ANSI SGR & Unified Diff Rendering,
 // BackgroundTasksSheet, QueuedStreamBar, Collaborator Proposals, and Multi-Step Runtime Requests.
@@ -4595,11 +4595,11 @@ export struct SessionDetailView {
     return '';
   }
 
+  // The capsule's left segment, as iOS draws it: the PR's glyph, or the branch glyph beside a branch name.
   private gitGlyphState(sess: SessionTreeRowDto): string {
     if (sess.gitPrNumber > 0) {
       const st = sess.gitPrState.trim().toLowerCase();
       if (st === 'merged' || (sess.gitState === 'merged' && st !== 'closed')) return 'merged';
-      if (st === 'closed') return 'closed';
       return 'pr_open';
     }
     if (sess.gitState === 'unpushed' || sess.gitState === 'dirty') {
@@ -4608,14 +4608,21 @@ export struct SessionDetailView {
     return 'branch';
   }
 
+  // The popover header is iOS SessionGitDeliveryBox's state line, so a delivered session shows its mark there.
+  private gitDeliveryGlyphState(sess: SessionTreeRowDto): string {
+    if (sess.gitMark.length > 0) {
+      return gitMarkGlyphState(sess.gitMark);
+    }
+    return this.gitGlyphState(sess);
+  }
+
   private gitToneHex(sess: SessionTreeRowDto): string {
     if (sess.gitState === 'dirty') return this.palette.gitDirty;
     if (sess.gitState === 'unpushed') return this.palette.brandAccent;
     if (sess.gitPrNumber > 0) {
       const st = sess.gitPrState.trim().toLowerCase();
       if (st === 'merged') return this.palette.gitMerged;
-      if (st === 'closed') return this.palette.gitDel;
-      if (st === 'draft') return this.palette.inkSecondary;
+      if (st === 'closed' || st === 'draft') return this.palette.inkSecondary;
       return this.palette.gitAdd;
     }
     if (sess.gitState === 'pushed') return this.palette.gitAdd;
@@ -4623,7 +4630,7 @@ export struct SessionDetailView {
     if (this.sessionHasChanges(sess)) {
       return this.palette.gitDirty;
     }
-    if (sess.gitMarkKind === 'branch') {
+    if (sess.gitMark === 'pushed') {
       return this.palette.gitAdd;
     }
     return this.palette.inkSecondary;
@@ -4640,8 +4647,7 @@ export struct SessionDetailView {
   private gitPrStateColor(state: string): string {
     const st = state.trim().toLowerCase();
     if (st === 'merged') return this.palette.gitMerged;
-    if (st === 'closed') return this.palette.gitDel;
-    if (st === 'draft') return this.palette.inkSecondary;
+    if (st === 'closed' || st === 'draft') return this.palette.inkSecondary;
     return this.palette.gitAdd;
   }
 
@@ -12276,7 +12282,7 @@ export struct SessionDetailView {
           // 1. Header Row: Status Headline + Subtle Utility Icon Buttons (Copy Branch / Secondary Open GitHub)
           Row({ space: 6 }) {
             SharedGitDeliveryGlyphView({
-              state: this.gitGlyphState(this.detail.session),
+              state: this.gitDeliveryGlyphState(this.detail.session),
               sizeVp: 15,
               color: this.gitToneHex(this.detail.session),
               isDark: this.palette.isDark,

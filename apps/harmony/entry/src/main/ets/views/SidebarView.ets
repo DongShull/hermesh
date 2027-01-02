@@ -2,7 +2,9 @@
 // and sidebar reminders for HarmonyOS NEXT.
 
 import { MachineMenuItems } from './EnvironmentsGrantsAccountView';
-import { SessionActions, SessionRowContextMenu, ArchiveConfirmModal, sessionDeleteMessage } from './SessionActions';
+import {
+  SessionActions, SessionRowContextMenu, ArchiveConfirmModal, sessionDeleteMessage, gitMarkGlyphState, gitMarkTone,
+} from './SessionActions';
 import { uiMaterial } from '@kit.ArkUI';
 import {
   AgentLogoView,
@@ -775,7 +777,7 @@ export struct DrawerSidebarView {
             sig:
               `${row.title}|${row.subtitle}|${row.timeText}|${row.status}|${row.unread ? 1 : 0}|` +
               `${row.pinned ? 1 : 0}|${row.indentLevel}|${row.childCount}|${row.moreChildrenAfter ?? 0}|` +
-              `${row.collapsedMark}|${row.gitMarkKind}|${row.gitPrState}|${JSON.stringify(row.pullRequests)}|${row.cloud}|${row.pendingProposals}|` +
+              `${row.collapsedMark}|${row.gitMark}|${row.gitPrState}|${JSON.stringify(row.pullRequests)}|${row.cloud}|${row.pendingProposals}|` +
               `${row.isFailed ? 1 : 0}|${row.isActive ? 1 : 0}|${this.isMachineOffline(row.machineId) ? 1 : 0}|` +
               `${this.showMetadata ? 1 : 0}|${this.nestSubtasks ? 1 : 0}|` +
               `${this.isParentTreeShut(row.sessionId) ? 1 : 0}|` +
@@ -929,24 +931,13 @@ export struct DrawerSidebarView {
     return m !== null ? m.online || m.local : false;
   }
 
+  // The row's one Git mark: the delivered-code mark iOS MenuSessionRow draws from Session.gitMark.
   private rowGitGlyphState(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return 'merged';
-    }
-    if (row.gitMarkKind === 'pr') {
-      return 'pr_open';
-    }
-    return 'branch';
+    return gitMarkGlyphState(row.gitMark);
   }
 
   private rowGitGlyphColor(row: SessionTreeRowDto): string {
-    if (row.gitPrState === 'merged') {
-      return this.palette.gitMerged;
-    }
-    if (row.gitPrState === 'draft' || row.gitPrState === 'closed') {
-      return this.palette.inkSecondary;
-    }
-    return this.palette.gitAdd;
+    return gitMarkTone(row.gitMark, this.palette);
   }
 
   private sharedItemSubtitle(item: SharedWithMeItemDto): string {
@@ -2264,7 +2255,7 @@ export struct DrawerSidebarView {
         .height(9)
         .borderRadius(4.5)
         .backgroundColor(this.palette.brandAccent)
-    } else if (row.gitMarkKind === 'pr' || row.gitMarkKind === 'branch') {
+    } else if (row.gitMark.length > 0) {
       Row() {
         SharedGitDeliveryGlyphView({
           state: this.rowGitGlyphState(row),

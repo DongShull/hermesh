@@ -39,7 +39,7 @@
     { "name": "diff_del_fg", "value": "#FCA5A5" },
     { "name": "git_add", "value": "#70A365" },
     { "name": "git_del", "value": "#DC848A" },
-    { "name": "git_merged", "value": "#A88CE8" },
+    { "name": "git_merged", "value": "#907EC0" },
     { "name": "git_dirty", "value": "#E29D46" },
     { "name": "sidebar", "value": "#121212" },
     { "name": "menu", "value": "#242429" },

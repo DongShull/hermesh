@@ -125,6 +125,7 @@ import {
   treeMark,
   treeStatus,
   updatedDate,
+  type GitMark,
   type SessionBucket,
   type SessionSection,
   type SessionView,
@@ -350,6 +351,8 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: "" | "pr" | "branch";
+  /** The row's delivered-code mark, as iOS Session.gitMark reads it; "" when the session has none. */
+  gitMark: GitMark | "";
   gitState: string;
   gitRepoUrl: string;
   workspaceMode: string;
@@ -522,6 +525,7 @@ function buildSessionTreeRow(
     isArchivable: isTreeArchivable(s, opts.allChildren),
     pendingProposals: s.pendingProposals,
     gitMarkKind,
+    gitMark: gitMark ?? "",
     gitState: mapGitStateValue(s.gitStatus?.state),
     gitRepoUrl: s.gitStatus?.repoUrl ?? "",
     workspaceMode:

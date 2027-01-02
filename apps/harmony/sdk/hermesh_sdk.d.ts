@@ -1050,6 +1050,7 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: string;
+  gitMark: string;
   gitState: string;
   gitRepoUrl: string;
   workspaceMode: string;

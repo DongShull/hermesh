@@ -43,6 +43,18 @@ export function gitMergedTone(palette: HermeshPalette): string {
   return palette.gitMergedBadge;
 }
 
+// A session's delivered-code mark (iOS Session.gitMark): merged draws the merged glyph in merged purple, a draft PR the
+// pushed glyph in secondary ink, and pushed the pushed glyph in pushed green.
+export function gitMarkGlyphState(gitMark: string): string {
+  return gitMark === 'merged' ? 'merged' : 'pr_open';
+}
+
+export function gitMarkTone(gitMark: string, palette: HermeshPalette): string {
+  if (gitMark === 'merged') return gitMergedTone(palette);
+  if (gitMark === 'draft') return palette.inkSecondary;
+  return gitPushedTone(palette);
+}
+
 function resolveContinueOnMenuForRow(row: SessionTreeRowDto): ResolvedContinueOnMenu | null {
   const eng = AppStore.instance.getEngine();
   if (eng === null) return null;
@@ -273,7 +285,7 @@ export struct SessionActions {
   private hasRowGitPreview(row: SessionTreeRowDto): boolean {
     return (
       row.branch.length > 0 ||
-      row.gitMarkKind.length > 0 ||
+      row.gitMark.length > 0 ||
       row.gitState.length > 0 ||
       row.gitPrNumber > 0 ||
       row.pullRequests.length > 0 ||
@@ -285,26 +297,31 @@ export struct SessionActions {
   }
 
   private rowGitGlyphState(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'branch') return 'branch';
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return 'merged';
+    // A delivered session shows the mark iOS Session.gitMark draws; the branch glyph below only names a branch.
+    if (row.gitMark.length > 0) {
+      return gitMarkGlyphState(row.gitMark);
     }
-    if (row.gitMarkKind === 'pr' || row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
+    if (row.gitState === 'pushed') {
       return 'pr_open';
     }
     if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
       return 'dirty';
     }
+    if (row.gitPrNumber > 0) {
+      return 'pr_open';
+    }
     return 'branch';
   }
 
   private rowGitTone(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr') {
-      if (row.gitPrState === 'merged') return gitMergedTone(this.palette);
-      if (row.gitPrState === 'draft' || row.gitPrState === 'closed') return this.palette.inkSecondary;
-      return gitPushedTone(this.palette);
+    if (row.gitMark.length > 0) {
+      return gitMarkTone(row.gitMark, this.palette);
     }
-    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
+    // iOS keeps a closed PR in secondary ink unless unpushed or uncommitted work still reads first.
+    if (row.gitPrNumber > 0 && row.gitPrState === 'closed' && row.gitState !== 'unpushed' && row.gitState !== 'dirty') {
+      return this.palette.inkSecondary;
+    }
+    if (row.gitState === 'pushed') {
       return gitPushedTone(this.palette);
     }
     if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
@@ -313,29 +330,20 @@ export struct SessionActions {
     return this.palette.inkSecondary;
   }
 
+  // The box is tinted by the state line's tone, as iOS gitSpec tints it.
   private rowGitBoxBg(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.gitMergedBadgeSoft;
-    }
-    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.gitAddSoft;
-    }
-    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.gitDirtySoft;
-    }
+    const tone = this.rowGitTone(row);
+    if (tone === gitMergedTone(this.palette)) return this.palette.gitMergedBadgeSoft;
+    if (tone === gitPushedTone(this.palette)) return this.palette.gitAddSoft;
+    if (tone === this.palette.gitDirty) return this.palette.gitDirtySoft;
     return this.palette.surfaceElevated;
   }
 
   private rowGitBoxBorder(row: SessionTreeRowDto): string {
-    if (row.gitMarkKind === 'pr' && row.gitPrState === 'merged') {
-      return this.palette.gitMergedBadgeBorder;
-    }
-    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed' || (row.gitMarkKind === 'pr' && row.gitPrState !== 'draft' && row.gitPrState !== 'closed')) {
-      return this.palette.gitAddBorder;
-    }
-    if (row.gitState === 'unpushed' || row.filesChanged > 0 || row.insertions > 0 || row.deletions > 0) {
-      return this.palette.gitDirtyBorder;
-    }
+    const tone = this.rowGitTone(row);
+    if (tone === gitMergedTone(this.palette)) return this.palette.gitMergedBadgeBorder;
+    if (tone === gitPushedTone(this.palette)) return this.palette.gitAddBorder;
+    if (tone === this.palette.gitDirty) return this.palette.gitDirtyBorder;
     return this.palette.borderSubtle;
   }
 
@@ -356,7 +364,10 @@ export struct SessionActions {
       const n = Math.max(1, row.gitCommitsAhead);
       return n === 1 ? L('1 local commit unpushed') : L('%lld local commits unpushed', n);
     }
-    if (row.gitMarkKind === 'pushed' || row.gitState === 'pushed') {
+    if (row.gitMark === 'merged') {
+      return L('Merged');
+    }
+    if (row.gitMark === 'pushed' || row.gitState === 'pushed') {
       return L('Committed & pushed');
     }
     if (row.filesChanged > 0) {
